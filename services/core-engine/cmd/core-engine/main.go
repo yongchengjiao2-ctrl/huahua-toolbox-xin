@@ -3753,6 +3753,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	registerApplications(mux, apps, memberEngine)
 	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
+	registerOpsBoard(mux, apps, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
  registerResources(mux,apps,portalSvc,cutGateway)
 	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {

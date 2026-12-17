@@ -2321,3 +2321,16 @@ func (s *Service) LoginLogsSnapshot() []LoginAuditEvent {
 	}
 	return out
 }
+
+// DownloadsSince avoids combining separate pages while downloads are arriving.
+func (s *Service) DownloadsSince(start time.Time) []DownloadLog {
+	s.store.mu.RLock()
+	defer s.store.mu.RUnlock()
+	var out []DownloadLog
+	for _, row := range s.store.state.DownloadLogs {
+		if !row.CreatedAt.Before(start) {
+			out = append(out, row)
+		}
+	}
+	return out
+}

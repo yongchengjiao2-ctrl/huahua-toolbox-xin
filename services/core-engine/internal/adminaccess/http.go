@@ -134,7 +134,7 @@ func (s *Store) Middleware(mux *http.ServeMux, identity Identity, users *auth.Se
 			s.history(w, r, e)
 			return
 		}
-		sc := &scope{actor: id, path: path, method: r.Method, delegated: !super}
+		sc := &scope{actor: id, role: role, path: path, method: r.Method, delegated: !super}
 		if r.Method == "GET" || r.Method == "HEAD" {
 			mux.ServeHTTP(w, withScope(r, sc))
 			return

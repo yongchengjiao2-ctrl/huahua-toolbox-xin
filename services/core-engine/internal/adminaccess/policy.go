@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	OpsBoard        = "/api/v1/webmaster/ops-board"
 	BusinessReport  = "/api/v1/webmaster/business-report"
 	VersionStatus   = "/api/v1/webmaster/version-status"
 	ConfigRelease   = "/api/v1/webmaster/config-release"
@@ -36,6 +37,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	OpsBoard:        {"finance support content ai release", "GET"},
 	BusinessReport:  {"finance", "GET"},
 	VersionStatus:   {"release", "GET"},
 	ConfigRelease:   {"release", "GET POST"},
@@ -103,9 +105,9 @@ func protected(path, method string) bool {
 
 type scopeKey struct{}
 type scope struct {
-	actor, path, method string
-	delegated           bool
-	diff                Diff
+	actor, path, method, role string
+	delegated                 bool
+	diff                      Diff
 }
 
 func scoped(r *http.Request) *scope {
@@ -114,6 +116,13 @@ func scoped(r *http.Request) *scope {
 		return nil
 	}
 	return s
+}
+
+// BoardRead mirrors the source endpoint's GET permission on the authenticated overview.
+func BoardRead(r *http.Request, path string) bool {
+	s := scoped(r)
+	rule, ok := rules[path]
+	return s != nil && s.path == OpsBoard && s.method == "GET" && ok && contains(rule.methods, "GET") && (s.role == "super" || contains(rule.roles, s.role))
 }
 
 // Granted checks the authenticated ID again at each existing service boundary.

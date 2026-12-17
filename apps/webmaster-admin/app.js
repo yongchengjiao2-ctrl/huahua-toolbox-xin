@@ -259,7 +259,9 @@
   function applyAccess(role) {
     state.role = role;
     const scoped = role !== 'super';
-    state.allowed = scoped ? duties[role][2] : Object.keys(TAB_META);
+    state.allowed = scoped ? [...duties[role][2], 'overview'] : Object.keys(TAB_META);
+    $('#superOverview').classList.toggle('hidden', scoped);
+    $('#opsBoard').replaceChildren();
     $$('#mainNav .nav-item').forEach(b => {
       const allowed = b.dataset.tab ? state.allowed.includes(b.dataset.tab) :
         !scoped || (role === 'ai' && b.id === 'cutServices');
@@ -688,7 +690,7 @@
       cutBilling: loadCutBills,
       configRelease: loadConfigRelease,
       cutProgress: watchCutProgress,
-      overview: () => loadUserBoard().then(renderOverviewUsers),
+      overview: loadOpsOverview,
       users: () => loadUserBoard().then(renderUsersTable),
       plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
       features: () => loadFeatures(++registryGeneration), applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
@@ -780,7 +782,6 @@
     setBadge('badge-bugs', (k.openBugs || 0) + (k.inProgressBugs || 0));
     setBadge('badge-contact', k.openContactTickets || 0);
 
-    renderOverviewKpis(d);
     renderMaintenanceList();
     renderWebsiteSummary(d);
     renderActivityFeed(d.recentActivities || []);
@@ -881,29 +882,110 @@
   }
 
   /* ─── 总览 ─── */
-  function renderOverviewKpis(d) {
-    const k = d.kpis;
-    const board = (state.userBoard || []).filter(u => u.tier !== 'admin');
-    const todayKey = fmtDate(new Date());
-    const newToday = board.filter(u => fmtDate(u.createdAt) === todayKey).length;
-    const paid = board.filter(u => isPaidTier(u.tier)).length;
-    const trial = board.filter(u => u.tier === 'trial').length;
-    const expired = board.filter(u => u.tier === 'expired').length;
-    const todo = (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0);
-    const cards = [
-      { label: '用户', val: String(state.userBoard ? board.length : Math.max(0, (k.totalUsers || 0) - 1)), foot: `今日新增 ${newToday} · 今日登录 ${k.todayLogins || 0}`, goto: 'users' },
-      { label: '付费会员', val: String(paid), foot: `首月免费 ${trial} · 已到期 ${expired}`, goto: 'plans' },
-      { label: '实收', val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`, foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders || 0} 单`, goto: 'plans', accent: true },
-      { label: '待回复', val: String(todo), foot: `沟通 ${k.waitingSupportSessions || 0} · Bug ${(k.openBugs || 0) + (k.inProgressBugs || 0)} · 留言 ${k.openContactTickets || 0}`, goto: (k.waitingSupportSessions || 0) > 0 ? 'support' : 'bugs', accent: todo > 0 },
-      { label: '下载', val: String(k.totalDownloads || 0), foot: `最新 v${esc(k.latestReleaseVersion || '-')}`, goto: 'website' }
-    ];
-    $('#overviewKpiGrid').innerHTML = cards.map(c => `
-      <div class="kpi-card" data-goto="${esc(c.goto)}">
-        <div class="kpi-head"><span>${esc(c.label)}</span></div>
-        <div class="kpi-val ${c.accent ? 'accent' : ''}">${esc(c.val)}</div>
-        <div class="kpi-foot">${esc(c.foot)}</div>
-      </div>
-    `).join('');
+  let opsGeneration = 0;
+  async function loadOpsOverview() {
+    const generation = ++opsGeneration;
+    const current = () => generation === opsGeneration && state.tab === 'overview';
+    const box = $('#opsBoard');
+    box.textContent = '正在读取运营数据…';
+    if (state.role === 'super') loadUserBoard(true).then(() => {
+      if (current()) renderOverviewUsers();
+    }).catch(err => toast(err.message));
+    let board;
+    try { board = await api('/api/v1/webmaster/ops-board'); }
+    catch (err) { if (current()) box.textContent = '看板读取失败 · ' + err.message; return; }
+    if (!current()) return;
+    const date = d => new Date(d).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false});
+    const stamp = date(board.at);
+    const clock = stamp.split(' ').pop();
+    const yuan = n => '¥' + (n/100).toFixed(2);
+    const cards = board.cards;
+    const pending = cards.find(c => c.Key === 'pending');
+    if (pending) setBadge('badge-reviews',pending.Total);
+    const rowLabels = {user:'查看用户',review:'核实订单',cash:'核对流水',support:'进入会话',announcements:'查看公告',cutProgress:'查看进度',cutBilling:'进入对账',businessReport:'财务报表',configRelease:'配置发布',website:'版本管理'};
+    const terms = {failed:'失败',timed_out:'超时',interrupted:'中断',expired:'过期',confirmed:'待执行',running:'执行中',queued:'排队中',ready:'待应用',applied:'已应用',settled:'已结算',released:'已解冻',cancelled:'已取消',preview:'兼容预览',pilot:'灰度',pass:'验收',rollback:'撤回',full:'全量',stable:'正式版',beta:'测试版'};
+    const text = s => s.split(' · ').map(x => Object.hasOwn(terms, x) ? terms[x] : x).join(' · ');
+    const groups = [[true,'待办与异常'],[false,'运营概况']];
+    const summary = () => {
+      $('#superOverview').classList.toggle('hidden', state.role !== 'super');
+      box.innerHTML = groups.map(([todo,title]) => {
+        const items = cards.filter(c => c.Todo === todo);
+        if (!items.length) return '';
+        return `<div class="ops-heading"><h2>${title}</h2><span class="muted">北京时间 · ${esc(stamp)}</span></div>
+          <div class="ops-cards">${items.map(c => `
+          <button type="button" class="ops-card kpi-card ${todo && c.Total ? 'ops-due' : ''}" data-ops="${esc(c.Key)}">
+            <span class="kpi-head">${esc(c.Title)}<span aria-hidden="true">↗</span></span>
+            <strong class="kpi-val">${c.Key === 'cash' ? yuan(c.Fen) : c.Total}</strong>
+            <span class="kpi-foot">${esc(c.Period)} · ${esc(clock)}</span>
+          </button>`).join('')}</div>`;
+      }).join('');
+      if (pending?.Total) {
+        box.insertAdjacentHTML('afterbegin',`<div class="ops-priority"><div><b>待核实充值 · ${pending.Total} 笔</b><br>应收合计 ${yuan(pending.Fen)} · 尚未计入实收</div>
+          <button type="button" id="opsFirst" class="btn btn-primary">核实最早一笔</button></div>`);
+        $('#opsFirst').onclick = () => act(pending.Rows.at(-1));
+      }
+      $$('[data-ops]',box).forEach(b => b.onclick = () => details(cards.find(c => c.Key === b.dataset.ops)));
+    };
+    const act = async row => {
+      if (!current()) return;
+      try {
+        if (row.Action === 'user') return showUser(row.ID);
+        if (row.Action === 'support') return jumpToConversation('support',row.ID);
+        if (row.Action === 'review') {
+          const [fresh] = await Promise.all([api(reviewPath),loadUserBoard(true)]);
+          if (!current() || $('#cfgModal').open) return;
+          const item = fresh.items.find(x => !x.review && x.order.id === row.ID && x.order.status === 'pending_review');
+          if (!item) { toast('订单状态已变化，正在刷新待办'); return loadOpsOverview(); }
+          reviewData = fresh;
+          return openReview(item.order);
+        }
+        if (row.Action === 'cash') {
+          $('#financeForm').reset();
+          $('#financeNumber').value = row.ID;
+          await switchTab('plans');
+          $('#financeForm').scrollIntoView({block:'center'});
+          return;
+        }
+        if (row.Action === 'businessReport') {
+          const f = $('#businessFilters').elements;
+          f.from.value = f.to.value = new Date(Date.parse(row.At)+28800000).toISOString().slice(0,10);
+          f.userId.value = row.Title;
+          f.model.value = f.appId.value = '';
+        }
+        await switchTab(row.Action);
+        if (row.Action === 'announcements') loadAnnIntoEditor(state.announcements.find(a => a.id === row.ID));
+        if (row.Action === 'cutProgress' || row.Action === 'cutBilling') {
+          const tr = $$(row.Action === 'cutProgress' ? '#cutProgressRows tr' : '#cutBillRows tr').find(el => el.textContent.includes(row.ID));
+          if (tr) { tr.scrollIntoView({block:'center'}); tr.classList.add('ops-highlight'); }
+        }
+      } catch (err) { toast(err.message); }
+    };
+    const details = c => {
+      $('#superOverview').classList.add('hidden');
+      box.innerHTML = `<div class="panel"><button class="btn btn-ghost" id="opsBack">← 返回总览</button>
+        <div class="ops-heading"><h2 id="opsDetailTitle">${esc(c.Title)} · ${c.Total} 条${c.Fen ? ' · '+yuan(c.Fen) : ''}</h2>
+        <span>${esc(c.Period)} · ${esc(stamp)}</span></div>
+        <input class="input" id="opsSearch" type="search" aria-label="筛选明细" placeholder="在当前明细中查找名称、编号或状态">
+        <div id="opsRows"></div><div id="opsPages" class="ops-heading"></div></div>`;
+      const render = (page=0) => {
+        const key = $('#opsSearch').value.trim().toLowerCase();
+        const rows = c.Rows.filter(r => [r.Title,r.ID,r.Detail,text(r.Detail)].join(' ').toLowerCase().includes(key));
+        const part = rows.slice(page*20,page*20+20);
+        $('#opsRows').innerHTML = part.map((r,i) => `<div class="ops-row"><div><b>${esc(r.Title)} ${r.Fen ? yuan(r.Fen) : ''}</b>
+          <div>${esc(text(r.Detail))}</div><small>${esc(date(r.At))} · ${esc(r.ID)}</small></div>
+          <button class="btn" data-ops-row="${i}">${rowLabels[r.Action]}</button></div>`).join('') || '<p class="muted">没有匹配记录</p>';
+        $$('[data-ops-row]',box).forEach(b => b.onclick = () => act(part[b.dataset.opsRow]));
+        $('#opsPages').innerHTML = `<button class="btn" id="opsPrev" ${page?'':'disabled'}>上一页</button>
+          匹配 ${rows.length} 条 · 第 ${page+1} 页<button class="btn" id="opsNext" ${(page+1)*20>=rows.length?'disabled':''}>下一页</button>`;
+        $('#opsPrev').onclick = () => render(page-1);
+        $('#opsNext').onclick = () => render(page+1);
+      };
+      $('#opsBack').onclick = () => { summary(); $('[data-ops="'+c.Key+'"]').focus(); };
+      $('#opsSearch').oninput = () => render();
+      render();
+      $('#mainScroll').scrollTop = 0;
+    };
+    summary();
   }
 
   function renderMaintenanceList() {
@@ -967,7 +1049,6 @@
 
   function renderOverviewUsers() {
     const board = state.userBoard || [];
-    if (state.dashboard) renderOverviewKpis(state.dashboard);
     const latest = latestVersion();
     const rows = board.filter(u => u.tier !== 'admin').slice(0, 6);
     $('#recentUsersBody').innerHTML = rows.length
@@ -2068,7 +2149,7 @@
 
   function openReview(o) {
     if (!reviewData) return;
-    const products = state.billingProducts.filter(p => p.enabled);
+    const products = (state.billingProducts || []).filter(p => p.enabled);
     const body = $('#cfgModalBody');
     const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
     body.innerHTML = (o ? `<p>${esc(reviewUser(o.userId))}</p><p>${esc(o.merchantOrderNo)} · ${esc(o.productName)}</p>
@@ -2123,7 +2204,8 @@
         save.disabled = false;
         closeCfgModal();
         toast(result.replay ? '此前已处理，未重复入账' : action === 'reject' ? '已驳回' : '已入账 · ' + result.order.merchantOrderNo);
-        await Promise.all([loadReviews(), loadUserBoard(true).then(renderTierBoard), loadDashboard()]);
+        if (state.tab === 'overview') await Promise.all([loadOpsOverview(), loadDashboard()]);
+        else await Promise.all([loadReviews(), loadUserBoard(true).then(renderTierBoard), loadDashboard()]);
       } catch (e) { toast(e.message); }
       finally { save.disabled = false; }
     });

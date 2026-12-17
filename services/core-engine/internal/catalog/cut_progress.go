@@ -326,3 +326,25 @@ func (r *Registry) UpgradeCutResults(protect func(string, string, []byte) ([]byt
 	}
 	return tx.Commit()
 }
+
+// LatestCutEvents reads one checkpoint per task from a single SQLite snapshot.
+func (r *Registry) LatestCutEvents() ([]CutEvent, error) {
+	rows, err := r.db.Query("SELECT body FROM cut_events WHERE seq IN (SELECT MAX(seq) FROM cut_events GROUP BY task_id)")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CutEvent
+	for rows.Next() {
+		var raw []byte
+		var e CutEvent
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &e); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
