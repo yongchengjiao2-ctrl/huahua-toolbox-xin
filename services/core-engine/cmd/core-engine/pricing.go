@@ -13,7 +13,11 @@ import (
 func registerPricing(mux *http.ServeMux, prices pricing.Service) {
 	registerDraftCompiler(mux, prices)
 	registerClientRelease(mux, prices)
-	registerTaskQuotes(mux, prices)
+	svc := registerTaskQuotes(mux, prices)
+	if prices.Gateway != nil && prices.Members != nil && prices.Registry != nil {
+		registerCutBilling(mux, svc.Service)
+		svc.StartCutRecovery()
+	}
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {
 			return

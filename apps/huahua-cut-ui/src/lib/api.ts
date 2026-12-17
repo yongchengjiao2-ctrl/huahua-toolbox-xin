@@ -30,6 +30,7 @@ export type Receipt = {
 };
 
 export type CutProgress = {
+  bill?: { ledgerId: string; chargedMicros: number; releasedMicros: number; at: number };
   seq: number; taskId: string; projectId: string; featureId: string; micros: number;
   state: string; phase: string; step?: string; done: number; total?: number;
   retries: number; elapsedMs: number; stepMs?: number; error?: string;

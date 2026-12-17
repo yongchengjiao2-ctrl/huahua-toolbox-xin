@@ -12,29 +12,30 @@ import (
 // CutEvent is a complete, display-safe checkpoint. Sequence numbers come from
 // the same transaction as the state transition. Never include request media.
 type CutEvent struct {
-	Seq     int64  `json:"seq"`
-	Task    string `json:"taskId"`
-	Project string `json:"projectId"`
-	Feature string `json:"featureId"`
-	Micros  int64  `json:"micros"`
-	State   string `json:"state"`
-	Phase   string `json:"phase"`
-	Step    string `json:"step,omitempty"`
-	Done    int    `json:"done"`
-	Total   int    `json:"total,omitempty"`
-	Retries int    `json:"retries"`
-	Started int64  `json:"startedAt,omitempty"`
-	At      int64  `json:"at"`
-	Elapsed int64  `json:"elapsedMs"`
-	StepMS  int64  `json:"stepMs,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Digest  string `json:"digest,omitempty"`
-	Applied int64  `json:"appliedRevision,omitempty"`
+	Bill    *CutBill `json:"bill,omitempty"`
+	Seq     int64    `json:"seq"`
+	Task    string   `json:"taskId"`
+	Project string   `json:"projectId"`
+	Feature string   `json:"featureId"`
+	Micros  int64    `json:"micros"`
+	State   string   `json:"state"`
+	Phase   string   `json:"phase"`
+	Step    string   `json:"step,omitempty"`
+	Done    int      `json:"done"`
+	Total   int      `json:"total,omitempty"`
+	Retries int      `json:"retries"`
+	Started int64    `json:"startedAt,omitempty"`
+	At      int64    `json:"at"`
+	Elapsed int64    `json:"elapsedMs"`
+	StepMS  int64    `json:"stepMs,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Digest  string   `json:"digest,omitempty"`
+	Applied int64    `json:"appliedRevision,omitempty"`
 }
 
 func appendCutEvent(tx *sql.Tx, uid string, e CutEvent) error {
 	e.At = time.Now().UnixMilli()
-	if e.Started > 0 && e.State != "applied" && e.State != "expired" {
+	if e.Bill == nil && e.Started > 0 && e.State != "applied" && e.State != "expired" {
 		e.Elapsed = max(0, e.At-e.Started)
 	}
 	b, err := json.Marshal(e)
@@ -197,7 +198,7 @@ func (r *Registry) AckCut(task, uid, project, digest string, rev int64) error {
 			replay = true
 			return false
 		}
-		if e.State != "ready" {
+		if e.State != "ready" || time.Since(time.UnixMilli(e.At)) >= 24*time.Hour {
 			return false
 		}
 		e.State, e.Phase, e.Applied = "applied", "applied", rev

@@ -1723,6 +1723,9 @@ func (e *Engine) settleReservation(ctx context.Context, reservationID string, ac
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
 	}
+	if e.boundCutLocked(res) {
+		return nil, nil, ErrCutConflict
+	}
 	u := e.getOrCreateUserLocked(res.UserID)
 	if res.Status == ReservationSettled {
 		return cloneReservation(res), cloneUser(u), nil
@@ -1853,6 +1856,9 @@ func (e *Engine) refundReservation(ctx context.Context, reservationID, reason st
 	res, ok := e.data.Reservations[reservationID]
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
+	}
+	if e.boundCutLocked(res) {
+		return nil, nil, ErrCutConflict
 	}
 	u := e.getOrCreateUserLocked(res.UserID)
 	if res.Status == ReservationRefunded {

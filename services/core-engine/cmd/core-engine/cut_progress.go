@@ -58,6 +58,7 @@ func registerCutProgress(mux *http.ServeMux, s configdraft.Service) {
 			if uid == "" {
 				events[i].Project = ""
 				events[i].Digest = ""
+				events[i].Bill = nil
 			}
 			after = events[i].Seq
 		}
@@ -86,6 +87,7 @@ func registerCutProgress(mux *http.ServeMux, s configdraft.Service) {
 			writeErr(w, 409, "任务无法取消")
 			return
 		}
+		_ = s.ReconcileCut(u.ID, in.Task)
 		writeJSON(w, 200, map[string]bool{"cancelled": true})
 	})
 }

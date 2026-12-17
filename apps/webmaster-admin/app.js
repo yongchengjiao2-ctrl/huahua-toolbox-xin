@@ -237,6 +237,7 @@
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
     features: { title: '功能编辑器' },
+    cutBilling: { title: '剪辑结算与对账' },
     cutProgress: { title: '剪辑任务进度' },
     applications: { title: '应用与前端位置' },
     website: { title: '网站与版本' },
@@ -247,7 +248,7 @@
   const TAB_ALIAS = { oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
   const duties = {
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
-    finance: ['财务', 'billing', ['plans', 'users', 'features']],
+    finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling']],
     content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications']],
     ai: ['AI', 'configuration', ['skills', 'features', 'cutProgress']]
@@ -436,7 +437,47 @@
   };
 
   let cutGeneration = 0;
+  async function loadCutBills() {
+    const path = '/api/v1/webmaster/cut-billing';
+    const body = $('#cutBillRows');
+    const generation = cutGeneration;
+    $('#refreshCutBills').onclick = loadCutBills;
+    body.replaceChildren();
+    try {
+      const {rows} = await api(path);
+      if (generation !== cutGeneration || state.tab !== 'cutBilling') return;
+      const labels = {applied:'已应用',failed:'失败',cancelled:'已取消',interrupted:'中断',expired:'过期',timed_out:'超时'};
+      const date = t => esc(new Date(t).toLocaleString());
+      body.innerHTML = rows.map((r,i) => {
+        const b = r.bill;
+        const reviews = (r.reviews || []).map((v,j) =>
+          `<div>${esc(v.reason)} · ${date(v.opened)}<br>${v.handled
+            ? esc(v.actor) + ' · ' + date(v.handled) + ' · ' + esc(v.note)
+            : `<button class="btn" data-row="${i}" data-review="${j}" data-action="retry">重试</button>
+              <button class="btn" data-row="${i}" data-review="${j}" data-action="resolve" ${b.ledgerId?'':'disabled'}>核销</button>`}</div>`).join('');
+        return `<tr><td>${esc(r.userId)} · ${esc(r.featureId)}<br>${esc(r.taskId)}</td>
+          <td>${r.held/1e6} 积分 · ${date(r.confirmedAt)}<br>${esc(r.reservationId)}</td>
+          <td>${b.ledgerId ? `${esc(labels[b.outcome])} · 实扣 ${b.chargedMicros/1e6} · 解冻 ${b.releasedMicros/1e6}<br>${esc(b.ledgerId)} · ${date(b.at)}` : '待结算'}</td>
+          <td>${reviews || '—'}</td></tr>`;
+      }).join('') || '<tr><td colspan="4">暂无剪辑任务</td></tr>';
+      body.onclick = async event => {
+        const button = event.target.closest('button[data-review]');
+        if (!button) return;
+        const {row,review,action} = button.dataset;
+        const {userId,taskId,reviews} = rows[row];
+        const note = action === 'resolve' ? prompt('填写核对说明（最多 200 字，不含用户素材或密钥）')?.trim() : '';
+        if (action === 'resolve' && !note) return;
+        button.disabled = true;
+        try {
+          await api(path,{json:{userId,taskId,action,note,reason:reviews[review].reason}});
+          if (generation === cutGeneration) await loadCutBills();
+        } catch (err) { toast(err.message); button.disabled = false; }
+      };
+    } catch (err) { toast(err.message); }
+  }
   function stopCutProgress() {
+    $('#cutBillRows').replaceChildren();
+    $('#cutBillRows').onclick = null;
     cutGeneration++;
     $('#cutProgressRows').replaceChildren();
   }
@@ -447,7 +488,7 @@
     const tasks = new Map();
     const phases = {confirmed:'等待执行',queued:'排队中',running:'执行中',step_started:'步骤执行中',
       step_done:'步骤完成',attempt_failed:'调用失败',retry:'正在重试',failed:'执行失败',
-      cancelled:'已取消',ready:'等待应用',applied:'已应用',expired:'结果已过期'};
+      cancelled:'已取消',ready:'等待应用',applied:'已应用',expired:'结果已过期',interrupted:'中断',timed_out:'超时',released:'已解冻',settled:'已结算'};
     let cursor = 0;
     status.textContent = '正在读取…';
     async function poll() {
@@ -466,7 +507,7 @@
           const priority = e => ['queued','running'].includes(e.state) ? 1 : 0;
           $('#cutProgressRows').innerHTML = [...tasks.values()].sort((a,b) => priority(b)-priority(a) || b.seq-a.seq)
             .map(e => `<tr><td>${esc(e.taskId)}<br>${esc(e.featureId)}</td>
-              <td>${esc(phases[e.phase] || e.phase)}<br>${esc(e.step || '')}</td>
+              <td>${esc(phases[e.state] && ['released','settled'].includes(e.phase) ? phases[e.state] + ' · ' + phases[e.phase] : phases[e.phase] || e.phase)}<br>${esc(e.step || '')}</td>
               <td>${e.total ? e.done + ' / ' + e.total : '—'}</td>
               <td>${(e.elapsedMs / 1000).toFixed(1)} 秒${e.stepMs ? '<br>本步 ' + e.stepMs + ' 毫秒' : ''}</td>
               <td>${e.retries}</td><td>${esc(e.error || '—')}</td><td>${esc(new Date(e.at).toLocaleString())}</td></tr>`).join('');
@@ -508,6 +549,7 @@
       else button.removeAttribute('aria-current');
     });
     const loaders = {
+      cutBilling: loadCutBills,
       cutProgress: watchCutProgress,
       overview: () => loadUserBoard().then(renderOverviewUsers),
       users: () => loadUserBoard().then(renderUsersTable),

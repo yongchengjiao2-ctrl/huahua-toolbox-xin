@@ -131,6 +131,12 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	if err = reg.RegisterCut(task.TaskID, uid, task.ProjectID, task.FeatureID, task.ConfigHash, task.Final); err != nil {
 		return out, err
 	}
+	if time.Since(task.ConfirmedAt) >= 30*time.Minute {
+		if err = s.ReconcileCut(uid, req.Task); err != nil {
+			return out, err
+		}
+		return s.Result(uid, req.Task)
+	}
 	if err = reg.QueueCut(req.Task, uid, len(d.Workflow.Steps)); err != nil {
 		if err == catalog.ErrConflict {
 			return s.Result(uid, req.Task)
@@ -144,7 +150,12 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			case cutgw.ErrFrozenUnavailable, cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, ErrRequote, ErrTask:
 				msg = err.Error()
 			}
-			_ = reg.FinishCut(req.Task, uid, "failed", msg, "", nil)
+			state := "failed"
+			if err == context.DeadlineExceeded || (ctx != nil && ctx.Err() == context.DeadlineExceeded) {
+				state, msg = "timed_out", "执行超时"
+			}
+			_ = reg.FinishCut(req.Task, uid, state, msg, "", nil)
+			_ = s.ReconcileCut(uid, req.Task)
 		}
 	}()
 	ctx, done, err := reg.StartCut(ctx, req.Task, uid)
@@ -190,6 +201,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 				phase, msg = "attempt_failed", e.Error()
 			}
 			if err := reg.CutStep(req.Task, uid, phase, step.FeatureID, msg, end.Sub(a.Started).Milliseconds()); err != nil {
+				s.flag(task, "终止后收到渠道回执或步骤更新失败")
 				return cutjob.Result{}, ErrTask
 			}
 			return v, e
@@ -236,6 +248,9 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 
 func (s Service) Result(uid, task string) (cutjob.Output, error) {
 	var out cutjob.Output
+	if err := s.ReconcileCut(uid, task); err != nil {
+		return out, ErrTask
+	}
 	state, b, err := s.Prices.Registry.CutResult(task, uid)
 	if err != nil || state != "ready" || s.Prices.Gateway == nil {
 		return out, ErrRunning
@@ -253,7 +268,11 @@ func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 		return ErrTask
 	}
 	if s.Prices.Registry.AckCut(a.Task, uid, a.Project, a.Digest, a.Rev) != nil {
+		_ = s.ReconcileCut(uid, a.Task)
+		if e, err := s.Prices.Registry.CutCheckpoint(t.TaskID, uid, t.ConfigHash, t.ProjectID, t.FeatureID, t.Final); err == nil && e.State == "expired" && e.Digest != "" && e.Digest == a.Digest {
+			s.flag(t, "结果过期后收到应用回执")
+		}
 		return ErrTask
 	}
-	return nil
+	return s.ReconcileCut(uid, a.Task)
 }

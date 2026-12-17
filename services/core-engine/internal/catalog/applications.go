@@ -122,6 +122,9 @@ func (r *Registry) seed() error {
  CREATE TABLE IF NOT EXISTS cut_events(
  seq INTEGER PRIMARY KEY AUTOINCREMENT,task_id TEXT NOT NULL,user_id TEXT NOT NULL,project TEXT NOT NULL,body BLOB NOT NULL);
  CREATE INDEX IF NOT EXISTS cut_event_task ON cut_events(task_id,seq);
+ CREATE TABLE IF NOT EXISTS cut_reconciliation(
+ task_id TEXT NOT NULL,user_id TEXT NOT NULL,reason TEXT NOT NULL,opened INTEGER NOT NULL,
+ handled INTEGER NOT NULL DEFAULT 0,actor TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',PRIMARY KEY(task_id,reason));
  CREATE INDEX IF NOT EXISTS cut_event_owner ON cut_events(user_id,project,seq);`); err != nil {
 		return err
 	}

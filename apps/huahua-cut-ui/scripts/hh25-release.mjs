@@ -30,7 +30,8 @@ try {
   assert.doesNotMatch(line({phase: "queued"}), /%|已完成|NaN/);
   assert.match(line({phase: "step_started", step: "cut.asr", done: 1, total: 3}), /步骤执行中.*cut.asr.*1.*3/);
   assert.match(line({phase: "retry", retries: 1, error: "上游拒绝"}), /正在重试.*1 次.*上游拒绝/);
-  console.log("HH-25/26/28 display checks passed");
+  assert.match(line({phase:"released",state:"interrupted",bill:{at:1,chargedMicros:0,releasedMicros:1500000,ledgerId:"trace-1"}}), /已解冻.*服务中断.*实扣 0.*解冻 1.5.*trace-1/);
+  console.log("HH-25/26/28/29 display checks passed");
 } finally {
   await server.close();
 }

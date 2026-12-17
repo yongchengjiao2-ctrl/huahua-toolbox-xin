@@ -64,6 +64,7 @@
           <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员与充值</span><span class="nav-pill urgent hidden" id="badge-reviews">0</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">财务与积分</h2>
+          <button type="button" class="nav-item" data-tab="cutBilling"><span class="nav-lbl">剪辑结算与对账</span></button>
           <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">应用与工具</h2>
@@ -326,6 +327,14 @@
             </div>
           </div>
 
+        </section>
+        <section class="tab-pane" data-pane="cutBilling">
+          <div class="panel">
+            <div class="panel-head"><h2>剪辑结算与对账</h2><button type="button" class="btn" id="refreshCutBills">刷新</button></div>
+            <p class="muted">待核对任务优先显示。重试按原始交付记录核算，核销仅记录处理说明。</p>
+            <div class="table-wrap"><table><thead><tr><th>用户与任务</th><th>冻结记录</th><th>最终流水</th><th>异常与处理</th></tr></thead>
+              <tbody id="cutBillRows"></tbody></table></div>
+          </div>
         </section>
         <section class="tab-pane" data-pane="cutProgress">
           <div class="panel">

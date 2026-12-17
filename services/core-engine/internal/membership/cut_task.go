@@ -14,20 +14,21 @@ var (
 // CutTaskBinding is persisted in the same snapshot as its reservation.
 // PriceJSON contains the server's step calculations, never returned to the UI.
 type CutTaskBinding struct {
-	TaskID        string    `json:"taskId"`
-	ReservationID string    `json:"reservationId"`
-	UserID        string    `json:"userId"`
-	QuoteID       string    `json:"quoteId"`
-	RequestID     string    `json:"requestId"`
-	RequestDigest string    `json:"requestDigest"`
-	ConfigHash    string    `json:"configHash"`
-	ProjectID     string    `json:"projectId"`
-	ProjectRev    int64     `json:"projectRev"`
-	FeatureID     string    `json:"featureId"`
-	PlanID        string    `json:"planId"`
-	PriceJSON     string    `json:"priceSnapshot"`
-	Final         int64     `json:"finalMicros"`
-	ConfirmedAt   time.Time `json:"confirmedAt"`
+	Settlement    CutSettlement `json:"settlement,omitzero"`
+	TaskID        string        `json:"taskId"`
+	ReservationID string        `json:"reservationId"`
+	UserID        string        `json:"userId"`
+	QuoteID       string        `json:"quoteId"`
+	RequestID     string        `json:"requestId"`
+	RequestDigest string        `json:"requestDigest"`
+	ConfigHash    string        `json:"configHash"`
+	ProjectID     string        `json:"projectId"`
+	ProjectRev    int64         `json:"projectRev"`
+	FeatureID     string        `json:"featureId"`
+	PlanID        string        `json:"planId"`
+	PriceJSON     string        `json:"priceSnapshot"`
+	Final         int64         `json:"finalMicros"`
+	ConfirmedAt   time.Time     `json:"confirmedAt"`
 }
 
 func (e *Engine) CutTask(uid, id string) (CutTaskBinding, bool) {

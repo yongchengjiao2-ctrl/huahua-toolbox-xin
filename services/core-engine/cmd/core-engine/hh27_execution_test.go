@@ -330,7 +330,7 @@ func TestHH27Execution(t *testing.T) {
 	}
 	state, cached, _ := reg.CutResult(id.Task, uid)
 	appliedEvents := feed(local, "desktop", fmt.Sprintf("%s&after=%d", clientPath, cursor), 200)
-	if len(cached) != 0 || len(appliedEvents) != 1 || appliedEvents[0].Phase != "applied" || appliedEvents[0].Applied != applied.Rev {
+	if len(cached) != 0 || len(appliedEvents) != 2 || appliedEvents[1].Bill == nil || appliedEvents[1].Bill.Net != 1000000 || appliedEvents[0].Phase != "applied" || appliedEvents[0].Applied != applied.Rev {
 		t.Fatal("application replay/cleanup", appliedEvents)
 	}
 	rows, _ := reg.CutAttempts(id.Task)
@@ -353,7 +353,7 @@ func TestHH27Execution(t *testing.T) {
 		t.Fatal(last)
 	}
 	user, _, _, _, report := wallet.BillingState(uid)
-	if user.ReservedMicros != 10000000 || len(report.Issues) != 0 {
+	if user.ReservedMicros != 8000000 || len(report.Issues) != 0 {
 		t.Fatal("second charge", user.ReservedMicros, report.Issues)
 	}
 	cancelReq := order(input, publish(agent))
@@ -373,6 +373,32 @@ func TestHH27Execution(t *testing.T) {
 	_, _ = svc.Execute(context.Background(), uid, cancelReq)
 	if attemptsBefore != len(stub.calls) {
 		t.Fatal("cancel replay")
+	}
+	const bills = "/api/v1/webmaster/cut-billing"
+	feed(app.Handler, other, bills, 403)
+	feed(app.Handler, root, bills, 200)
+	reviews, err := reg.CutReviews()
+	if err != nil || len(reviews[cancelReq.Task]) < 2 {
+		t.Fatal("missing late receipt", reviews, err)
+	}
+	row := reviews[cancelReq.Task][0]
+	action := map[string]string{"taskId": cancelReq.Task, "userId": uid, "reason": row.Reason, "action": "retry"}
+	want(call(app.Handler, other, bills, action), 403)
+	want(call(app.Handler, root, bills, action), 200)
+	action["action"] = "resolve"
+	action["note"] = "已核实渠道"
+	want(call(app.Handler, root, bills, action), 200)
+	want(call(app.Handler, root, bills, action), 409)
+	reviews, _ = reg.CutReviews()
+	found := false
+	for _, a := range reviews[cancelReq.Task] {
+		if a.Reason == row.Reason && a.Actor == uid && a.Handled > 0 {
+			found = true
+		}
+	}
+	user, _, _, _, report = wallet.BillingState(uid)
+	if !found || user.ReservedMicros != 8000000 || len(report.Issues) != 0 {
+		t.Fatal("review", reviews, user.ReservedMicros, report.Issues)
 	}
 }
 

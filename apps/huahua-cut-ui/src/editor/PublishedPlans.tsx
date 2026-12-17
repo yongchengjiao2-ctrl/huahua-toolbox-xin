@@ -91,7 +91,7 @@ export function ConfirmedTasks({ api, projectId, owner }: { owner?: string; api:
         for (const e of page.events) {
           const prev = next[e.taskId] || useConfirmed.getState()[e.taskId];
           if (e.projectId !== projectId || (prev?.event?.seq || 0) >= e.seq) continue;
-          const finished = ["applied","cancelled","failed","expired"].includes(e.state);
+          const finished = ["applied","cancelled","failed","expired","timed_out","interrupted"].includes(e.state);
           next[e.taskId] = { ...prev, owner, taskId: e.taskId, projectId, micros: e.micros, event: e,
             applied: e.appliedRevision || prev?.applied, pending: finished ? false : prev?.pending,
             preview: finished ? undefined : prev?.preview, error: undefined };
@@ -115,7 +115,7 @@ export function ConfirmedTasks({ api, projectId, owner }: { owner?: string; api:
     if (!cancel && useConfirmed.getState()[taskId]?.pending) return;
     const update = (patch: Partial<Confirmed>) => {
       const latest = useConfirmed.getState()[taskId];
-      if (latest?.applied || ["cancelled", "failed", "expired"].includes(latest?.event?.state || "")) return;
+      if (latest?.applied || ["cancelled", "failed", "expired","timed_out","interrupted"].includes(latest?.event?.state || "")) return;
       useConfirmed.setState({ [taskId]: { ...latest, pending: false, error: "", ...patch } });
     };
     update({ pending: true });
@@ -141,7 +141,7 @@ export function ConfirmedTasks({ api, projectId, owner }: { owner?: string; api:
     const v = task.preview, e = task.event;
     const state = e?.state || "confirmed";
     const executing = ["queued","running"].includes(state);
-    const terminal = ["cancelled","failed","expired"].includes(state);
+    const terminal = ["cancelled","failed","expired","timed_out","interrupted"].includes(state);
     return <section className="cap" key={task.taskId}>
       <b>已确认任务 · {task.micros / 1e6} 积分</b>
       <div className="cap-note">{task.taskId}</div>
@@ -164,12 +164,15 @@ export function ConfirmedTasks({ api, projectId, owner }: { owner?: string; api:
 
 const phases: Record<string,string> = {confirmed:"等待执行", queued:"排队中", running:"执行中", step_started:"步骤执行中",
   step_done:"步骤完成", attempt_failed:"调用失败", retry:"正在重试", failed:"执行失败", cancelled:"已取消",
-  ready:"等待应用", applied:"已应用", expired:"结果已过期"};
+  ready:"等待应用", applied:"已应用", expired:"结果已过期", timed_out:"任务超时", interrupted:"服务中断", released:"已解冻", settled:"已结算"};
 export function ProgressLine({ event: e }: { event: CutProgress }) {
   return <div className="cap-note" role="status">
     <b>{phases[e.phase] || e.phase}</b> · {e.step || e.featureId}
     {e.total ? <> · 已完成 {e.done}/{e.total} 步</> : null}
     <div>累计 {(e.elapsedMs / 1000).toFixed(1)} 秒 · 重试 {e.retries} 次{e.stepMs ? ` · 本步 ${e.stepMs} 毫秒` : ""}</div>
+    {!e.bill && ["applied","cancelled","failed","expired","timed_out","interrupted"].includes(e.state) && <div>等待钱包结算</div>}
+    {e.bill && <div>{phases[e.state]} · 实扣 {e.bill.chargedMicros / 1e6} 积分 · 解冻 {e.bill.releasedMicros / 1e6} 积分
+      <br />{new Date(e.bill.at).toLocaleString()} · 流水 {e.bill.ledgerId}</div>}
     {e.error && <div>{e.error}</div>}
   </div>;
 }
