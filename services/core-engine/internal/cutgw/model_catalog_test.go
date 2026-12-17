@@ -123,3 +123,36 @@ func TestModelCatalogSync(t *testing.T) {
 	r.Model = "directory"
 	e.admin("PUT", "/admin/routes", r, 200)
 }
+
+func TestModelCatalogLegacyPublication(t *testing.T) {
+	e := newEnv(t)
+	// Before catalogue adoption a channel could be only an account.
+	account := Channel{ID: "old", Name: "old", Directory: "openai", BaseURL: a6Base}
+	e.admin("PUT", "/admin/channels", account, 200)
+	r := Route{ID: "live", ChannelID: account.ID, BaseURL: a6Base, Kind: KindChat, Capability: "title", Name: "title", Model: "retired", Enabled: true, Price: 1, APIKey: "test-fixture"}
+	e.admin("PUT", "/admin/routes", r, 200)
+	catalog := Channel{ID: "inventory", Name: "models", Directory: "openai", BaseURL: a6Base, Models: []ChannelModel{
+		{ID: r.Model, Kind: "text", Protocol: "chat", Capability: "title", BasePrice: 1, Multiplier: 1},
+	}}
+	e.admin("PUT", "/admin/channels", catalog, 200)
+	w := httptest.NewRecorder()
+	client := http.Client{Transport: catalogTransport(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"model_name":"other"}]}`))}, nil
+	})}
+	e.gw.testChannel(w, httptest.NewRequest("POST", "/channels/inventory/test", nil), catalog.ID, client)
+	if w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	r.ID = "new"
+	e.admin("PUT", "/admin/routes", r, 400)
+	r.BasePrice, r.Multiplier = 1, 1
+	e.admin("PUT", "/admin/connectors", r, 400)
+	r.ChannelID = ""
+	e.admin("PUT", "/admin/routes", r, 400)
+	if old, _, err := e.gw.store.Resolve(KindChat, "live"); err != nil || old.Model != "retired" {
+		t.Fatal("existing service changed")
+	}
+	r.ChannelID = account.ID
+	r.Model = "unknown"
+	e.admin("PUT", "/admin/routes", r, 200)
+}

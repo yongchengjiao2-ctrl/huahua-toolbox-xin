@@ -151,15 +151,21 @@ func (d channelFile) validatePublication(r Route) error {
 			return errors.New("服务协议与业务能力不匹配")
 		}
 	}
-	known := false
+	// A key-only legacy account supplies no model metadata. Apply the
+	// same endpoint checks as an independent route instead of bypassing them.
+	unbound := r.ChannelID == ""
+	if !unbound {
+		for _, c := range d.Items {
+			if c.ID == r.ChannelID && c.BaseURL == r.BaseURL && !c.ManagedModels && len(c.Models) == 0 {
+				unbound = true
+				break
+			}
+		}
+	}
+	invalid := errors.New("模型未登记、已失效或与服务地址、能力、协议、计价单位不匹配")
+	known, matched := false, false
 	for _, c := range d.Items {
-		if r.ChannelID != "" && c.ID != r.ChannelID {
-			continue
-		}
-		if r.ChannelID != "" && !c.ManagedModels {
-			return nil
-		}
-		if c.BaseURL != r.BaseURL {
+		if c.BaseURL != r.BaseURL || !unbound && c.ID != r.ChannelID {
 			continue
 		}
 		for _, m := range c.Models {
@@ -167,13 +173,29 @@ func (d channelFile) validatePublication(r Route) error {
 				continue
 			}
 			known = true
+			if m.Disabled || m.Status == "disabled" || m.Status == "missing" {
+				return invalid
+			}
 			if m.matchesRoute(r) {
-				return nil
+				matched = true
 			}
 		}
 	}
-	if r.ChannelID != "" || known {
-		return errors.New("模型未登记、已失效或与服务地址、能力、协议、计价单位不匹配")
+	if matched {
+		return nil
 	}
-	return nil
+	if unbound && !known {
+		for _, c := range d.Items {
+			if c.BaseURL != r.BaseURL {
+				continue
+			}
+			for _, m := range d.Checks[c.ID].Models {
+				if m.ID == r.Model && m.Status == "missing" {
+					return invalid
+				}
+			}
+		}
+		return nil
+	}
+	return invalid
 }

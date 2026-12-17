@@ -157,7 +157,43 @@ func TestCutChannelServerLocked(t *testing.T) {
 		}
 		saved := request(t, "PUT", channels, admin, draft, 200)
 		rev, _ := saved["rev"].(float64)
-		if rev <= 0 || saved["id"] != "demo" || !reflect.DeepEqual(saved["models"], draft["models"]) {
+		// Check the complete metadata contract before comparing the original
+		// payload. Keep the actual response intact for update and list checks.
+		checkMetadata := func(got object, want object) object {
+			t.Helper()
+			original := maps.Clone(got)
+			for k, v := range want {
+				if !reflect.DeepEqual(got[k], v) {
+					t.Fatalf("%v metadata %s: got %v, want %v", got["id"], k, got[k], v)
+				}
+				delete(original, k)
+			}
+			return original
+		}
+		original := checkMetadata(saved, object{
+			"accountId": "channel:demo", "supplierId": draft["baseUrl"], "credentialVersion": 0.0, "managedModels": true,
+		})
+		metadata := []object{
+			{"source": "legacy", "status": "unverified", "inputs": []any{"text"}, "output": "text", "unit": "次",
+				"ranges": object{"temperature": object{"min": 0.0, "max": 2.0}, "max_tokens": object{"min": 1.0, "max": 4096.0}}},
+			{"source": "legacy", "status": "unverified", "inputs": []any{"text"}, "output": "image", "unit": "张"},
+		}
+		entries, ok := saved["models"].([]any)
+		if !ok || len(entries) != len(metadata) {
+			t.Fatalf("unexpected models: %v", saved["models"])
+		}
+		originalModels := make([]any, len(entries))
+		for i, item := range entries {
+			row, ok := item.(object)
+			if !ok {
+				t.Fatalf("invalid model %d: %v", i, item)
+			}
+			originalModels[i] = checkMetadata(row, metadata[i])
+		}
+		original["models"] = originalModels
+		expected := maps.Clone(draft)
+		expected["rev"] = rev
+		if rev <= 0 || saved["id"] != "demo" || !reflect.DeepEqual(original, expected) || !reflect.DeepEqual(list(), []any{saved}) {
 			t.Fatalf("invalid saved channel: %v", saved)
 		}
 		models := request(t, "GET", "/v1/models", user, nil, 200)
