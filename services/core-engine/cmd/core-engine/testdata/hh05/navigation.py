@@ -35,6 +35,14 @@ with sync_playwright() as pw:
         page.click('#switchServerBtn')
         page.wait_for_selector('#authGate:visible')
 
+    if len(sys.argv) == 6:
+        from workspace import check_workspace
+        check_workspace(page, out, login, logout, *sys.argv[3:])
+        assert not errors, errors
+        assert not denied, denied
+        browser.close()
+        sys.exit(0)
+
     assert page.locator('.nav-section:visible').count() == 8
     page.fill('#userSearchInput', 'sample_')
     page.click('#nextUsers')

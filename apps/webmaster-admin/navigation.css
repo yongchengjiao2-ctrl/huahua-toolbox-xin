@@ -51,3 +51,44 @@
   .admin-drawer .btn { min-height: 40px; }
   .user-table td:first-child, .user-table th:first-child { position: sticky; left: 0; background: var(--panel); max-width: 156px; white-space: normal; overflow-wrap: anywhere; }
 }
+#userSearchInput { flex: 1 1 320px; min-width: 0; }
+#lookupState:empty { display: none; }
+.workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.workspace-tabs button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 8px;
+  background: none;
+  font: inherit;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.workspace-tabs button:hover, .workspace-link:hover { background: var(--panel-2); }
+.workspace-tabs [aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+#workspaceRecords { margin-top: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#workspaceRecords h3 { font-size: 14px; margin: 18px 0 8px; }
+#workspaceRecords article, #workspaceRecords details { border-bottom: 1px solid var(--border); padding: 12px 0; }
+#workspaceRecords article header, .workspace-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#workspaceRecords .kv-row { padding: 8px 0; }
+#workspaceRecords .kv-row > span { flex-shrink: 0; }
+#workspaceRecords .kv-row b { min-width: 0; overflow-wrap: anywhere; }
+#workspaceRecords time, .workspace-link span, .workspace-empty { color: var(--text-2); font-size: 12px; }
+#workspaceRecords .list-pages { justify-content: flex-end; padding-top: 12px; }
+.workspace-link { border: 0; border-bottom: 1px solid var(--border); width: 100%; padding: 12px 0; color: var(--text); background: none; text-align: left; cursor: pointer; }
+.workspace-empty { margin: 6px 0; line-height: 1.7; }
+@media(max-width:520px) {
+  .workspace-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .workspace-tabs button { padding: 10px 3px; font-size: 13px; }
+}

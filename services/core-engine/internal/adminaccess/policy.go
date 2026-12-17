@@ -22,6 +22,7 @@ var rules = map[string]rule{
 	Self:  {"finance support ai content release", "GET"},
 	Roles: {"", "GET PUT"}, Audit: {"", "GET"}, Export: {"", "GET"},
 	"/api/v1/webmaster/events":                {"support finance", "GET"},
+	"/api/v1/webmaster/users/workspace":       {"support finance", "GET"},
 	"/api/v1/webmaster/users/board":           {"support finance", "GET"},
 	"/api/v1/webmaster/contact/tickets":       {"support", "GET POST"},
 	"/api/v1/webmaster/support/sessions":      {"support", "GET"},

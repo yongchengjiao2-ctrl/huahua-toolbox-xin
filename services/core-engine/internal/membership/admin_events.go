@@ -7,6 +7,9 @@ import ac "huahua-toolbox/core-engine/internal/admincontract"
 func (e *Engine) AdminEvents(userID, orderID, ledgerID string) []ac.Event {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.adminEventsLocked(userID, orderID, ledgerID)
+}
+func (e *Engine) adminEventsLocked(userID, orderID, ledgerID string) []ac.Event {
 	var out []ac.Event
 	if userID == "" && orderID == "" && ledgerID == "" {
 		return nil

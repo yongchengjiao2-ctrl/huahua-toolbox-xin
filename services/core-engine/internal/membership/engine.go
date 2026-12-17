@@ -500,10 +500,25 @@ func (e *Engine) AllProductsAdmin() []TopupProduct {
 }
 
 func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
+	return e.accountState(userID, true)
+}
+
+// ExistingState keeps dashboard reads from creating an empty wallet.
+func (e *Engine) ExistingState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
+	return e.accountState(userID, false)
+}
+
+func (e *Engine) accountState(userID string, create bool) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	u := e.getOrCreateUserLocked(userID)
+	u := e.data.Users[userID]
+	if create {
+		u = e.getOrCreateUserLocked(userID)
+	}
+	if u == nil {
+		return nil, e.plans[TierFree], nil, nil
+	}
 	e.purgeExpiredLotsLocked(u, now)
 
 	plan, activeLease := e.effectivePlanForUserLocked(u, now)

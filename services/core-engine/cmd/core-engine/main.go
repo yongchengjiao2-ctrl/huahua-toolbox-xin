@@ -3164,6 +3164,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	clientVersionSink = webmasterSvc
 	registerAdminEvents(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
+	registerUserWorkspace(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
 	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,
@@ -3202,7 +3203,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				} else {
 					disabledUsers++
 				}
-				memState, effPlan, _, orders := memberEngine.GetState(u.ID)
+				memState, effPlan, _, orders := memberEngine.ExistingState(u.ID)
 				planKey := defaultStr(string(effPlan.ID), "free")
 				tierCounts[planKey]++
 				if memState != nil && memState.GiftBalanceFen > 0 {

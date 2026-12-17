@@ -1818,6 +1818,7 @@
     const drawer = $('#cfgModal');
     if (!drawer.open || (back && $('#cfgModalSave').disabled)) return;
     drawer.close();
+    $('#cfgModalBody').onclick = null;
     $('#cfgModalBody').replaceChildren();
     $('#cfgModalSave').onclick = null;
     state.cfgKey = '';
@@ -1828,9 +1829,43 @@
     try {
       const user = (await loadUserBoard()).find(u => u.id === id);
       if (!user) return toast('用户已不存在，请刷新列表');
-      $('#cfgModalBody').innerHTML = userDetailHtml(user);
+      if ($('#cfgModal').open) return;
+      window.mountUserWorkspace($('#cfgModalBody'),user,{
+        api, esc, fmtTime, profile: userDetailHtml, allowed: state.allowed, jump: jumpToConversation
+      });
       showDrawer(user.displayName || user.username, '@' + user.username);
     } catch (err) { toast(err.message); }
+  }
+
+  async function jumpToConversation(tab, id) {
+    if (!state.allowed.includes(tab)) return;
+    closeCfgModal(false);
+    const reset = (selector, key, value) => $$(selector).forEach(b => b.classList.toggle('active', b.dataset[key] === value));
+    if (tab === 'support') {
+      state.supportFilter = 'all';
+      $('#supSearchInput').value = '';
+      reset('[data-sf]', 'sf', 'all');
+      state.activeSessionId = id;
+    } else if (tab === 'bugs') {
+      state.bugStatusFilter = '';
+      $('#bugSearchInput').value = '';
+      reset('[data-bs]', 'bs', '');
+    } else if (tab === 'contact') {
+      state.ticketFilter = 'all';
+      reset('[data-tf]', 'tf', 'all');
+    }
+    await switchTab(tab, true);
+    if (state.tab !== tab || !id) return;
+    if (tab === 'support') {
+      if (!state.sessions.some(s => s.id === id)) return toast('会话已不可用，请刷新');
+      await selectSupportSession(id);
+      $('#supInput').focus();
+      return;
+    }
+    const input = document.getElementById((tab === 'bugs' ? 'bugRp_' : 'tktRp_') + id);
+    if (!input) return toast('未找到对应记录，请刷新');
+    input.scrollIntoView({block:'center'});
+    input.focus({preventScroll:true});
   }
 
   async function saveCfgModal() {
@@ -1883,6 +1918,30 @@
     sel.value = Array.from(sel.options).some(o => o.value === cur) ? cur : '';
   }
 
+  let lookupTimer;
+  let lookupSequence = 0;
+  let matchedOwners = {};
+  async function lookupNumber() {
+    const sequence = ++lookupSequence;
+    clearTimeout(lookupTimer);
+    const number = $('#userSearchInput').value.trim();
+    const label = $('#lookupState');
+    label.textContent = '';
+    matchedOwners = {};
+    if (!number) return;
+    label.textContent = '正在匹配编号…';
+    try {
+      const result = await api('/api/v1/webmaster/users/workspace?lookup=' + encodeURIComponent(number));
+      if (sequence !== lookupSequence) return;
+      matchedOwners = result.owners;
+      const count = Object.keys(matchedOwners).length;
+      label.textContent = count ? '关联编号匹配 ' + count + ' 人' : result.unlinked ? '该记录未关联有效用户' : '';
+      if (count) renderUsersTable();
+    } catch {
+      if (sequence === lookupSequence) label.textContent = '编号查询失败，当前仅匹配用户资料';
+    }
+  }
+
   function filteredUsers() {
     const kw = $('#userSearchInput').value.trim().toLowerCase();
     const f = state.userFilter || 'all';
@@ -1890,7 +1949,7 @@
     const vf = $('#userVersionSelect').value;
     const sort = $('#userSortSelect').value;
     const list = (state.userBoard || []).filter(u => {
-      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
+      if (kw && !Object.hasOwn(matchedOwners, u.id) && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
       if (f === 'trial' && u.tier !== 'trial') return false;
       if (f === 'paid' && !isPaidTier(u.tier)) return false;
       if (f === 'soon' && !(u.tier !== 'admin' && u.daysLeft >= 0 && u.daysLeft <= 7)) return false;
@@ -1915,7 +1974,7 @@
     const fails = (u.failures || []).map(f => `
       <tr>
         <td>${esc(fmtShort(f.at))}</td>
-        <td title="${esc(f.raw || '')}"><b>${esc(f.reason)}</b></td>
+        <td><b>${esc(f.reason)}</b></td>
         <td>${esc(surfaceShort(f.surface) || '-')}</td>
         <td class="muted">${esc(f.ip || '-')}</td>
       </tr>`).join('');
@@ -1927,15 +1986,15 @@
             ${kv('邮箱', esc(u.email || '待绑定'))}
             ${kv('注册时间', esc(fmtTime(u.createdAt)))}
             ${kv('档位', tierPill(u))}
-            ${kv('到期 / 续费', renewCell(u))}
+            ${kv(u.renewEstimated ? '到期预估（按注册时间）' : '到期 / 续费', renewCell(u))}
             ${kv('累计付费', '¥' + Number(u.paidTotalYuan || 0).toFixed(2))}
           </div>
           <div class="kv-list">
             ${kv('客户端版本', u.clientVersion ? `v${esc(u.clientVersion)} <span class="muted">${esc(relTime(u.clientVersionAt))}</span>` : '<span class="muted">未上报（客户端检查更新时自动记录）</span>')}
-            ${kv('最近登录', esc(u.lastLoginAt ? fmtTime(u.lastLoginAt) : '从未登录'))}
+            ${kv('最近登录', esc(u.lastLoginAt ? fmtTime(u.lastLoginAt) : '未记录'))}
             ${kv('登录端', esc(surfaceShort(u.lastSurface) || '-'))}
             ${kv('登录 IP', esc(u.lastIp || '-'))}
-            ${kv('机器', u.lastMachineId ? `<code>${esc(u.lastMachineId)}</code>` : '-')}
+            ${kv('机器', u.lastMachineId ? `<code>${esc(u.lastMachineId)}</code>` : '未记录')}
             ${kv('登录次数', `成功 ${u.loginCount || 0} · 失败 ${u.failCount || 0}${u.machines > 1 ? ` · ${u.machines} 台电脑` : ''}`)}
           </div>
         </div>
@@ -2367,7 +2426,17 @@
     function resetUsers() { state.userPage = 1; renderUsersTable(); }
     $('#prevUsers').onclick = () => { state.userPage--; renderUsersTable(); };
     $('#nextUsers').onclick = () => { state.userPage++; renderUsersTable(); };
-    $('#userSearchInput').addEventListener('input', resetUsers);
+    $('#userSearchInput').addEventListener('input', () => {
+      ++lookupSequence;
+      clearTimeout(lookupTimer);
+      matchedOwners = {};
+      $('#lookupState').textContent = '';
+      resetUsers();
+      lookupTimer = setTimeout(lookupNumber, 220);
+    });
+    $('#userSearchInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) lookupNumber();
+    });
     ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', resetUsers));
     $('#userFilterSeg').addEventListener('click', e => {
       const b = e.target.closest('[data-uf]');
@@ -2424,16 +2493,18 @@
       await loadDashboard();
       hideAuthGate();
       if (role === 'super') connectSupportWebSocket();
+      state.tab = params.get('tab') || location.hash.slice(1) || state.tab;
       const list = history.state?.list;
       if (list && list.owner === me.user.id && state.tab === 'users' && state.allowed.includes('users')) {
         await loadUserBoard();
         state.userFilter = list.filter;
-        state.userPage = list.page;
         $('#userSearchInput').value = list.search;
+        await lookupNumber();
         $('#userSurfaceSelect').value = list.surface;
         $('#userVersionSelect').value = list.version;
         $('#userSortSelect').value = list.sort;
         $$('#userFilterSeg button').forEach(b => b.classList.toggle('active', b.dataset.uf === list.filter));
+        state.userPage = list.page;
         await switchTab('users', true);
         $('#mainScroll').scrollTop = list.top;
         $('#adminUsersBody').closest('.table-wrap').scrollLeft = list.left;

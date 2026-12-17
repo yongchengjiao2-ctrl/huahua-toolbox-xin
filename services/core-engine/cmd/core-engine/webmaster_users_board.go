@@ -15,11 +15,11 @@ import (
 
 // userBoardFailure 是一条登录失败记录（附带归类后的原因）。
 type userBoardFailure struct {
-	At      time.Time `json:"at"`
-	Reason  string    `json:"reason"`
-	Raw     string    `json:"raw,omitempty"`
-	Surface string    `json:"surface,omitempty"`
-	IP      string    `json:"ip,omitempty"`
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+
+	Surface string `json:"surface,omitempty"`
+	IP      string `json:"ip,omitempty"`
 }
 
 // userBoardRow 是站长后台「用户」页的一行数据：注册、版本、登录、设备、失败原因与续费信息。
@@ -51,11 +51,12 @@ type userBoardRow struct {
 	LastFailedAt *time.Time         `json:"lastFailedAt,omitempty"`
 
 	// 档位：trial（首月免费）| pro_monthly | pro_yearly | studio_flagship | expired（未付费且免费期已过）
-	Tier      string     `json:"tier"`
-	TierName  string     `json:"tierName"`
-	RenewAt   *time.Time `json:"renewAt,omitempty"` // 当前权益到期时间（首月免费结束或会员到期）
-	DaysLeft  int        `json:"daysLeft"`          // 距到期剩余天数（向上取整，已过期为负）
-	PaidTotal float64    `json:"paidTotalYuan"`
+	RenewEstimated bool       `json:"renewEstimated,omitempty"`
+	Tier           string     `json:"tier"`
+	TierName       string     `json:"tierName"`
+	RenewAt        *time.Time `json:"renewAt,omitempty"` // 当前权益到期时间（首月免费结束或会员到期）
+	DaysLeft       int        `json:"daysLeft"`          // 距到期剩余天数（向上取整，已过期为负）
+	PaidTotal      float64    `json:"paidTotalYuan"`
 }
 
 // classifyLoginFailure 把原始失败原因归类成站长能看懂的一句话。
@@ -81,11 +82,13 @@ func classifyLoginFailure(raw string) string {
 	case strings.Contains(r, "连接") || strings.Contains(r, "timeout") || strings.Contains(r, "超时"):
 		return "网络或服务连接异常"
 	}
-	return r
+	return "其他登录失败"
 }
 
 func tierLabel(tier string) string {
 	switch tier {
+	case "unknown":
+		return "未记录"
 	case "trial":
 		return "首月免费"
 	case string(membership.TierProMonth):
@@ -146,15 +149,16 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 		agg.fails++
 		if len(agg.failures) < 20 {
 			agg.failures = append(agg.failures, userBoardFailure{
-				At:      ev.CreatedAt,
-				Reason:  classifyLoginFailure(ev.FailureReason),
-				Raw:     ev.FailureReason,
+				At:     ev.CreatedAt,
+				Reason: classifyLoginFailure(ev.FailureReason),
+
 				Surface: ev.ClientSurface,
 				IP:      ev.IP,
 			})
 		}
 	}
 
+	accounts, paid := memberEngine.AdminBoardSnapshot()
 	rows := make([]userBoardRow, 0, len(users))
 	for _, u := range users {
 		row := userBoardRow{
@@ -204,14 +208,14 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 			}
 		}
 
-		st, _, _, orders := memberEngine.GetState(u.ID)
+		st := accounts[u.ID]
 		tier := "expired"
 		var renew *time.Time
 		if st != nil {
 			if st.PaidTier != "" && st.PaidTier != membership.TierFree && st.PaidTierExpiresAt != nil && st.PaidTierExpiresAt.After(now) {
 				tier = string(st.PaidTier)
 				renew = st.PaidTierExpiresAt
-			} else if st.TierSourceLicenseCode == "" && st.CurrentTier != "" && st.CurrentTier != membership.TierFree && st.TierExpiresAt != nil && st.TierExpiresAt.After(now) {
+			} else if !st.Licensed && st.CurrentTier != "" && st.CurrentTier != membership.TierFree && st.TierExpiresAt != nil && st.TierExpiresAt.After(now) {
 				tier = string(st.CurrentTier)
 				renew = st.TierExpiresAt
 			} else if st.TrialEndsAt != nil {
@@ -229,16 +233,18 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 			(st.CurrentTier == "" || st.CurrentTier == membership.TierFree) && !u.CreatedAt.IsZero() {
 			est := u.CreatedAt.Add(30 * 24 * time.Hour)
 			renew = &est
+			row.RenewEstimated = true
 			if now.Before(est) {
 				tier = "trial"
 			} else if tier == "trial" {
 				tier = "expired"
 			}
 		}
-		if renew == nil && !u.CreatedAt.IsZero() {
+		if st != nil && renew == nil && !u.CreatedAt.IsZero() {
 			// 兼容缺少注册时间的历史账号。
 			est := u.CreatedAt.Add(30 * 24 * time.Hour)
 			renew = &est
+			row.RenewEstimated = true
 			if now.Before(est) {
 				tier = "trial"
 			}
@@ -253,6 +259,9 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 				row.DaysLeft = -int((-hours + 23.999) / 24)
 			}
 		}
+		if st == nil {
+			tier = "unknown"
+		}
 		if u.Role == auth.RoleAdmin {
 			tier = "admin"
 		}
@@ -261,17 +270,7 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 		if tier == "admin" {
 			row.TierName = "站长"
 		}
-		var paidFen int64
-		for _, o := range orders {
-			if o == nil {
-				continue
-			}
-			s := strings.ToLower(strings.TrimSpace(o.Status))
-			if s == "paid" || s == "succeeded" || s == "credited" {
-				paidFen += o.AmountFen
-			}
-		}
-		row.PaidTotal = float64(paidFen) / 100.0
+		row.PaidTotal = float64(paid[u.ID]) / 100.0
 		rows = append(rows, row)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].CreatedAt.After(rows[j].CreatedAt) })

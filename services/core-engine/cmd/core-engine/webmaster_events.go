@@ -86,7 +86,7 @@ func registerAdminEvents(mux *http.ServeMux, requireAdmin func(http.ResponseWrit
 	})
 }
 func adminAuthError(w http.ResponseWriter, r *http.Request, status int, legacy string) {
-	if r.URL.Path != adminEventsPath {
+	if r.URL.Path != adminEventsPath && r.URL.Path != workspacePath {
 		writeErr(w, status, legacy)
 		return
 	}

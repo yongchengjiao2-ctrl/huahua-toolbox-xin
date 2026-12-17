@@ -194,7 +194,7 @@
         <section class="tab-pane" data-pane="users">
           <div class="panel">
             <div class="toolbar-row">
-              <input id="userSearchInput" class="input input-sm" style="width:220px" placeholder="搜索用户名 / 昵称 / 邮箱 / IP" />
+              <input id="userSearchInput" class="input input-sm" type="search" maxlength="128" aria-label="搜索用户或关联编号" placeholder="用户名、昵称、ID、订单号、任务号、邮箱或 IP" />
               <div class="seg" id="userFilterSeg">
                 <button type="button" class="active" data-uf="all">全部</button>
                 <button type="button" data-uf="trial">首月免费</button>
@@ -216,7 +216,7 @@
                 <option value="login">按最近登录</option>
                 <option value="renew">按到期时间</option>
               </select>
-              <span class="muted" id="userCountTxt"></span>
+              <span id="lookupState" role="status" class="muted"></span><span class="muted" id="userCountTxt"></span>
               <div id="userPages" class="list-pages">
                 <button id="prevUsers" class="btn btn-ghost btn-sm">上一页</button>
                 <span id="userPage" aria-live="polite"></span>
@@ -636,7 +636,8 @@
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
   <script src="edit-lab.js?v=4"></script>
-  <link rel="stylesheet" href="navigation.css?v=hh05">
-  <script src="app.js?v=hh05"></script>
+  <link rel="stylesheet" href="navigation.css?v=hh06">
+  <script src="user-workspace.js?v=hh06"></script>
+  <script src="app.js?v=hh06"></script>
 </body>
 </html>

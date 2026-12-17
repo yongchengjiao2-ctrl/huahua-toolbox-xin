@@ -1,0 +1,152 @@
+package membership
+
+import (
+	"strings"
+	"time"
+
+	ac "huahua-toolbox/core-engine/internal/admincontract"
+)
+
+type AdminTier struct {
+	PaidTier, CurrentTier                         PlanTier
+	PaidTierExpiresAt, TierExpiresAt, TrialEndsAt *time.Time
+	Licensed                                      bool
+}
+
+// AdminBoardSnapshot avoids creating accounts or trimming orders to GetState's recent 20.
+func (e *Engine) AdminBoardSnapshot() (map[string]*AdminTier, map[string]int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	accounts := make(map[string]*AdminTier, len(e.data.Users))
+	paid := map[string]int64{}
+	for id, u := range e.data.Users {
+		if u == nil {
+			continue
+		}
+		tier := &AdminTier{
+			Licensed: u.TierSourceLicenseCode != "", PaidTier: u.PaidTier, PaidTierExpiresAt: u.PaidTierExpiresAt,
+			CurrentTier: u.CurrentTier, TierExpiresAt: u.TierExpiresAt, TrialEndsAt: u.TrialEndsAt,
+		}
+		if u.ActiveOfflineLease != nil {
+			if lease := e.activeValidOfflineLeaseLocked(u, e.now()); lease != nil && tierRank(lease.Tier) >= tierRank(u.CurrentTier) {
+				tier.CurrentTier = lease.Tier
+				expires := time.Unix(lease.ExpiresAt, 0)
+				if tier.TierExpiresAt == nil || expires.After(*tier.TierExpiresAt) {
+					tier.TierExpiresAt = &expires
+				}
+			}
+		}
+		accounts[id] = tier
+	}
+	for _, o := range e.data.Orders {
+		if o == nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(o.Status)) {
+		case "credited", "paid", "succeeded":
+			paid[o.UserID] += o.AmountFen
+		}
+	}
+	return accounts, paid
+}
+
+type AdminWallet struct {
+	Subscription int64 `json:"subscriptionMicros"`
+	Topup        int64 `json:"topupMicros"`
+	Reserved     int64 `json:"reservedMicros"`
+	GiftFen      int64 `json:"giftFen"`
+}
+
+func (e *Engine) AdminWallet(id string) *AdminWallet {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u := e.data.Users[id]
+	if u == nil {
+		return nil
+	}
+	w := &AdminWallet{Reserved: u.ReservedMicros, GiftFen: u.GiftBalanceFen}
+	if len(u.Lots) == 0 {
+		w.Subscription, w.Topup = u.SubAvailableMicros, u.TopupAvailableMicros
+		return w
+	}
+	now := e.now()
+	for _, lot := range u.Lots {
+		if lot == nil || lot.RemainingMicros <= 0 || lot.ExpiresAt != nil && now.After(*lot.ExpiresAt) {
+			continue
+		}
+		if lot.Bucket == BucketSubscription {
+			w.Subscription += lot.RemainingMicros
+		} else {
+			w.Topup += lot.RemainingMicros
+		}
+	}
+	return w
+}
+
+// Match both internal and merchant numbers. Never pick an arbitrary user on duplicates.
+func (e *Engine) AdminOrderOwners(number string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var ids []string
+	for _, o := range e.data.Orders {
+		if number != "" && o != nil && (o.ID == number || o.MerchantOrderNo == number) {
+			ids = append(ids, o.UserID)
+		}
+	}
+	return ids
+}
+
+type AdminMoneyDetail struct {
+	MerchantNo      string `json:"merchantOrderNo,omitempty"`
+	AmountFen       *int64 `json:"amountFen,omitempty"`
+	Type            string `json:"type,omitempty"`
+	DeltaMicros     *int64 `json:"deltaMicros,omitempty"`
+	TeamDeltaMicros int64  `json:"teamDeltaMicros,omitempty"`
+	BonusFen        int64  `json:"deltaBonusFen,omitempty"`
+	SettledMicros   *int64 `json:"settledMicros,omitempty"`
+}
+
+// AdminMoneyPage joins only this user's visible page to numeric accounting fields.
+// A reserve is not a charge. Settlement rows often have a zero balance delta.
+func (e *Engine) AdminMoneyPage(uid, kind string, p ac.Pagination) (ac.Page, map[ac.ID]AdminMoneyDetail) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	rows := e.adminEventsLocked(uid, "", "")
+	events := rows[:0]
+	for _, ev := range rows {
+		if ev.Kind == kind {
+			events = append(events, ev)
+		}
+	}
+	page := p.Events(events)
+	details := map[ac.ID]AdminMoneyDetail{}
+	wanted := map[string]ac.ID{}
+	for _, ev := range page.Items {
+		if id := ev.Links.OrderID; kind == "order.created" && id != "" {
+			if o := e.data.Orders[string(id)]; o != nil && o.UserID == uid {
+				amount := o.AmountFen
+				details[ev.EventID] = AdminMoneyDetail{MerchantNo: o.MerchantOrderNo, AmountFen: &amount}
+			}
+		} else if ev.Links.LedgerID != "" {
+			wanted[string(ev.Links.LedgerID)] = ev.EventID
+		}
+	}
+	if len(wanted) > 0 {
+		for _, l := range e.data.Ledgers {
+			key, ok := wanted[l.ID]
+			if !ok || l.UserID != uid {
+				continue
+			}
+			delta := l.DeltaMicros
+			detail := AdminMoneyDetail{Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
+			if l.Type == "settle" || l.Type == "team_settle" {
+				if res := e.data.Reservations[l.ReferenceID]; res != nil && res.UserID == uid {
+					amount := res.SettledMicros
+					detail.SettledMicros = &amount
+				}
+			}
+			details[key] = detail
+		}
+	}
+	return page, details
+}
