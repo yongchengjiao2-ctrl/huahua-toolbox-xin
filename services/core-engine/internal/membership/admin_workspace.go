@@ -1,7 +1,6 @@
 package membership
 
 import (
-	"strings"
 	"time"
 
 	ac "huahua-toolbox/core-engine/internal/admincontract"
@@ -42,19 +41,19 @@ func (e *Engine) AdminBoardSnapshot() (map[string]*AdminTier, map[string]int64) 
 		if o == nil {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(o.Status)) {
-		case "credited", "paid", "succeeded":
-			paid[o.UserID] += o.AmountFen
+		if credited(o) {
+			paid[o.UserID] += receiptFen(o)
 		}
 	}
 	return accounts, paid
 }
 
 type AdminWallet struct {
-	Subscription int64 `json:"subscriptionMicros"`
-	Topup        int64 `json:"topupMicros"`
-	Reserved     int64 `json:"reservedMicros"`
-	GiftFen      int64 `json:"giftFen"`
+	Reconciliation LedgerReport `json:"reconciliation"`
+	Subscription   int64        `json:"subscriptionMicros"`
+	Topup          int64        `json:"topupMicros"`
+	Reserved       int64        `json:"reservedMicros"`
+	GiftFen        int64        `json:"giftFen"`
 }
 
 func (e *Engine) AdminWallet(id string) *AdminWallet {
@@ -64,7 +63,7 @@ func (e *Engine) AdminWallet(id string) *AdminWallet {
 	if u == nil {
 		return nil
 	}
-	w := &AdminWallet{Reserved: u.ReservedMicros, GiftFen: u.GiftBalanceFen}
+	w := &AdminWallet{Reconciliation: e.reconcileLocked(u), Reserved: u.ReservedMicros, GiftFen: u.GiftBalanceFen}
 	if len(u.Lots) == 0 {
 		w.Subscription, w.Topup = u.SubAvailableMicros, u.TopupAvailableMicros
 		return w
@@ -97,13 +96,15 @@ func (e *Engine) AdminOrderOwners(number string) []string {
 }
 
 type AdminMoneyDetail struct {
-	MerchantNo      string `json:"merchantOrderNo,omitempty"`
-	AmountFen       *int64 `json:"amountFen,omitempty"`
-	Type            string `json:"type,omitempty"`
-	DeltaMicros     *int64 `json:"deltaMicros,omitempty"`
-	TeamDeltaMicros int64  `json:"teamDeltaMicros,omitempty"`
-	BonusFen        int64  `json:"deltaBonusFen,omitempty"`
-	SettledMicros   *int64 `json:"settledMicros,omitempty"`
+	Posting
+	After           *LedgerBalance `json:"after,omitempty"`
+	MerchantNo      string         `json:"merchantOrderNo,omitempty"`
+	AmountFen       *int64         `json:"amountFen,omitempty"`
+	Type            string         `json:"type,omitempty"`
+	DeltaMicros     *int64         `json:"deltaMicros,omitempty"`
+	TeamDeltaMicros int64          `json:"teamDeltaMicros,omitempty"`
+	BonusFen        int64          `json:"deltaBonusFen,omitempty"`
+	SettledMicros   *int64         `json:"settledMicros,omitempty"`
 }
 
 // AdminMoneyPage joins only this user's visible page to numeric accounting fields.
@@ -138,7 +139,8 @@ func (e *Engine) AdminMoneyPage(uid, kind string, p ac.Pagination) (ac.Page, map
 				continue
 			}
 			delta := l.DeltaMicros
-			detail := AdminMoneyDetail{Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
+			after := l.balance()
+			detail := AdminMoneyDetail{Posting: l.Posting, After: &after, Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
 			if l.Type == "settle" || l.Type == "team_settle" {
 				if res := e.data.Reservations[l.ReferenceID]; res != nil && res.UserID == uid {
 					amount := res.SettledMicros

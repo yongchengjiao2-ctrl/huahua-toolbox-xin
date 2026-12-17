@@ -1,0 +1,270 @@
+package membership
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Posting extends the existing available delta. Gift and reversal are subsets
+// of the movement, never extra balances to be added to the wallet.
+type Posting struct {
+	OrderID             string `json:"orderId,omitempty"`
+	ReceivedFen         int64  `json:"receivedFen,omitempty"`
+	GiftMicros          int64  `json:"giftMicros,omitempty"`
+	DeltaReservedMicros int64  `json:"deltaReservedMicros,omitempty"`
+	ReversalMicros      int64  `json:"reversalMicros,omitempty"`
+	ReversalRef         string `json:"reversalRef,omitempty"`
+}
+
+func (e *Engine) postingLocked(uid, kind string, delta int64, ref string) (p Posting) {
+	switch kind {
+	case "admin_grant", "grant_sub":
+		p.GiftMicros = delta
+	case "reserve":
+		p.DeltaReservedMicros = -delta
+	case "refund", "settle":
+		if r := e.data.Reservations[ref]; r != nil && r.UserID == uid && r.AccountScope != AccountScopeTeam {
+			if kind == "settle" && delta == 0 {
+				delta = r.RefundedMicros
+			}
+			p.DeltaReservedMicros = -r.ReservedMicros
+		}
+		if delta > 0 {
+			p.ReversalMicros, p.ReversalRef = delta, ref
+		}
+	case "revoke_license":
+		p.ReversalMicros = delta // original reference remains in the existing row
+	}
+	return
+}
+
+func receiptFen(o *RechargeOrder) int64 {
+	if o.Provider == "local_sandbox" || o.CheckoutMode == "sandbox" {
+		return 0
+	}
+	return o.AmountFen
+}
+
+func (l *LedgerEntry) attachReceipt(o *RechargeOrder) {
+	l.OrderID, l.ReceivedFen, l.GiftMicros = o.ID, receiptFen(o), o.GiftMicros
+}
+
+type LedgerBalance struct {
+	Subscription int64 `json:"subscriptionMicros"`
+	Topup        int64 `json:"topupMicros"`
+	Reserved     int64 `json:"reservedMicros"`
+	GiftFen      int64 `json:"giftFen"`
+}
+
+func (l LedgerEntry) balance() LedgerBalance {
+	return LedgerBalance{l.SubAfterMicros, l.TopupAfterMicro, l.ReservedAfter, l.BonusFenAfter}
+}
+func balanceOf(u *UserMembershipState) LedgerBalance {
+	return LedgerBalance{u.SubAvailableMicros, u.TopupAvailableMicros, u.ReservedMicros, u.GiftBalanceFen}
+}
+
+type LedgerCutover struct {
+	Version    int                      `json:"version"`
+	LegacyRows int                      `json:"legacyRows"`
+	Opening    map[string]LedgerBalance `json:"opening"`
+}
+
+func paymentRow(l LedgerEntry) bool {
+	return l.Type == "topup" && l.Scene == "points_recharge" ||
+		l.Type == "grant_sub" && l.Scene == "membership_purchase" ||
+		l.Type == "team_recharge" && l.Scene == "team_recharge"
+}
+
+func credited(o *RechargeOrder) bool {
+	status := strings.ToLower(strings.TrimSpace(o.Status))
+	return status == "credited" || status == "paid" || status == "succeeded"
+}
+
+// Migrate once under startup exclusivity. Never replay grants from historical
+// rows: v6 snapshots already include them and may lack expiry/settlement deltas.
+func (e *Engine) migrateLedger() error {
+	d := &e.data
+	if d.Users == nil || d.Orders == nil || d.Reservations == nil || d.RedeemCards == nil {
+		return fmt.Errorf("invalid membership maps")
+	}
+	for id, u := range d.Users {
+		if u == nil || u.UserID != id {
+			return fmt.Errorf("invalid membership user %q", id)
+		}
+		for _, lot := range u.Lots {
+			if lot == nil {
+				return fmt.Errorf("invalid lot for %q", id)
+			}
+		}
+	}
+	for id, o := range d.Orders {
+		if o == nil {
+			return fmt.Errorf("invalid order %q", id)
+		}
+	}
+	for id, res := range d.Reservations {
+		if res == nil {
+			return fmt.Errorf("invalid reservation %q", id)
+		}
+	}
+	if c := d.Cutover; c != nil {
+		if c.Version != 1 || c.LegacyRows < 0 || c.LegacyRows > len(d.Ledgers) || c.Opening == nil {
+			return fmt.Errorf("invalid membership ledger cutover")
+		}
+		return nil
+	}
+	c := &LedgerCutover{1, len(d.Ledgers), map[string]LedgerBalance{}}
+	for id, u := range d.Users {
+		c.Opening[id] = balanceOf(u)
+		if len(u.Lots) != 0 {
+			continue
+		}
+		// Balance-only snapshots need spendable lots, without changing totals.
+		for _, b := range []struct {
+			bucket BucketType
+			amount int64
+		}{{BucketSubscription, u.SubAvailableMicros}, {BucketTopup, u.TopupAvailableMicros}} {
+			if b.amount <= 0 {
+				continue
+			}
+			lot := &CreditLot{ID: newID("lot"), Bucket: b.bucket, InitialMicros: b.amount, RemainingMicros: b.amount, CreatedAt: e.now(), SourceNote: "旧余额结转"}
+			if b.bucket == BucketSubscription {
+				lot.ExpiresAt = u.TierExpiresAt
+			}
+			u.Lots = append(u.Lots, lot)
+		}
+	}
+	type key struct{ user, merchant string }
+	orders := map[key]*RechargeOrder{}
+	for _, o := range d.Orders {
+		if o == nil || o.MerchantOrderNo == "" {
+			continue
+		}
+		k := key{o.UserID, o.MerchantOrderNo}
+		if _, seen := orders[k]; seen {
+			orders[k] = nil
+		} else {
+			orders[k] = o
+		}
+	}
+	for i := range d.Ledgers {
+		l := &d.Ledgers[i]
+		if paymentRow(*l) {
+			if o := orders[key{l.UserID, l.ReferenceID}]; o != nil && credited(o) {
+				l.attachReceipt(o)
+			}
+		} else if l.AccountScope != AccountScopeTeam {
+			l.Posting = e.postingLocked(l.UserID, l.Type, l.DeltaMicros, l.ReferenceID)
+		}
+	}
+	d.Cutover = c
+	return e.saveLocked()
+}
+
+type LedgerReport struct {
+	Opening     LedgerBalance `json:"opening"`
+	Closing     LedgerBalance `json:"closing"`
+	ReceivedFen int64         `json:"receivedFen"` // verified order/row pairs, including pre-cutover history
+	Issues      []string      `json:"issues"`
+}
+
+// Read the complete account under the wallet lock. Closing is the posted
+// balance; the wallet view separately excludes lots pending lazy expiry.
+func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
+	d := &e.data
+	r := LedgerReport{Opening: d.Cutover.Opening[u.UserID], Closing: balanceOf(u), Issues: []string{}}
+	issue := func(code, id string) { r.Issues = append(r.Issues, code+":"+id) }
+	prev := r.Opening
+	var lastLegacy *LedgerEntry
+	receipts := map[string][]LedgerEntry{}
+	for i := range d.Ledgers {
+		l := &d.Ledgers[i]
+		if l.UserID != u.UserID {
+			continue
+		}
+		if paymentRow(*l) || l.OrderID != "" || l.ReceivedFen != 0 {
+			if o := d.Orders[l.OrderID]; o == nil || o.UserID != u.UserID || !credited(o) {
+				issue("unmatched_receipt", l.ID)
+			} else {
+				receipts[l.OrderID] = append(receipts[l.OrderID], *l)
+			}
+		}
+		if i < d.Cutover.LegacyRows {
+			lastLegacy = l
+			continue
+		}
+		after := l.balance()
+		if prev.Subscription+prev.Topup+l.DeltaMicros != after.Subscription+after.Topup ||
+			prev.Reserved+l.DeltaReservedMicros != after.Reserved || prev.GiftFen+l.DeltaBonusFen != after.GiftFen {
+			issue("movement", l.ID)
+		}
+		prev = after
+	}
+	if lastLegacy != nil && lastLegacy.balance() != r.Opening {
+		issue("legacy_balance", lastLegacy.ID)
+	}
+	if r.Closing.Subscription < 0 || r.Closing.Topup < 0 || r.Closing.GiftFen < 0 || r.Closing.Reserved < 0 {
+		issue("negative_balance", u.UserID)
+	}
+	if prev != r.Closing {
+		issue("closing", u.UserID)
+	}
+	var sub, topup, frozen int64
+	for _, lot := range u.Lots {
+		if lot.RemainingMicros < 0 {
+			issue("negative_lot", lot.ID)
+		}
+		if lot.Bucket == BucketSubscription {
+			sub += lot.RemainingMicros
+		} else {
+			topup += lot.RemainingMicros
+		}
+	}
+	for _, res := range d.Reservations {
+		if res != nil && res.UserID == u.UserID && res.AccountScope != AccountScopeTeam && res.Status == ReservationActive {
+			frozen += res.ReservedMicros
+		}
+	}
+	if sub != r.Closing.Subscription || topup != r.Closing.Topup {
+		issue("lots", u.UserID)
+	}
+	if frozen != r.Closing.Reserved {
+		issue("reserved", u.UserID)
+	}
+	type trade struct{ provider, number string }
+	trades := map[trade]int{}
+	for _, o := range d.Orders {
+		if o != nil && credited(o) && o.ProviderTradeNo != "" {
+			trades[trade{o.Provider, o.ProviderTradeNo}]++
+		}
+	}
+	for id, o := range d.Orders {
+		if o == nil || o.UserID != u.UserID || !credited(o) {
+			continue
+		}
+		if trades[trade{o.Provider, o.ProviderTradeNo}] > 1 {
+			issue("duplicate_trade", id)
+			continue
+		}
+		rows := receipts[id]
+		if len(rows) != 1 {
+			issue("receipt_count", id)
+			continue
+		}
+		l := rows[0]
+		amount := l.DeltaMicros
+		if l.AccountScope == AccountScopeTeam {
+			amount = l.TeamDeltaMicros
+		}
+		if !paymentRow(l) || o.ID != id || o.MerchantOrderNo == "" || l.ReferenceID != o.MerchantOrderNo || l.TeamID != o.TargetTeamID ||
+			amount != o.GrantMicros || l.GiftMicros != o.GiftMicros || l.ReceivedFen != receiptFen(o) || o.AmountFen < 0 ||
+			(l.AccountScope != AccountScopeTeam && l.DeltaBonusFen != o.BonusFen) {
+			issue("receipt_mismatch", id)
+			continue
+		}
+		r.ReceivedFen += l.ReceivedFen
+	}
+	sort.Strings(r.Issues)
+	return r
+}

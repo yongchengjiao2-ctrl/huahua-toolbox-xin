@@ -125,6 +125,7 @@ func (u *UserMembershipState) TotalAvailableMicros() int64 {
 }
 
 type LedgerEntry struct {
+	Posting
 	ID              string    `json:"id"`
 	UserID          string    `json:"userId"`
 	AccountScope    string    `json:"accountScope,omitempty"` // "personal" | "team"
@@ -181,6 +182,7 @@ type BillingReservation struct {
 }
 
 type RechargeOrder struct {
+	GiftMicros            int64      `json:"giftMicros,omitempty"`
 	ID                    string     `json:"id"`
 	MerchantOrderNo       string     `json:"merchantOrderNo"`
 	UserID                string     `json:"userId"`
@@ -218,6 +220,7 @@ type RedeemCard struct {
 }
 
 type persistentSnapshot struct {
+	Cutover                *LedgerCutover                  `json:"ledgerCutover,omitempty"`
 	Users                  map[string]*UserMembershipState `json:"users"`
 	Teams                  map[string]*TeamGroup           `json:"teams,omitempty"`
 	Reservations           map[string]*BillingReservation  `json:"reservations"`
@@ -337,7 +340,9 @@ func NewEngine(dataDir string) (*Engine, error) {
 			ScenePricing:      defaultScenePricingPoints(),
 		},
 	}
-	_ = e.load()
+	if err := e.load(); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("load membership ledger: %w", err)
+	}
 	e.ensureTeamMapsLocked()
 	e.hydrateCatalogFromDataLocked()
 	e.hydrateScenePricingLocked()
@@ -384,6 +389,9 @@ func NewEngine(dataDir string) (*Engine, error) {
 	}
 	if envSecret := strings.TrimSpace(os.Getenv("HUAHUA_LEASE_SECRET")); envSecret != "" {
 		e.leaseSharedSecret = []byte(envSecret)
+	}
+	if err := e.migrateLedger(); err != nil {
+		return nil, err
 	}
 	e.ensureDefaultLocalUser()
 	return e, nil
@@ -617,6 +625,7 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		ClientChannel:   strings.TrimSpace(clientChannel),
 		AmountFen:       prod.AmountFen,
 		BonusFen:        prod.BonusFen,
+		GiftMicros:      prod.BonusPoints * MicrocreditScale,
 		GrantMicros:     totalPoints * MicrocreditScale,
 		PlanID:          prod.PlanID,
 		Status:          "pending",
@@ -881,6 +890,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			}
 			e.appendTeamLedgerLocked(team, u.UserID, u.DisplayName, "recharge", order.GrantMicros, order.BonusFen, "team_recharge", order.MerchantOrderNo, note, now)
 			e.appendLedgerWithTeamLocked(u, "team_recharge", 0, order.GrantMicros, team.ID, team.Name, "team_recharge", order.MerchantOrderNo, note)
+			e.data.Ledgers[len(e.data.Ledgers)-1].attachReceipt(order)
 			u.Version++
 			u.UpdatedAt = now
 			_ = e.saveLocked()
@@ -960,6 +970,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 		}
 		e.appendLedgerFullLocked(u, "topup", order.GrantMicros, order.BonusFen, order.ClientChannel, "points_recharge", order.MerchantOrderNo, note)
 	}
+	e.data.Ledgers[len(e.data.Ledgers)-1].attachReceipt(order)
 
 	u.Version++
 	u.UpdatedAt = now
@@ -1623,7 +1634,7 @@ func (e *Engine) settleReservation(ctx context.Context, reservationID string, ac
 	res.Status = ReservationSettled
 	res.UpdatedAt = now
 
-	e.appendLedgerLocked(u, "settle", 0, res.Scene, res.ID,
+	e.appendLedgerLocked(u, "settle", surplus, res.Scene, res.ID,
 		fmt.Sprintf("任务结算完成 [%s]：实扣 %.2f 积分，退回余量 %.2f 积分",
 			res.Scene, float64(actualMicros)/float64(MicrocreditScale), float64(surplus)/float64(MicrocreditScale)))
 	_ = e.saveLocked()
@@ -1812,7 +1823,11 @@ func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
 		}
 	}
 	if changed {
+		before := u.TotalAvailableMicros()
 		e.recomputeBalancesLocked(u)
+		if delta := u.TotalAvailableMicros() - before; delta != 0 {
+			e.appendLedgerLocked(u, "expire", delta, "expiration", "", "积分批次到期")
+		}
 		_ = e.saveLocked()
 	}
 }
@@ -1881,6 +1896,7 @@ func (e *Engine) appendLedgerFullLocked(u *UserMembershipState, entryType string
 	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
 		ID:              newID("led"),
 		UserID:          u.UserID,
+		Posting:         e.postingLocked(u.UserID, entryType, deltaMicros, ref),
 		AccountScope:    AccountScopePersonal,
 		Type:            entryType,
 		DeltaMicros:     deltaMicros,
