@@ -125,3 +125,12 @@ func (e *Engine) ConfirmCut(uid, key, quote, digest string, amount int64, check 
 	}
 	return task, nil
 }
+
+// ExecutableCut verifies that the task is still backed by its original hold.
+func (e *Engine) ExecutableCut(uid, id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, ok := e.data.CutTasks[id]
+	r := e.data.Reservations[t.ReservationID]
+	return ok && t.UserID == uid && r != nil && r.UserID == uid && r.AppID == "cut" && r.Status == ReservationActive && r.ReservedMicros == t.Final && r.IdempotencyKey == "cut_task_"+t.RequestID
+}

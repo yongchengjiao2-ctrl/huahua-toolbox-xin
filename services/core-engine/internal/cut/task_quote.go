@@ -1,12 +1,13 @@
 package cut
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"net/url"
 	"unicode/utf8"
+
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 // Only metadata and the project fingerprint leave the desktop. No script,
@@ -24,33 +25,28 @@ func (s *Server) taskQuote(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	raw, err := json.Marshal(p)
+	h := s.E.AI
+	h.mu.Lock()
+	var features []string
+	if c := h.releaseLocked(); c.managed() {
+		for _, plan := range c.data.Plans {
+			if plan.Hash == in.Hash {
+				for _, rate := range plan.Rates {
+					features = append(features, rate.FeatureID)
+				}
+			}
+		}
+	}
+	h.mu.Unlock()
+	input, err := s.E.publishedInput(r.Context(), p, features)
 	if err != nil {
 		fail(w, 400, err)
 		return
 	}
-	duration := p.DurationUs()
-	var sourceDuration int64
-	images := 0
-	for _, m := range p.Media {
-		if m.Kind == "image" || m.Kind == "video" {
-			images++
-		}
-		if m.DurationUs > 0 {
-			if m.DurationUs > 60000000000-sourceDuration {
-				sourceDuration = 60000000001
-			} else {
-				sourceDuration += m.DurationUs
-			}
-		}
-	}
-	if duration == 0 {
-		duration = sourceDuration
-	}
 	client, _ := url.ParseQuery(clientQuery)
 	payload := map[string]any{
-		"projectId": p.ID, "projectRev": p.Rev, "inputHash": fmt.Sprintf("%x", sha256.Sum256(raw)),
-		"hash": in.Hash, "characters": utf8.RuneCountInString(p.Script), "images": images, "durationUs": duration,
+		"projectId": p.ID, "projectRev": p.Rev, "inputHash": cutjob.Hash(input),
+		"hash": in.Hash, "characters": utf8.RuneCountInString(p.Script), "images": len(input.Frames), "durationUs": input.Duration(),
 		"client": map[string]any{"version": cutClientVersion, "schema": 1, "features": client["feature"]},
 	}
 	var out json.RawMessage

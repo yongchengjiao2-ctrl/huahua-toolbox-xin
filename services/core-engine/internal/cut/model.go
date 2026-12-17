@@ -26,12 +26,13 @@ const (
 
 // Project 是一个剪辑草稿的完整状态。
 type Project struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Ratio  string `json:"ratio"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	FPS    int    `json:"fps"`
+	AppliedTasks map[string]string `json:"appliedTasks,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Ratio        string            `json:"ratio"`
+	Width        int               `json:"width"`
+	Height       int               `json:"height"`
+	FPS          int               `json:"fps"`
 	// AutoCanvas：画幅为「原始」且还没有画面素材，第一个导入的视频 / 图片决定画布大小
 	AutoCanvas bool      `json:"autoCanvas,omitempty"`
 	Script     string    `json:"script,omitempty"`   // 剧本 / 文案：AI 粗剪与配音的依据

@@ -349,6 +349,7 @@ const CAP_NOTES: Record<string, string> = {
 };
 
 function AITab() {
+  const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
   const project = useCut(s => s.project);
   const catalog = useCut((s) => s.catalog);
   const runAI = useCut((s) => s.runAI);
@@ -367,7 +368,7 @@ function AITab() {
     <>
       <CloudBar />
       <TaskList onUse={useDraft} />
-      <PublishedPlans api={api} catalog={catalog} project={project} />
+      <PublishedPlans owner={owner} api={api} catalog={catalog} project={project} />
       {groups.map((g) => {
         const caps = catalog.capabilities.filter((c) => c.group === g.id);
         if (!caps.length) return null;

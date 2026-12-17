@@ -446,6 +446,8 @@ func (s *Server) Handler() http.Handler {
 		reply(w, st, err)
 	})
 
+	api("POST /api/cut/task-run", s.runPublished)
+	api("POST /api/cut/task-apply", s.applyPublished)
 	api("POST /api/cut/task-quotes", s.taskQuote)
 	api("POST /api/cut/task-confirmations", s.taskConfirm)
 	api("GET /api/cut/ai/catalog", func(w http.ResponseWriter, r *http.Request) {

@@ -118,6 +118,28 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 	var q TaskQuote
 	var steps []pricing.Quote
 	for _, step := range d.Workflow.Steps {
+		// Do not create new holds for an unsupported provider operation.
+		switch step.FeatureID {
+		case "cut.vision":
+			if in.Images < 1 || in.Images > 32 {
+				return zero, ErrQuoteInput
+			}
+		case "cut.asr":
+			if in.DurationUs <= 0 || in.DurationUs > 600000000 {
+				return zero, ErrQuoteInput
+			}
+		case "cut.sfx.text":
+			if in.Characters == 0 || in.DurationUs < 100000 || in.DurationUs > 60000000 {
+				return zero, ErrQuoteInput
+			}
+		case "cut.tts":
+			if in.Characters == 0 {
+				return zero, ErrQuoteInput
+			}
+		case "cut.copywrite", "cut.agent", "cut.title", "cut.translate":
+		default:
+			return zero, ErrQuoteInput
+		}
 		id := step.Primary.Route.ID
 		cfg := d.Prices[id].Config
 		var units int64
@@ -147,11 +169,7 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 		q.Final += item.Final
 		q.Lines = append(q.Lines, TaskLine{step.FeatureID, item.Unit, units, item.Final})
 	}
-	raw, err := json.Marshal(struct {
-		Revision int64
-		Input    TaskInput
-		Steps    []pricing.Quote
-	}{rev, in, steps})
+	raw, err := json.Marshal(TaskPrice{rev, in, steps})
 	if err != nil {
 		return zero, ErrQuoteInput
 	}
@@ -233,4 +251,10 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 		t.mu.Unlock()
 	}
 	return result, err
+}
+
+type TaskPrice struct {
+	Revision int64
+	Input    TaskInput
+	Steps    []pricing.Quote
 }

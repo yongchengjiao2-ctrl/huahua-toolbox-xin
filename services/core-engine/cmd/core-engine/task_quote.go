@@ -69,6 +69,7 @@ func registerTaskQuotes(mux *http.ServeMux, prices pricing.Service) *configdraft
 			writeErr(w, 503, "保存失败，请使用原请求重试")
 		}
 	}
+	registerCutExecution(mux, svc.Service)
 	mux.HandleFunc("/api/v1/cut/task-quotes", handle)
 	mux.HandleFunc("/api/v1/cut/task-confirmations", handle)
 	return svc

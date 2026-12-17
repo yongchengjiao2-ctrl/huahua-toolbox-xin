@@ -1,4 +1,4 @@
-import { PlanConfirmation } from "./PublishedPlans";
+import { ConfirmedTasks, PlanConfirmation } from "./PublishedPlans";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -460,6 +460,7 @@ export function ScriptFlow() {
       .then((x) => bind(x.path))
       .catch(() => {});
   }, []);
+  const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
   const activeCatalog = useCut(s => s.catalog);
   const release = activeCatalog?.release;
   const published = mode === "cloud" && release?.plans.filter(p => p.featureId === "cut.copywrite");
@@ -640,6 +641,7 @@ export function ScriptFlow() {
             </>
           ) : published ? (
             <>
+              <ConfirmedTasks owner={owner} api={api} projectId={p.id} />
               <p>已发布的 Skill · 按当前已保存项目报价</p>
               <div className="sf-grid">
                 {published.map(plan => (
@@ -653,7 +655,7 @@ export function ScriptFlow() {
               </div>
               {published.some(plan => plan.hash === chosen) && (script !== (p.script || "")
                 ? <p>请先将剧本保存到项目，再按项目报价。</p>
-                : <PlanConfirmation api={api} key={chosen + ":" + p.rev} projectId={p.id} hash={chosen}
+                : <PlanConfirmation owner={owner} api={api} key={owner + ":" + chosen + ":" + p.rev} projectId={p.id} hash={chosen}
                     disabled={!!activeCatalog?.billingLocked || !!activeCatalog?.configOffline} />)}
               {!published.length && <p>暂无兼容的剧本剪辑方案</p>}
             </>

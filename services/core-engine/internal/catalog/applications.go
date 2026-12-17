@@ -102,6 +102,13 @@ func (r *Registry) seed() error {
  app_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, hashes TEXT NOT NULL)`); err != nil {
 		return err
 	}
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS cut_executions(
+ task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,config_hash TEXT NOT NULL,state TEXT NOT NULL,
+ output BLOB,applied_revision INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE IF NOT EXISTS cut_attempts(
+ task_id TEXT NOT NULL,attempt INTEGER NOT NULL,body BLOB NOT NULL,PRIMARY KEY(task_id,attempt));`); err != nil {
+		return err
+	}
 	// The initial HH-13 seed mistakenly claimed the legacy collaboration tool's
 	// unique entry. Free it before inserting that tool, preserving owner edits.
 	apps := defaults()

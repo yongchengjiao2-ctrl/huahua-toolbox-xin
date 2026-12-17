@@ -1,0 +1,226 @@
+package configdraft
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image/jpeg"
+	"time"
+	"unicode/utf8"
+
+	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/cutgw"
+	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/pricing"
+)
+
+var ErrTask = errors.New("任务、工程版本或已确认用量不匹配")
+var ErrRunning = errors.New("任务执行中或未取得有效结果，请勿重复提交")
+
+func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d Document) (TaskPrice, error) {
+	var p TaskPrice
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(task.PriceJSON))) != task.RequestDigest || json.Unmarshal([]byte(task.PriceJSON), &p) != nil {
+		return p, ErrTask
+	}
+	q := p.Input
+	if q.Hash != task.ConfigHash || q.ProjectID != in.Project || q.ProjectRev != in.Rev || task.ProjectID != in.Project || task.ProjectRev != in.Rev {
+		return p, ErrTask
+	}
+	if task.FeatureID != d.Feature.ID || d.Workflow.Plan.ID != task.PlanID || d.Feature.Hidden || d.Feature.AppID != "cut" || len(p.Steps) != len(d.Workflow.Steps) || len(p.Steps) == 0 {
+		return p, ErrTask
+	}
+	if len(in.Clips) > 4096 || len(in.Sources) > 1000 || len(in.Script) > 100000 || q.InputHash != cutjob.Hash(in) || q.Characters != int64(utf8.RuneCountInString(in.Script)) {
+		return p, ErrTask
+	}
+	for _, m := range in.Sources {
+		if m.Duration < 0 || m.Duration > 86400000000 || len(m.ID) > 128 {
+			return p, ErrTask
+		}
+	}
+	for _, c := range in.Clips {
+		if c.Start < 0 || c.Duration <= 0 || c.Duration > 86400000000 || c.Start > 86400000000 || len(c.ID) > 128 || len(c.MediaID) > 128 {
+			return p, ErrTask
+		}
+	}
+	if q.DurationUs != in.Duration() || q.Images != int64(len(in.Frames)) {
+		return p, ErrTask
+	}
+	for _, frame := range in.Frames {
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(frame))
+		if err != nil || cfg.Width > 4096 || cfg.Height > 4096 || len(frame) > 2<<20 {
+			return p, ErrTask
+		}
+	}
+	total := int64(0)
+	for i, step := range d.Workflow.Steps {
+		item := p.Steps[i]
+		if item.UserID != task.UserID || item.ServiceID != step.Primary.Route.ID || item.FeatureID != step.FeatureID || item.SchemeID != task.PlanID || item.AppID != "cut" || item.Unit != step.Primary.Route.Unit || len(step.Skills) == 0 || step.Prompt == "" {
+			return p, ErrTask
+		}
+		total += item.Final
+		units := int64(1)
+		switch item.Unit {
+		case cutgw.UnitCall:
+		case cutgw.UnitKChars:
+			units = (q.Characters + 999) / 1000
+		case cutgw.UnitMinute:
+			units = (q.DurationUs + 59999999) / 60000000
+		case cutgw.UnitImage:
+			units = q.Images
+		default:
+			return p, ErrTask
+		}
+		if units <= 0 || units > 1000 || units*membership.MicrocreditScale != item.Quantity {
+			return p, ErrTask
+		}
+		switch step.FeatureID {
+		case "cut.asr":
+			duration := cutjob.WAVDuration(in.Audio)
+			if duration <= 0 || duration > q.DurationUs+1000 || duration+1000 < q.DurationUs || (duration+59999999)/60000000 > units {
+				return p, ErrTask
+			}
+		case "cut.vision":
+			if q.Images < 1 || q.Images > 32 || item.Unit != cutgw.UnitImage {
+				return p, ErrTask
+			}
+		case "cut.tts":
+			if in.Script == "" {
+				return p, ErrTask
+			}
+		case "cut.sfx.text":
+			if q.DurationUs < 100000 || q.DurationUs > 60000000 || in.Script == "" {
+				return p, ErrTask
+			}
+		case "cut.copywrite", "cut.agent", "cut.title", "cut.translate":
+		default:
+			return p, ErrTask
+		}
+	}
+	if total != task.Final {
+		return p, ErrTask
+	}
+	return p, nil
+}
+
+func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (out cutjob.Output, err error) {
+	prices := s.Prices
+	if !prices.Gateway.TaskBillingEnabled() {
+		return out, ErrBillingLocked
+	}
+	task, ok := prices.Members.CutTask(uid, req.Task)
+	if !ok || !prices.Members.ExecutableCut(uid, req.Task) {
+		return out, ErrTask
+	}
+	snap, err := s.Load(task.ConfigHash)
+	if err != nil {
+		return out, ErrTask
+	}
+	d, err := snap.Internal()
+	if err != nil {
+		return out, ErrTask
+	}
+	price, err := verifyInput(task, req.Input, d)
+	if err != nil {
+		return out, err
+	}
+	reg := prices.Registry
+	won, err := reg.ClaimCut(req.Task, uid, task.ConfigHash)
+	if err != nil {
+		return out, err
+	}
+	if !won {
+		return s.Result(uid, req.Task)
+	}
+	defer func() {
+		if err != nil {
+			_ = reg.FinishCut(req.Task, "failed", nil)
+		}
+	}()
+	out = cutjob.Output{Task: req.Task, Project: task.ProjectID, Rev: task.ProjectRev, InputHash: price.Input.InputHash}
+	var prior []string
+	number := 0
+	for i, step := range d.Workflow.Steps {
+		call := func(t cutgw.FrozenTarget) (cutjob.Result, error) {
+			if !prices.Members.ExecutableCut(uid, req.Task) || ctx.Err() != nil {
+				return cutjob.Result{}, ErrTask
+			}
+			number++
+			route := t.Route
+			skills, _ := json.Marshal(step.Skills)
+			a := catalog.Attempt{
+				Number: number, Step: step.ID, Feature: step.FeatureID, Channel: route.ChannelID,
+				Route: route.ID, Account: route.AccountID, Supplier: route.SupplierID, Model: route.Model,
+				Protocol: t.Protocol, CredentialVersion: route.CredentialVersion, Skills: skills,
+				Started: time.Now().UTC(), Status: "started",
+			}
+			if err := reg.SaveAttempt(req.Task, a); err != nil {
+				return cutjob.Result{}, err
+			}
+			v, e := prices.Gateway.InvokeFrozen(ctx, req.Task, step, t, req.Input, prior, &a)
+			end := time.Now().UTC()
+			a.Finished = &end
+			a.Status = "success"
+			if e != nil {
+				a.Status = e.Error()
+			}
+			if err := reg.SaveAttempt(req.Task, a); err != nil {
+				return cutjob.Result{}, err
+			}
+			return v, e
+		}
+		v, e := call(step.Primary)
+		if (e == cutgw.ErrFrozenUnavailable || e == cutgw.ErrFrozenRejected) && step.OnFailure == "fallback" && step.Backup != nil {
+			// Never replay uncertain submissions. Even a definite rejection needs a
+			// matching price, unit, membership and frozen backup before retry.
+			item := price.Steps[i]
+			sel := item.Selection
+			sel.ServiceID = step.Backup.Route.ID
+			now := time.Now()
+			account := prices.Members.PricingAccount(uid, now)
+			backup, calcErr := pricing.Calculate(d.Prices[sel.ServiceID].Config, sel, account, item.Access, uid, now)
+			if calcErr != nil || backup.PlanID != item.PlanID || backup.Final != item.Final || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
+				return out, ErrRequote
+			}
+			v, e = call(*step.Backup)
+		}
+		if e != nil {
+			return out, e
+		}
+		if v.Text != "" {
+			prior = append(prior, v.Text)
+		}
+		if step.FeatureID == task.FeatureID {
+			out.Result = v
+		}
+	}
+	if out.Result.Feature == "" {
+		return out, ErrTask
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return out, err
+	}
+	err = reg.FinishCut(req.Task, "ready", b)
+	return out, err
+}
+
+func (s Service) Result(uid, task string) (cutjob.Output, error) {
+	var out cutjob.Output
+	state, b, err := s.Prices.Registry.CutResult(task, uid)
+	if err != nil || (state != "ready" && state != "applied") || json.Unmarshal(b, &out) != nil || out.Task != task {
+		return out, ErrRunning
+	}
+	return out, nil
+}
+
+func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
+	out, err := s.Result(uid, a.Task)
+	if err != nil || a.Project != out.Project || a.Rev != out.Rev+1 || a.Digest != cutjob.Hash(out) {
+		return ErrTask
+	}
+	return s.Prices.Registry.AckCut(a.Task, uid, a.Rev)
+}

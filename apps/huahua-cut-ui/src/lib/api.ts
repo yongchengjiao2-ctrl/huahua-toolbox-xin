@@ -29,11 +29,19 @@ export type Receipt = {
   micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
 };
 
+export type ExecutionPreview = {
+  digest: string; text: string; audioUs: number;
+  edit?: { cuts?: { mediaId: string; inUs: number; durationUs: number }[]; clipId?: string; toUs?: number };
+};
 export type PlanQuote = {
   quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
   lines: { featureId: string; unit: string; units: number; finalMicros: number }[];
 };
 export const api = {
+  runPublished: (projectId: string, taskId: string) =>
+    req<ExecutionPreview>("POST", "/api/cut/task-run", { projectId, taskId }),
+  applyPublished: (projectId: string, taskId: string, digest: string) =>
+    req<{revision: number}>("POST", "/api/cut/task-apply", { projectId, taskId, digest }),
   taskQuote: (projectId: string, hash: string) => req<PlanQuote>("POST", "/api/cut/task-quotes", { projectId, hash }),
   taskConfirm: (q: PlanQuote, requestId: string) =>
     req<{taskId: string; reservationId: string; confirmedMicros: number}>("POST", "/api/cut/task-confirmations", {
