@@ -2612,7 +2612,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		if mode == "local" {
 			if p := currentPrincipal(r); p != nil {
 				if p.Role != auth.RoleAdmin {
-					writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+					adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 					return "", "", false
 				}
 				return p.ID, p.Username, true
@@ -2624,12 +2624,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			var aErr error
 			p, aErr = authSvc.AuthenticateRequest(r)
 			if aErr != nil || p == nil {
-				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+				adminAuthError(w, r, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 				return "", "", false
 			}
 		}
 		if p.Role != auth.RoleAdmin {
-			writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+			adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 			return "", "", false
 		}
 		return p.ID, p.Username, true
@@ -3155,6 +3155,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init webmaster service: %w", err)
 	}
 	clientVersionSink = webmasterSvc
+	registerAdminEvents(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
 	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,
@@ -3928,7 +3929,7 @@ func authGuardMiddleware(authSvc *auth.Service, next http.Handler) http.Handler 
 		}
 		principal, err := authSvc.AuthenticateRequest(r)
 		if err != nil {
-			writeErr(w, http.StatusUnauthorized, err.Error())
+			adminAuthError(w, r, http.StatusUnauthorized, err.Error())
 			return
 		}
 		if hasTraversal {
