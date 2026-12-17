@@ -346,11 +346,13 @@ export function AgentPanel() {
   const fps = useCut((s) => s.project?.fps || 30);
   const projectId = useCut((s) => s.project?.id);
   const clients = useCut((s) => s.clients);
-  const tab = useCut((s) => s.agentTab);
+  const requestedTab = useCut((s) => s.agentTab);
   const { setAgentOpen, setAgentTab, sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
+  const chatPlan = catalog?.release?.plans.find(p => p.featureId === "cut.agent");
+  const tab = catalog?.release && !chatPlan ? "rough" : requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
   const job=useFlow(s=>s.job?.pid===projectId?s.job:undefined);
@@ -391,7 +393,7 @@ export function AgentPanel() {
         <Bot size={15} color="#ff8fc0" />
         <div className="seg agent-tabs">
           <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => setAgentTab("rough")}>粗剪</button>
-          <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={svc?.featureId} onClick={() => setAgentTab("chat")}>对话</button>
+          {(!catalog?.release || chatPlan) && <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={svc?.featureId} onClick={() => setAgentTab("chat")}>{chatPlan?.name || "对话"}</button>}
         </div>
         {tab === "chat" && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />

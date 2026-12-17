@@ -459,7 +459,9 @@ export function ScriptFlow() {
       .then((x) => bind(x.path))
       .catch(() => {});
   }, []);
-  const options =
+  const release = useCut(s => s.catalog?.release);
+  const published = mode === "cloud" && release?.plans.filter(p => p.featureId === "cut.copywrite");
+  const options = published ? [] :
     data?.skills.filter(
       (s) =>
         s.enabled !== false &&
@@ -634,6 +636,21 @@ export function ScriptFlow() {
                 <p>选择 Skill 后先预检。预检不上传、不扣费。语音与画面分析、剧本选镜、声音分析分步确认。</p>
               )}
             </>
+          ) : published ? (
+            <>
+              <p>已发布的 Skill · 参考单价，当前仅供查看</p>
+              <div className="sf-grid">
+                {published.map(plan => (
+                  <button key={plan.hash} className={chosen === plan.hash ? "picked" : ""}
+                    aria-pressed={chosen === plan.hash} onClick={() => choose(plan.hash)}>
+                    <b>{plan.planName}</b>
+                    <span>{plan.summary}</span>
+                    {plan.rates.map((rate, i) => <small key={i}>步骤 {i+1} · {price(rate.micros / 1e6, rate.unit)}</small>)}
+                  </button>
+                ))}
+              </div>
+              {!published.length && <p>暂无兼容的剧本剪辑方案</p>}
+            </>
           ) : (
             <>
               <div className="sf-cats">
@@ -783,6 +800,7 @@ export function ScriptFlow() {
               ? "处理中…"
               : step < 2
                 ? "下一步"
+                : published ? "暂未开放报价"
                 : mode === "cloud"
                   ? unavailable(data,selected) ? "重新预检" : "开始并查看报价"
                   : running

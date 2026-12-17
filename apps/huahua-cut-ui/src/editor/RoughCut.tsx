@@ -54,6 +54,7 @@ export function RoughCutTab() {
   const { toast, setAgentTab, runAI } = useCut.getState();
   const [open,setOpen]=useState<string|null>(null);
   const wizard=useFlow(s=>s.wizard);
+  const scriptPlan = catalog?.release?.plans.find(p => p.featureId === "cut.copywrite");
   const methods = catalog?.capabilities.find((c) => c.id === "roughcut")?.services.filter(s=>s.local && ["rc.quickcut","rc.polish","rc.check"].includes(s.id)) || [];
   const last = (id: string) =>
     Object.values(tasks).filter((t) => t.serviceId === id && t.projectId === p.id).sort((a, b) => b.seq - a.seq)[0];
@@ -100,7 +101,7 @@ export function RoughCutTab() {
   }
 
   return <div className="panel-body rc-body">
-    <button data-cut-entry="right.script" className="sf-start" onClick={()=>useFlow.setState({wizard:true})}><Clapperboard/><b>引用剧本剪辑</b><ChevronRight/><span>导入剧本 · 选择声音 · 挑选 Skill</span></button>
+    <button data-cut-entry="right.script" className="sf-start" onClick={()=>useFlow.setState({wizard:true})}><Clapperboard/><b>{scriptPlan?.name || "引用剧本剪辑"}</b><ChevronRight/><span>导入剧本 · 选择声音 · 挑选 Skill</span></button>
     <div className="sf-mini">{methods.map(m=><button data-cut-entry={"right." + m.id} data-feature-id={m.featureId} key={m.id} title={METHODS[m.id].desc} onClick={()=>setOpen(m.id)}>{METHODS[m.id].icon}{m.name}</button>)}</div>
     {wizard && <ScriptFlow/>}
   </div>

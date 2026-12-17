@@ -153,7 +153,15 @@ export interface SpriteRequest {
 export interface AIService { id: string; featureId?: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; cloud?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
 export interface SkillInfo { name: string; description: string; source: "builtin" | "user" }
 export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
-export interface AICatalog { billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
+export interface ClientPlan {
+  hash: string; featureId: string; name: string; sort: number;
+  planId: string; planName: string; summary: string; planSort: number;
+  rates: { featureId: string; unit: string; micros: number }[];
+}
+export interface AICatalog {
+  release?: { revision: number; version: string; restricted?: boolean; plans: ClientPlan[] };
+  configOffline?: boolean;
+  billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
 export interface AITask {
   id: string; projectId: string; capability: string; serviceId: string; service?: string; cloud?: boolean; input?: AIInput;
   status: "queued" | "running" | "done" | "failed" | "paused"; progress: number; stage?: string; result?: any; error?: string;

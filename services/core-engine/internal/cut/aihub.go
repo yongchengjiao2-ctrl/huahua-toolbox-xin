@@ -45,11 +45,13 @@ type AICapability struct {
 }
 
 type AICatalog struct {
-	BillingLocked bool           `json:"billingLocked,omitempty"`
-	Version       string         `json:"version"`
-	Source        string         `json:"source"` // builtin | cloud | cache
-	Groups        []AIGroup      `json:"groups"`
-	Capabilities  []AICapability `json:"capabilities"`
+	Release       *catalog.ClientRelease `json:"release,omitempty"`
+	Offline       bool                   `json:"configOffline,omitempty"`
+	BillingLocked bool                   `json:"billingLocked,omitempty"`
+	Version       string                 `json:"version"`
+	Source        string                 `json:"source"` // builtin | cloud | cache
+	Groups        []AIGroup              `json:"groups"`
+	Capabilities  []AICapability         `json:"capabilities"`
 }
 
 type AIGroup struct {
@@ -94,6 +96,7 @@ type cloudRun struct {
 type CloudRunner func(r *cloudRun) (result any, applied []string, err error)
 
 type AIHub struct {
+	release     *releaseCache
 	e           *Engine
 	mu          sync.Mutex
 	catalog     *AICatalog
@@ -133,6 +136,9 @@ func (h *AIHub) cachePath() string { return filepath.Join(h.e.DataDir, "ai-catal
 // Catalog：内置目录 + 云端开通的服务（云端目录在后台刷新并缓存，不阻塞界面）。
 // 本机服务按是否已实现标注可用；云端服务未登录时置灰。
 func (h *AIHub) Catalog(refresh bool) *AICatalog {
+	if refresh {
+		h.refreshRelease()
+	}
 	h.mu.Lock()
 	cur := h.catalog
 	h.mu.Unlock()
@@ -162,6 +168,7 @@ func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
 	if h == nil {
 		return
 	}
+	h.refreshRelease()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -173,6 +180,7 @@ func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
 			signedIn := h.CloudTok != ""
 			h.mu.Unlock()
 			if signedIn {
+				h.refreshRelease()
 				h.refreshAsync(true)
 			}
 		}
@@ -342,6 +350,7 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 			}
 		}
 	}
+	h.applyRelease(&out)
 	return &out
 }
 

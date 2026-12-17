@@ -105,11 +105,7 @@ func (s Service) Load(hash string) (Snapshot, error) {
 	return v, nil
 }
 
-type PublicRate struct {
-	FeatureID string `json:"featureId"`
-	Unit      string `json:"unit"`
-	Micros    int64  `json:"micros"`
-}
+type PublicRate = catalog.PublicRate
 type Public struct {
 	Hash      string       `json:"hash"`
 	AppID     string       `json:"appId"`
@@ -141,7 +137,7 @@ func (s Snapshot) ClientView(c Client) (Public, error) {
 	}
 	for _, step := range w.Steps {
 		p := d.Prices[step.Primary.Route.ID]
-		out.Rates = append(out.Rates, PublicRate{step.FeatureID, p.Config.Rule.Unit, p.Rate})
+		out.Rates = append(out.Rates, PublicRate{FeatureID: step.FeatureID, Unit: p.Config.Rule.Unit, Micros: p.Rate})
 	}
 	return out, nil
 }

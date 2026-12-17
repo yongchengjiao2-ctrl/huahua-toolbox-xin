@@ -1,3 +1,4 @@
+import { PublishedPlans } from "./PublishedPlans";
 import {
   ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
@@ -365,6 +366,7 @@ function AITab() {
     <>
       <CloudBar />
       <TaskList onUse={useDraft} />
+      <PublishedPlans catalog={catalog} />
       {groups.map((g) => {
         const caps = catalog.capabilities.filter((c) => c.group === g.id);
         if (!caps.length) return null;

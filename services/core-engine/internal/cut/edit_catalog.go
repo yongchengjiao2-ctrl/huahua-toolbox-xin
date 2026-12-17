@@ -22,13 +22,24 @@ func (s *Server) editCatalog(w http.ResponseWriter, r *http.Request) {
 			base, source = "http://127.0.0.1:19486", "preview"
 		}
 	}
+	// A managed release supplies cloud plans via the authenticated catalog.
+	// Local editing retains the bundled rules, never a second live cloud plan list.
+	if source == "cloud" {
+		h := s.E.AI
+		h.mu.Lock()
+		managed := h.releaseLocked().managed()
+		h.mu.Unlock()
+		if managed {
+			base = ""
+		}
+	}
 	var data struct {
 		Locked *bool             `json:"billingLocked"`
 		Skills []json.RawMessage `json:"skills"`
 	}
 	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(r.Context(), "GET", base+gwPrefix+"/edit-skills", nil)
-	if err == nil {
+	if err == nil && base != "" {
 		if res, err := client.Do(req); err == nil {
 			defer res.Body.Close()
 			if res.StatusCode == 200 {
