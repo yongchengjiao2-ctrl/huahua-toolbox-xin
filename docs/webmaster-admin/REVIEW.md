@@ -23,8 +23,8 @@
 | HH-04 | 管理员权限与审计 | 01 | 通过 | 99ace12d · 检查权限边界和差异脱敏，复跑 TestHH03、TestHH04、TestCutChannelServerLocked 和后台端到端通过。跨库中断需对账。 |
 | HH-05 | 统一导航与详情窗口 | 01 | 通过 | 6eb59c52 · 独立复跑 HH05_BROWSER=1 TestHH05Browser 通过，复核窄屏截图、岗位限制及抽屉返回。 |
 | HH-06 | 用户工作台与搜索 | 01 | 通过 | 5de21437 · 复跑 HH06_BROWSER=1 TestHH06Workspace 及 TestHH06BoardAndSettlement 通过；剪辑任务编号待 HH-30 接入。 |
-| HH-07 | 建立统一账本 | 02 | 可下发 | — |
-| HH-08 | 配置套餐与收款方式 | 02 | 等待前项审核 | — |
+| HH-07 | 建立统一账本 | 02 | 通过 | b9f332d6 · 复跑 membership 全包和 HH02–04 通过。核对逐户微积分、冻结、实收与赠送计算，旧赠分不可拆分部分保留。 |
+| HH-08 | 配置套餐与收款方式 | 02 | 可下发 | — |
 | HH-09 | 用户创建充值订单 | 02 | 等待前项审核 | — |
 | HH-10 | 管理员核实到账 | 02 | 等待前项审核 | — |
 | HH-11 | 赠送、调整、退款与补偿 | 02 | 等待前项审核 | — |
@@ -73,3 +73,4 @@
 2026-12-17 · HH-04 · 99ace12d · 通过 · 检查权限边界和差异脱敏，复跑 TestHH03、TestHH04、TestCutChannelServerLocked 和后台端到端通过。跨库中断需对账。
 2026-12-17 · HH-05 · 6eb59c52 · 通过 · 独立复跑 HH05_BROWSER=1 TestHH05Browser 通过，复核窄屏截图、岗位限制及抽屉返回。
 2026-12-17 · HH-06 · 5de21437 · 通过 · 复跑 HH06_BROWSER=1 TestHH06Workspace 及 TestHH06BoardAndSettlement 通过；剪辑任务编号待 HH-30 接入。
+2026-12-17 · HH-07 · b9f332d6 · 通过 · 复跑 membership 全包和 HH02–04 通过。核对逐户微积分、冻结、实收与赠送计算，旧赠分不可拆分部分保留。
