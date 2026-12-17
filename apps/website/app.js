@@ -1593,6 +1593,7 @@
   }
 
   async function loadAccountOrders() {
+    const accountToken = auth.token;
     if (!backend.connected || !auth.token) {
       authUI.orders = [];
       authUI.ledgers = [];
@@ -1606,6 +1607,7 @@
     if (!res.ok && res.status === 404) {
       res = await apiFetch('/api/v1/portal/pay/orders?page=1&pageSize=30', { timeoutMs: 5000 });
     }
+    if (accountToken !== auth.token) return;
     authUI.ordersLoading = false;
     authUI.orders = (res.ok && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
     authUI.ledgers = (res.ok && res.data && Array.isArray(res.data.ledgers)) ? res.data.ledgers : [];
@@ -1668,7 +1670,7 @@
             </div>
           </div>`;
       } else if (atab === 'orders') {
-        const stLabel = s => ({ paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
+        const stLabel = s => ({ pending_review: '待核实', cancelled: '已取消', paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
         const chTag = ch => ch === 'web'
           ? '<span class="ch-pill web">🌐 网页</span>'
           : (ch === 'desktop_app' ? '<span class="ch-pill app">🖥 App</span>' : '<span class="ch-pill sys">🎁 系统</span>');
@@ -1722,7 +1724,8 @@
               ? `<div class="acc-list">${list.map(o => {
                   const bfTag = Number(o.bonusFen || 0) > 0 ? `<span class="pack-gift">+赠 ¥${esc(fmtYuan(o.bonusFen))}</span>` : '';
                   return `<div class="acc-item">
-                    <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || o.channel || '')}</small></div>
+                    <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.channel === 'manual' ? '人工充值' : o.provider || o.channel || '')}</small>
+                    ${o.channel === 'manual' ? `<small>管理员联系方式　${esc(o.adminContact)}</small>${manualButtons(o)}` : ''}</div>
                     <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
                   </div>`;
                 }).join('')}</div>`
@@ -1902,6 +1905,8 @@
       if (authUI.accountTab === 'lease' && !authUI.leaseData && !authUI.leaseErr) loadAccountLease();
       return;
     }
+    const manual = e.target.closest('[data-manual-action]');
+    if (manual) { updateManual(manual, false); return; }
     if (e.target.closest('#accRefreshOrders')) { loadAccountOrders(); return; }
     if (e.target.closest('#accRefreshLease')) { loadAccountLease(); return; }
     if (e.target.closest('#accCopyLease') && authUI.leaseData?.token) {
@@ -1921,11 +1926,11 @@
     }
 
     if (e.target.closest('#quickGoogleLoginBtn')) { startGoogleLogin(); return; }
-    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout('pro_m_auto', null); return; }
+    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout(getCheckoutItems().find(x => x.kind === 'pack')?.key || 'pro_m_auto', null); return; }
 
     if (e.target.closest('#authLogoutBtn')) {
       auth.token = ''; auth.user = null; auth.wallet = null; auth.demoMember = '';
-      authUI.orders = null; authUI.ledgers = []; authUI.billSummary = null;
+      manualRetries.clear(); authUI.orders = null; authUI.ledgers = []; authUI.billSummary = null;
       storeDel('hh-auth-token'); storeDel('hh-demo-user'); storeDel('hh-member');
       syncPortalCookie('');
       renderAuthButton();
@@ -2004,7 +2009,37 @@
     co.pollTimer = null;
   }
 
+  function manualReady() {
+    const settings = backend.catalog?.settings;
+    return Boolean(backend.connected && settings?.manualEnabled && settings.adminContact);
+  }
+
+  function manualButtons(order) {
+    if (order.status !== 'pending') return '';
+    const id = esc(order.orderId || order.id);
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button type="button" class="btn btn-accent btn-xs" data-manual-action="report" data-order-id="${id}">已付款，申报核实</button>
+      <button type="button" class="btn btn-ghost btn-xs" data-manual-action="cancel" data-order-id="${id}">取消订单</button>
+    </div>`;
+  }
+
+  async function updateManual(button, inCheckout) {
+    const { orderId, manualAction: action } = button.dataset;
+    const owner = auth.token;
+    button.disabled = true;
+    const res = await apiFetch('/api/v1/portal/pay/order', { json: { orderId, action } });
+    if (owner !== auth.token) return;
+    button.disabled = false;
+    if (!res.ok) toast(res.error || '操作失败，请刷新订单');
+    if (inCheckout && co.liveOrder?.id === orderId) {
+      if (res.ok) co.liveOrder = res.data.order;
+      renderCheckout();
+      authUI.orders = null;
+    } else if (!inCheckout) await loadAccountOrders();
+  }
+
   function getLiveProviderMeta(channelId) {
+    if (channelId === 'manual' && manualReady()) return { id: 'manual', enabled: true, configured: true };
     const list = backend.catalog && Array.isArray(backend.catalog.providers) ? backend.catalog.providers : null;
     if (!list) return null;
     return list.find(p => p.id === channelId) || null;
@@ -2012,21 +2047,34 @@
 
   function renderCheckout() {
     const allItems = getCheckoutItems();
-    const isPack = allItems.find(x => x.key === co.itemKey)?.kind === 'pack' || co.itemKey.startsWith('pack_');
-    const items = allItems.filter(x => isPack ? x.kind === 'pack' : x.kind === 'membership');
+    const items = co.tool ? allItems.filter(x => x.kind === 'membership') : allItems;
     const cur = allItems.find(x => x.key === co.itemKey) || items[0];
     if (!cur) {
       card.innerHTML = '<button type="button" data-co-close>关闭</button><p>暂无上架套餐</p>';
       return;
     }
     co.itemKey = cur.key;
-    const ch = HH.payChannels.find(c => c.id === co.pay) || HH.payChannels[0];
+    const channels = manualReady() ? [...HH.payChannels, {id:'manual', name:'人工充值', color:'var(--accent)'}] : HH.payChannels;
+    const ch = channels.find(c => c.id === co.pay) || channels[0];
     const live = backend.connected;
     const chMeta = live ? getLiveProviderMeta(ch.id) : null;
     const chReady = Boolean(chMeta?.configured && chMeta.enabled);
 
     let qrBlock = '';
-    if (live && !chReady) {
+    if (co.pay === 'manual' && live && manualReady()) {
+      const o = co.liveOrder;
+      const status = {pending:'待付款',pending_review:'待核实',cancelled:'已取消',credited:'已到账'};
+      qrBlock = o ? `<div class="co-qr-info">
+        <b>${esc(o.productName)} · 实付 ¥${(o.amountFen / 100).toFixed(2)}</b>
+        <p>订单号 ${esc(o.merchantOrderNo)} · ${esc(status[o.status] || o.status)}</p>
+        <p>管理员联系方式　${esc(o.adminContact)}</p>
+        ${o.status === 'pending' ? '<p>请联系管理员付款并注明订单号。申报后须等待核实，积分不会立即到账。</p>' : ''}
+        ${manualButtons(o)}
+      </div>` : `<p>管理员联系方式　${esc(backend.catalog.settings.adminContact)}</p>
+        ${co.err ? `<p class="auth-err">${esc(co.err)}</p>` : ''}
+        <button type="button" class="btn btn-accent" id="${auth.token ? 'createLiveOrderBtn':'coNeedLoginBtn'}" ${co.creating?'disabled':''}>
+        ${auth.token ? '创建人工充值订单' : '登录后创建订单'} · ¥${Number(cur.price).toFixed(2)}</button>`;
+    } else if (live && !chReady) {
       qrBlock = `<p class="co-note">此渠道暂不可用，请选择已启用渠道。</p><button type="button" class="btn btn-ghost" id="coGoRedeemBtn">改用卡密兑换</button>`;
     } else if (live && co.liveOrder) {
       const ord = co.liveOrder;
@@ -2067,7 +2115,7 @@
 
     card.innerHTML = `<button type="button" class="icon-btn drawer-close" data-co-close aria-label="关闭">✕</button>
       <div class="co-head">
-        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : (isPack ? '购买积分加油包' : '开通花花工具箱会员')}</h3>
+        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : '会员与积分充值'}</h3>
         <p>${co.tool ? '开通会员后立即解锁客户端内全部付费专享创作模块，网页与桌面端同步生效。' : '统一账号支付，官网与 Windows 客户端权益实时互通。'}</p>
       </div>
       <div class="co-plans">${items.map(x => {
@@ -2079,7 +2127,7 @@
         </button>`;
       }).join('')}</div>
       <div class="co-label">支付渠道</div>
-      <div class="co-pay">${HH.payChannels.map(c => {
+      <div class="co-pay">${channels.map(c => {
         const meta = live ? getLiveProviderMeta(c.id) : null;
         const ready = Boolean(meta?.configured && meta.enabled);
         const stTag = live && meta ? `<span class="ch-st${ready ? ' on' : ''}">${ready ? '可用' : '未配'}</span>` : '';
@@ -2089,20 +2137,42 @@
 
   }
 
+  const manualRetries = new Map();
   async function createLiveOrder() {
+    if (co.creating) return;
     const allItems = getCheckoutItems();
     const cur = allItems.find(x => x.key === co.itemKey);
     const channel = getLiveProviderMeta(co.pay);
     if (!backend.connected || !cur || !channel?.configured || !channel.enabled) return;
+    const owner = auth.token;
+    const manual = co.pay === 'manual';
+    const checkoutKey = co.itemKey, selectedPay = co.pay;
+    let requestId;
+    if (manual) {
+      requestId = manualRetries.get(cur.productId) || crypto.getRandomValues(new Uint32Array(4)).join('-');
+      manualRetries.set(cur.productId, requestId);
+    }
     co.creating = true;
     co.err = '';
     co.liveOrder = null;
     renderCheckout();
 
     const res = await apiFetch('/api/v1/portal/pay/create', {
-      json: { productId: cur.productId, channel: co.pay, clientChannel: 'web' }
+      json: { productId: cur.productId, channel: co.pay, clientChannel: 'web', requestId }
     });
     co.creating = false;
+    if (owner !== auth.token) return;
+    if (checkoutKey !== co.itemKey || selectedPay !== co.pay || !checkout.classList.contains('show')) {
+      if (manual && res.ok) authUI.orders = null;
+      return;
+    }
+    if (manual && res.ok) {
+      manualRetries.delete(cur.productId);
+      authUI.orders = null;
+      co.liveOrder = res.data.order;
+      renderCheckout();
+      return;
+    }
     if (!res.ok || !res.data || !res.data.orderNo) {
       co.err = res.error || '创建订单失败，请确认管理员已在后台启用该支付渠道';
       renderCheckout();
@@ -2146,9 +2216,9 @@
     co.liveOrder = null;
     co.creating = false;
     co.err = '';
-    if (backend.connected && backend.catalog && Array.isArray(backend.catalog.providers)) {
-      const enabled = backend.catalog.providers.find(p => p.configured && p.enabled && HH.payChannels.some(c => c.id === p.id));
-      if (enabled) co.pay = enabled.id;
+    if (backend.connected && backend.catalog) {
+      const enabled = (backend.catalog.providers || []).find(p => p.configured && p.enabled && HH.payChannels.some(c => c.id === p.id));
+      co.pay = enabled?.id || (manualReady() ? 'manual' : HH.payChannels[0].id);
     }
     renderCheckout();
     checkout.classList.add('show');
@@ -2163,6 +2233,9 @@
 
   checkout.addEventListener('click', e => {
     if (e.target.closest('[data-co-close]')) return closeCheckout();
+    const manual = e.target.closest('[data-manual-action]');
+    if (manual) { updateManual(manual, true); return; }
+    if (co.creating) return;
     const pl = e.target.closest('[data-plan]');
     if (pl && !pl.disabled) { co.itemKey = pl.dataset.plan; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     const py = e.target.closest('[data-pay]');

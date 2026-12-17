@@ -1156,12 +1156,13 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		writeAnyErr(w, err)
 		return
 	}
-	if s.cfg.Payment == nil || s.cfg.Membership == nil {
+	if s.cfg.Membership == nil {
 		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "支付网关服务尚未挂载", nil))
 		return
 	}
 
 	var req struct {
+		RequestID     string `json:"requestId"`
 		ProductID     string `json:"productId"`
 		Channel       string `json:"channel"`
 		Provider      string `json:"provider"`
@@ -1199,6 +1200,23 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerID := firstNonEmpty(req.Channel, req.Provider)
+	if providerID == membership.ManualProvider {
+		if req.TargetTeamID != "" {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "人工充值仅支持个人账户", nil))
+			return
+		}
+		o, err := s.cfg.Membership.CreateManualOrder(u.ID, req.ProductID, clientCh, req.RequestID)
+		if err != nil {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, err.Error(), nil))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "orderId": o.ID, "orderNo": o.MerchantOrderNo, "amountFen": o.AmountFen, "amountCents": o.AmountFen, "adminContact": o.AdminContact, "status": o.Status, "order": o})
+		return
+	}
+	if s.cfg.Payment == nil {
+		writePortalErr(w, newPortalError(503, ErrCodePaymentUnavailable, "支付网关服务尚未挂载", nil))
+		return
+	}
 	origin := s.resolvePublicOrigin(r)
 	outcome, err := s.cfg.Payment.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
 		UserID:       u.ID,
@@ -1289,13 +1307,17 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 或 POST 请求", nil))
 		return
 	}
 	u, err := s.authenticateStrict(r)
 	if err != nil {
 		writeAnyErr(w, err)
+		return
+	}
+	if r.Method == http.MethodPost {
+		HandleManualAction(w, r, s.cfg.Membership, u.ID)
 		return
 	}
 	orderNo := strings.TrimSpace(r.URL.Query().Get("orderNo"))
@@ -1324,6 +1346,14 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if liveOrd != nil && liveOrd.Provider == membership.ManualProvider {
+		if liveOrd.UserID != u.ID {
+			writePortalErr(w, newPortalError(404, ErrCodeOrderNotFound, "订单不存在", nil))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "order": mergeOrderView(liveOrd, nil), "wallet": s.buildWalletSummary(u.ID)})
+		return
+	}
 	var meta *PortalOrderMeta
 	if orderNo != "" {
 		meta, _, _ = s.store.GetOrderMetaByOrderNo(r.Context(), orderNo)
@@ -1555,6 +1585,9 @@ func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *Port
 		*out = *meta
 	}
 	if live != nil {
+		out.AdminContact = live.AdminContact
+		out.ReportedAt = live.ReportedAt
+		out.CancelledAt = live.CancelledAt
 		out.OrderID = live.ID
 		out.MerchantOrderNo = live.MerchantOrderNo
 		out.UserID = live.UserID
@@ -2322,4 +2355,34 @@ func (s *Service) SyncSiteAnnouncement(ctx context.Context, text string) {
 	cur.Announcement = trimmed
 	cur.UpdatedAt = s.now()
 	_ = s.store.SaveSiteConfig(ctx, cur)
+}
+
+// HandleManualAction uses the caller identity from the authenticated route only.
+func HandleManualAction(w http.ResponseWriter, r *http.Request, engine *membership.Engine, uid string) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(405, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	if engine == nil || uid == "" {
+		writePortalErr(w, newPortalError(403, ErrCodeOrderForbidden, "账户不可用", nil))
+		return
+	}
+	var req struct {
+		OrderID string `json:"orderId"`
+		Action  string `json:"action"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "订单参数无效", nil))
+		return
+	}
+	o, err := engine.ApplyManualAction(uid, req.OrderID, req.Action)
+	if err == membership.ErrManualOrderMissing {
+		writePortalErr(w, newPortalError(404, ErrCodeOrderNotFound, err.Error(), nil))
+		return
+	}
+	if err != nil {
+		writePortalErr(w, newPortalError(409, ErrCodeInvalidRequest, err.Error(), nil))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "order": o, "status": o.Status})
 }

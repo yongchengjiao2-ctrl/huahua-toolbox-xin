@@ -185,6 +185,9 @@ type BillingReservation struct {
 }
 
 type RechargeOrder struct {
+	RequestID             string        `json:"requestId,omitempty"`
+	ReportedAt            *time.Time    `json:"reportedAt,omitempty"`
+	CancelledAt           *time.Time    `json:"cancelledAt,omitempty"`
 	ProductSnapshot       *TopupProduct `json:"productSnapshot,omitempty"`
 	AdminContact          string        `json:"adminContact,omitempty"`
 	GiftMicros            int64         `json:"giftMicros,omitempty"`
@@ -548,8 +551,16 @@ func (e *Engine) accountState(userID string, create bool) (*UserMembershipState,
 		}
 	}
 	sort.Slice(orders, func(i, j int) bool { return orders[i].CreatedAt.After(orders[j].CreatedAt) })
+	// The portal has no duplicate store for manual orders. Keep their full
+	// history, including outstanding actions older than the recent online page.
 	if len(orders) > 20 {
-		orders = orders[:20]
+		recentOrders := orders[:20]
+		for _, o := range orders[20:] {
+			if o.Provider == ManualProvider {
+				recentOrders = append(recentOrders, o)
+			}
+		}
+		orders = recentOrders
 	}
 	for i, o := range orders {
 		orders[i] = cloneOrder(o)
@@ -583,10 +594,29 @@ func (e *Engine) CreateRechargeOrderForChannel(userID, productID, provider, clie
 
 // CreateRechargeOrderForTarget creates a server-priced order for either a user's personal account or a TeamGroup shared pool (leader only).
 func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clientChannel, targetTeamID string) (*RechargeOrder, error) {
+	return e.createOrder(userID, productID, provider, clientChannel, targetTeamID, "")
+}
+
+func (e *Engine) createOrder(userID, productID, provider, clientChannel, targetTeamID, requestID string) (*RechargeOrder, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ensureTeamMapsLocked()
 
+	if provider == ManualProvider {
+		if strings.TrimSpace(userID) == "" || targetTeamID != "" || len(requestID) > 128 {
+			return nil, errors.New("人工充值参数无效，仅支持个人账户")
+		}
+		if requestID != "" {
+			for _, o := range e.data.Orders {
+				if o.Provider == ManualProvider && o.UserID == userID && o.RequestID == requestID {
+					if o.ProductID != productID {
+						return nil, errors.New("同一请求不能更换套餐")
+					}
+					return cloneOrder(o), nil
+				}
+			}
+		}
+	}
 	prod, ok := e.products[productID]
 	if !ok {
 		return nil, fmt.Errorf("无效的充值商品: %s", productID)
@@ -599,7 +629,7 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 	if cfg := e.data.CatalogSettings; cfg != nil {
 		contact = cfg.AdminContact
 	}
-	if provider == "manual" && (contact == "" || !e.data.CatalogSettings.ManualEnabled) {
+	if provider == ManualProvider && (contact == "" || !e.data.CatalogSettings.ManualEnabled) {
 		return nil, errors.New("人工收款未启用")
 	}
 	if provider == "" {
@@ -650,6 +680,19 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		CreatedAt:       time.Now(),
 	}
 	// Only a successful gateway checkout can supply a payment URL.
+	if provider == ManualProvider {
+		order.RequestID = requestID
+		order.CheckoutMode = ManualProvider
+		order.MerchantOrderNo = "HHM" + strings.ToUpper(newID(""))
+		for _, o := range e.data.Orders {
+			if o.MerchantOrderNo == order.MerchantOrderNo {
+				return nil, errors.New("订单编号冲突，请重试")
+			}
+		}
+	}
+	if e.data.Orders[order.ID] != nil {
+		return nil, errors.New("订单编号冲突，请重试")
+	}
 	e.data.Orders[order.ID] = order
 	if err := e.saveLocked(); err != nil {
 		delete(e.data.Orders, order.ID)
@@ -854,6 +897,9 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	order, ok := e.data.Orders[orderID]
 	if !ok {
 		return nil, nil, errors.New("充值订单不存在")
+	}
+	if order.Provider == ManualProvider {
+		return nil, nil, errors.New("人工充值需管理员核实")
 	}
 	u := e.getOrCreateUserLocked(order.UserID)
 	if order.Status == "credited" {

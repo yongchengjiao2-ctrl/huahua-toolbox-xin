@@ -341,7 +341,7 @@ func (g *Gateway) ListScanTasks(userID string, isAdmin bool, limit int) []*ScanT
 
 // EnsureScanTaskForOrder returns the existing ScanTask or lazily builds one for persisted orders created before restart.
 func (g *Gateway) EnsureScanTaskForOrder(ord *membership.RechargeOrder, publicOrigin string) *ScanTask {
-	if ord == nil {
+	if ord == nil || ord.Provider == membership.ManualProvider {
 		return nil
 	}
 	if existing, ok := g.scanTasks.GetByOrderID(ord.ID); ok {

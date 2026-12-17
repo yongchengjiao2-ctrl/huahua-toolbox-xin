@@ -351,6 +351,9 @@ type WeChatQRSession struct {
 
 // PortalOrderMeta enriches membership.RechargeOrder with clientChannel ("web" | "desktop_app") and machineId.
 type PortalOrderMeta struct {
+	AdminContact    string     `json:"adminContact,omitempty"`
+	ReportedAt      *time.Time `json:"reportedAt,omitempty"`
+	CancelledAt     *time.Time `json:"cancelledAt,omitempty"`
 	OrderID         string     `json:"orderId"`
 	MerchantOrderNo string     `json:"orderNo"`
 	UserID          string     `json:"userId"`

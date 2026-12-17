@@ -1187,6 +1187,15 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
 		_, _, trialActive := memberEngine.TrialStatus(userID) // 首次查询即开始首月免费计时
 		state, plan, ledgers, orders := memberEngine.GetState(userID)
+		if p := currentPrincipal(r); p == nil || p.ID != userID {
+			visible := orders[:0]
+			for _, o := range orders {
+				if o.Provider != membership.ManualProvider {
+					visible = append(visible, o)
+				}
+			}
+			orders = visible
+		}
 		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
 		settings := memberEngine.CatalogSettingsSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1341,12 +1350,21 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		writeJSON(w, http.StatusOK, map[string]any{"user": st, "officialApiOnly": true})
 	})
 
+	mux.HandleFunc("/api/v1/membership/order/manual", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		if p == nil {
+			writeErr(w, 401, "请登录")
+			return
+		}
+		usportal.HandleManualAction(w, r, memberEngine, p.ID)
+	})
 	mux.HandleFunc("/api/v1/membership/order/create", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
 		var req struct {
+			RequestID     string `json:"requestId"`
 			UserID        string `json:"userId"`
 			TargetTeamID  string `json:"targetTeamId"`
 			ProductID     string `json:"productId"`
@@ -1355,7 +1373,28 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			ClientChannel string `json:"clientChannel"`
 			MachineID     string `json:"machineId"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, 400, "订单参数无效")
+			return
+		}
+		if strings.TrimSpace(req.Provider) == membership.ManualProvider {
+			p := currentPrincipal(r)
+			if p == nil {
+				writeErr(w, 401, "请登录")
+				return
+			}
+			if req.TargetTeamID != "" {
+				writeErr(w, 400, "人工充值仅支持个人账户")
+				return
+			}
+			o, err := memberEngine.CreateManualOrder(p.ID, req.ProductID, usportal.ClientChannelDesktopApp, req.RequestID)
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"order": o})
+			return
+		}
 		userID := resolveUserID(r, req.UserID, mode)
 		origin := resolvePublicOrigin(r, cfg.PublicURL)
 		outcome, err := paymentGw.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{

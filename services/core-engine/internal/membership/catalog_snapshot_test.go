@@ -28,7 +28,7 @@ func TestHH08Snapshot(t *testing.T) {
 	if _, err = e.UpdateCatalogConfig(input, "staff"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := e.CreateRechargeOrder("u", pack.ID, "manual")
+	o, err := e.CreateRechargeOrder("u", pack.ID, "local_sandbox")
 	if err != nil || o.PayCodeURL != "" || o.AdminContact != contact {
 		t.Fatal(o, err)
 	}
