@@ -111,12 +111,12 @@
     <div class="workspace">
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="展开侧栏">☰</button>
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-controls="sidebar" aria-label="展开侧栏">☰</button>
           <h1 class="page-title" id="pageTitle">总览</h1>
         </div>
         <div class="topbar-right">
           <button type="button" class="btn btn-ghost btn-sm" id="refreshAllBtn">↻ 刷新</button>
-          <button type="button" class="btn btn-soft btn-sm" id="themeToggleBtn">🌙</button>
+          <button type="button" class="btn btn-soft btn-sm" id="themeToggleBtn" aria-label="切换深浅主题">🌙</button>
           <div class="admin-chip">
             <span class="admin-avatar" id="adminAvatarTxt">管</span>
             <span id="adminNameTxt">站长</span>
@@ -821,6 +821,8 @@
   </dialog>
   <script src="pricing.js?v=hh18"></script>
   <script src="feature-editor.js?v=hh24"></script>
-  <script src="app.js?v=hh34"></script>
+  <link rel="stylesheet" href="console.css?v=37">
+  <script src="console.js?v=37"></script>
+  <script src="app.js?v=hh37"></script>
 </body>
 </html>

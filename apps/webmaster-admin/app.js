@@ -285,7 +285,7 @@
     document.documentElement.setAttribute('data-theme', state.theme);
     localStorage.setItem('hh-admin-theme', state.theme);
     const btn = $('#themeToggleBtn');
-    if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
+    if (btn) btn.innerHTML = adminShellUI.icon(state.theme === 'night' ? 'sun' : 'moon');
   }
 
   $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
@@ -680,7 +680,7 @@
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
     $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
     $('#pageTitle').textContent = TAB_META[key].title;
-    $('#sidebar').classList.remove('open');
+    adminShellUI.selectTab();
     $$('#mainNav [data-tab]').forEach(button => {
       if (button.dataset.tab === key) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -897,7 +897,6 @@
     if (!current()) return;
     const date = d => new Date(d).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false});
     const stamp = date(board.at);
-    const clock = stamp.split(' ').pop();
     const yuan = n => '¥' + (n/100).toFixed(2);
     const cards = board.cards;
     const pending = cards.find(c => c.Key === 'pending');
@@ -905,25 +904,13 @@
     const rowLabels = {user:'查看用户',review:'核实订单',cash:'核对流水',support:'进入会话',announcements:'查看公告',cutProgress:'查看进度',cutBilling:'进入对账',businessReport:'财务报表',configRelease:'配置发布',website:'版本管理'};
     const terms = {failed:'失败',timed_out:'超时',interrupted:'中断',expired:'过期',confirmed:'待执行',running:'执行中',queued:'排队中',ready:'待应用',applied:'已应用',settled:'已结算',released:'已解冻',cancelled:'已取消',preview:'兼容预览',pilot:'灰度',pass:'验收',rollback:'撤回',full:'全量',stable:'正式版',beta:'测试版'};
     const text = s => s.split(' · ').map(x => Object.hasOwn(terms, x) ? terms[x] : x).join(' · ');
-    const groups = [[true,'待办与异常'],[false,'运营概况']];
     const summary = () => {
       $('#superOverview').classList.toggle('hidden', state.role !== 'super');
-      box.innerHTML = groups.map(([todo,title]) => {
-        const items = cards.filter(c => c.Todo === todo);
-        if (!items.length) return '';
-        return `<div class="ops-heading"><h2>${title}</h2><span class="muted">北京时间 · ${esc(stamp)}</span></div>
-          <div class="ops-cards">${items.map(c => `
-          <button type="button" class="ops-card kpi-card ${todo && c.Total ? 'ops-due' : ''}" data-ops="${esc(c.Key)}">
-            <span class="kpi-head">${esc(c.Title)}<span aria-hidden="true">↗</span></span>
-            <strong class="kpi-val">${c.Key === 'cash' ? yuan(c.Fen) : c.Total}</strong>
-            <span class="kpi-foot">${esc(c.Period)} · ${esc(clock)}</span>
-          </button>`).join('')}</div>`;
-      }).join('');
+      box.innerHTML = adminShellUI.overview(cards, stamp, esc, yuan);
       if (pending?.Total) {
-        box.insertAdjacentHTML('afterbegin',`<div class="ops-priority"><div><b>待核实充值 · ${pending.Total} 笔</b><br>应收合计 ${yuan(pending.Fen)} · 尚未计入实收</div>
-          <button type="button" id="opsFirst" class="btn btn-primary">核实最早一笔</button></div>`);
         $('#opsFirst').onclick = () => act(pending.Rows.at(-1));
       }
+      if ($('#opsPriorityAction')) $('#opsPriorityAction').onclick = () => details(cards.find(c => c.Todo && c.Total));
       $$('[data-ops]',box).forEach(b => b.onclick = () => details(cards.find(c => c.Key === b.dataset.ops)));
     };
     const act = async row => {
@@ -980,6 +967,7 @@
         $('#opsPrev').onclick = () => render(page-1);
         $('#opsNext').onclick = () => render(page+1);
       };
+      $('#opsBack').focus();
       $('#opsBack').onclick = () => { summary(); $('[data-ops="'+c.Key+'"]').focus(); };
       $('#opsSearch').oninput = () => render();
       render();
@@ -995,6 +983,7 @@
     const todo = items.filter(m => m.severity === 'urgent' || m.severity === 'warning');
     const ok = items.filter(m => m.severity !== 'urgent' && m.severity !== 'warning');
     const box = $('#maintList');
+    $('#maintenanceCount').textContent = todo.length ? String(todo.length) : '';
     box.innerHTML = todo.length
       ? todo.map(m => `
         <div class="maint-item ${esc(m.severity)}">
@@ -1287,7 +1276,8 @@
       rows.push(`<tr data-feature-id="${esc(f.featureId)}"><td>${f.sort}</td><td>${esc(f.name)}<br><code>${esc(f.featureId)}</code>
         <br>${f.hidden ? '已隐藏' : '显示'} · ${f.revision ? '草稿 v' + f.revision : '初始配置'}</td>
         <td>${esc(kinds[f.category])}<br>${esc(billing[f.billing])}</td>
-        <td>${esc(route || '—')}</td><td>${links.join('')}</td>
+        <td>${esc(route || '—')}</td><td>${links[0]}${links.length > 1 ?
+          `<details><summary>另有 ${links.length-1} 个入口</summary>${links.slice(1).join('')}</details>` : ''}</td>
         <td><button class="btn btn-ghost btn-sm" data-edit-feature="${esc(f.featureId)}">编辑</button></td></tr>`);
     }
     $('#featureCount').textContent = rows.length + ' / ' + cutFeatures.length + ' 项';
@@ -2813,8 +2803,6 @@
       if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
     });
 
-    $('#mobileMenuBtn').onclick = () => $('#sidebar').classList.toggle('open');
-    $('#navShade').onclick = () => $('#sidebar').classList.remove('open');
     window.addEventListener('popstate', () => {
       if (!state.adminUser) return;
       if ($('#cfgModal').open) { closeCfgModal(false); return; }
