@@ -1,0 +1,6 @@
+GET /api/v1/webmaster/features 403
+PUT /api/v1/webmaster/features 403
+GET /api/v1/cut/admin/edit-skills 403
+PUT /api/v1/cut/admin/edit-skills 403
+GET /api/v1/cut/admin/channels 403
+PUT /api/v1/cut/admin/channels 403
