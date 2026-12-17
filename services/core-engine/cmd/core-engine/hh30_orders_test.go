@@ -93,7 +93,10 @@ func TestHH30Orders(t *testing.T) {
 		return hash
 	}
 	var first membership.CutTaskBinding
-	for i, amount := range []int64{50, 20, 15, 15} {
+	var tasks []string
+	day := time.Now().In(time.FixedZone("CST", 8*3600)).Format(time.DateOnly)
+	amounts := []int64{50, 20, 15, 15}
+	for i, amount := range amounts {
 		hash := publish(int64(i), amount, "原始标题", "title-old")
 		in := cutjob.Input{Project: fmt.Sprintf("PRIVATE-project-%d", i), Script: "PRIVATE"}
 		q, err := svc.Quote(uid, configdraft.TaskInput{ProjectID: in.Project, InputHash: cutjob.Hash(in), Hash: hash, Characters: 7, Client: configdraft.Client{Schema: 1, Version: "0.1.0", Features: []string{feature}}})
@@ -106,6 +109,7 @@ func TestHH30Orders(t *testing.T) {
 		out, err := svc.Execute(context.Background(), uid, cutjob.Request{Task: task.TaskID, Input: in})
 		must(err)
 		must(svc.Acknowledge(uid, cutjob.Ack{Task: task.TaskID, Project: in.Project, Rev: 1, Digest: cutjob.Hash(out)}))
+		tasks = append(tasks, task.TaskID)
 		if i == 0 {
 			first, _ = w.CutTask(uid, task.TaskID)
 		}
@@ -137,6 +141,32 @@ func TestHH30Orders(t *testing.T) {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		must(cmd.Run())
 	}
+	// Attach isolated cost receipts after the price change, then reconcile by date and model.
+	for i, id := range tasks {
+		body := fmt.Sprintf(`{"receiptId":"task:%s:1","costFen":%d,"netFen":20,"reference":"fixture","rev":0}`, id, i+1)
+		httpCall(root, "PUT", "/api/v1/cut/admin/operations?date="+day, body, 200)
+	}
+	reportPath := "/api/v1/webmaster/business-report?userId=" + uid + "&from=" + day + "&to=" + day + "&appId=cut&model=title-old"
+	var report businessSummary
+	must(json.Unmarshal([]byte(httpCall(finance, "GET", reportPath, "", 200)), &report))
+	if report.Calls != 4 || report.CostFen == nil || *report.CostFen != 10 || report.Charged != summary.Charged {
+		t.Fatalf("calls=%d known cost=%d charged=%d", report.Calls, report.KnownCostFen, report.Charged)
+	}
+	for i, id := range tasks {
+		var cost, charged int64
+		for _, row := range report.Rows {
+			if row.Task == id {
+				charged += row.Charged
+				if row.CostFen != nil {
+					cost += *row.CostFen
+				}
+			}
+		}
+		if cost != int64(i+1) || charged != amounts[i]*1000000 {
+			t.Fatal("task mismatch", i, cost, charged)
+		}
+	}
+	t.Logf("historical charges=%d calls=%d costFen=%d", report.Charged, report.Calls, *report.CostFen)
 	refund, _, err := w.ChangeWallet(actor, membership.WalletChange{RequestID: "test-refund", UserID: uid, Kind: "points_refund", SourceID: first.Settlement.LedgerID, Micros: 3000000, Note: "PRIVATE"})
 	must(err)
 	trace := httpCall(root, "GET", path+"id="+refund.LedgerID, "", 200)

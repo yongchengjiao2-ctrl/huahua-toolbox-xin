@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,18 @@ func TestHH10ReviewPermissions(t *testing.T) {
 	assign := func(role string) {
 		call(root, "PUT", adminaccess.Roles, fmt.Sprintf(`{"userId":%q,"role":%q,"reason":"reassignment"}`, id, role), 200)
 	}
+	readWallet := func() membership.UserMembershipState {
+		t.Helper()
+		raw := call(user, "GET", "/api/v1/membership/state?history=1", "", 200)
+		var state struct {
+			User membership.UserMembershipState
+		}
+		if json.Unmarshal([]byte(raw), &state) != nil || state.User.UserID != uid {
+			t.Fatal("wallet owner")
+		}
+		return state.User
+	}
+	before := readWallet()
 	const path = adminaccess.ManualReviews
 	input := fmt.Sprintf(`{"action":"confirm","orderId":%q,"channel":"alipay","receivedAt":%q,"tradeNo":"PRIVATE-reference","receivedFen":3000}`, o.ID, time.Now().UTC().Format(time.RFC3339))
 	call(user, "GET", path, "", 403)
@@ -74,6 +87,14 @@ func TestHH10ReviewPermissions(t *testing.T) {
 	if !strings.Contains(call(actor, "GET", path+"?count=1", "", 200), `"pending":0`) {
 		t.Fatal("still pending")
 	}
+	after := readWallet()
+	wallet := app.Membership.AdminWallet(uid)
+	credited := after.TopupAvailableMicros - before.TopupAvailableMicros
+	gift := after.GiftBalanceFen - before.GiftBalanceFen
+	if credited != 330*membership.MicrocreditScale || gift != 300 || after.TopupAvailableMicros != wallet.Topup || wallet.Reconciliation.ReceivedFen != 3000 || len(wallet.Reconciliation.Issues) != 0 {
+		t.Fatal("manual wallet mismatch", credited, gift)
+	}
+	t.Logf("receivedFen=%d giftFen=%d creditedMicros=%d after replay", wallet.Reconciliation.ReceivedFen, gift, credited)
 	audit := call(root, "GET", adminaccess.Audit, "", 200)
 	if !strings.Contains(audit, o.ID) || !strings.Contains(audit, `"receivedFen":3000`) || strings.Contains(audit, "PRIVATE-reference") || strings.Contains(audit, contact) {
 		t.Fatal("audit diff unsafe or absent")

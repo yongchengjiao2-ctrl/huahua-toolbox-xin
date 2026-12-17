@@ -15,6 +15,7 @@ func TestServerModeRejectsDirectRegister(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 	res, err := http.Post(srv.URL+"/api/v1/auth/register", "application/json",
@@ -34,6 +35,7 @@ func TestServerModeDesktopGooglePollIsPublic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 	res, err := http.Get(srv.URL + "/api/v1/portal/auth/oauth/poll?key=" + strings.Repeat("ab", 24))

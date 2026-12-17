@@ -338,7 +338,12 @@ func (s *Service) planSingleClauseToolCalls(userText, contextPath string) ([]Too
 			"outputDir": secondPath,
 		}), "focus"
 	}
-	if containsAny(low, "codex", "去重镜头", "ng镜头", "收紧气口") {
+	// A media path under .codex is not an explicit request for the Codex editor.
+	intent := low
+	for _, path := range paths {
+		intent = strings.ReplaceAll(intent, strings.ToLower(path), " ")
+	}
+	if containsAny(intent, "codex", "去重镜头", "ng镜头", "收紧气口") {
 		return makeCall("codex_ai_edit", map[string]any{
 			"instruction": msg,
 			"path":        primaryPath,

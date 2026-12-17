@@ -102,6 +102,7 @@ func TestHH02ColdRestore(t *testing.T) {
 			if s.TopupAvailableMicros != state.TopupAvailableMicros || s.SubAvailableMicros != state.SubAvailableMicros || s.ReservedMicros != state.ReservedMicros || s.GiftBalanceFen != state.GiftBalanceFen || len(entries) != len(ledger) {
 				t.Fatal("balance or ledger changed")
 			}
+			t.Logf("asset deltas: topup=%d subscription=%d reserved=%d giftFen=%d entries=%d", s.TopupAvailableMicros-state.TopupAvailableMicros, s.SubAvailableMicros-state.SubAvailableMicros, s.ReservedMicros-state.ReservedMicros, s.GiftBalanceFen-state.GiftBalanceFen, len(entries)-len(ledger))
 			for i, entry := range entries {
 				want := ledger[i]
 				if entry.ID != want.ID || entry.UserID != id || entry.DeltaMicros != want.DeltaMicros || entry.DeltaBonusFen != want.DeltaBonusFen {

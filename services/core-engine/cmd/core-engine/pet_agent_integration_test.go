@@ -111,7 +111,7 @@ func TestPetAgent_OneSentenceEditingAndMultiDomainExecution(t *testing.T) {
 		t.Fatalf("expected successful one-sentence editing execution, got: %+v", editResp)
 	}
 	if len(editResp.ToolResults[0].OutputPaths) == 0 {
-		t.Fatalf("expected Jianying draft output path from edit_video_project, got empty")
+		t.Fatalf("expected Jianying draft output path from edit_video_project, got empty: %s", editResp.ToolResults[0].Summary)
 	}
 	draftDir := editResp.ToolResults[0].OutputPaths[0]
 	if _, stErr := os.Stat(filepath.Join(draftDir, "draft_content.json")); stErr != nil {

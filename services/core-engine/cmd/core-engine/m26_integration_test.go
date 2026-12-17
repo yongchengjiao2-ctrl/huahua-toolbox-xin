@@ -602,12 +602,27 @@ func TestM26_UnifiedMergeIntegration_M22_M23_M24_M25_AndWebsiteHosting(t *testin
 		bundleCorpus.Write(raw)
 		bundleCorpus.WriteByte('\n')
 	}
+	// The consolidated editor loads its bilingual environment through tools/env.
+	// Exercise both remaining legacy subtitle modes over HTTP, in addition to zh_only above.
+	for _, mode := range []string{"en_only", "bilingual"} {
+		req := map[string]any{"subtitleMode": mode, "enContent": "1\n00:00:00,000 --> 00:00:01,800\nHello\n"}
+		if mode == "bilingual" {
+			req["zhContent"] = "1\n00:00:00,000 --> 00:00:01,800\n你好\n"
+		}
+		resp, raw := doReq(nil, http.MethodPost, "/api/v1/editing/subtitles/align", memberTok, nil, req)
+		var result struct {
+			OK                         bool
+			ResolvedMode, EnSRT, ZhSRT string
+		}
+		if resp.StatusCode != 200 || json.Unmarshal(raw, &result) != nil || !result.OK || result.ResolvedMode != mode || !strings.Contains(result.EnSRT, "Hello") || (mode == "bilingual") != strings.Contains(result.ZhSRT, "你好") {
+			t.Fatalf("subtitle mode %s: status=%d result=%+v", mode, resp.StatusCode, result)
+		}
+	}
 	wsBundleText := bundleCorpus.String()
 	for _, required := range []string{
 		"/api/v1/yingce/plugins/deploy-from-doc",
-		"/api/v1/editing/subtitles/align",
-		"zh_only",
-		"en_only",
+		"/api/v1/editing/tools/env",
+		"huahua-edit",
 		"bilingual",
 	} {
 		if !strings.Contains(wsBundleText, required) {

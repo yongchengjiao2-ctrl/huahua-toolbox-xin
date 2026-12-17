@@ -160,6 +160,7 @@ func TestHH27Execution(t *testing.T) {
 	if len(stub.calls) != 0 {
 		t.Fatal("unexpected call")
 	}
+	var nextHash string
 	stub.replace = func() {
 		changed := rough
 		changed.Primary.Route.Model = "copywrite-new"
@@ -167,7 +168,7 @@ func TestHH27Execution(t *testing.T) {
 		if _, e := gateway.Store().Upsert(changed.Primary.Route); e != nil {
 			t.Fatal(e)
 		}
-		publish(changed)
+		nextHash = publish(changed)
 	}
 	out, err := svc.Execute(context.Background(), uid, req)
 	if err != nil || out.Result.Edit == nil || len(out.Result.Edit.Cuts) != 1 {
@@ -186,6 +187,17 @@ func TestHH27Execution(t *testing.T) {
 	if svc.Acknowledge(uid, cutjob.Ack{Task: req.Task, Project: "draft", Rev: 1, Digest: "wrong"}) == nil {
 		t.Fatal("accepted wrong ack")
 	}
+	nextInput := input
+	nextInput.Project = "new-draft"
+	next := order(nextInput, nextHash)
+	newer, err := svc.Execute(context.Background(), uid, next)
+	if err != nil || newer.Result.Edit == nil || len(stub.calls) != 4 || !strings.Contains(stub.calls[3], "copywrite-new") || !strings.Contains(stub.calls[3], "NEW RULE") {
+		t.Fatal("new model binding", err)
+	}
+	if err = svc.Acknowledge(uid, cutjob.Ack{Task: next.Task, Project: nextInput.Project, Rev: 1, Digest: cutjob.Hash(newer)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("in-flight copywrite-old, new task copywrite-new")
 	for _, st := range []cutgw.FrozenStep{agent, vision, asr, speech, sound} {
 		r := order(input, publish(st))
 		result, e := svc.Execute(context.Background(), uid, r)
@@ -400,11 +412,29 @@ func TestHH27Execution(t *testing.T) {
 	if !found || user.ReservedMicros != 8000000 || len(report.Issues) != 0 {
 		t.Fatal("review", reviews, user.ReservedMicros, report.Issues)
 	}
+	// Unknown delivery must neither trigger the backup supplier nor charge twice.
+	before := user.TotalAvailableMicros()
+	for _, fault := range []error{io.ErrUnexpectedEOF, context.DeadlineExceeded} {
+		stub.fault = fault
+		interrupted := order(input, publish(title))
+		calls := len(stub.calls)
+		for i := 0; i < 2; i++ {
+			if _, err = svc.Execute(context.Background(), uid, interrupted); err == nil {
+				t.Fatal("accepted lost reply", fault)
+			}
+		}
+		after, _, _, _, audit := wallet.BillingState(uid)
+		if len(stub.calls) != calls+1 || after.ReservedMicros != user.ReservedMicros || after.TotalAvailableMicros() != before || len(audit.Issues) != 0 {
+			t.Fatal(fault, len(stub.calls)-calls, after.ReservedMicros, after.TotalAvailableMicros()-before, audit.Issues)
+		}
+		t.Logf("%v: one attempt, balance and frozen deltas zero", fault)
+	}
 }
 
 type hh27Transport struct {
 	calls   []string
 	replace func()
+	fault   error
 }
 
 func (s *hh27Transport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -413,6 +443,9 @@ func (s *hh27Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("unexpected target")
 	}
 	s.calls = append(s.calls, r.URL.Host+" "+string(b))
+	if s.fault != nil {
+		return nil, s.fault
+	}
 	if s.replace != nil {
 		fn := s.replace
 		s.replace = nil
@@ -430,7 +463,7 @@ func (s *hh27Transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		switch {
 		case bytes.Contains(b, []byte("vision-old")):
 			text = "seen"
-		case bytes.Contains(b, []byte("copywrite-old")):
+		case bytes.Contains(b, []byte("copywrite-old")), bytes.Contains(b, []byte("copywrite-new")):
 			text = `{"cuts":[{"mediaId":"src","durationUs":1000000}]}`
 		case bytes.Contains(b, []byte("agent-old")):
 			text = `{"clipId":"piece","toUs":500000}`

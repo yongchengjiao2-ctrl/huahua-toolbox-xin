@@ -137,6 +137,9 @@ func TestHH34Ops(t *testing.T) {
 	}
 	if os.Getenv("HH34_BROWSER") == "1" {
 		output := filepath.Join("..", "..", "..", "..", "docs", "webmaster-admin", "evidence", "HH-34")
+		if os.Getenv("HH35_RUN") == "1" {
+			output = t.TempDir()
+		}
 		cmd := exec.Command("python", "testdata/hh34/board.py", srv.URL, pending.MerchantOrderNo, output)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		must(cmd.Run())

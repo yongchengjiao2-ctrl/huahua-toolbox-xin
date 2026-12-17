@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
@@ -145,4 +146,35 @@ func TestHH18Canvas(t *testing.T) {
 	if app.CutGateway.Store().Routes()[0].Price != 3 {
 		t.Fatal("live price modified")
 	}
+	// Simulate ledger origins only. The development-only canvas route stays closed.
+	w := app.Membership
+	if _, err := w.AdminGrantUserCredits(uid, 20, 0, "fixture", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	initial, _, _, _ := w.GetState(uid)
+	start := initial.TotalAvailableMicros()
+	now := time.Now()
+	prices := map[string]int64{"cut": read(body).Final, "canvas": q.Final}
+	for origin, amount := range prices {
+		res, err := w.ReserveForApp(origin, uid, "", "tts_synth", "fixture-"+origin, amount, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = w.SettleReservation(res.ID, amount); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries := w.ReportEntries(uid)
+	for origin, amount := range prices {
+		report := businessReport(businessFilter{user: uid, app: origin, start: now.Add(-time.Minute), end: now.Add(time.Minute), page: 1}, entries, nil)
+		if report.Charged != amount || report.WalletIncluded {
+			t.Fatal(origin, report.Charged)
+		}
+	}
+	state, _, _, _, audit := w.BillingState(uid)
+	delta := start - state.TotalAvailableMicros() - prices["cut"] - prices["canvas"]
+	if delta != 0 || state.ReservedMicros != 0 || len(audit.Issues) != 0 {
+		t.Fatal(delta, state.ReservedMicros, audit.Issues)
+	}
+	t.Logf("cut=%d canvas=%d shared wallet delta=%d frozen=%d", prices["cut"], prices["canvas"], delta, state.ReservedMicros)
 }

@@ -1,12 +1,17 @@
 """Run only against TestHH34Ops. All accounts, orders and messages are synthetic."""
 from pathlib import Path
+import os
 import sys
+import tempfile
 from playwright.sync_api import sync_playwright, expect
 
 base, merchant, folder = sys.argv[1:]
 assert base.startswith("http://127.0.0.1:")
 out = Path(folder).resolve()
-assert out == Path(__file__).resolve().parents[6] / "docs/webmaster-admin/evidence/HH-34"
+if os.environ.get("HH35_RUN") == "1":
+    assert Path(tempfile.gettempdir()).resolve() in out.parents
+else:
+    assert out == Path(__file__).resolve().parents[6] / "docs/webmaster-admin/evidence/HH-34"
 out.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True)
