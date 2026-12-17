@@ -58,6 +58,8 @@ func (r *Registry) Published(app string) (int64, []string, error) {
 
 // SwapRelease atomically replaces the whole application manifest after review.
 func (r *Registry) SwapRelease(app string, expected int64, hashes []string) error {
+	r.releaseMu.Lock()
+	defer r.releaseMu.Unlock()
 	body, err := json.Marshal(hashes)
 	if err != nil {
 		return err
@@ -79,4 +81,11 @@ func (r *Registry) SwapRelease(app string, expected int64, hashes []string) erro
 		return ErrConflict
 	}
 	return nil
+}
+
+// WithRelease pins the application and published manifest until the wallet commit.
+func (r *Registry) WithRelease(fn func() error) error {
+	r.releaseMu.RLock()
+	defer r.releaseMu.RUnlock()
+	return fn()
 }

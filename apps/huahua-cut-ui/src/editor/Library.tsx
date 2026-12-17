@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { ask } from "@/fx/confirm";
 import { CapIcon } from "@/fx/icons";
-import { thumbUrl } from "@/lib/api";
+import { api, thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
 import type { AIInput, Clip, Media, Op } from "@/lib/types";
@@ -349,6 +349,7 @@ const CAP_NOTES: Record<string, string> = {
 };
 
 function AITab() {
+  const project = useCut(s => s.project);
   const catalog = useCut((s) => s.catalog);
   const runAI = useCut((s) => s.runAI);
   const selection = useCut((s) => s.selection);
@@ -366,7 +367,7 @@ function AITab() {
     <>
       <CloudBar />
       <TaskList onUse={useDraft} />
-      <PublishedPlans catalog={catalog} />
+      <PublishedPlans api={api} catalog={catalog} project={project} />
       {groups.map((g) => {
         const caps = catalog.capabilities.filter((c) => c.group === g.id);
         if (!caps.length) return null;

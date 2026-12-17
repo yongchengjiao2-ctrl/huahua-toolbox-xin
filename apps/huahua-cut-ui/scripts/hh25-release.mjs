@@ -17,7 +17,16 @@ try {
   assert.match(after, /离线缓存.*新标题.*快剪.*1\.2 积分.*画面/);
   assert.doesNotMatch(render({ release: { revision: 3, plans: [vision] } }), /标题/);
   assert.match(render({ release: { restricted: true, plans: [] } }), /暂不可用/);
-  console.log("HH-25 display checks passed");
+  const initial = (catalog) => renderToStaticMarkup(createElement(PublishedPlans, {
+    project: { id: "mock", rev: 1 }, catalog: { release: { revision: 1, plans: [title] }, ...catalog },
+    api: { taskQuote: assert.fail, taskConfirm: assert.fail },
+  }));
+  assert.match(initial({}), /获取当前项目报价/);
+  assert.doesNotMatch(initial({}), /确认冻结/);
+  for (const flags of [{ billingLocked: true }, { configOffline: true }]) {
+    assert.doesNotMatch(initial(flags), /获取当前项目报价|确认冻结/);
+  }
+  console.log("HH-25 display and HH-26 quote entry checks passed");
 } finally {
   await server.close();
 }

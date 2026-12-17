@@ -29,7 +29,16 @@ export type Receipt = {
   micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
 };
 
+export type PlanQuote = {
+  quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
+  lines: { featureId: string; unit: string; units: number; finalMicros: number }[];
+};
 export const api = {
+  taskQuote: (projectId: string, hash: string) => req<PlanQuote>("POST", "/api/cut/task-quotes", { projectId, hash }),
+  taskConfirm: (q: PlanQuote, requestId: string) =>
+    req<{taskId: string; reservationId: string; confirmedMicros: number}>("POST", "/api/cut/task-confirmations", {
+      quoteId: q.quoteId, requestId, requestDigest: q.requestDigest, acceptedMicros: q.finalMicros,
+    }),
   receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
   info: () => req<EngineInfo>("GET", "/api/cut/info"),
   skillText: (name: string) => req<{content:string}>("GET", `/api/cut/skills/${encodeURIComponent(name)}`),

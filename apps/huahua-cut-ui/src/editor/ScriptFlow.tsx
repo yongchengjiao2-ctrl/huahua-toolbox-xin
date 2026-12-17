@@ -1,3 +1,4 @@
+import { PlanConfirmation } from "./PublishedPlans";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -459,7 +460,8 @@ export function ScriptFlow() {
       .then((x) => bind(x.path))
       .catch(() => {});
   }, []);
-  const release = useCut(s => s.catalog?.release);
+  const activeCatalog = useCut(s => s.catalog);
+  const release = activeCatalog?.release;
   const published = mode === "cloud" && release?.plans.filter(p => p.featureId === "cut.copywrite");
   const options = published ? [] :
     data?.skills.filter(
@@ -638,7 +640,7 @@ export function ScriptFlow() {
             </>
           ) : published ? (
             <>
-              <p>已发布的 Skill · 参考单价，当前仅供查看</p>
+              <p>已发布的 Skill · 按当前已保存项目报价</p>
               <div className="sf-grid">
                 {published.map(plan => (
                   <button key={plan.hash} className={chosen === plan.hash ? "picked" : ""}
@@ -649,6 +651,10 @@ export function ScriptFlow() {
                   </button>
                 ))}
               </div>
+              {published.some(plan => plan.hash === chosen) && (script !== (p.script || "")
+                ? <p>请先将剧本保存到项目，再按项目报价。</p>
+                : <PlanConfirmation api={api} key={chosen + ":" + p.rev} projectId={p.id} hash={chosen}
+                    disabled={!!activeCatalog?.billingLocked || !!activeCatalog?.configOffline} />)}
               {!published.length && <p>暂无兼容的剧本剪辑方案</p>}
             </>
           ) : (
@@ -758,7 +764,7 @@ export function ScriptFlow() {
         <footer>
           <span>
             {copy ? "另建草稿" : "当前草稿"} ·{" "}
-            {mode === "cloud" ? "预检不上传、不扣费" : "本机规则 · 不调用 AI"}
+            {published ? "报价仅发送项目摘要和用量，确认后冻结" : mode === "cloud" ? "预检不上传、不扣费" : "本机规则 · 不调用 AI"}
           </span>
           {step > 0 && (
             <button
@@ -800,7 +806,7 @@ export function ScriptFlow() {
               ? "处理中…"
               : step < 2
                 ? "下一步"
-                : published ? "暂未开放报价"
+                : published ? "请在方案中确认"
                 : mode === "cloud"
                   ? unavailable(data,selected) ? "重新预检" : "开始并查看报价"
                   : running

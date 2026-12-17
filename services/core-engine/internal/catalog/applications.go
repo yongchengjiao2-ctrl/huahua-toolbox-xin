@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,7 +23,10 @@ type Application struct {
 	Revision int64  `json:"revision"`
 }
 
-type Registry struct{ db *sql.DB }
+type Registry struct {
+	db        *sql.DB
+	releaseMu sync.RWMutex
+}
 
 func (r *Registry) Close() error { return r.db.Close() }
 
@@ -58,7 +62,7 @@ func OpenRegistry(dir string) (*Registry, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	r := &Registry{db}
+	r := &Registry{db: db}
 	if err = r.seed(); err != nil {
 		db.Close()
 		return nil, err
@@ -147,6 +151,8 @@ var ErrInvalid = errors.New("应用信息无效或当前状态不可发布")
 var ErrConflict = errors.New("应用不存在或记录已更新，请刷新")
 
 func (r *Registry) Update(in ApplicationEdit) error {
+	r.releaseMu.Lock()
+	defer r.releaseMu.Unlock()
 	in.Owner = strings.TrimSpace(in.Owner)
 	in.Versions = strings.TrimSpace(in.Versions)
 	for _, v := range []string{in.Owner, in.Versions} {

@@ -113,3 +113,8 @@ func randHex(n int) string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// Published task holds must respect the same deployment lock as gateway calls.
+func (g *Gateway) TaskBillingEnabled() bool {
+	return g != nil && !g.opt.Locked && !g.opt.Preview && g.opt.Billing != nil
+}

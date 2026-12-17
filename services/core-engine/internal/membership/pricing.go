@@ -22,6 +22,10 @@ type PricingAccount struct {
 func (e *Engine) PricingAccount(id string, now time.Time) PricingAccount {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.pricingAccountLocked(id, now)
+}
+
+func (e *Engine) pricingAccountLocked(id string, now time.Time) PricingAccount {
 	a := PricingAccount{Plan: e.plans[TierFree], NoPoints: e.firstMonthFreeNoPoints}
 	if e.data.Users[id] == nil {
 		a.Trial = trialDays() > 0

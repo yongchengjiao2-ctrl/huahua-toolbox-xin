@@ -232,6 +232,7 @@ type RedeemCard struct {
 }
 
 type persistentSnapshot struct {
+	CutTasks               map[string]CutTaskBinding       `json:"cutTasks,omitempty"`
 	WalletRecords          map[string]WalletRecord         `json:"walletRecords,omitempty"`
 	ManualReviews          map[string]ManualReview         `json:"manualReviews,omitempty"`
 	Cutover                *LedgerCutover                  `json:"ledgerCutover,omitempty"`
@@ -1630,6 +1631,38 @@ func (e *Engine) ReserveForApp(appID, userID, explicitTeamID, scene, idempotency
 			float64(u.TotalAvailableMicros())/float64(MicrocreditScale))
 	}
 
+	allocs, _ := allocatePersonal(u, required)
+	u.ReservedMicros += required
+	e.recomputeBalancesLocked(u)
+	u.Version++
+	u.UpdatedAt = now
+
+	res := &BillingReservation{
+		AppID:          appID,
+		ID:             newID("res"),
+		UserID:         userID,
+		AccountScope:   AccountScopePersonal,
+		IdempotencyKey: idempotencyKey,
+		Scene:          scene,
+		BaseMicros:     base,
+		DiscountBps:    discountBps,
+		ReservedMicros: required,
+		Allocations:    allocs,
+		Status:         ReservationActive,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	e.data.Reservations[res.ID] = res
+	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (官方通道 · 会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
+	if byokChannel {
+		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (已验证专用通道)", scene)
+	}
+	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
+	_ = e.saveLocked()
+	return cloneReservation(res), nil
+}
+
+func allocatePersonal(u *UserMembershipState, required int64) ([]LotAllocation, int64) {
 	// Sort candidate lots: subscription lots ordered by earliest expiry first, then permanent topup lots FIFO.
 	candidates := make([]*CreditLot, 0, len(u.Lots))
 	for _, lot := range u.Lots {
@@ -1667,34 +1700,7 @@ func (e *Engine) ReserveForApp(appID, userID, explicitTeamID, scene, idempotency
 		})
 	}
 
-	u.ReservedMicros += required
-	e.recomputeBalancesLocked(u)
-	u.Version++
-	u.UpdatedAt = now
-
-	res := &BillingReservation{
-		AppID:          appID,
-		ID:             newID("res"),
-		UserID:         userID,
-		AccountScope:   AccountScopePersonal,
-		IdempotencyKey: idempotencyKey,
-		Scene:          scene,
-		BaseMicros:     base,
-		DiscountBps:    discountBps,
-		ReservedMicros: required,
-		Allocations:    allocs,
-		Status:         ReservationActive,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}
-	e.data.Reservations[res.ID] = res
-	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (官方通道 · 会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
-	if byokChannel {
-		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (已验证专用通道)", scene)
-	}
-	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
-	_ = e.saveLocked()
-	return cloneReservation(res), nil
+	return allocs, remainingToFreeze
 }
 
 // SettleReservation finalizes an active reservation with actual usage (<= reserved) and refunds any unused surplus.
