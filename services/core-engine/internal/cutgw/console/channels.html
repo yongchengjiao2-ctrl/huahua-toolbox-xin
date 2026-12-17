@@ -25,7 +25,7 @@ main{min-width:0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minma
 <main><div class="bar"><h1 id="title">模型渠道</h1><button class="push" id="all">↻　拉取全部</button><button class="primary" id="new">＋ 新增渠道</button></div><p id="intro">一个渠道可管理多个模型。选择模型后，分别配置请求协议、能力和积分价格。</p><div role="status" id="notice"></div><div id="list"></div></main></div>
 <dialog id="skillDesk"><div class="bar head"><h2 id="deskTitle"></h2><button data-close class="push">关闭</button></div>
 <div class="scroll"><p>每个 Skill 可以关联多项能力，每项能力选择一个已保存的 API。剪辑端使用各能力的默认服务，关联不会自动切换或上线。</p><input id="findSkill" placeholder="搜索 Skill 名称或分类"><div id="skillList"></div></div>
-<footer><small id="deskStatus" role="status">启用的 Skill 正文会公开，请勿填写密钥。价格仅作规划。</small><button class="primary push" id="saveSkills">保存修改</button></footer></dialog>
+<footer><small id="deskStatus" role="status">启用的用户方案正文会公开，请勿填写密钥。价格仅作规划。</small><button class="primary push" id="saveSkills">保存修改</button></footer></dialog>
 <dialog id="moneyDialog"><h2>核对人民币账单</h2><small id="billTitle"></small><label>用户净实收（元，已减退款）<input id="income" inputmode="decimal"></label><label>上游实际成本（元）<input id="expense" inputmode="decimal"></label><label>对账凭据编号<input id="ref" maxlength="50"></label><p id="billMsg"></p><div class="bar"><button data-close>取消</button><button id="book" class="primary push">确认入账</button></div></dialog><dialog id="edit"><div class="bar head"><h2 id="editTitle">新增渠道</h2><button class="push" data-close aria-label="关闭渠道">✕</button></div>
 <div class="scroll"><h3>连接信息</h3><p>A6 支持公开目录，其他网站请选择手动录入。保存后请到花花剪辑 API 按能力选择。</p>
 <div class="grid"><label>渠道名称<input id="name" maxlength="50" placeholder="例如，剪辑视觉"></label><label>目录连接类型<select id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select></label>
@@ -589,15 +589,18 @@ function editRoute(r={}){
  openDialog('routeEditor')
 }
 function skillDesk(data,focus){
- const skills=structuredClone(data.skills),list=$('skillList')
+ const skills=structuredClone(data.skills),rules=structuredClone(data.rules),list=$('skillList')
+ const layers={common:'通用规则',software:'软件执行规则',plan:'用户方案'}
+ const invalid=new Set()
  $('deskTitle').textContent=(focus?focus.name+' · ':'')+'关联与编辑 Skill'
  $('findSkill').value=''
- msg('deskStatus','启用的正文会公开，请勿填写密钥。价格仅作规划。')
+ msg('deskStatus','内部规则仅后台可见，启用的用户方案正文会公开。')
  list.replaceChildren()
  const linked=s=>focus&&s.serviceIds?.includes(focus.id)
- for(const s of [...skills].sort((a,b)=>Number(!!linked(b))-Number(!!linked(a)))){
+ function renderCard(s){
+ const plan=s.layer==='plan'
  const card=el('details'),summary=el('summary'),fields=el('div',null,'grid')
- const update=()=>summary.textContent=(linked(s)?'✓ 已关联 · ':'')+s.name+'　'+s.category+' · '+(s.enabled?'展示':'隐藏')+' · '+(s.pointsPerMinute??'未定价')+' 积分/分钟 · '+(s.serviceIds?.length||0)+' 条 API'
+ const update=()=>summary.textContent=layers[s.layer]+' · '+(s.version?'v'+s.version:'新建')+' · '+(linked(s)?'✓ 已关联 · ':'')+s.name+(plan?'　'+s.category+' · '+(s.enabled?'展示':'隐藏')+' · '+(s.pointsPerMinute??'未定价')+' 积分/分钟 · '+(s.serviceIds?.length||0)+' 条 API':' · 内部')
  update()
  function field(key,title,type='text'){
  const l=el('label',title),input=el(type==='area'?'textarea':'input')
@@ -607,7 +610,32 @@ function skillDesk(data,focus){
  input.oninput=()=>{s[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;update()}
  l.append(input);fields.append(l)
  }
- field('name','名称');field('summary','说明');field('pointsPerMinute','成片积分 / 分钟','number');field('editPoints','改片积分 / 次','number')
+ field('name','名称');field('summary','说明');field('sort','排序（从小到大）','number')
+ const vars=el('textarea'),varLabel=el('label','变量默认值 · JSON 对象，正文使用 {{变量名}}')
+ vars.value=JSON.stringify(s.variables||{},null,2)
+ vars.oninput=()=>{
+ try{
+ const value=JSON.parse(vars.value||'{}')
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.values(value).some(v=>typeof v!=='string'))throw Error()
+ s.variables=value;invalid.delete(s);vars.setCustomValidity('')
+ }catch{invalid.add(s);vars.setCustomValidity('变量须为文本键值对')}
+ }
+ varLabel.append(vars);fields.append(varLabel)
+ const refs=new Set(s.refs||[]),refBox=el('div')
+ function renderRefs(){
+ refBox.replaceChildren(el('b','引用规则 · 按勾选顺序执行'))
+ for(const rule of rules){
+ if(rule===s||s.layer==='common'&&rule.layer!=='common')continue
+ const label=el('label'),cb=el('input')
+ cb.type='checkbox';cb.checked=refs.has(rule.id)
+ cb.onchange=()=>{if(cb.checked)refs.add(rule.id);else refs.delete(rule.id);s.refs=[...refs]}
+ label.append(cb,' '+rule.name+' v'+(rule.version||'新'));refBox.append(label)
+ }
+ }
+ card.ontoggle=()=>{if(card.open)renderRefs()}
+ fields.append(refBox)
+ if(plan){
+ field('pointsPerMinute','成片积分 / 分钟','number');field('editPoints','改片积分 / 次','number')
  const channel=el('select'),label=el('label','未指定 API 的粗剪步骤使用此渠道')
  channel.add(new Option('未绑定',''))
  for(const [id,name] of Object.entries(data.channels))channel.add(new Option(name,id))
@@ -634,12 +662,37 @@ function skillDesk(data,focus){
  for(const id of ids)if(!routes.some(r=>r.id===id)){
  fields.append(btn('移除失效关联 '+id,e=>{ids.delete(id);s.serviceIds=[...ids];update();e.target.remove()}))
  }
- field('prompt','执行要求','area')
- card.append(summary,fields);list.append(card)
  }
+ field('prompt','执行要求','area')
+ const preview=el('pre')
+ preview.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;grid-column:1/-1'
+ if(s.version)fields.append(btn('预览已保存的引用与正文',e=>run(e.target,'deskStatus',async()=>{
+ const result=await api('edit-skills?preview='+encodeURIComponent(s.id))
+ preview.textContent=result.steps.map(x=>layers[x.layer]+' · '+x.name+' v'+x.version+'\n'+x.prompt).join('\n\n')
+ msg('deskStatus','已展开保存版本')
+ })))
+ fields.append(btn('复制',()=>{
+ if(invalid.has(s))return msg('deskStatus','请检查变量格式',true)
+ const copy={...structuredClone(s),id:'skill-'+crypto.randomUUID(),version:0,name:s.name+' 副本',enabled:!plan}
+ ;(plan?skills:rules).push(copy)
+ renderCard(copy)
+ }),preview)
+ card.append(summary,fields);list.append(card)
+ if(!s.version){card.open=true;card.scrollIntoView({block:'nearest'})}
+ }
+ const tools=el('div',null,'bar')
+ for(const [layer,name] of Object.entries(layers))tools.append(btn('新增'+name,()=>{
+ const item={id:'skill-'+crypto.randomUUID(),name:'新'+name,layer,sort:0,category:'自由',enabled:layer!=='plan',prompt:''}
+ ;(layer==='plan'?skills:rules).push(item)
+ renderCard(item)
+ }))
+ list.before(tools)
+ $('skillDesk').onclose=()=>tools.remove()
+ for(const s of [...rules,...skills].sort((a,b)=>Number(!!linked(b))-Number(!!linked(a))))renderCard(s)
  $('findSkill').oninput=e=>{for(const d of list.children)d.hidden=!d.firstChild.textContent.toLowerCase().includes(e.target.value.toLowerCase())}
  $('saveSkills').onclick=e=>run(e.target,'deskStatus',async()=>{
- await api('edit-skills','PUT',{rev:data.rev,skills})
+ if(invalid.size)throw Error('请检查变量 JSON 格式，值须为文本')
+ await api('edit-skills','PUT',{rev:data.rev,skills,rules})
  $('skillDesk').close();await cutPage();msg('notice','Skill 与关联已保存。')
  })
  openDialog('skillDesk');$('skillDesk').querySelector('.scroll').scrollTop=0

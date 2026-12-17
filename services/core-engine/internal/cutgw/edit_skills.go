@@ -15,6 +15,7 @@ import (
 var defaultEditSkills []byte
 
 type editSkill struct {
+	skillMetadata
 	ServiceIDs  []string `json:"serviceIds,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -29,22 +30,34 @@ type editSkill struct {
 	Enabled     bool     `json:"enabled"`
 }
 type editSkillSet struct {
+	Rules  []editSkill `json:"rules"`
 	Rev    int64       `json:"rev"`
 	Skills []editSkill `json:"skills"`
 }
 
 func (data channelFile) editCatalog() (*editSkillSet, error) {
-	if data.SkillSet != nil {
+	if data.SkillSet != nil && data.SkillSet.Rules != nil {
 		return data.SkillSet, nil
 	}
-	var set editSkillSet
-	err := json.Unmarshal(defaultEditSkills, &set)
-	return &set, err
+	var defaults editSkillSet
+	if err := json.Unmarshal(defaultEditSkills, &defaults); err != nil {
+		return nil, err
+	}
+	set := data.SkillSet
+	if set == nil {
+		set = &defaults
+	}
+	set.migrate(defaults.Skills)
+	return set, nil
 }
 
 func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	var in editSkillSet
+	var request struct {
+		editSkillSet
+		Skill *editSkill `json:"skill"`
+	}
+	in := &request.editSkillSet
 	if r.Method != "GET" {
 		if !admin || r.Method != "PUT" {
 			apiError(w, 405, "method", "不支持该操作")
@@ -52,7 +65,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1500000))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Skills == nil || len(in.Skills) > 256 {
+		if dec.Decode(&request) != nil || dec.Decode(new(any)) != io.EOF || (in.Skills == nil) == (request.Skill == nil) || request.Skill != nil && in.Rules != nil {
 			apiError(w, 400, "invalid", "请检查方法数量和字段")
 			return
 		}
@@ -79,13 +92,40 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			apiError(w, 409, "revision", "目录已更新，请刷新后重试")
 			return
 		}
+		if request.Skill != nil {
+			in.upsert(set, *request.Skill)
+		}
+		if in.Rules == nil {
+			in.Rules = set.Rules
+		}
+		if len(in.Skills)+len(in.Rules) > 320 || len(in.Skills) > 256 {
+			apiError(w, 400, "size", "目录条数超限")
+			return
+		}
+		for i := range in.Rules {
+			v := &in.Rules[i]
+			v.Name = strings.TrimSpace(v.Name)
+			if (v.Layer != layerCommon && v.Layer != layerSoftware) || !routeID.MatchString(v.ID) || v.Name == "" || len(v.Name) > 180 || len(v.Summary) > 600 || strings.TrimSpace(v.Prompt) == "" || len([]rune(v.Prompt)) > 8000 || len(v.ServiceIDs) > 0 || v.ChannelID != "" {
+				apiError(w, 400, "rule", "请检查内部规则的层级、名称与正文，服务只能绑定用户方案")
+				return
+			}
+			v.Enabled = true
+			v.Category = "自由"
+			v.ChannelName = ""
+		}
 		seen := map[string]bool{}
 		for i := range in.Skills {
 			v := &in.Skills[i]
+			if v.Layer == "" {
+				v.Layer = layerPlan
+			}
+			if v.Layer != layerPlan {
+				apiError(w, 400, "layer", "内部规则不能作为用户方案")
+				return
+			}
 			v.Name = strings.TrimSpace(v.Name)
-			v.Prompt = strings.TrimSpace(v.Prompt)
 			v.ChannelName = ""
-			if !routeID.MatchString(v.ID) || seen[v.ID] || v.Name == "" || len(v.Name) > 180 || len(v.Summary) > 600 || v.Prompt == "" || len([]rune(v.Prompt)) > 8000 || v.ChannelID != "" && channels[v.ChannelID] == "" {
+			if !routeID.MatchString(v.ID) || seen[v.ID] || v.Name == "" || len(v.Name) > 180 || len(v.Summary) > 600 || strings.TrimSpace(v.Prompt) == "" || len([]rune(v.Prompt)) > 8000 || v.ChannelID != "" && channels[v.ChannelID] == "" {
 				apiError(w, 400, "invalid", "请检查渠道、名称、说明和执行要求")
 				return
 			}
@@ -116,19 +156,32 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 				}
 			}
 		}
+		if err := in.validateLayers(set); err != nil {
+			apiError(w, 400, "reference", err.Error())
+			return
+		}
 		raw, err := json.Marshal(in)
 		if err != nil || len(raw) > 1400000 {
 			apiError(w, 400, "size", "目录过大，请减少内容")
 			return
 		}
 		in.Rev++
-		data.SkillSet = &in
+		data.SkillSet = in
 		if saveChannels(path, data) != nil {
 			apiError(w, 500, "save", "保存失败")
 			return
 		}
 		adminaccess.RevisionDiff(r, set.Rev, in.Rev)
-		set = &in
+		set = in
+	}
+	if id := r.URL.Query().Get("preview"); admin && r.Method == "GET" && id != "" {
+		steps, err := set.preview(id)
+		if err != nil {
+			apiError(w, 400, "preview", err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"steps": steps, "rev": set.Rev})
+		return
 	}
 	items := []any{}
 	routes := g.store.Routes()
@@ -142,15 +195,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			continue
 		}
 		reason := editReadiness(v, routes, g.opt.Locked || g.opt.Preview)
-		v.ServiceIDs = nil
-		items = append(items, struct {
-			editSkill
-			Ready  bool   `json:"ready"`
-			Reason string `json:"reason"`
-		}{v, reason == "", reason})
+		// Public clients receive only the plan's own text, never expanded rules.
+		items = append(items, map[string]any{"id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
 	}
 	result := map[string]any{"skills": items, "billingLocked": g.opt.Locked || g.opt.Preview, "rev": set.Rev}
 	if admin {
+		result["rules"] = set.Rules
 		result["channels"] = channels
 		var defaults editSkillSet
 		if json.Unmarshal(defaultEditSkills, &defaults) == nil {
