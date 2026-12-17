@@ -16,6 +16,7 @@ func registerPricing(mux *http.ServeMux, prices pricing.Service) {
 	svc := registerTaskQuotes(mux, prices)
 	if prices.Gateway != nil && prices.Members != nil && prices.Registry != nil {
 		registerCutBilling(mux, svc.Service)
+		registerCutOrders(mux, svc.Service)
 		svc.StartCutRecovery()
 	}
 	handle := func(w http.ResponseWriter, r *http.Request) {

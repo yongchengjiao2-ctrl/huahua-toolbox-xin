@@ -331,6 +331,7 @@
         <section class="tab-pane" data-pane="cutBilling">
           <div class="panel">
             <div class="panel-head"><h2>剪辑结算与对账</h2><button type="button" class="btn" id="refreshCutBills">刷新</button></div>
+            <form class="order-search" id="cutOrderFind"><input aria-label="剪辑订单查询" placeholder="订单号、任务号或流水号" required maxlength="128"><button class="btn">查询消费订单</button></form>
             <p class="muted">待核对任务优先显示。重试按原始交付记录核算，核销仅记录处理说明。</p>
             <div class="table-wrap"><table><thead><tr><th>用户与任务</th><th>冻结记录</th><th>最终流水</th><th>异常与处理</th></tr></thead>
               <tbody id="cutBillRows"></tbody></table></div>
@@ -756,8 +757,8 @@
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
   <script src="edit-lab.js?v=5"></script>
-  <link rel="stylesheet" href="navigation.css?v=hh23">
-  <script src="user-workspace.js?v=hh06"></script>
+  <link rel="stylesheet" href="navigation.css?v=hh30">
+  <script src="user-workspace.js?v=hh30"></script>
   <dialog class="admin-drawer" id="featureDialog" aria-labelledby="featureTitle">
     <div class="modal-card">
       <div class="modal-head">
@@ -794,6 +795,6 @@
   </dialog>
   <script src="pricing.js?v=hh18"></script>
   <script src="feature-editor.js?v=hh24"></script>
-  <script src="app.js?v=hh18"></script>
+  <script src="app.js?v=hh30"></script>
 </body>
 </html>

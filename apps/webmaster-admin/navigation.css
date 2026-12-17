@@ -124,3 +124,8 @@
 .route-health td:first-child { min-width: 120px; }
 .route-health td:last-child { min-width: 144px; }
 .route-health small { display: block; margin-top: 6px; }
+
+.order-search { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.order-search input { min-width:0; flex:1 1 190px; max-width:420px; }
+.cut-orders { line-height:1.7; overflow-wrap:anywhere; }
+.cut-orders .workspace-link span { width:100%; }

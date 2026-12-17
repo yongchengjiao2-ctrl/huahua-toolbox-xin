@@ -437,7 +437,26 @@
   };
 
   let cutGeneration = 0;
+  function openCutOrders(userId, id='') {
+    if (!state.allowed.includes('cutBilling') || $('#cfgModal').open) return;
+    const root = document.createElement('div');
+    root.id = 'workspaceRecords';
+    root.className = 'cut-orders';
+    $('#cfgModalBody').replaceChildren(root);
+    showDrawer('剪辑消费订单', '按确认时的方案和价格查询');
+    window.mountCutOrders(root,{api,esc,userId,id});
+  }
   async function loadCutBills() {
+    $('#cutOrderFind').onsubmit = e => {
+      e.preventDefault();
+      const key = e.target.querySelector('input').value.trim();
+      if (key) openCutOrders('',key);
+    };
+    try {
+      const fromBills = sessionStorage.getItem('cut.orders.owner');
+      sessionStorage.removeItem('cut.orders.owner');
+      if (fromBills) openCutOrders(fromBills);
+    } catch (_) { /* Manual search remains available without session storage. */ }
     const path = '/api/v1/webmaster/cut-billing';
     const body = $('#cutBillRows');
     const generation = cutGeneration;
@@ -456,11 +475,13 @@
             : `<button class="btn" data-row="${i}" data-review="${j}" data-action="retry">重试</button>
               <button class="btn" data-row="${i}" data-review="${j}" data-action="resolve" ${b.ledgerId?'':'disabled'}>核销</button>`}</div>`).join('');
         return `<tr><td>${esc(r.userId)} · ${esc(r.featureId)}<br>${esc(r.taskId)}</td>
-          <td>${r.held/1e6} 积分 · ${date(r.confirmedAt)}<br>${esc(r.reservationId)}</td>
+          <td>${r.held/1e6} 积分 · ${date(r.confirmedAt)}<br><button class="link-btn" data-cut-order="${esc(r.reservationId)}">订单 ${esc(r.reservationId)} →</button></td>
           <td>${b.ledgerId ? `${esc(labels[b.outcome])} · 实扣 ${b.chargedMicros/1e6} · 解冻 ${b.releasedMicros/1e6}<br>${esc(b.ledgerId)} · ${date(b.at)}` : '待结算'}</td>
           <td>${reviews || '—'}</td></tr>`;
       }).join('') || '<tr><td colspan="4">暂无剪辑任务</td></tr>';
       body.onclick = async event => {
+        const link = event.target.closest('[data-cut-order]');
+        if (link) return openCutOrders('',link.dataset.cutOrder);
         const button = event.target.closest('button[data-review]');
         if (!button) return;
         const {row,review,action} = button.dataset;

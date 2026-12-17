@@ -429,6 +429,11 @@ function bills(){
  for(const v of new Set([...all.map(r=>r[k]),filter[k]].filter(Boolean)))sel.add(new Option(label(k,v),v))
  sel.value=filter[k]||'';sel.onchange=()=>{filter[k]=sel.value;render()};bar.append(sel)
  }
+ bar.append(btn('剪辑消费订单',()=>{
+   if(filter.userId)sessionStorage.setItem('cut.orders.owner',filter.userId)
+   else sessionStorage.removeItem('cut.orders.owner')
+   location.assign('/admin/?tab=cutBilling')
+ }))
  bar.append(btn('清空筛选',()=>openBills({})),btn('刷新',async()=>{await report();render()}));root.append(bar)
  if(loadError)return
  const a=all.filter(r=>Object.entries(filter).every(([k,v])=>!v||r[k]===v))

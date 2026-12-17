@@ -87,6 +87,11 @@ func (e *Engine) AdminOrderOwners(number string) []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var ids []string
+	for _, t := range e.data.CutTasks {
+		if number != "" && (number == t.ReservationID || number == t.TaskID) {
+			ids = append(ids, t.UserID)
+		}
+	}
 	for _, o := range e.data.Orders {
 		if number != "" && o != nil && (o.ID == number || o.MerchantOrderNo == number) {
 			ids = append(ids, o.UserID)
@@ -96,7 +101,8 @@ func (e *Engine) AdminOrderOwners(number string) []string {
 }
 
 type AdminMoneyDetail struct {
-	Before *LedgerBalance `json:"before,omitempty"`
+	CutOrderID string         `json:"cutOrderId,omitempty"`
+	Before     *LedgerBalance `json:"before,omitempty"`
 	Posting
 	After           *LedgerBalance `json:"after,omitempty"`
 	MerchantNo      string         `json:"merchantOrderNo,omitempty"`
@@ -134,6 +140,15 @@ func (e *Engine) AdminMoneyPage(uid, kind string, p ac.Pagination) (ac.Page, map
 		}
 	}
 	if len(wanted) > 0 {
+		cutRefs := map[string]string{}
+		for _, t := range e.data.CutTasks {
+			if t.UserID == uid {
+				cutRefs[t.ReservationID] = t.ReservationID
+				if t.Settlement.LedgerID != "" {
+					cutRefs[t.Settlement.LedgerID] = t.ReservationID
+				}
+			}
+		}
 		started := false
 		var prev *LedgerBalance
 		for index, l := range e.data.Ledgers {
@@ -154,6 +169,12 @@ func (e *Engine) AdminMoneyPage(uid, kind string, p ac.Pagination) (ac.Page, map
 			}
 			delta := l.DeltaMicros
 			detail := AdminMoneyDetail{Before: before, Posting: l.Posting, After: &after, Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
+			switch l.Type {
+			case "reserve", "settle", "refund":
+				detail.CutOrderID = cutRefs[l.ReferenceID]
+			case "points_refund":
+				detail.CutOrderID = cutRefs[l.ReversalRef]
+			}
 			if l.Type == "settle" || l.Type == "team_settle" {
 				if res := e.data.Reservations[l.ReferenceID]; res != nil && res.UserID == uid {
 					amount := res.SettledMicros

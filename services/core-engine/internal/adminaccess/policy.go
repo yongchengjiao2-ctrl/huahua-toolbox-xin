@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	CutOrders       = "/api/v1/webmaster/cut-orders"
 	CutBilling      = "/api/v1/webmaster/cut-billing"
 	CutProgress     = "/api/v1/webmaster/cut-progress"
 	DraftCompile    = "/api/v1/webmaster/config-drafts/compile"
@@ -32,6 +33,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	CutOrders:       {"finance", "GET"},
 	CutBilling:      {"finance", "GET POST"},
 	CutProgress:     {"ai", "GET"},
 	DraftCompile:    {"ai", "POST"},
