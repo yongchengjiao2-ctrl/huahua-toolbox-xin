@@ -2,6 +2,7 @@ package cut
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -449,5 +450,50 @@ func TestCloudLockedCatalog(t *testing.T) {
 	}
 	if mergeCatalog(BuiltinCatalog(), &AICatalog{}).BillingLocked {
 		t.Fatal("explicit refresh must clear a prior lock")
+	}
+}
+
+func TestCloudCatalogWatchRename(t *testing.T) {
+	dir := t.TempDir()
+	st, err := cutgw.NewStore(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := cutgw.New(st, cutgw.RouteOptions{})
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	e := &Engine{DataDir: dir, Hub: NewHub()}
+	h := NewAIHub(e)
+	h.CloudURL, h.CloudTok = srv.URL, "local-test"
+	events, unsubscribe := e.Hub.Subscribe()
+	defer unsubscribe()
+	route := cutgw.Route{ID: "test.vision", Name: "画面理解", Capability: "vision", Kind: cutgw.KindChat, BaseURL: "https://example.invalid/v1", Model: "demo", Price: 1, Unit: cutgw.UnitImage, Enabled: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for i := 0; i < 2; i++ {
+		if _, err := st.Upsert(route); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			go h.watchCatalog(ctx, 50*time.Millisecond)
+		}
+		select {
+		case <-events:
+		case <-time.After(3 * time.Second):
+			t.Fatal("no catalog refresh")
+		}
+		found := false
+		for _, cap := range h.Catalog(false).Capabilities {
+			for _, svc := range cap.Services {
+				if svc.ID == route.ID && svc.Name == route.Name && svc.Price == route.Price && svc.Available {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Fatal("client did not receive the updated service")
+		}
+		route.Name = "音乐音效画面分析"
+		route.Price = 2
 	}
 }

@@ -382,7 +382,10 @@
     const rel = site.latestRelease;
     if (rel) {
       if (rel.fileName) HH.mainPackage.file = rel.fileName;
-      if (rel.version) HH.mainPackage.ver = rel.version;
+      if (rel.version) {
+        HH.mainPackage.ver = rel.version;
+        document.querySelectorAll('[data-download-version]').forEach(el => { el.textContent = 'v' + rel.version; });
+      }
       if (rel.sizeBytes > 0) HH.mainPackage.size = fmtBytes(rel.sizeBytes);
       if (rel.sha256) HH.mainPackage.sha256 = rel.sha256;
     }
@@ -1243,6 +1246,13 @@
 
     // 实时后端模式：走真实 /api/v1/site/download/latest（遵守登录门控 & 反机器人保护）
     if (backend.connected) {
+      const current = await apiFetch('/api/v1/site/public-info?t=' + Date.now(), { timeoutMs: 8000 });
+      const release = current.data?.site?.latestRelease;
+      if (!current.ok || !release?.version || !release.sha256) {
+        toast('暂时无法核对安装包版本，请稍后重试', '⚠', 4200);
+        return;
+      }
+      applyPublicSiteInfo(current.data.site);
       if (backend.siteInfo?.requireLoginToDownload && !auth.token) {
         pendingDownloads.afterLogin = true;
         toast('管理员已开启「登录下载」，请先登录或注册统一账号（一次注册全端通用）', '🔑', 3800);
@@ -1260,7 +1270,7 @@
         const headers = {};
         if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
         if (humanPassToken) headers['X-Human-Pass-Token'] = humanPassToken;
-        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website';
+        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website&version=' + encodeURIComponent(release.version);
         const res = await fetch(url, { method: 'GET', headers, credentials: backend.apiBase ? 'omit' : 'same-origin' });
         if (res.status === 401) {
           tasks.shift(); renderTasks();
@@ -1303,6 +1313,14 @@
           k.p = 70; renderTasks();
           blob = await res.blob();
           if (blob.size > 0) k.size = fmtBytes(blob.size);
+        }
+        const served = res.headers.get('X-Huahua-Release-Version');
+        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
+        if ((served && served !== release.version) || sha !== release.sha256.toLowerCase()) {
+          tasks.shift(); renderTasks();
+          toast('安装包与发布清单不一致，已停止下载，请刷新后重试', '⚠', 5000);
+          return;
         }
         const blobUrl = URL.createObjectURL(blob);
         triggerBrowserDownload(blobUrl, p.file);

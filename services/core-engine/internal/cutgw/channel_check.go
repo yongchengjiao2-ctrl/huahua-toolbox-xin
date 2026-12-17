@@ -149,6 +149,10 @@ func (g *Gateway) testChannel(w http.ResponseWriter, r *http.Request, id string,
 		return
 	}
 	c, last := data.Items[i], data.Checks[id]
+	if c.Directory == "manual" {
+		apiError(w, 400, "manual_directory", "手动渠道不查询 A6 公开目录")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
 	defer cancel()
 	result, err := checkPublicDirectory(ctx, client, c, last)

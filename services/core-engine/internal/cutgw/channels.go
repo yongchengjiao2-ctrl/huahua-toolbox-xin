@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,14 +28,17 @@ type Channel struct {
 }
 
 type ChannelModel struct {
-	ID         string             `json:"id"`
-	Kind       string             `json:"kind"`
-	Protocol   string             `json:"protocol"`
-	Capability string             `json:"capability"`
-	BasePrice  float64            `json:"basePrice"`
-	Multiplier float64            `json:"multiplier"`
-	Parameters map[string]float64 `json:"parameters"`
-	IsDefault  bool               `json:"isDefault"`
+	Product     string             `json:"product,omitempty"`
+	DisplayName string             `json:"displayName,omitempty"`
+	Mode        string             `json:"mode,omitempty"`
+	ID          string             `json:"id"`
+	Kind        string             `json:"kind"`
+	Protocol    string             `json:"protocol"`
+	Capability  string             `json:"capability"`
+	BasePrice   float64            `json:"basePrice"`
+	Multiplier  float64            `json:"multiplier"`
+	Parameters  map[string]float64 `json:"parameters"`
+	IsDefault   bool               `json:"isDefault"`
 }
 
 func (m ChannelModel) compatible() bool {
@@ -59,7 +63,13 @@ func (c *Channel) validate() error {
 	if !routeID.MatchString(c.ID) || c.ID == "." || c.ID == ".." || c.Name == "" || len(c.Name) > 160 {
 		return errors.New("请检查渠道 ID 和名称")
 	}
-	if (c.BaseURL != "https://a6api.vip/v1" && c.BaseURL != "https://api.a6api.vip/v1") || (c.Directory != "openai" && c.Directory != "gemini") {
+	if c.Directory == "manual" {
+		u, err := url.Parse(c.BaseURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(c.BaseURL) > 300 || sensitiveHeader.MatchString(u.Path) {
+			return errors.New("手动渠道仅接受不含凭证和参数的 HTTPS 服务地址")
+		}
+		c.BaseURL = strings.TrimRight(c.BaseURL, "/")
+	} else if (c.BaseURL != "https://a6api.vip/v1" && c.BaseURL != "https://api.a6api.vip/v1") || (c.Directory != "openai" && c.Directory != "gemini") {
 		return errors.New("渠道地址或模型目录不受支持")
 	}
 	if c.Headers == nil {
@@ -80,6 +90,13 @@ func (c *Channel) validate() error {
 			return errors.New("模型 ID 无效或重复")
 		}
 		seen[m.ID] = true
+		m.DisplayName = strings.TrimSpace(m.DisplayName)
+		if len(m.DisplayName) > 160 || strings.ContainsAny(m.DisplayName, "\r\n") || (m.Product != "" && m.Product != "cut" && m.Product != "canvas") {
+			return errors.New("请核对软件和前端显示名")
+		}
+		if m.Mode != "" && (m.Protocol != "sfx" || !slices.Contains([]string{"text", "video", "separate"}, m.Mode)) {
+			return errors.New("音效模式无效")
+		}
 		if !m.compatible() {
 			return errors.New("请检查模型类别、协议和能力的对应关系")
 		}
@@ -223,7 +240,7 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 		if data.Checks == nil {
 			data.Checks = map[string]channelCheck{}
 		}
-		return 200, map[string]any{"items": data.Items, "locked": true, "checks": data.Checks}
+		return 200, map[string]any{"items": data.Items, "locked": true, "billingLocked": g.opt.Locked, "checks": data.Checks}
 	}
 	i := slices.IndexFunc(data.Items, func(c Channel) bool { return c.ID == input.ID })
 	var result any

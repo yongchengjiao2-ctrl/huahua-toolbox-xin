@@ -430,8 +430,10 @@ export function AgentPanel() {
         </div>
         {!cloud.loggedIn ? (
           <button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 从花花工具箱打开后可用一句话改片</button>
+        ) : catalog?.billingLocked ? (
+          <div className="chat-off">云端计费已锁定，暂不能对话改片。可继续使用本机粗剪和 Codex。</div>
         ) : !svc ? (
-          <div className="chat-off">云端还没开通「对话改片」服务，请联系管理员在后台添加</div>
+          <div className="chat-off">缺少对话改片服务，请站长在「软件 API → 花花剪辑」启用支持工具调用的对话模型。</div>
         ) : (
           <div className="chat-in">
             <AutoText

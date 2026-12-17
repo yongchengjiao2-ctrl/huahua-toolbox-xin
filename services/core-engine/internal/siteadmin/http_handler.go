@@ -561,6 +561,7 @@ func (s *Service) handlePublicInfo(w http.ResponseWriter, r *http.Request, opts 
 		writeSiteErr(w, newSiteError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	info := s.GetPublicSiteInfo(opts.LocalInstallerPath)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,

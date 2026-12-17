@@ -131,7 +131,13 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
-	api("GET /api/cut/events", s.E.Hub.ServeSSE)
+	api("GET /api/cut/events", func(w http.ResponseWriter, r *http.Request) {
+		// 仅在剪辑客户端连接期间刷新已登录的云端目录。
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go s.E.AI.watchCatalog(ctx, 10*time.Second)
+		s.E.Hub.ServeSSE(w, r)
+	})
 	api("GET /api/cut/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.E.GetSettings()) })
 	api("PUT /api/cut/settings", func(w http.ResponseWriter, r *http.Request) {
 		var st Settings

@@ -116,3 +116,34 @@ func TestChannelCorruptFile(t *testing.T) {
 		t.Fatal("corrupt file overwritten")
 	}
 }
+
+func TestChannelManualMapping(t *testing.T) {
+	g := draftGateway(t)
+	c := Channel{ID: "manual", Name: "音效联调", Directory: "manual", BaseURL: seedURL, Models: []ChannelModel{{ID: "sample", Kind: "audio", Protocol: "sfx", Capability: "sfx", Mode: "video", Product: "cut", DisplayName: "视频拟音", BasePrice: 6, Multiplier: 1}}}
+	put := func(want int) {
+		t.Helper()
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := draftRequest(g, "PUT", "/channels", string(raw)); r.Code != want {
+			t.Fatalf("%d: %s", r.Code, r.Body)
+		}
+	}
+	for _, addr := range []string{"http://example.invalid", "https://user@example.invalid", "https://example.invalid/?token=invalid"} {
+		c.BaseURL = addr
+		put(400)
+	}
+	c.BaseURL = seedURL
+	c.Models[0].Mode = "unknown"
+	put(400)
+	c.Models[0].Mode = "video"
+	put(200)
+	list := draftRequest(g, "GET", "/channels", "")
+	if !strings.Contains(list.Body.String(), "视频拟音") || !strings.Contains(list.Body.String(), `"product":"cut"`) {
+		t.Fatal(list.Body.String())
+	}
+	if _, err := os.Stat(g.store.path); !os.IsNotExist(err) {
+		t.Fatal("manual draft should not publish")
+	}
+}

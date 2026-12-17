@@ -315,6 +315,14 @@ func (h *AIHub) cloudJSON(ctx context.Context, method, path string, in, out any,
 
 // cloudChat 调 /v1/chat/completions，返回文本。
 func (h *AIHub) cloudChat(ctx context.Context, model, system, user string, charged *float64) (string, error) {
+	// Script writing, segmentation and shot matching must not use a title or translation route.
+	if model == "" {
+		svc := h.cloudService("copywrite")
+		if svc == nil {
+			return "", errors.New("请先在软件 API 中启用粗剪剧本服务（copywrite）")
+		}
+		model = svc.ID
+	}
 	msgs := []map[string]string{}
 	if system != "" {
 		msgs = append(msgs, map[string]string{"role": "system", "content": system})

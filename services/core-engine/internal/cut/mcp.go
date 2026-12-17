@@ -275,7 +275,7 @@ func mcpTools() []mcpTool {
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
 
-		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（立即执行、原子、作为一个撤销步骤）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
+		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（逐步显示光标、整组原子提交、一次撤销。长流程优先用 submit_edit_plan 逐步上轨）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
 			InputSchema: obj(map[string]any{"label": str("撤销记录名"), "ops": arr(obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "操作列表"), "projectId": projectIDProp}, "ops"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
@@ -283,7 +283,7 @@ func mcpTools() []mcpTool {
 					Ops       []Op   `json:"ops"`
 					ProjectID string `json:"projectId"`
 				}](args)
-				p, res, err := e.Do(a.ProjectID, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, a.Label, a.Ops)
+				p, res, err := e.doMCPBatch(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, a.Label, a.Ops)
 				if err != nil {
 					return nil, err
 				}

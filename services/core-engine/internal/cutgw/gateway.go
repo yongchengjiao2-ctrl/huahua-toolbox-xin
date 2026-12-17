@@ -865,7 +865,7 @@ func (g *Gateway) Catalog() map[string]any {
 			continue
 		}
 		cp := defaultStr(rt.Capability, defaultCap(rt.Kind))
-		fmt.Fprint(h, rt.Mode)
+		fmt.Fprintf(h, "%s|%s|%s|%v|", cp, rt.Kind, rt.Mode, rt.Tags)
 		fmt.Fprintf(h, "%s|%s|%v|%s|%v;", rt.ID, rt.Name, rt.Price, rt.Unit, rt.Default)
 		byCap[cp] = append(byCap[cp], map[string]any{"id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
 			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind, "mode": rt.Mode})
@@ -920,7 +920,7 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	case strings.HasPrefix(p, "/sfx/"):
 		g.adminSFX(w, r, p)
 	case p == "/routes" && r.Method == http.MethodGet:
-		writeJSON(w, 200, map[string]any{"routes": g.store.Routes()})
+		writeJSON(w, 200, map[string]any{"routes": g.store.Routes(), "locked": g.opt.Locked})
 	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {

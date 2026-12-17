@@ -315,24 +315,15 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 	cursors, pace, projectID := plan.Cursors, plan.Pace, plan.ProjectID
 	e.mu.Unlock()
 
-	// Show all independent cursor targets together. Commit in request order to
-	// avoid races between magnetic appends. Spread each batch’s original animation budget across its commits.
-	if cursors < 1 {
-		cursors = 1
-	}
-	if pace <= 0 {
-		pace = 1
-	}
-	stepDelay := time.Duration(float64(140*time.Millisecond) / pace)
-	// Bound artificial animation time even for long chains of dependent steps.
-	if limit := 3 * time.Second / time.Duration(len(steps)); stepDelay > limit {
-		stepDelay = limit
-	}
+	// Stagger cursor starts so even long plans display each operation before its commit.
+	cursors = max(1, cursors)
+	stepDelay := time.Duration(float64(180*time.Millisecond) / max(1, pace))
 	refIDs := map[string]*OpResult{}
 
 	done := make([]bool, len(steps))
 	failed := make([]bool, len(steps))
 	applied := 0
+	nextCursor := 0
 
 	for {
 		// 选出依赖都完成的下一波
@@ -371,16 +362,19 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 				}
 				break
 			}
-			ops := make([]Op, len(batch))
-			for cursor, idx := range batch {
-				ops[cursor] = resolveRefs(steps[idx].Op, refIDs)
+			for _, idx := range batch {
+				cursor := nextCursor % cursors
+				nextCursor++
+				currentOp := resolveRefs(steps[idx].Op, refIDs)
+				if !e.planGate(id) {
+					failed[idx] = true
+					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
+					continue
+				}
 				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
-				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": ops[cursor], "label": steps[idx].Label}})
-			}
-			delay := stepDelay / time.Duration(len(batch))
-			for cursor, idx := range batch {
-				if applied > 0 {
-					time.Sleep(delay)
+				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": currentOp, "label": steps[idx].Label}})
+				if e.Hub.Count() > 0 || len(steps) <= 12 {
+					time.Sleep(stepDelay)
 				}
 				if !e.planGate(id) {
 					failed[idx] = true
@@ -390,7 +384,7 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 				actor := Actor{Kind: "agent", Name: steps[idx].Label, Cursor: cursor, Color: CursorColor(cursor)}
 				e.mu.Lock()
 				prev := e.projects[projectID]
-				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{ops[cursor]}, false)
+				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{currentOp}, false)
 				if err == nil && e.Hub.Count() > 0 {
 					current := e.projects[projectID]
 					if patch := trackPatch(prev, current); patch != nil {

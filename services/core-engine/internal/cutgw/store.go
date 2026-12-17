@@ -277,6 +277,9 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	if idx >= 0 && s.routes[idx].Provider != in.Provider {
 		return Route{}, errors.New("不能跨供应商改写已有路由，请使用新 ID")
 	}
+	if in.APIKey == "" && idx >= 0 && s.routes[idx].APIKey != "" && s.routes[idx].BaseURL != in.BaseURL {
+		return Route{}, errors.New("变更服务地址时必须重新填写密钥")
+	}
 	if in.APIKey == "" && idx >= 0 && s.routes[idx].Kind == KindSFX && in.Kind != KindSFX {
 		return Route{}, errors.New("不能跨类型沿用音效密钥")
 	}

@@ -150,33 +150,61 @@ func (h *AIHub) Catalog(refresh bool) *AICatalog {
 		refresh = true
 	}
 	if refresh {
-		h.refreshAsync()
+		h.refreshAsync(false)
 	}
 	return h.decorate(cur)
 }
 
-func (h *AIHub) refreshAsync() {
+func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
+	if h == nil {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			h.mu.Lock()
+			signedIn := h.CloudTok != ""
+			h.mu.Unlock()
+			if signedIn {
+				h.refreshAsync(true)
+			}
+		}
+	}
+}
+
+func (h *AIHub) refreshAsync(background bool) {
 	h.mu.Lock()
 	if h.fetching || h.CloudURL == "" {
 		h.mu.Unlock()
 		return
 	}
+	url, token := h.CloudURL, h.CloudTok
 	h.fetching = true
 	h.mu.Unlock()
 	go func() {
 		c, err := h.fetchCloud()
 		h.mu.Lock()
 		h.fetching = false
-		if err == nil {
-			merged := mergeCatalog(BuiltinCatalog(), c)
-			merged.Source = "cloud"
-			h.catalog = merged
+		if h.CloudURL != url || h.CloudTok != token || err != nil {
+			h.mu.Unlock()
+			return
 		}
+		// 后台轮询未发生变化时，保留当前报价和客户端选择。
+		if background && h.catalog != nil && h.catalog.Source == "cloud" && c.Version != "" &&
+			h.catalog.Version == c.Version && h.catalog.BillingLocked == c.BillingLocked {
+			h.mu.Unlock()
+			return
+		}
+		merged := mergeCatalog(BuiltinCatalog(), c)
+		merged.Source = "cloud"
+		h.catalog = merged
 		h.mu.Unlock()
-		if err == nil {
-			if b, err := json.MarshalIndent(c, "", "  "); err == nil {
-				_ = os.WriteFile(h.cachePath(), b, 0o644)
-			}
+		if b, err := json.MarshalIndent(c, "", "  "); err == nil {
+			_ = os.WriteFile(h.cachePath(), b, 0o644)
 		}
 		h.e.Hub.Publish(Event{Type: "ai.catalog"})
 	}()

@@ -52,6 +52,15 @@ func TestEditReadiness(t *testing.T) {
 	if editReadiness(v, rr, true) == "" || editReadiness(v, rr, false) != "" {
 		t.Fatal("lock")
 	}
+	rr = append(rr, Route{Kind: KindChat, Capability: "agent", ChannelID: "two", Enabled: true, HasKey: true})
+	if reason := editReadiness(v, rr, false); reason != "" {
+		t.Fatal(reason)
+	}
+	rr[0].Capability = "title"
+	if editReadiness(v, rr, false) == "" {
+		t.Fatal("title model accepted for script")
+	}
+	rr[0].Capability = "copywrite"
 	rr[1].ChannelID = "two"
 	if editReadiness(v, rr, false) == "" {
 		t.Fatal("wrong provider")

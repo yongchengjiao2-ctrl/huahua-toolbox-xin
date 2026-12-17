@@ -574,6 +574,11 @@ export const useCut = create<State>((set, get) => ({
         api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
         return;
       case "ai.catalog":
+        if (cur) api.chat(cur.id).then(chat => {
+          const current = get();
+          if (current.project?.id === cur.id && current.chat)
+            set({ chat: { ...current.chat, service: chat.service } });
+        }).catch(() => undefined);
         api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
         return;
       case "analysis":
@@ -646,9 +651,11 @@ export const useCut = create<State>((set, get) => ({
         }
         return;
       }
+      case "mcp.step":
       case "project.changed": {
         if (!cur || ev.projectId !== cur.id) return;
-        if (ev.actor && ev.actor.kind === "mcp") {
+        const preview = ev.type === "mcp.step";
+        if (ev.actor?.kind === "mcp" && (preview || (ev.ops?.length ?? 0) < 2)) {
           const count = Math.max(1, st.settings.cursors);
           const cursors = { ...st.cursors };
           const name = ev.actor.name || "MCP";
@@ -656,10 +663,11 @@ export const useCut = create<State>((set, get) => ({
           const results = ev.results?.length ? ev.results.slice(0, count) : [undefined];
           for (const r of results) {
             const slots = Array.from({ length: count }, (_, i) => i);
-            const slot = slots.sort((a,b) => (cursors[prefix+a]?.ts ?? 0) - (cursors[prefix+b]?.ts ?? 0))[0];
+            const slot: number = preview ? (ev.actor.cursor ?? 0) : slots.sort((a,b) => (cursors[prefix+a]?.ts ?? 0) - (cursors[prefix+b]?.ts ?? 0))[0];
             const key = prefix + slot;
             const color = CURSOR_COLORS[(slot + 2) % CURSOR_COLORS.length];
-            const cursor: LiveCursor = { key, color, label: ev.label || "", who: name, trackId: r?.trackId, atUs: r?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() };
+            const target = ev.ops?.[0] ? opTarget(cur, ev.ops[0]) : undefined;
+            const cursor: LiveCursor = { key, color, label: ev.label || "", who: name, trackId: r?.trackId ?? target?.trackId, atUs: r?.atUs ?? target?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() };
             cursors[key] = cursor;
             window.setTimeout(() => {
               if (get().cursors[key] !== cursor) return;
@@ -669,6 +677,7 @@ export const useCut = create<State>((set, get) => ({
           }
           set({ cursors });
         }
+        if (preview) return;
         if (ev.actor?.kind === "ui" && ev.rev === cur.rev) return; // 自己刚改的，已经是最新
         scheduleRefresh(get, cur.id, ev.rev);
         return;

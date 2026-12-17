@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -401,23 +402,83 @@ func (e *Engine) doLocked(projectID string, actor Actor, label string, ops []Op,
 	}
 	before := snapshot(p)
 	work := restore(before)
+	results, err := applyOperations(work, ops, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return e.commitOperations(p, work, before, actor, label, ops, results, pushHistory)
+}
+
+func applyOperations(work *Project, ops []Op, progress func(int, Op, *OpResult) error) ([]*OpResult, error) {
 	results := make([]*OpResult, 0, len(ops))
 	seen := make(map[string]bool)
 	for i, op := range ops {
 		r, err := Apply(work, op)
 		if err != nil {
-			return nil, nil, fmt.Errorf("第 %d 步 %s 失败: %w", i+1, op.Type, err)
+			return nil, fmt.Errorf("第 %d 步 %s 失败: %w", i+1, op.Type, err)
 		}
 		if op.Type == "place_sfx" {
 			_, _, c := work.FindClip(r.ClipIDs[0])
 			id := c.SFXMeta.EventID
 			if id != "" && seen[id] {
-				return nil, nil, fmt.Errorf("第 %d 步音效事件重复: %s", i+1, id)
+				return nil, fmt.Errorf("第 %d 步音效事件重复: %s", i+1, id)
 			}
 			seen[id] = true
 		}
 		results = append(results, r)
+		if progress != nil {
+			if err := progress(i, op, r); err != nil {
+				return nil, err
+			}
+		}
 	}
+	return results, nil
+}
+
+// Stream tentative MCP targets without holding the project mutex. Only the final
+// revision is saved, so cancellation or a conflicting edit cannot leave half a batch.
+func (e *Engine) doMCPBatch(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
+	if len(ops) < 2 || e.Hub.Count() == 0 {
+		return e.Do(pid, actor, label, ops)
+	}
+	p, err := e.GetProject(pid)
+	if err != nil {
+		return nil, nil, err
+	}
+	before := snapshot(p)
+	work := restore(before)
+	settings := e.GetSettings()
+	delay := time.Duration(float64(140*time.Millisecond) / max(1, settings.Pace))
+	results, err := applyOperations(work, ops, func(i int, op Op, r *OpResult) error {
+		actor.Cursor = i % max(1, settings.Cursors)
+		e.Hub.Publish(Event{Type: "mcp.step", ProjectID: p.ID, Actor: &actor, Label: fmt.Sprintf("%s · %d/%d", op.Type, i+1, len(ops)), Ops: []Op{op}, Results: []*OpResult{r}})
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+			return nil
+		}
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	current := e.projects[p.ID]
+	if current == nil {
+		return nil, nil, errors.New("草稿已删除")
+	}
+	if current.Rev != p.Rev {
+		return nil, nil, &RevisionConflict{Rev: current.Rev}
+	}
+	return e.commitOperations(current, work, before, actor, label, ops, results, true)
+}
+
+func (e *Engine) commitOperations(p, work *Project, before []byte, actor Actor, label string, ops []Op, results []*OpResult, pushHistory bool) (*Project, []*OpResult, error) {
+	projectID := p.ID
 	if pushHistory {
 		for _, op := range ops {
 			if voiceEdit(op) {

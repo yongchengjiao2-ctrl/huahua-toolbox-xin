@@ -35,6 +35,9 @@ func TestCloudEditOfflineFlow(t *testing.T) {
 			}
 			sys, _ := req.Messages[0].Content.(string)
 			user, _ := req.Messages[1].Content.(string)
+			if !strings.Contains(sys, "视频剪辑助理") && req.Model != "test.copywrite" {
+				t.Errorf("wrong script route: %s", req.Model)
+			}
 			var answer string
 			switch {
 			case strings.Contains(sys, "视频剪辑助理"):
@@ -75,7 +78,7 @@ func TestCloudEditOfflineFlow(t *testing.T) {
 	}
 	setLocked := func(lock bool) {
 		cat := &AICatalog{BillingLocked: lock}
-		for _, id := range []string{"vision", "asr", "agent"} {
+		for _, id := range []string{"vision", "asr", "agent", "copywrite"} {
 			cat.Capabilities = append(cat.Capabilities, AICapability{ID: id, Services: []AIService{{ID: "test." + id, Cloud: true}}})
 		}
 		e.AI.mu.Lock()

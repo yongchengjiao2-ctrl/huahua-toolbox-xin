@@ -150,31 +150,28 @@ func editReadiness(v editSkill, routes []Route, locked bool) string {
 	if v.Points == nil {
 		return "成片尚未定价"
 	}
-	var script, vision, asr bool
-	for _, r := range routes {
-		if !r.Enabled || (r.Kind != KindChat && r.Kind != KindTranscription) {
-			continue
+	// Match the client's first visible service or its explicit default per capability.
+	// An unrelated agent, title or translation model must not block a rough cut.
+	for _, stage := range []struct{ cap, kind, name string }{{"copywrite", KindChat, "粗剪剧本"}, {"vision", KindChat, "画面理解"}, {"asr", KindTranscription, "语音识别"}} {
+		var selected *Route
+		for i := range routes {
+			r := &routes[i]
+			if !r.Enabled || r.Kind != stage.kind || defaultStr(r.Capability, defaultCap(r.Kind)) != stage.cap || (r.Provider == "a6" && !r.HasKey) {
+				continue
+			}
+			if selected == nil || r.Default {
+				selected = r
+			}
 		}
-		if r.ChannelID != v.ChannelID {
-			return "默认模型与所选渠道不一致"
+		if selected == nil {
+			return "缺少" + stage.name + "模型"
 		}
-		if !r.HasKey {
-			return "渠道未配置凭据"
+		if selected.ChannelID != v.ChannelID {
+			return stage.name + "默认模型与所选渠道不一致"
 		}
-		if r.Kind == KindTranscription {
-			asr = true
-			continue
+		if !selected.HasKey {
+			return stage.name + "未配置凭据"
 		}
-		switch r.Capability {
-		case "vision":
-			vision = true
-		case "agent":
-		default:
-			script = true
-		}
-	}
-	if !asr || !vision || !script {
-		return "缺少语音、视觉或剧本模型"
 	}
 	return ""
 }
