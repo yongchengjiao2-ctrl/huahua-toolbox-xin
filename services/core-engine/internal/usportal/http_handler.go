@@ -1429,7 +1429,7 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilter string) ([]*PortalOrderMeta, []membership.LedgerEntry, map[string]any) {
+func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilter string) ([]*PortalOrderMeta, []membership.LedgerEntry, map[string]any, map[string]any) {
 	byOrderNo := make(map[string]*PortalOrderMeta)
 	if metas, _, err := s.store.ListOrderMetasByUser(ctx, userID, "", 0, 500); err == nil {
 		for _, m := range metas {
@@ -1439,8 +1439,12 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	}
 	var ledgers []membership.LedgerEntry
 	var giftBalanceFen int64
+	var wallet map[string]any
+	var report membership.LedgerReport
 	if s.cfg.Membership != nil {
-		st, _, rawLedgers, liveOrders := s.cfg.Membership.GetState(userID)
+		st, plan, rawLedgers, liveOrders, r := s.cfg.Membership.BillingState(userID)
+		wallet = walletSummary(st, plan)
+		report = r
 		if st != nil {
 			giftBalanceFen = st.GiftBalanceFen
 		}
@@ -1489,6 +1493,7 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	}
 
 	summary := map[string]any{
+		"receivedFen": report.ReceivedFen, "refundedFen": report.RefundedFen, "netReceivedFen": report.NetReceivedFen,
 		"totalOrders":      totalOrders,
 		"paidOrders":       paidOrders,
 		"webOrders":        webOrders,
@@ -1504,7 +1509,7 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	if ledgers == nil {
 		ledgers = []membership.LedgerEntry{}
 	}
-	return all, ledgers, summary
+	return all, ledgers, summary, wallet
 }
 
 func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
@@ -1528,7 +1533,7 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
 
-	all, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
+	all, ledgers, summary, wallet := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
 
 	total := len(all)
 	offset := (page - 1) * pageSize
@@ -1549,7 +1554,7 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 		"orders":   paged,
 		"ledgers":  ledgers,
 		"summary":  summary,
-		"wallet":   s.buildWalletSummary(u.ID),
+		"wallet":   wallet,
 	})
 }
 
@@ -1564,12 +1569,12 @@ func (s *Service) handleBillingStatement(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
-	orders, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
+	orders, ledgers, summary, wallet := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"unified": true,
 		"user":    u.PublicView(true),
-		"wallet":  s.buildWalletSummary(u.ID),
+		"wallet":  wallet,
 		"summary": summary,
 		"orders":  orders,
 		"ledgers": ledgers,
@@ -2175,6 +2180,9 @@ func (s *Service) buildWalletSummary(userID string) map[string]any {
 		return nil
 	}
 	st, plan, _, _ := s.cfg.Membership.GetState(userID)
+	return walletSummary(st, plan)
+}
+func walletSummary(st *membership.UserMembershipState, plan membership.MembershipPlan) map[string]any {
 	if st == nil {
 		return nil
 	}
@@ -2183,6 +2191,7 @@ func (s *Service) buildWalletSummary(userID string) map[string]any {
 		"currentTier":     st.CurrentTier,
 		"planName":        plan.Name,
 		"tierExpiresAt":   st.TierExpiresAt,
+		"reservedPoints":  float64(st.ReservedMicros) / scale,
 		"subPoints":       float64(st.SubAvailableMicros) / scale,
 		"topupPoints":     float64(st.TopupAvailableMicros) / scale,
 		"totalPoints":     float64(st.TotalAvailableMicros()) / scale,

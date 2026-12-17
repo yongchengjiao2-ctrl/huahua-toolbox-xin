@@ -77,6 +77,10 @@ func paymentRow(l LedgerEntry) bool {
 		l.Type == "team_recharge" && l.Scene == "team_recharge"
 }
 
+func receiptCandidate(l *LedgerEntry) bool {
+	return l.Type != "cash_refund" && (paymentRow(*l) || l.OrderID != "" && l.Type != "order_reversal" || l.ReceivedFen != 0)
+}
+
 func credited(o *RechargeOrder) bool {
 	status := strings.ToLower(strings.TrimSpace(o.Status))
 	return status == "credited" || status == "paid" || status == "succeeded"
@@ -193,7 +197,7 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 			} else {
 				refunds[l.OrderID] += l.RefundFen
 			}
-		} else if paymentRow(*l) || l.OrderID != "" && l.Type != "order_reversal" || l.ReceivedFen != 0 {
+		} else if receiptCandidate(l) {
 			if o := d.Orders[l.OrderID]; o == nil || o.UserID != u.UserID || !credited(o) {
 				issue("unmatched_receipt", l.ID)
 			} else {
@@ -242,37 +246,16 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 	if frozen != r.Closing.Reserved {
 		issue("reserved", u.UserID)
 	}
-	type trade struct{ provider, number string }
-	trades := map[trade]int{}
-	for _, o := range d.Orders {
-		if o != nil && credited(o) && o.ProviderTradeNo != "" {
-			trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}]++
-		}
-	}
+	trades := tradeCounts(d.Orders)
 	for id, o := range d.Orders {
 		if o == nil || o.UserID != u.UserID || !credited(o) {
 			continue
 		}
-		if trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}] > 1 {
-			issue("duplicate_trade", id)
+		if code := receiptIssue(id, o, receipts[id], trades); code != "" {
+			issue(code, id)
 			continue
 		}
-		rows := receipts[id]
-		if len(rows) != 1 {
-			issue("receipt_count", id)
-			continue
-		}
-		l := rows[0]
-		amount := l.DeltaMicros
-		if l.AccountScope == AccountScopeTeam {
-			amount = l.TeamDeltaMicros
-		}
-		if !paymentRow(l) || o.ID != id || o.MerchantOrderNo == "" || l.ReferenceID != o.MerchantOrderNo || l.TeamID != o.TargetTeamID ||
-			amount != o.GrantMicros || l.GiftMicros != o.GiftMicros || l.ReceivedFen != receiptFen(o) || o.AmountFen < 0 ||
-			(l.AccountScope != AccountScopeTeam && l.DeltaBonusFen != o.BonusFen) {
-			issue("receipt_mismatch", id)
-			continue
-		}
+		l := receipts[id][0]
 		r.ReceivedFen += l.ReceivedFen
 		if refunds[id] > l.ReceivedFen {
 			issue("refund_excess", id)
@@ -282,4 +265,39 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 	r.NetReceivedFen = r.ReceivedFen - r.RefundedFen
 	sort.Strings(r.Issues)
 	return r
+}
+
+type trade struct{ provider, number string }
+
+func tradeCounts(orders map[string]*RechargeOrder) map[trade]int {
+
+	trades := map[trade]int{}
+	for _, o := range orders {
+		if o != nil && credited(o) && o.ProviderTradeNo != "" {
+			trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}]++
+		}
+	}
+
+	return trades
+}
+func receiptIssue(id string, o *RechargeOrder, rows []LedgerEntry, trades map[trade]int) string {
+	if trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}] > 1 {
+		return "duplicate_trade"
+	}
+
+	if len(rows) != 1 {
+		return "receipt_count"
+	}
+	l := rows[0]
+	amount := l.DeltaMicros
+	if l.AccountScope == AccountScopeTeam {
+		amount = l.TeamDeltaMicros
+	}
+	if !paymentRow(l) || l.UserID != o.UserID || o.ID != id || o.MerchantOrderNo == "" || l.ReferenceID != o.MerchantOrderNo || l.TeamID != o.TargetTeamID ||
+		amount != o.GrantMicros || l.GiftMicros != o.GiftMicros || l.ReceivedFen != receiptFen(o) || o.AmountFen < 0 ||
+		(l.AccountScope != AccountScopeTeam && l.DeltaBonusFen != o.BonusFen) {
+		return "receipt_mismatch"
+	}
+
+	return ""
 }

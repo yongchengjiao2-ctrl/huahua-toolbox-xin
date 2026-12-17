@@ -109,7 +109,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     setError(null);
     try {
       await Promise.all([
-        useSession.getState().refreshMembership(),
+        useSession.getState().refreshMembership(true),
         useSession.getState().refreshLicense({ silent: true }),
       ]);
     } catch (e) {
@@ -122,6 +122,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   useEffect(() => {
     reload(Boolean(useSession.getState().membership));
+    const reconnect = () => void reload(true);
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
   }, [reload]);
 
   const providers = membership?.providers || [];
@@ -376,7 +379,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           membership ? (
             <span className="hh-row hh-gap-1">
               <Badge tone="accent" size="lg" icon={<Wallet />}>
-                可用 {fmtPoints(totalMicros, scale)} 积分
+                可用 {totalMicros / scale} 积分 · 冻结 {(membership.user.reservedMicros || 0) / scale}
               </Badge>
               {membership.plan?.name && <Badge tone="neutral">{membership.plan.name}</Badge>}
             </span>
@@ -657,6 +660,25 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
               )}
             </form>
           </Panel>
+
+          {membership.reconciliation && (
+            <Panel title="账户流水" icon={<ReceiptText />}
+              subtitle={`累计实付 ¥${(membership.reconciliation.receivedFen / 100).toFixed(2)} · 现金退款 ¥${(membership.reconciliation.refundedFen / 100).toFixed(2)} · 净实付 ¥${(membership.reconciliation.netReceivedFen / 100).toFixed(2)}`}>
+              <details>
+                <summary>查看 {membership.ledgers?.length || 0} 条流水</summary>
+                <div style={{ maxHeight: 320, overflow: "auto" }}>
+                  {membership.ledgers?.map(l => (
+                    <p key={l.id}>
+                      {new Date(l.createdAt).toLocaleString()} · {l.note || l.type} · {(l.teamDeltaMicros ?? l.deltaMicros) / scale} 积分
+                      {!!l.giftMicros && `（含赠分 ${l.giftMicros / scale}）`}
+                      {!!l.refundFen && ` · 退款 ¥${(l.refundFen / 100).toFixed(2)}`}
+                      {!l.teamId && ` · 可用 ${(l.subAfterMicros + l.topupAfterMicros) / scale}`}
+                    </p>
+                  ))}
+                </div>
+              </details>
+            </Panel>
+          )}
 
           {/* 第四步：充值订单与回调记录 */}
           <Panel

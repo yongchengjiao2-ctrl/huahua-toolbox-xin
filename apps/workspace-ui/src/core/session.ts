@@ -44,7 +44,7 @@ interface SessionStore {
 
   bootstrap: () => Promise<void>;
   refreshMe: () => Promise<any>;
-  refreshMembership: () => Promise<any>;
+  refreshMembership: (history?: boolean) => Promise<any>;
   refreshLicense: (opts?: { silent?: boolean }) => Promise<any>;
   syncCloudLease: (opts?: { silent?: boolean }) => Promise<any>;
 }
@@ -137,20 +137,20 @@ export const useSession = create<SessionStore>((set, get) => ({
     return null;
   },
 
-  refreshMembership: async () => {
+  refreshMembership: async (history = false) => {
     const cloud = cloudChatRoute();
     const token = useConn.getState().token;
     let data;
     if (cloud) {
       // 云端按登录凭证识别本人，不能把本机管理员 ID 带到会员接口。
-      const response = await fetch(cloud.base + "/api/v1/membership/state", {
+      const response = await fetch(cloud.base + "/api/v1/membership/state" + (history ? "?history=1" : ""), {
         headers: { Authorization: "Bearer " + cloud.token }, cache: "no-store",
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw new Error("云端会员同步失败 " + response.status);
       data = await response.json();
     } else {
-      data = await api("/api/v1/membership/state?userId=" + encodeURIComponent(effectiveUserId()));
+      data = await api("/api/v1/membership/state?userId=" + encodeURIComponent(effectiveUserId()) + (history ? "&history=1" : ""));
     }
     if (token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) return null;
     set({ membership: data });

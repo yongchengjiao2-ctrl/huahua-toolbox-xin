@@ -245,6 +245,21 @@
             <div id="reviewQueue"></div>
             <details><summary>最近处理记录</summary><div id="recentReviews"></div></details>
           </div>
+          <section class="panel">
+            <h3>充值对账与账户流水</h3>
+            <p class="muted">北京时间 · 已到账按实收日，待核实按申报日，其他按创建日。实收不含沙盒、赠送和异常单。</p>
+            <form id="financeForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+              <label>日期<input class="input" type="date" id="financeDay" name="day"></label>
+              <label>账号或用户 ID<input class="input" id="financeUser" list="grantUsers" name="user"></label>
+              <label>订单或流水号<input class="input" id="financeNumber" name="number"></label>
+              <label>方式<select class="input" id="financeChannel" name="channel"><option value="">全部</option><option value="manual">人工待收</option><option value="alipay">支付宝</option><option value="wechat_native">微信支付</option><option value="bank_transfer">银行转账</option><option value="local_sandbox">沙盒</option></select></label>
+              <label>记录<select class="input" name="kind" id="financeKind"><option value="">全部</option><option value="orders">充值订单</option><option value="pending">待付款</option><option value="pending_review">待核实</option><option value="credited">已到账</option><option value="ledger">全部流水</option><option value="gift">含赠分</option><option value="cash_refund">现金退款</option><option value="issue">异常</option></select></label>
+              <button class="btn btn-primary" id="financeSearch">查询</button><button class="btn" type="button" id="financeReset">重置</button>
+            </form>
+            <p id="financeSummary" aria-live="polite"></p>
+            <div class="table-wrap" id="financeRows"></div>
+            <button class="btn" id="financePrev">上一页</button> <span id="financePage"></span> <button class="btn" id="financeNext">下一页</button>
+          </section>
           <div class="tier-grid" id="tierGrid"></div>
           <div class="panel">
             <div class="panel-head">

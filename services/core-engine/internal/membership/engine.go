@@ -532,6 +532,18 @@ func (e *Engine) ExistingState(userID string) (*UserMembershipState, MembershipP
 func (e *Engine) accountState(userID string, create bool) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.accountStateLocked(userID, create, false)
+}
+
+// BillingState reads wallet, full history and reconciliation at the same version.
+func (e *Engine) BillingState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder, LedgerReport) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u, plan, rows, orders := e.accountStateLocked(userID, true, true)
+	return u, plan, rows, orders, e.reconcileLocked(u)
+}
+
+func (e *Engine) accountStateLocked(userID string, create, full bool) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
 	now := e.now()
 	u := e.data.Users[userID]
 	if create {
@@ -544,7 +556,7 @@ func (e *Engine) accountState(userID string, create bool) (*UserMembershipState,
 
 	plan, activeLease := e.effectivePlanForUserLocked(u, now)
 	var recent []LedgerEntry
-	for i := len(e.data.Ledgers) - 1; i >= 0 && len(recent) < 30; i-- {
+	for i := len(e.data.Ledgers) - 1; i >= 0 && (full || len(recent) < 30); i-- {
 		if e.data.Ledgers[i].UserID == userID {
 			recent = append(recent, e.data.Ledgers[i])
 		}
@@ -558,7 +570,7 @@ func (e *Engine) accountState(userID string, create bool) (*UserMembershipState,
 	sort.Slice(orders, func(i, j int) bool { return orders[i].CreatedAt.After(orders[j].CreatedAt) })
 	// The portal has no duplicate store for manual orders. Keep their full
 	// history, including outstanding actions older than the recent online page.
-	if len(orders) > 20 {
+	if !full && len(orders) > 20 {
 		recentOrders := orders[:20]
 		for _, o := range orders[20:] {
 			if o.Provider == ManualProvider {

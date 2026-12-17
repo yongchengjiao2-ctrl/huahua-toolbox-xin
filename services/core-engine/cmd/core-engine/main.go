@@ -1186,7 +1186,18 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	mux.HandleFunc("/api/v1/membership/state", func(w http.ResponseWriter, r *http.Request) {
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
 		_, _, trialActive := memberEngine.TrialStatus(userID) // 首次查询即开始首月免费计时
-		state, plan, ledgers, orders := memberEngine.GetState(userID)
+		var state *membership.UserMembershipState
+		var plan membership.MembershipPlan
+		var ledgers []membership.LedgerEntry
+		var orders []*membership.RechargeOrder
+		var report *membership.LedgerReport
+		if p := currentPrincipal(r); p != nil && p.ID == userID && r.URL.Query().Get("history") == "1" {
+			var snapshot membership.LedgerReport
+			state, plan, ledgers, orders, snapshot = memberEngine.BillingState(userID)
+			report = &snapshot
+		} else {
+			state, plan, ledgers, orders = memberEngine.GetState(userID)
+		}
 		if p := currentPrincipal(r); p == nil || p.ID != userID {
 			visible := orders[:0]
 			for _, o := range orders {
@@ -1199,6 +1210,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
 		settings := memberEngine.CatalogSettingsSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
+			"reconciliation":        report,
 			"user":                  state,
 			"plan":                  plan,
 			"plans":                 memberEngine.Plans(),
@@ -3234,10 +3246,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			users := authSvc.ListUsers()
 			activeUsers, disabledUsers := 0, 0
 			tierCounts := map[string]int{}
-			totalOrders, paidOrders, pendingOrders := 0, 0, 0
-			var totalRevFen, todayRevFen, totalGrantBonusFen int64
-			nowLocal := time.Now()
-			todayKey := nowLocal.Format("2006-01-02")
+			money := memberEngine.Finance(membership.FinanceFilter{})
+			totalOrders, paidOrders, pendingOrders := money.Orders, money.Paid, money.Pending+money.Unpaid
+			totalRevFen, todayRevFen := money.ReceivedFen, money.TodayFen
+			var totalGrantBonusFen int64
 
 			var extActivities []webmaster.ActivityFeedItem
 			for _, u := range users {
@@ -3256,17 +3268,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 					if ord == nil {
 						continue
 					}
-					totalOrders++
 					stLower := strings.ToLower(strings.TrimSpace(ord.Status))
-					if stLower == "paid" || stLower == "succeeded" || stLower == "credited" {
-						paidOrders++
-						totalRevFen += ord.AmountFen
-						if ord.CreatedAt.In(nowLocal.Location()).Format("2006-01-02") == todayKey {
-							todayRevFen += ord.AmountFen
-						}
-					} else if stLower == "pending" || stLower == "created" {
-						pendingOrders++
-					}
 					extActivities = append(extActivities, webmaster.ActivityFeedItem{
 						ID:        "act_ord_" + ord.ID,
 						Kind:      "order",
@@ -3376,14 +3378,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			}
 
 			totalPaidYuan := float64(totalRevFen) / 100.0
-			if siteOv.PaymentStats.TotalPaidYuan > totalPaidYuan {
-				totalPaidYuan = siteOv.PaymentStats.TotalPaidYuan
-			}
 			todayPaidYuan := float64(todayRevFen) / 100.0
-			if siteOv.PaymentStats.TodayPaidYuan > todayPaidYuan {
-				todayPaidYuan = siteOv.PaymentStats.TodayPaidYuan
-			}
-
 			return webmaster.ExternalTelemetry{
 				RuntimeMode:            mode,
 				ServerVersion:          buildVersion,

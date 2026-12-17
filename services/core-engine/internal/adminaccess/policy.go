@@ -10,6 +10,7 @@ import (
 
 const (
 	WalletChanges = "/api/v1/webmaster/wallet/changes"
+	Finance       = "/api/v1/webmaster/recharge/finance"
 	ManualReviews = "/api/v1/webmaster/recharge/reviews"
 	Self          = "/api/v1/webmaster/access"
 	Roles         = "/api/v1/webmaster/roles"
@@ -21,6 +22,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	Finance:       {"finance", "GET"},
 	ManualReviews: {"finance", "GET POST"},
 	WalletChanges: {"finance", "GET POST"},
 	Self:          {"finance support ai content release", "GET"},

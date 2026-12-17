@@ -219,6 +219,8 @@ export interface CreditLot {
 }
 
 export interface LedgerEntry {
+  giftMicros?: number;
+  refundFen?: number;
   id: string;
   userId?: string;
   accountScope?: "personal" | "team" | string;
@@ -282,6 +284,7 @@ export interface MembershipUserState {
 }
 
 export interface MembershipState {
+  reconciliation?: { receivedFen: number; refundedFen: number; netReceivedFen: number } | null;
   user: MembershipUserState;
   plan: MembershipPlan;
   plans?: MembershipPlan[];

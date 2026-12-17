@@ -1584,6 +1584,7 @@
     renderAuthModal();
     authModal.classList.add('show');
     syncBodyLock();
+    if (auth.user && auth.token && backend.connected) loadAccountOrders();
   }
 
   function closeAuthModal() {
@@ -1592,9 +1593,18 @@
     syncBodyLock();
   }
 
+  let statementVersion = 0;
+  window.addEventListener('online', async () => {
+    if (!auth.token) return;
+    if (!backend.connected) await probeAndSync(false);
+    if (auth.token) await loadAccountOrders();
+  });
+
   async function loadAccountOrders() {
+    const version = ++statementVersion;
     const accountToken = auth.token;
-    if (!backend.connected || !auth.token) {
+    if (!backend.connected && auth.token) return;
+    if (!auth.token) {
       authUI.orders = [];
       authUI.ledgers = [];
       authUI.billSummary = null;
@@ -1607,8 +1617,13 @@
     if (!res.ok && res.status === 404) {
       res = await apiFetch('/api/v1/portal/pay/orders?page=1&pageSize=30', { timeoutMs: 5000 });
     }
-    if (accountToken !== auth.token) return;
+    if (accountToken !== auth.token || version !== statementVersion) return;
     authUI.ordersLoading = false;
+    if (!res.ok) {
+      renderAuthModal();
+      toast('账单同步失败，请联网后刷新');
+      return;
+    }
     authUI.orders = (res.ok && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
     authUI.ledgers = (res.ok && res.data && Array.isArray(res.data.ledgers)) ? res.data.ledgers : [];
     authUI.billSummary = (res.ok && res.data && res.data.summary) ? res.data.summary : null;
@@ -1639,7 +1654,7 @@
       const adm = isAdminUser();
       const tierMap = { free: '免费体验版', pro_monthly: '个人专业 · 月卡', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员', studio: '团队旗舰' };
       const curTier = auth.wallet?.currentTier || auth.demoMember || 'free';
-      const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 100;
+      const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 0;
       const topPts = auth.wallet && typeof auth.wallet.topupPoints === 'number' ? auth.wallet.topupPoints : 0;
       const giftFen = auth.wallet && typeof auth.wallet.giftBalanceFen === 'number' ? auth.wallet.giftBalanceFen : 0;
       const atab = authUI.accountTab || 'overview';
@@ -1650,9 +1665,10 @@
           <div class="acc-wallet">
             <div class="acc-wallet-top">
               <small>${esc(tierMap[curTier] || curTier)} · Web + App 同账同步</small>
-              <b>${subPts + topPts} 积分</b>
+              <b>${Number((subPts + topPts).toFixed(6))} 积分</b>
             </div>
             <div class="acc-buckets">
+              <div>冻结积分<b>${Number(auth.wallet?.reservedPoints || 0)}</b></div>
               <div>会员桶积分<b>${subPts}</b></div>
               <div>永久桶积分<b>${topPts}</b></div>
               <div>赠送金额<b>¥${esc((giftFen / 100).toFixed(2))}</b></div>
@@ -1676,7 +1692,7 @@
           : (ch === 'desktop_app' ? '<span class="ch-pill app">🖥 App</span>' : '<span class="ch-pill sys">🎁 系统</span>');
         const bf = authUI.billFilter || 'all';
         const sum = authUI.billSummary || {};
-        const paidYuan = (Number(sum.totalPaidFen || 0) / 100).toFixed(2);
+        const paidYuan = (Number(sum.receivedFen ?? sum.totalPaidFen ?? 0) / 100).toFixed(2);
         const bonusYuan = (Number(sum.totalBonusFen || giftFen || 0) / 100).toFixed(2);
         const webCnt = Number(sum.webOrders || 0);
         const appCnt = Number(sum.appOrders || 0);
@@ -1686,6 +1702,8 @@
         } else {
           const summaryHTML = `<div class="bill-summary">
             <div class="bill-kpi"><small>累计实付</small><b>¥${esc(paidYuan)}</b></div>
+            <div class="bill-kpi"><small>现金退款</small><b>¥${(Number(sum.refundedFen || 0)/100).toFixed(2)}</b></div>
+            <div class="bill-kpi"><small>净实付</small><b>¥${(Number(sum.netReceivedFen ?? sum.totalPaidFen ?? 0)/100).toFixed(2)}</b></div>
             <div class="bill-kpi gift"><small>累计获赠金额</small><b>¥${esc(bonusYuan)}</b></div>
             <div class="bill-kpi"><small>双端订单数</small><b>网页 ${webCnt} · App ${appCnt}</b></div>
           </div>
@@ -1703,13 +1721,13 @@
             const ledList = Array.isArray(authUI.ledgers) ? authUI.ledgers : [];
             tabBody = summaryHTML + (ledList.length
               ? `<div class="acc-list">${ledList.map(le => {
-                  const pts = Math.round(Number(le.deltaMicros || 0) / 1000000);
-                  const balPts = Math.round((Number(le.subAfterMicros || 0) + Number(le.topupAfterMicros || 0)) / 1000000);
+                  const pts = Number(le.deltaMicros || 0) / 1000000;
+                  const balPts = (Number(le.subAfterMicros || 0) + Number(le.topupAfterMicros || 0)) / 1000000;
                   const bFen = Number(le.deltaBonusFen || 0);
                   const bAfter = Number(le.bonusFenAfter || 0);
                   const ptsStr = pts !== 0 ? `${pts > 0 ? '+' : ''}${pts} 积分` : '';
                   const bonusStr = bFen !== 0 ? `${bFen > 0 ? '+' : ''}赠金 ¥${(bFen / 100).toFixed(2)}` : '';
-                  const rightTop = [ptsStr, bonusStr].filter(Boolean).join(' · ') || '记录';
+                  const rightTop = [ptsStr, bonusStr, le.refundFen ? '退款 ¥' + fmtYuan(le.refundFen) : ''].filter(Boolean).join(' · ') || '记录';
                   const rightSub = `余额 ${balPts} 分` + (bAfter > 0 ? ` · 赠金 ¥${(bAfter / 100).toFixed(2)}` : '');
                   const tStr = le.createdAt ? new Date(le.createdAt).toLocaleString('zh-CN', { hour12: false }) : '';
                   return `<div class="acc-item">
@@ -1871,6 +1889,13 @@
     }
   });
   async function finishAuthLogin(token, user) {
+    if (auth.token !== token) {
+      authUI.orders = null;
+      authUI.ledgers = [];
+      authUI.billSummary = null;
+      authUI.ordersLoading = false;
+      authUI.accountTab = 'overview';
+    }
     auth.token = token;
     auth.user = user;
     storeSet('hh-auth-token', token);
@@ -1901,7 +1926,7 @@
     if (accTabBtn) {
       authUI.accountTab = accTabBtn.dataset.accTab;
       renderAuthModal();
-      if (authUI.accountTab === 'orders' && authUI.orders === null) loadAccountOrders();
+      if (authUI.accountTab === 'orders') loadAccountOrders();
       if (authUI.accountTab === 'lease' && !authUI.leaseData && !authUI.leaseErr) loadAccountLease();
       return;
     }

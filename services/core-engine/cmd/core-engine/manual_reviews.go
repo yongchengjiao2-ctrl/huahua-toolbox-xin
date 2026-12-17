@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
@@ -10,6 +11,24 @@ import (
 )
 
 func registerManualReviews(mux *http.ServeMux, users *auth.Service, members *membership.Engine) {
+	mux.HandleFunc(adminaccess.Finance, func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != "GET" {
+			w.WriteHeader(405)
+			return
+		}
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		f := membership.FinanceFilter{Page: max(1, min(page, 1000000)), Day: q.Get("day"), UserID: q.Get("user"), Number: q.Get("number"), Channel: q.Get("channel"), Kind: q.Get("kind")}
+		if f.UserID != "" {
+			if u, ok := users.FindUser(f.UserID); ok {
+				f.UserID = u.ID
+			}
+		}
+		writeJSON(w, 200, members.Finance(f))
+	})
 	mux.HandleFunc(adminaccess.ManualReviews, func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {
 			return

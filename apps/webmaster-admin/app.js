@@ -589,7 +589,7 @@
     const cards = [
       { label: '用户', val: String(state.userBoard ? board.length : Math.max(0, (k.totalUsers || 0) - 1)), foot: `今日新增 ${newToday} · 今日登录 ${k.todayLogins || 0}`, goto: 'users' },
       { label: '付费会员', val: String(paid), foot: `首月免费 ${trial} · 已到期 ${expired}`, goto: 'plans' },
-      { label: '收入', val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`, foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders || 0} 单`, goto: 'plans', accent: true },
+      { label: '实收', val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`, foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders || 0} 单`, goto: 'plans', accent: true },
       { label: '待回复', val: String(todo), foot: `沟通 ${k.waitingSupportSessions || 0} · Bug ${(k.openBugs || 0) + (k.inProgressBugs || 0)} · 留言 ${k.openContactTickets || 0}`, goto: (k.waitingSupportSessions || 0) > 0 ? 'support' : 'bugs', accent: todo > 0 },
       { label: '下载', val: String(k.totalDownloads || 0), foot: `最新 v${esc(k.latestReleaseVersion || '-')}`, goto: 'website' }
     ];
@@ -1526,8 +1526,52 @@
     return u ? (u.displayName || u.username) + ' · ' + u.username + ' · ' + id : id;
   };
 
+  let financePage = 1, financeVersion = 0;
+  const financeKinds = { credited:'已到账', pending_review:'待核实', pending:'待付款', rejected:'已驳回', cancelled:'已取消',
+    promotion:'活动赠分', membership_gift:'会员赠分', support_compensation:'客服补偿', cash_refund:'现金退款',
+    order_reversal:'订单冲正', admin_grant:'管理员赠分', reserve:'冻结', settle:'结算', refund:'退分', grant_sub:'会员积分' };
+  async function loadFinance(page = 1) {
+    const version = ++financeVersion;
+    const q = new URLSearchParams(new FormData($('#financeForm')));
+    q.set('page', page);
+    const yuan = n => '¥' + (n / 100).toFixed(2);
+    try {
+      const data = await api('/api/v1/webmaster/recharge/finance?' + q);
+      if (version !== financeVersion) return;
+      financePage = page;
+      $('#financeSummary').textContent = `实收 ${yuan(data.ReceivedFen)} · 退款 ${yuan(data.RefundedFen)} · 净实收 ${yuan(data.NetReceivedFen)} · 待核实 ${data.Pending} 笔 ${yuan(data.PendingFen)} · 赠分 ${data.GiftMicros/1e6} · 异常 ${data.Issues} 笔`;
+      $('#financeRows').innerHTML = !data.Total ? '<p>暂无匹配记录</p>' :
+        `<table class="tbl-compact"><thead><tr><th>时间 / 账户</th><th>记录 / 渠道</th><th>订单号 / 外部流水 / 账本编号</th><th>订单额 / 实收 / 退款</th><th>积分变动 / 其中赠分 / 变动后可用</th></tr></thead><tbody>` +
+        data.Rows.map(x => {
+          const l = x.Ledger;
+          const when = new Date(x.At).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+          return `<tr><td>${esc(when)}<br>${esc(reviewUser(x.UserID))}</td>
+            <td>${esc(x.Issue || financeKinds[x.Status] || x.Status)} · ${esc(x.Product)}<br>${esc(receiptNames[x.Channel] || x.Channel)}</td>
+            <td>${esc(x.Merchant || x.OrderID)}<br>${esc(x.Trade)}<br>${esc(l?.id || '')}</td>
+            <td>${yuan(x.AmountFen)} / ${yuan(l?.receivedFen || 0)} / ${yuan(l?.refundFen || 0)}</td>
+            <td>${l ? [(l.teamDeltaMicros ?? l.deltaMicros)/1e6,(l.giftMicros || 0)/1e6,l.teamId ? '团队' : (l.subAfterMicros+l.topupAfterMicros)/1e6].join(' / ') : '—'}</td></tr>`;
+        }).join('') + '</tbody></table>';
+      $('#financePage').textContent = `第 ${page} 页 · 共 ${data.Total} 条`;
+      $('#financePrev').disabled = page <= 1;
+      $('#financeNext').disabled = page * data.PageSize >= data.Total;
+    } catch (e) {
+      if (version === financeVersion) {
+        $('#financeSummary').textContent = '对账读取失败，请重新查询';
+        $('#financeRows').textContent = '';
+        toast(e.message);
+      }
+    }
+  }
+  $('#financeForm').onsubmit = e => { e.preventDefault(); loadFinance(); };
+  $('#financeReset').onclick = () => { $('#financeForm').reset(); loadFinance(); };
+  $('#financePrev').onclick = () => loadFinance(Math.max(1, financePage - 1));
+  $('#financeNext').onclick = () => loadFinance(financePage + 1);
+  window.addEventListener('online', () => {
+    if (state.tab === 'plans' && state.allowed.includes('plans')) loadReviews().catch(e => toast(e.message));
+  });
+
   async function loadReviews() {
-    const data = await api(reviewPath);
+    const [data] = await Promise.all([api(reviewPath), loadFinance()]);
     reviewData = data;
     setBadge('badge-reviews', data.pending);
     $('#reviewTitle').textContent = '待核实充值 · ' + data.pending;
@@ -2572,7 +2616,7 @@
         toast($('#changeResult').textContent);
         for (const id of ['grantNote','grantPoints','cashAmount','cashReceipt']) $('#'+id).value = '';
         await updateChangeFields();
-        await loadUserBoard(true);
+        await Promise.all([loadUserBoard(true), loadFinance()]);
         renderTierBoard();
       } catch (e) { toast(e.message); } finally { btn.disabled = false; }
     };
