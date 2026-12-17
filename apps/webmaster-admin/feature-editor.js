@@ -39,7 +39,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
   }
   function lock(value) {
     busy = value;
-    for (const control of [name,sort,hidden,el('Save'),el('Reload'),el('Jump'),el('Close')]) control.disabled = value;
+    for (const control of [name,sort,hidden,el('Save'),el('Reload'),el('Jump'),el('Close')]) control.disabled = value || (state.role === 'finance' && [name,sort,hidden,el('Save')].includes(control));
   }
   async function sync(save) {
     if (busy) return;
@@ -100,11 +100,10 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       return;
     }
     const rows = services.map(r => {
-      const label = index === 4 ? r.price + ' 积分 / ' + (r.unit || '次') : (r.model || '模型未配置') + ' · ' + (r.channelId || '独立配置');
+      const label = (r.model || '模型未配置') + ' · ' + (r.channelId || '独立配置');
       return '<p><b>' + esc(r.name) + '</b> · ' + esc(r.id) + '<br>' + esc(label) + ' · ' + reason(r) + '</p>';
     });
-    detail.innerHTML = (index === 4 ? '<p>沿用网关单价，同一服务的多个入口不重复计价。此处只读。</p>' : '') +
-      (rows.join('') || '<p>未接入匹配服务，当前不可用。</p>') +
+    detail.innerHTML = (rows.join('') || '<p>未接入匹配服务，当前不可用。</p>') +
       '<button class="btn btn-ghost" id="toCutRoutes">查看剪辑 API 配置</button>';
     document.getElementById('toCutRoutes').onclick = () => { if (leave()) openModelConnections(null,true); };
   }
@@ -121,6 +120,14 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       const route = [item.capability,item.mode].filter(Boolean).join(' / ');
       detail.innerHTML = '<p>' + esc(route ? '剪辑网关 · ' + route : '客户端直接处理') + ' · 自定义流程尚未接入</p>' +
         item.entries.map(e => '<p><b>' + esc(e.label) + '</b><br><code>' + esc(e.entryId) + '</code><br>' + esc(e.source) + '</p>').join('');
+    } else if (index === 4) {
+      if (state.role === 'release') {
+        detail.textContent = '当前岗位无权读取价格草稿。';
+        return;
+      }
+      const box = document.createElement('div');
+      detail.append(box);
+      await window.featurePricing(box,item,api,esc);
     } else if (index === 5) {
       detail.innerHTML = '<p>仅检查已保存的功能 ID、版本及入口，不调用模型，不扣费。</p><button id="checkFeature" class="btn btn-ghost">校验已保存配置</button><p role="status" id="checkResult"></p>';
       document.getElementById('checkFeature').onclick = async () => {
@@ -136,7 +143,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     } else if (index === 6) {
       detail.innerHTML = '<p>当前只有草稿编辑权限。发布链路尚未接入，修改不会下发客户端。</p><button class="btn btn-ghost" disabled>发布不可用</button>';
     } else if (item.category !== 'ai') {
-      detail.textContent = index === 4 ? (item.billing === 'account' ? '账户查询不扣费。' : '免费，不经过计费网关。') : '此功能不使用云端模型或剪辑 Skill。';
+      detail.textContent = '此功能不使用云端模型或剪辑 Skill。';
     } else {
       detail.textContent = '正在读取剪辑网关…';
       try { await references(item,index,token); }
@@ -152,6 +159,8 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
   });
   return item => {
     fill(item);
+    for (const field of [name,sort,hidden,el('Save')]) field.disabled = state.role === 'finance';
+    el('Save').hidden = state.role === 'finance';
     const target = state.tab === 'features' ? 'applications' : 'features';
     el('Jump').hidden = !state.allowed.includes(target);
     el('Jump').textContent = target === 'features' ? '在 AI 中心查看此功能' : '在应用页查看此功能';

@@ -73,6 +73,9 @@ func (s *Store) Middleware(mux *http.ServeMux, identity Identity, users *auth.Se
 			}
 		}
 		rule, known := rules[path]
+		if path == Features && r.Method == "GET" {
+			rule.roles += " finance"
+		}
 		action := path
 		if !known {
 			// Only use the server's route pattern. Dynamic tails may contain private identifiers.

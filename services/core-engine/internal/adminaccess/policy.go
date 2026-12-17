@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	PriceRules    = "/api/v1/webmaster/feature-prices"
+	PricePreview  = PriceRules + "/preview"
 	Features      = "/api/v1/webmaster/features"
 	Applications  = "/api/v1/webmaster/applications"
 	WalletChanges = "/api/v1/webmaster/wallet/changes"
@@ -24,6 +26,8 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	PriceRules:    {"finance ai", "GET PUT"},
+	PricePreview:  {"finance ai", "POST"},
 	Features:      {"release ai", "GET PUT"},
 	Applications:  {"release", "GET PUT"},
 	Finance:       {"finance", "GET"},

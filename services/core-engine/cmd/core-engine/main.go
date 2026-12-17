@@ -39,6 +39,7 @@ import (
 	"huahua-toolbox/core-engine/internal/overseasrank"
 	"huahua-toolbox/core-engine/internal/payment"
 	"huahua-toolbox/core-engine/internal/petagent"
+	"huahua-toolbox/core-engine/internal/pricing"
 	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
@@ -3753,6 +3754,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init applications: %w", err)
 	}
 	registerApplications(mux, apps, memberEngine)
+	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {
 			return p.ID, p.Role == auth.RoleAdmin

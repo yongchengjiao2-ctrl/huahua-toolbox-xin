@@ -1544,7 +1544,7 @@ func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, sc
 	if byokChannel {
 		return base, 0, discountBps
 	}
-	return base, (base * discountBps) / 10000, discountBps
+	return base, DiscountedMicros(base, discountBps), discountBps
 }
 
 // ReserveCredits freezes credits BEFORE dispatching an AI/tool job on platform/system channels.
@@ -1970,7 +1970,7 @@ func (e *Engine) returnToLotsLocked(u *UserMembershipState, allocs []LotAllocati
 	}
 }
 
-func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
+func expireTiers(u *UserMembershipState, now time.Time) bool {
 	changed := false
 	if u.PaidTier != "" && u.PaidTier != TierFree && u.PaidTierExpiresAt != nil && !now.Before(*u.PaidTierExpiresAt) {
 		u.PaidTier = TierFree
@@ -1988,6 +1988,11 @@ func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
 		}
 		changed = true
 	}
+	return changed
+}
+
+func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
+	changed := expireTiers(u, now)
 	for _, lot := range u.Lots {
 		if lot.ExpiresAt != nil && now.After(*lot.ExpiresAt) && lot.RemainingMicros > 0 {
 			lot.RemainingMicros = 0

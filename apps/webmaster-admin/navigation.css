@@ -104,3 +104,11 @@
 #featurePanel .panel-head { gap: 8px; flex-wrap: wrap; }
 #featurePanel .input { flex: 1 1 120px; }
 #featurePanel #featureSearch { flex: 3 1 200px; }
+
+.price-editor fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; padding: 14px; }
+.price-editor label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); align-items: center; gap: 8px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.price-editor .input { min-width: 0; width: 100%; }
+.price-editor small { display: block; color: var(--muted); line-height: 1.6; margin: 10px 0; }
+.price-editor h4 { margin: 16px 0 8px; }
+.price-editor [role="status"] { line-height: 1.8; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .price-editor label { grid-template-columns: 1fr; } }

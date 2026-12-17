@@ -33,6 +33,15 @@ type editSkillSet struct {
 	Skills []editSkill `json:"skills"`
 }
 
+func (data channelFile) editCatalog() (*editSkillSet, error) {
+	if data.SkillSet != nil {
+		return data.SkillSet, nil
+	}
+	var set editSkillSet
+	err := json.Unmarshal(defaultEditSkills, &set)
+	return &set, err
+}
+
 func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in editSkillSet
@@ -56,13 +65,10 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		apiError(w, 500, "read", "渠道数据不可用")
 		return
 	}
-	set := data.SkillSet
-	if set == nil {
-		set = &editSkillSet{}
-		if json.Unmarshal(defaultEditSkills, set) != nil {
-			apiError(w, 500, "read", "内置目录异常")
-			return
-		}
+	set, err := data.editCatalog()
+	if err != nil {
+		apiError(w, 500, "read", "内置目录异常")
+		return
 	}
 	channels := map[string]string{}
 	for _, c := range data.Items {

@@ -237,7 +237,7 @@
   const TAB_ALIAS = { oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
   const duties = {
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
-    finance: ['财务', 'billing', ['plans', 'users']],
+    finance: ['财务', 'billing', ['plans', 'users', 'features']],
     content: ['内容', 'publishing', ['announcements', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications']],
     ai: ['AI', 'configuration', ['skills', 'features']]
