@@ -1885,7 +1885,7 @@
     try { sessionStorage.removeItem('cut.admin.token'); } catch (_) {}
   }
 
-  function openModelConnections(user) {
+  function openModelConnections(user,cutOnly=false) {
     if (!state.token || String(state.adminUser?.role).toLowerCase() !== 'admin') {
       toast('请先使用站长管理员账号登录');
       return;
@@ -1899,7 +1899,7 @@
       // 同一标签页交接，返回后台时清理，包括浏览器从缓存恢复的情况。
       sessionStorage.setItem('cut.admin.token', state.token);
       if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
-      location.assign('/api/v1/cut/admin-ui/');
+      location.assign('/api/v1/cut/admin-ui/'+(cutOnly?'#cut':''));
     } catch (_) {
       clearCutAdminToken();
       toast('无法打开模型与账单，请检查浏览器的会话存储权限');
@@ -1908,6 +1908,7 @@
 
   function bindEvents() {
     window.addEventListener('pageshow', clearCutAdminToken);
+    $('#cutServices')?.addEventListener('click',()=>openModelConnections(null,true));
     $('#modelConnections')?.addEventListener('click', openModelConnections);
     $('#gateLoginBtn').addEventListener('click', doGateLogin);
     $('#gatePassword').addEventListener('keydown', e => { if (e.key === 'Enter') doGateLogin(); });

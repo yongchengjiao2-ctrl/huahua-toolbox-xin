@@ -99,8 +99,11 @@ func TestCutChannelServerLocked(t *testing.T) {
 		draft["enabled"] = true
 		request(t, "PUT", "/admin/connectors", admin, draft, 400)
 		draft["enabled"] = false
-		draft["apiKey"] = "forbidden-marker"
-		request(t, "PUT", "/admin/connectors", admin, draft, 400)
+		draft["apiKey"] = "test-placeholder-only"
+		saved := request(t, "PUT", "/admin/connectors", admin, draft, 200)
+		if saved["hasKey"] != true || saved["apiKey"] != nil || saved["enabled"] == true {
+			t.Fatal("draft secret leaked or activated")
+		}
 	})
 
 	draft := object{"id": "demo", "name": "测试渠道", "baseUrl": "https://a6api.vip/v1", "directory": "openai", "headers": object{"X-Client-Name": "test"}, "rev": 0,

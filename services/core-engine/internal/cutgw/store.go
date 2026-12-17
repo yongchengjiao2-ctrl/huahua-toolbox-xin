@@ -41,26 +41,27 @@ const (
 
 // Route 是一条第三方按次付费 API：后台录入，前端只看到 ID、名称、价格。
 type Route struct {
-	ChannelID  string   `json:"channelId,omitempty"`
-	ID         string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
-	Name       string   `json:"name"`       // 前端显示名
-	Capability string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision / agent
-	Kind       string   `json:"kind"`
-	BaseURL    string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
-	APIKey     string   `json:"apiKey,omitempty"`
-	HasKey     bool     `json:"hasKey,omitempty"`
-	Model      string   `json:"model"` // 上游真实模型名
-	Mode       string   `json:"mode,omitempty"`
-	Voice      string   `json:"voice,omitempty"`
-	Provider   string   `json:"provider,omitempty"`
-	BasePrice  float64  `json:"basePrice,omitempty"`
-	Multiplier float64  `json:"multiplier,omitempty"`
-	Price      float64  `json:"price"` // 积分 / 单位
-	Unit       string   `json:"unit"`
-	Tags       []string `json:"tags,omitempty"`
-	Enabled    bool     `json:"enabled"`
-	Default    bool     `json:"default,omitempty"`
-	Sort       int      `json:"sort,omitempty"`
+	UseChannelKey bool     `json:"useChannelKey,omitempty"`
+	ChannelID     string   `json:"channelId,omitempty"`
+	ID            string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
+	Name          string   `json:"name"`       // 前端显示名
+	Capability    string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision / agent
+	Kind          string   `json:"kind"`
+	BaseURL       string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
+	APIKey        string   `json:"apiKey,omitempty"`
+	HasKey        bool     `json:"hasKey,omitempty"`
+	Model         string   `json:"model"` // 上游真实模型名
+	Mode          string   `json:"mode,omitempty"`
+	Voice         string   `json:"voice,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	BasePrice     float64  `json:"basePrice,omitempty"`
+	Multiplier    float64  `json:"multiplier,omitempty"`
+	Price         float64  `json:"price"` // 积分 / 单位
+	Unit          string   `json:"unit"`
+	Tags          []string `json:"tags,omitempty"`
+	Enabled       bool     `json:"enabled"`
+	Default       bool     `json:"default,omitempty"`
+	Sort          int      `json:"sort,omitempty"`
 }
 
 func (r Route) priceMicros() int64 { return int64(r.Price*float64(Scale) + 0.5) }
@@ -266,6 +267,28 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	if in.Name == "" {
 		in.Name = in.ID
 	}
+	if in.APIKey != "" && (len(in.APIKey) > 4096 || strings.IndexFunc(in.APIKey, func(r rune) bool { return r < 33 || r > 126 }) >= 0) {
+		return Route{}, errors.New("请填写不含空格的 API Key")
+	}
+	if in.UseChannelKey {
+		// Import once, only for the exact upstream address selected by the admin.
+		channelMu.Lock()
+		data, err := readChannels(filepath.Join(filepath.Dir(s.path), "channels.json"))
+		channelMu.Unlock()
+		if err != nil || in.APIKey != "" {
+			return Route{}, errors.New("无法读取渠道密钥，请检查配置")
+		}
+		for _, c := range data.Items {
+			if c.ID == in.ChannelID && c.BaseURL == in.BaseURL && strings.HasPrefix(data.Keys[c.ID], "enc:") {
+				in.APIKey, err = s.open(data.Keys[c.ID])
+				break
+			}
+		}
+		if err != nil || in.APIKey == "" {
+			return Route{}, errors.New("渠道地址不匹配或密钥不可用，请重新配置")
+		}
+		in.UseChannelKey = false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idx := -1
@@ -294,7 +317,7 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	in.HasKey = false
 	if in.Default {
 		for i := range s.routes {
-			if s.routes[i].Capability == in.Capability {
+			if s.routes[i].Capability == in.Capability && (in.Kind != KindSFX || s.routes[i].Mode == in.Mode) {
 				s.routes[i].Default = false
 			}
 		}

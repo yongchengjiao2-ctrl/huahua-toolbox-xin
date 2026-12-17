@@ -18,6 +18,7 @@ import (
 
 // Channel drafts are never registered in the inference route store.
 type Channel struct {
+	HasKey    bool              `json:"hasKey,omitempty"`
 	ID        string            `json:"id"`
 	Name      string            `json:"name"`
 	BaseURL   string            `json:"baseUrl"`
@@ -127,6 +128,7 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
+	Keys     map[string]string       `json:"sealedKeys,omitempty"`
 	SkillSet *editSkillSet           `json:"skillSet,omitempty"`
 	Checks   map[string]channelCheck `json:"checks,omitempty"`
 	Items    []Channel               `json:"items"`
@@ -183,7 +185,11 @@ func saveChannels(path string, data channelFile) error {
 
 func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 	w.Header().Set("Cache-Control", "no-store")
-	var input Channel
+	var input struct {
+		Channel
+		Credential string `json:"credential,omitempty"`
+		ClearKey   bool   `json:"clearKey,omitempty"`
+	}
 	switch {
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/channels/") && strings.HasSuffix(p, "/test"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/channels/"), "/test")
@@ -197,6 +203,12 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 			apiError(w, 400, "invalid_channel", "渠道格式错误或包含不允许的字段")
 			return
 		}
+		input.Credential = strings.TrimSpace(input.Credential)
+		if input.Credential != "" && (input.ClearKey || len(input.Credential) > 4096 || strings.IndexFunc(input.Credential, func(r rune) bool { return r < 33 || r > 126 }) >= 0) {
+			apiError(w, 400, "invalid_key", "请填写不含空格的 API Key，不需要 Bearer 前缀")
+			return
+		}
+		input.HasKey = false
 		if err := input.validate(); err != nil {
 			apiError(w, 400, "invalid_channel", err.Error())
 			return
@@ -219,7 +231,7 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 405, "method_not_allowed", "不支持此操作")
 		return
 	}
-	status, result := g.channelTransaction(r.Method, input)
+	status, result := g.channelTransaction(r.Method, input.Channel, input.Credential, input.ClearKey)
 	if status != 200 {
 		apiError(w, status, "channel_error", result.(string))
 		return
@@ -228,7 +240,7 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 }
 
 // Serialize read/compare/replace, without holding the lock during network I/O.
-func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
+func (g *Gateway) channelTransaction(method string, input Channel, credential string, clearKey bool) (int, any) {
 	channelMu.Lock()
 	defer channelMu.Unlock()
 	path := filepath.Join(filepath.Dir(g.store.path), "channels.json")
@@ -237,6 +249,9 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 		return 500, "无法读取渠道草稿，已保留原文件"
 	}
 	if method == http.MethodGet {
+		for i, c := range data.Items {
+			data.Items[i].HasKey = data.Keys[c.ID] != ""
+		}
 		if data.Checks == nil {
 			data.Checks = map[string]channelCheck{}
 		}
@@ -261,6 +276,7 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 				}
 			}
 		}
+		delete(data.Keys, input.ID)
 		delete(data.Checks, input.ID)
 		data.Deleted[input.ID] = data.Items[i].Rev
 		data.Items = slices.Delete(data.Items, i, i+1)
@@ -268,6 +284,17 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 	} else {
 		if (i < 0 && input.Rev != 0) || (i >= 0 && input.Rev != data.Items[i].Rev) {
 			return 409, "渠道已变更，请刷新后重试"
+		}
+		switch {
+		case clearKey:
+			delete(data.Keys, input.ID)
+		case credential != "":
+			if data.Keys == nil {
+				data.Keys = map[string]string{}
+			}
+			data.Keys[input.ID] = g.store.seal(credential)
+		case i >= 0 && data.Keys[input.ID] != "" && data.Items[i].BaseURL != input.BaseURL:
+			return 400, "更换服务地址时请重新输入 API Key 或清除原密钥"
 		}
 		if i < 0 {
 			input.Rev = data.Deleted[input.ID] + 1
@@ -285,6 +312,7 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 			input.Rev++
 			data.Items[i] = input
 		}
+		input.HasKey = data.Keys[input.ID] != ""
 		result = input
 	}
 	if saveChannels(path, data) != nil {

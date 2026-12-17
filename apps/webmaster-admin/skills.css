@@ -17,3 +17,15 @@
 #editLab select,#editLab input:not([type=checkbox]),#editLab textarea{display:block;width:100%;font:inherit;border:1px solid var(--border,#7776);border-radius:9px;padding:8px;background:var(--bg);color:inherit}
 #editLab textarea{resize:vertical}
 #esStatus{flex:1;min-width:150px}
+
+#editLab{min-width:0;grid-template-columns:minmax(0,1fr)}
+#esRows article{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--border)}
+#esRows article>div:first-child{flex:1 1 210px;overflow-wrap:anywhere}
+#esRows small{display:block;color:var(--text-2);margin-top:3px}
+#esRows button+button{margin-left:6px}
+#esRows span{display:inline-block;font-size:11px;border-radius:6px;padding:1px 7px;margin-left:8px}
+.esOn{color:#138868;background:#22b88819}.esOff{color:var(--muted);background:var(--bg)}
+#esEditor{margin:auto;width:min(760px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--panel);color:var(--text)}
+#esEditor::backdrop{background:#10182777}
+#esTitle{flex:1;font-size:17px;overflow-wrap:anywhere}
+#esForm{margin-top:12px}#esError{color:#e45a40;flex:1}

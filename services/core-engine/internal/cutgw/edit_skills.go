@@ -134,6 +134,14 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 	result := map[string]any{"skills": items, "billingLocked": g.opt.Locked || g.opt.Preview, "rev": set.Rev}
 	if admin {
 		result["channels"] = channels
+		var defaults editSkillSet
+		if json.Unmarshal(defaultEditSkills, &defaults) == nil {
+			ids := []string{}
+			for _, v := range defaults.Skills {
+				ids = append(ids, v.ID)
+			}
+			result["builtinIds"] = ids
+		}
 	}
 	writeJSON(w, 200, result)
 }

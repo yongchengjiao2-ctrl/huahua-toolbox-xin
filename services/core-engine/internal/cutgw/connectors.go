@@ -113,13 +113,11 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 			fail("请检查模型、名称、ID 和密钥格式")
 			return
 		}
-		if g.opt.Locked && (a.APIKey != "" || a.Enabled) {
-			fail("免扣费阶段仅可保存停用且无密钥的草稿")
+		if g.opt.Locked && a.Enabled {
+			fail("计费锁定期间只能保存停用的服务")
 			return
 		}
-		if g.opt.Locked {
-			a.Default = false
-		}
+
 		switch a.Capability {
 		case "vision":
 			a.Unit = UnitImage
@@ -137,7 +135,7 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 		if g.opt.Preview {
 			a.Tags = []string{"模拟"}
 		}
-		if !g.opt.Preview && a.Enabled && a.APIKey == "" {
+		if !g.opt.Preview && a.Enabled && a.APIKey == "" && !a.UseChannelKey {
 			found := false
 			for _, old := range g.store.Routes() {
 				if old.ID == a.ID && old.Provider == "a6" && old.HasKey {

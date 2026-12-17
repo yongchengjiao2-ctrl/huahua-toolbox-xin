@@ -910,7 +910,7 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 403, "billing_locked", "计费已锁定")
 		return
 	}
-	if g.opt.Locked && p == "/routes" && r.Method != "GET" {
+	if g.opt.Locked && p == "/routes" && r.Method != "GET" && r.Method != "PUT" {
 		apiError(w, 403, "billing_locked", "计费已锁定")
 		return
 	}
@@ -925,6 +925,14 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 			apiError(w, 400, "invalid_json", "请求 JSON 无效")
+			return
+		}
+		if g.opt.Locked && in.Enabled {
+			apiError(w, 403, "billing_locked", "计费锁定期间只能保存停用的服务")
+			return
+		}
+		if g.opt.Locked && !strings.HasPrefix(in.BaseURL, "https://") {
+			apiError(w, 400, "invalid_route", "保存服务需要 HTTPS 地址")
 			return
 		}
 		if strings.EqualFold(strings.TrimSpace(in.Provider), "a6") {

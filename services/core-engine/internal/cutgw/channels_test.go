@@ -3,6 +3,7 @@ package cutgw
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -145,5 +146,47 @@ func TestChannelManualMapping(t *testing.T) {
 	}
 	if _, err := os.Stat(g.store.path); !os.IsNotExist(err) {
 		t.Fatal("manual draft should not publish")
+	}
+}
+
+func TestChannelCredentialLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir, "local-test-master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &Gateway{store: store}
+	g.opt.Locked = true
+	const marker = "local-test-placeholder"
+	put := func(rev int, extra string, status int) {
+		body := strings.Replace(draftJSON, `"rev":0`, fmt.Sprintf(`"rev":%d%s`, rev, extra), 1)
+		w := draftRequest(g, "PUT", "/channels", body)
+		if w.Code != status || strings.Contains(w.Body.String(), marker) {
+			t.Fatalf("unexpected result: %d", w.Code)
+		}
+	}
+	put(0, `,"credential":"local-test-placeholder"`, 200)
+	put(1, "", 200)
+	put(1, `,"clearKey":true`, 409)
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(store.path), "channels.json"))
+	if err != nil || bytes.Contains(b, []byte(marker)) || !bytes.Contains(b, []byte("enc:")) {
+		t.Fatal("expected sealed channel credential")
+	}
+	list := draftRequest(g, "GET", "/channels", "").Body.String()
+	if strings.Contains(list, marker) || strings.Contains(list, "enc:") || !strings.Contains(list, `"hasKey":true`) {
+		t.Fatal("invalid key status")
+	}
+	rt := Route{ID: "cut.test", Name: "demo", Capability: "tts", Kind: KindSpeech, Model: "voice", Price: 1, ChannelID: "demo", UseChannelKey: true, BaseURL: "https://other.invalid/v1"}
+	if _, err := store.Upsert(rt); err == nil {
+		t.Fatal("cross-site import allowed")
+	}
+	rt.BaseURL = "https://a6api.vip/v1"
+	saved, err := store.Upsert(rt)
+	if err != nil || !saved.HasKey || saved.APIKey != "" || saved.Enabled {
+		t.Fatal("cannot create disabled service")
+	}
+	put(2, `,"clearKey":true`, 200)
+	if _, err := store.Upsert(rt); err == nil {
+		t.Fatal("cleared key was imported")
 	}
 }
