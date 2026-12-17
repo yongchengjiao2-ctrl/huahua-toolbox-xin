@@ -14,8 +14,13 @@ import (
 var ErrRelease = errors.New("发布清单无效")
 
 // Activate takes a complete reviewed manifest, including when rolling back.
-// No HTTP writer until the release centre has verified the review and hashes.
 func (s Service) Activate(app string, expected int64, hashes []string) error {
+	if err := s.validateManifest(app, expected, hashes); err != nil {
+		return err
+	}
+	return s.Prices.Registry.SwapRelease(app, expected, hashes)
+}
+func (s Service) validateManifest(app string, expected int64, hashes []string) error {
 	if app != "cut" || expected < 0 {
 		return ErrRelease
 	}
@@ -38,7 +43,7 @@ func (s Service) Activate(app string, expected int64, hashes []string) error {
 		seen[key] = true
 		features[f.ID] = f
 	}
-	return s.Prices.Registry.SwapRelease(app, expected, hashes)
+	return nil
 }
 
 func (s Service) ForUser(app, uid string, c Client) (catalog.ClientRelease, error) {
@@ -47,10 +52,16 @@ func (s Service) ForUser(app, uid string, c Client) (catalog.ClientRelease, erro
 		return out, ErrRelease
 	}
 	reg := s.Prices.Registry
-	rev, hashes, err := reg.Published(app)
+	rev, hashes, err := reg.PublishedFor(uid)
 	if err != nil {
 		return out, err
 	}
+	return s.view(uid, c, rev, hashes)
+}
+func (s Service) view(uid string, c Client, rev int64, hashes []string) (catalog.ClientRelease, error) {
+	app := "cut"
+	reg := s.Prices.Registry
+	out := catalog.ClientRelease{Schema: Schema, AppID: app, Plans: []catalog.ClientPlan{}}
 	out.Revision = rev
 	apps, err := reg.List(app, true)
 	if err != nil {

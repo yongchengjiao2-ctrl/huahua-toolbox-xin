@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 type PublicRate struct {
@@ -60,15 +61,20 @@ func (r *Registry) Published(app string) (int64, []string, error) {
 func (r *Registry) SwapRelease(app string, expected int64, hashes []string) error {
 	r.releaseMu.Lock()
 	defer r.releaseMu.Unlock()
+	return swap(r.db, app, expected, hashes)
+}
+func swap(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, app string, expected int64, hashes []string) error {
 	body, err := json.Marshal(hashes)
 	if err != nil {
 		return err
 	}
 	var res sql.Result
 	if expected == 0 {
-		res, err = r.db.Exec("INSERT INTO client_releases VALUES(?,1,?) ON CONFLICT DO NOTHING", app, string(body))
+		res, err = db.Exec("INSERT INTO client_releases VALUES(?,1,?) ON CONFLICT DO NOTHING", app, string(body))
 	} else {
-		res, err = r.db.Exec("UPDATE client_releases SET revision=revision+1,hashes=? WHERE app_id=? AND revision=?", string(body), app, expected)
+		res, err = db.Exec("UPDATE client_releases SET revision=revision+1,hashes=? WHERE app_id=? AND revision=?", string(body), app, expected)
 	}
 	if err != nil {
 		return err
@@ -88,4 +94,123 @@ func (r *Registry) WithRelease(fn func() error) error {
 	r.releaseMu.RLock()
 	defer r.releaseMu.RUnlock()
 	return fn()
+}
+
+// ReleaseEvent records the stable manifest even while a test account is on a pilot.
+type ReleaseEvent struct {
+	Seq, Revision                      int64
+	Action, Actor, Tester              string
+	At                                 time.Time
+	Stable, Candidate, Previous        []string
+	Legacy, PreviousLegacy, CanRestore bool
+}
+
+func (r *Registry) ReleaseState() (ReleaseEvent, error) {
+	var e ReleaseEvent
+	var body, raw string
+	var rev int64
+	err := r.db.QueryRow(`SELECT revision,hashes,COALESCE((SELECT body FROM release_log WHERE release_log.revision=client_releases.revision ORDER BY seq DESC LIMIT 1),'')
+ FROM client_releases WHERE app_id='cut'`).Scan(&rev, &raw, &body)
+	if err == sql.ErrNoRows {
+		return ReleaseEvent{Legacy: true}, nil
+	}
+	if err != nil {
+		return e, err
+	}
+	if body != "" {
+		if err = json.Unmarshal([]byte(body), &e); err != nil {
+			return e, err
+		}
+	} else {
+		e.Revision = rev
+		if err = json.Unmarshal([]byte(raw), &e.Stable); err != nil {
+			return e, err
+		}
+	}
+	return e, nil
+}
+
+func (r *Registry) ReleaseHistory() ([]ReleaseEvent, error) {
+	rows, err := r.db.Query("SELECT body FROM release_log ORDER BY seq DESC LIMIT 50")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []ReleaseEvent{}
+	for rows.Next() {
+		var body string
+		var e ReleaseEvent
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(body), &e); err != nil {
+			return nil, err
+		}
+		list = append(list, e)
+	}
+	return list, rows.Err()
+}
+
+func (e ReleaseEvent) Pilot() bool { return e.Action == "pilot" || e.Action == "pass" }
+
+func (r *Registry) PublishedFor(uid string) (int64, []string, error) {
+	e, err := r.ReleaseState()
+	if err != nil {
+		return 0, nil, err
+	}
+	if e.Pilot() && uid == e.Tester {
+		return e.Revision, e.Candidate, nil
+	}
+	if e.Legacy {
+		return 0, nil, nil
+	}
+	return e.Revision, e.Stable, nil
+}
+
+// AppendRelease serializes review and activation against wallet confirmation.
+// Preview events use a sentinel index and never move the client pointer.
+func (r *Registry) AppendRelease(e ReleaseEvent) error {
+	r.releaseMu.Lock()
+	defer r.releaseMu.Unlock()
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var seq, rev int64
+	if err = tx.QueryRow("SELECT COALESCE(MAX(seq),0),COALESCE((SELECT revision FROM client_releases WHERE app_id='cut'),0) FROM release_log").Scan(&seq, &rev); err != nil {
+		return err
+	}
+	if seq != e.Seq || rev != e.Revision {
+		return ErrConflict
+	}
+	e.Seq++
+	e.At = time.Now().UTC()
+	idx := int64(-1)
+	if e.Action != "preview" {
+		if err = swap(tx, "cut", rev, e.Stable); err != nil {
+			return err
+		}
+		e.Revision++
+		idx = e.Revision
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec("INSERT INTO release_log(seq,revision,body) VALUES(?,?,?)", e.Seq, idx, string(b)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *Registry) RecordPilot(revision int64, uid, digest string) {
+	e, err := r.ReleaseState()
+	if err == nil && e.Action == "pilot" && e.Revision == revision && e.Tester == uid {
+		_, _ = r.db.Exec("INSERT OR IGNORE INTO release_checks VALUES(?,?,?)", revision, uid, digest)
+	}
+}
+func (r *Registry) PilotChecked(revision int64, uid, digest string) bool {
+	var n int
+	return r.db.QueryRow("SELECT 1 FROM release_checks WHERE revision=? AND tester=? AND digest=?", revision, uid, digest).Scan(&n) == nil
 }

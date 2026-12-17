@@ -110,7 +110,13 @@ func (r *Registry) seed() error {
  plan_id TEXT NOT NULL, body BLOB NOT NULL)`); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS client_releases(
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS release_checks(
+ revision INTEGER NOT NULL, tester TEXT NOT NULL, digest TEXT NOT NULL,
+ PRIMARY KEY(revision,tester,digest));
+ CREATE TABLE IF NOT EXISTS release_log(
+ seq INTEGER PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS release_revision ON release_log(revision);
+ CREATE TABLE IF NOT EXISTS client_releases(
  app_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, hashes TEXT NOT NULL)`); err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 
 func registerPricing(mux *http.ServeMux, prices pricing.Service) {
 	registerDraftCompiler(mux, prices)
+	registerConfigRelease(mux, prices)
 	registerClientRelease(mux, prices)
 	svc := registerTaskQuotes(mux, prices)
 	if prices.Gateway != nil && prices.Members != nil && prices.Registry != nil {

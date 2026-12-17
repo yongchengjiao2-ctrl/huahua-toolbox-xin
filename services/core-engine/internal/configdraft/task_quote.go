@@ -86,7 +86,7 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 		return zero, ErrQuoteInput
 	}
 	reg := t.Prices.Registry
-	rev, hashes, err := reg.Published("cut")
+	rev, hashes, err := reg.PublishedFor(uid)
 	if err != nil || !slices.Contains(hashes, in.Hash) {
 		return zero, ErrRequote
 	}

@@ -27,6 +27,12 @@ var clientQuery = func() string {
 	return q.Encode()
 }()
 
+// ClientProfile shares the installed runner list with the release compatibility check.
+func ClientProfile() (string, []string) {
+	q, _ := url.ParseQuery(clientQuery)
+	return cutClientVersion, q["feature"]
+}
+
 type releaseCache struct {
 	path     string
 	data     *catalog.ClientRelease

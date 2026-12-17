@@ -37,6 +37,10 @@ func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 			w.WriteHeader(304)
 			return
 		}
+		if !v.Restricted && v.Revision > 0 {
+			// Recording failure leaves approval blocked but never blocks configuration sync.
+			prices.Registry.RecordPilot(v.Revision, u.ID, v.Version)
+		}
 		writeJSON(w, 200, v)
 	})
 }

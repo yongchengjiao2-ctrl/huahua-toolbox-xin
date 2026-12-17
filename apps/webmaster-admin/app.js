@@ -240,6 +240,7 @@
     cutBilling: { title: '剪辑结算与对账' },
     cutProgress: { title: '剪辑任务进度' },
     applications: { title: '应用与前端位置' },
+    configRelease: { title: '配置发布中心' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
     payments: { title: '收款渠道' },
@@ -250,7 +251,7 @@
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
     finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling']],
     content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
-    release: ['发布', 'publishing', ['website', 'applications']],
+    release: ['发布', 'publishing', ['website', 'applications', 'configRelease']],
     ai: ['AI', 'configuration', ['skills', 'features', 'cutProgress']]
   };
 
@@ -545,6 +546,63 @@
   }
 
   const positions = new Map();
+  async function loadConfigRelease() {
+    const path = '/api/v1/webmaster/config-release';
+    const box = $('#configRelease');
+    box.textContent = '正在读取剪辑配置…';
+    const data = await api(path);
+    const { Live: live, History: history, Preview: preview } = data;
+    const last = history[0];
+    const labels = {preview:'兼容检查与预览', pilot:'发布到测试账号', pass:'确认测试通过', full:'全量发布', rollback:'撤回灰度或恢复上一版'};
+    const pilot = ['pilot','pass'].includes(live.Action);
+    const next = preview && {preview:'pilot', pilot:'pass', pass:'full'}[last.Action];
+    const button = key => `<button type="button" class="btn btn-primary" data-release="${key}">${labels[key]}</button>`;
+    const keyOf = p => p.FeatureID + ' ' + p.PlanID;
+    const current = data.Current.map(keyOf).join('\n');
+    const draft = preview ? data.Impact.filter(p => p.Status !== '下线').map(keyOf).join('\n') : current;
+    box.innerHTML = `
+      <div class="panel-head"><h2>剪辑配置 · 修订 ${live.Revision}</h2><button class="btn btn-ghost" id="releaseRefresh">刷新</button></div>
+      <p>正式范围 · ${live.Legacy ? '沿用旧目录' : esc(current || '全部下线')} ｜ 客户端 ${esc(data.Client.version)} · 协议 ${data.Client.schema}</p>
+      <p class="muted">仅影响有权限的剪辑用户。已确认任务保留原快照，发布后未确认报价需要重新获取。</p>
+      ${pilot ? '' : `<p><label>测试账号用户 ID <input id="releaseTester" value="${esc(last?.Tester)}"></label></p>
+      <label>完整方案清单，每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。
+      <textarea id="releasePlans" rows="5" style="width:100%" placeholder="cut.title talk-clear">${esc(draft)}</textarea></label>
+      ${button('preview')}`}
+      ${preview ? `<h3>兼容检查通过 · 测试账号 ${esc(last.Tester)}</h3>
+      <p>${preview.restricted ? '账号无权限' : '可见方案 ' + preview.plans.length} · 灰度仅对该账号生效，请在剪辑端同步并核对后验收。</p>
+      ${preview.plans.map(p => `<p>${esc(p.name)} / ${esc(p.planName)} · ${esc(p.rates.map(r => r.micros / 1e6 + ' 积分/' + r.unit).join('、'))}</p>`).join('')}
+      <h3>相对正式版的影响与差异</h3>
+      ${data.Impact.map(p => `<details><summary>${esc(p.Status + ' · ' + keyOf(p))}（${p.Changes?.length || 0}）</summary>
+      ${(p.Changes || []).map(c => `<p style="overflow-wrap:anywhere">${esc(c.field)}　${esc(c.before || '无')} → ${esc(c.after || '无')}</p>`).join('')}</details>`).join('')}
+      ${button(next)}` : ''}
+      ${pilot || live.CanRestore ? button('rollback') : ''}
+      <h3>最近 50 次发布操作</h3>
+      ${history.map(e => `<details><summary>#${e.Seq} · ${labels[e.Action]} · ${esc(new Date(e.At).toLocaleString())} · 操作人 ${esc(e.Actor)}</summary>
+      <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(e, null, 2))}</pre></details>`).join('') || '暂无记录'}`;
+    $('#releaseRefresh').onclick = () => loadConfigRelease().catch(err => toast(err.message));
+    box.oninput = () => {
+      const pilotButton = $('[data-release="pilot"]', box);
+      if (pilotButton) pilotButton.disabled = true;
+    };
+    $$('[data-release]', box).forEach(btn => btn.onclick = async () => {
+      const Action = btn.dataset.release;
+      const json = {Action, Revision:live.Revision, Seq:data.Seq};
+      if (Action === 'preview') {
+        json.Tester = $('#releaseTester').value.trim();
+        json.Plans = $('#releasePlans').value.trim().split(/\n+/).map(line => {
+          const [FeatureID, PlanID, extra] = line.trim().split(/\s+/);
+          return {FeatureID, PlanID: extra ? '' : PlanID};
+        });
+      } else if (!confirm('确认' + labels[Action] + '？当前修订 ' + live.Revision)) return;
+      btn.disabled = true;
+      try {
+        await api(path, {json});
+        await loadConfigRelease();
+        toast(labels[Action] + '成功');
+      } catch (err) { toast(err.message); btn.disabled = false; }
+    });
+  }
+
   async function switchTab(tabKey, restore = false) {
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
     const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
@@ -571,6 +629,7 @@
     });
     const loaders = {
       cutBilling: loadCutBills,
+      configRelease: loadConfigRelease,
       cutProgress: watchCutProgress,
       overview: () => loadUserBoard().then(renderOverviewUsers),
       users: () => loadUserBoard().then(renderUsersTable),
