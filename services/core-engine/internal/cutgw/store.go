@@ -301,18 +301,28 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	}
 	in.Account = Account{}
 	in.CredentialBlocked = false
-	if in.UseChannelKey {
+	if in.Enabled || in.UseChannelKey {
 		channelMu.Lock()
 		defer channelMu.Unlock()
-		data := s.accountData()
-		c, ok := data.shared(in)
-		if !ok || in.APIKey != "" {
-			return Route{}, errors.New("渠道已停用、地址不匹配、密钥不可用或重复填写")
+		data, err := readChannels(filepath.Join(filepath.Dir(s.path), "channels.json"))
+		if err != nil {
+			return Route{}, errors.New("无法读取模型目录")
 		}
-		if key, err := s.open(data.Keys[c.ID]); err != nil || key == "" {
-			return Route{}, errors.New("渠道密钥不可用")
+		if in.Enabled {
+			if err := data.validatePublication(in); err != nil {
+				return Route{}, err
+			}
 		}
-		in.Account = c.Account
+		if in.UseChannelKey {
+			c, ok := data.shared(in)
+			if !ok || in.APIKey != "" {
+				return Route{}, errors.New("渠道已停用、地址不匹配、密钥不可用或重复填写")
+			}
+			if key, err := s.open(data.Keys[c.ID]); err != nil || key == "" {
+				return Route{}, errors.New("渠道密钥不可用")
+			}
+			in.Account = c.Account
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

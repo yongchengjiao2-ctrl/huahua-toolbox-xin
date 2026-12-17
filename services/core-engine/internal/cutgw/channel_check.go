@@ -14,6 +14,7 @@ import (
 )
 
 type channelCheck struct {
+	DirectoryIDs    []string     `json:"directoryIds,omitempty"`
 	Endpoint        string       `json:"endpoint"`
 	OK              bool         `json:"ok"`
 	CheckedAt       time.Time    `json:"checkedAt"`
@@ -107,6 +108,10 @@ func checkPublicDirectory(ctx context.Context, client http.Client, c Channel, la
 		return channelCheck{}, errors.New("A6 未返回有效的公开目录")
 	}
 	result.Count = len(quotes)
+	for id := range quotes {
+		result.DirectoryIDs = append(result.DirectoryIDs, id)
+	}
+	slices.Sort(result.DirectoryIDs)
 	baseline := map[string]string{}
 	for _, m := range last.Models {
 		baseline[m.ID] = m.Previous
@@ -191,6 +196,7 @@ func (g *Gateway) testChannel(w http.ResponseWriter, r *http.Request, id string,
 		data.Checks = map[string]channelCheck{}
 	}
 	data.Checks[id] = result
+	data.Items[i].applyDirectory(result)
 	if saveChannels(path, data) != nil {
 		apiError(w, 500, "channel_error", "无法保存检测结果")
 		return

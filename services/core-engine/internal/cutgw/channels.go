@@ -20,6 +20,7 @@ import (
 
 // Channel drafts are never registered in the inference route store.
 type Channel struct {
+	ManagedModels bool `json:"managedModels,omitempty"`
 	Account
 	Disabled  bool              `json:"disabled,omitempty"`
 	Impact    []string          `json:"impact,omitempty"`
@@ -34,6 +35,7 @@ type Channel struct {
 }
 
 type ChannelModel struct {
+	ModelSpec
 	Product     string             `json:"product,omitempty"`
 	DisplayName string             `json:"displayName,omitempty"`
 	Mode        string             `json:"mode,omitempty"`
@@ -106,6 +108,9 @@ func (c *Channel) validate() error {
 		if !m.compatible() {
 			return errors.New("请检查模型类别、协议和能力的对应关系")
 		}
+		if err := m.describe(c.Directory); err != nil {
+			return err
+		}
 		price := m.BasePrice * m.Multiplier
 		if !(m.BasePrice > 0 && m.Multiplier > 0 && price >= 0.000001 && price <= 100000) {
 			return errors.New("基础价和倍率须为正，单价范围为 0.000001 至 100000 积分")
@@ -166,6 +171,8 @@ func readChannels(path string) (channelFile, error) {
 		seen[c.ID] = true
 		c.Account = accountFor("channel:"+c.ID, c.BaseURL, c.CredentialVersion, data.Keys[c.ID])
 		c.Impact = nil
+		c.ManagedModels = c.ManagedModels || len(c.Models) > 0
+		c.applyDirectory(data.Checks[c.ID])
 	}
 	return data, nil
 }
@@ -324,8 +331,30 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		}
 		if credential != "" || clearKey {
 			version++
-			delete(data.Checks, input.ID)
 		}
+		input.ManagedModels = len(input.Models) > 0
+		if i >= 0 {
+			old := data.Items[i]
+			input.ManagedModels = input.ManagedModels || old.ManagedModels
+			if old.BaseURL != input.BaseURL || old.Directory != input.Directory {
+				delete(data.Checks, input.ID)
+			} else {
+				// A stale client must not turn a missing directory entry into a manual one.
+				previous := map[string]string{}
+				for _, m := range old.Models {
+					previous[m.ID] = m.Source
+				}
+				for j, m := range input.Models {
+					if previous[m.ID] == "directory" && m.Source != "directory" {
+						return 409, "目录模型不能直接变更来源，请刷新后重新选择"
+					}
+					if previous[m.ID] == "manual" && m.Source == "legacy" {
+						input.Models[j].Source = "manual"
+					}
+				}
+			}
+		}
+		input.applyDirectory(data.Checks[input.ID])
 		input.Account = accountFor("channel:"+input.ID, input.BaseURL, version, data.Keys[input.ID])
 		if i < 0 {
 			input.Rev = data.Deleted[input.ID] + 1
