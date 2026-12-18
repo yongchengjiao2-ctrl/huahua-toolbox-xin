@@ -1,8 +1,28 @@
 param(
-    [string]$AppVersion = "6.9.16"
+    [string]$AppVersion = "6.9.17",
+    [string]$YtDlpPath,
+    [string]$YtDlpSha256
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+# Optional offline payload. Resolve before changing directories and fail before staging.
+$includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
+if ($includeYtDlp) {
+    if ([string]::IsNullOrWhiteSpace($YtDlpPath) -or $YtDlpSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        throw "请同时指定 -YtDlpPath 和 -YtDlpSha256（64 位十六进制）"
+    }
+    if ($YtDlpPath -match '^[\\/]{2}') { throw "yt-dlp 仅允许本地文件" }
+    $ytSource = Get-Item -LiteralPath $YtDlpPath -ErrorAction Stop
+    if ($ytSource -isnot [System.IO.FileInfo] -or $ytSource.Extension -ne '.exe' -or
+        ($ytSource.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $ytSource.FullName -match '^[\\/]{2}' -or $ytSource.PSDrive.DisplayRoot -match '^[\\/]{2}') {
+        throw "请提供本地普通 yt-dlp 可执行文件"
+    }
+    if ((Get-FileHash -LiteralPath $ytSource.FullName -Algorithm SHA256).Hash -ne $YtDlpSha256) {
+        throw "yt-dlp SHA-256 校验失败"
+    }
+}
 
 function Resolve-PortableGoExe {
     if ($env:HUAHUA_GO_EXE -and (Test-Path $env:HUAHUA_GO_EXE)) { return $env:HUAHUA_GO_EXE }
@@ -211,6 +231,23 @@ $workspaceWebSrc = Join-Path $root "apps\workspace-web"
 if (-not (Test-Path (Join-Path $workspaceWebSrc "index.html"))) {
     throw "官方暖焦生产前端目录缺失: $workspaceWebSrc，请先在 apps\workspace-ui 执行 npm run build"
 }
+if (!(Select-String -LiteralPath (Join-Path $workspaceWebSrc 'app.js') -SimpleMatch '/api/v1/updater/download/pause' -Quiet)) {
+    # A clean checkout may still have the earlier generated web files. Compile
+    # into the isolated stage rather than modifying the checked-in UI.
+    $workspaceProject = Join-Path $stageRoot 'workspace-ui'
+    $workspaceWebSrc = Join-Path $stageRoot 'workspace-web'
+    New-Item -ItemType Directory -Force -Path $workspaceProject | Out-Null
+    foreach ($item in 'src','public','package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html') {
+        Copy-Item -LiteralPath (Join-Path $root "apps\workspace-ui\$item") -Destination $workspaceProject -Recurse -Force
+    }
+    Push-Location $workspaceProject
+    try {
+        npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE) { throw "工作台依赖安装失败" }
+        npm.cmd run build
+        if ($LASTEXITCODE) { throw "工作台编译失败" }
+    } finally { Pop-Location }
+}
 Copy-Item $workspaceWebSrc (Join-Path $stageApp "ui") -Recurse -Force
 # 剥离未引用的历史试验资源（保留 brand/ 与 chunks/ 供暖焦官方前端完整运行）
 foreach ($unusedUiItem in @("m12_boot_cat.js", "m12_studio_ui.css", "splash-preview.html")) {
@@ -277,6 +314,16 @@ foreach ($toolSub in @(
     }
     Copy-Item $srcSub (Join-Path $stageToolsDir $toolSub) -Recurse -Force
 }
+if ($includeYtDlp) {
+    $ytDir = Join-Path $stageToolsDir "yt-dlp"
+    New-Item -ItemType Directory -Force -Path $ytDir | Out-Null
+    $ytTarget = Join-Path $ytDir "yt-dlp.exe"
+    Copy-Item -LiteralPath $ytSource.FullName -Destination $ytTarget -Force
+    if ((Get-FileHash -LiteralPath $ytTarget -Algorithm SHA256).Hash -ne $YtDlpSha256) {
+        throw "暂存的 yt-dlp SHA-256 校验失败"
+    }
+}
+
 $yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
 if (Test-Path $yingceEngineExe) {
     $stageYingceEngineDir = Join-Path $stageToolsDir "yingce-engine"

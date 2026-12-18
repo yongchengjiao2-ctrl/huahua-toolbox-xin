@@ -53,6 +53,7 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
+	skillUsage func(context.Context) ([]skillUsageItem, error)
 	CanvasRows func() []json.RawMessage
 	TaskRows   func() ([]json.RawMessage, error)
 	reportMu   sync.Mutex
@@ -63,7 +64,7 @@ type Gateway struct {
 
 	usageMu sync.Mutex
 	turnMu  sync.Mutex
-	turns   map[string]*turnUse
+	turns   map[turnKey]*turnUse
 }
 
 // 「对话改片」按轮计费：一轮对话里模型可能要来回调用几次（读时间线、改计划），
@@ -73,35 +74,69 @@ const (
 	turnMaxCalls = 12
 )
 
+type turnKey struct{ user, team, route, turn string }
 type turnUse struct {
-	at    time.Time
-	calls int
+	at      time.Time
+	calls   int
+	busy    chan struct{}
+	pending bool
 }
 
-// turnFree 这一轮已经扣过费且没超过次数 / 时间上限时返回 true（并记一次调用）。
-func (g *Gateway) turnFree(uid, turn string) bool {
-	g.turnMu.Lock()
-	defer g.turnMu.Unlock()
-	u, ok := g.turns[uid+"|"+turn]
-	if !ok || time.Since(u.at) > turnTTL || u.calls >= turnMaxCalls {
-		return false
-	}
-	u.calls++
-	return true
-}
-
-func (g *Gateway) markTurn(uid, turn string) {
-	g.turnMu.Lock()
-	defer g.turnMu.Unlock()
-	if g.turns == nil {
-		g.turns = map[string]*turnUse{}
-	}
-	for k, u := range g.turns {
-		if time.Since(u.at) > turnTTL {
-			delete(g.turns, k)
+// Only the first billable request needs a gate. Waiters retry the eligibility
+// check after a refund, or share the paid turn after confirmed settlement.
+func (g *Gateway) beginTurn(ctx context.Context, key turnKey) (free bool, finish func(string), err error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, nil, err
 		}
+		g.turnMu.Lock()
+		u := g.turns[key]
+		if u != nil && u.busy != nil {
+			done := u.busy
+			g.turnMu.Unlock()
+			select {
+			case <-ctx.Done():
+				return false, nil, ctx.Err()
+			case <-done:
+				continue
+			}
+		}
+		if u != nil && time.Since(u.at) <= turnTTL {
+			if u.pending {
+				g.turnMu.Unlock()
+				return false, nil, errors.New("turn settlement pending")
+			}
+			if u.calls < turnMaxCalls {
+				u.calls++
+				g.turnMu.Unlock()
+				return true, nil, nil
+			}
+		}
+		if g.turns == nil {
+			g.turns = make(map[turnKey]*turnUse)
+		}
+		for k, v := range g.turns {
+			if v.busy == nil && time.Since(v.at) > turnTTL {
+				delete(g.turns, k)
+			}
+		}
+		u = &turnUse{busy: make(chan struct{})}
+		g.turns[key] = u
+		g.turnMu.Unlock()
+		return false, func(status string) {
+			g.turnMu.Lock()
+			defer g.turnMu.Unlock()
+			close(u.busy)
+			u.busy = nil
+			if status == "charged" || status == "pending" {
+				u.at = time.Now()
+				u.calls = 1
+				u.pending = status == "pending"
+			} else {
+				delete(g.turns, key)
+			}
+		}, nil
 	}
-	g.turns[uid+"|"+turn] = &turnUse{at: time.Now(), calls: 1}
 }
 
 func New(store *Store, opt RouteOptions) *Gateway {
@@ -206,7 +241,6 @@ type charge struct {
 	rt                        Route
 	units                     float64
 	header                    http.Header
-	onSettle                  func()
 }
 
 // reserve 冻结 price × units；失败时已写好 402。
@@ -257,9 +291,7 @@ func (c *charge) settle(ratio float64) {
 		return
 	}
 	c.done, c.success = true, true
-	if c.onSettle != nil {
-		c.onSettle()
-	}
+
 	if ratio <= 0 {
 		ratio = 1
 	}
@@ -456,23 +488,35 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if rt.Unit == UnitImage { // 画面理解：按发来的图片张数计费
 		units = math.Max(1, float64(messagesImages(msgs)))
 	}
-	turn := ""
-	if rt.Capability == "agent" && rt.Provider != "a6" {
-		turn = strings.TrimSpace(r.Header.Get("X-Huahua-Turn"))
+	var c *charge
+	if turn := strings.TrimSpace(r.Header.Get("X-Huahua-Turn")); turn != "" && rt.Capability == "agent" && rt.Provider != "a6" {
 		if len(turn) > 80 {
-			turn = turn[:80]
+			turn = digest(turn)
 		}
-		if turn != "" && g.turnFree(uid, turn) {
-			units, turn = 0, ""
+		free, finish, err := g.beginTurn(r.Context(), turnKey{uid, team, rt.ID, turn})
+		if err != nil {
+			if r.Context().Err() != nil {
+				apiError(w, 499, "cancelled", "已取消")
+			} else {
+				apiError(w, 409, "billing_pending", "本轮账单待核对")
+			}
+			return
+		}
+		if free {
+			units = 0
+		} else {
+			defer func() {
+				status := ""
+				if c != nil {
+					status = c.billing
+				}
+				finish(status)
+			}()
 		}
 	}
-	c, ok := g.reserve(w, uid, team, rt, units)
+	c, ok = g.reserve(w, uid, team, rt, units)
 	if !ok {
 		return
-	}
-
-	if turn != "" {
-		c.onSettle = func() { g.markTurn(uid, turn) }
 	}
 	payload, _ := json.Marshal(body)
 	resp, err := g.upstream(r.Context(), rt, key, "/chat/completions", "application/json", payload)
@@ -910,6 +954,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	}
 	if p == "/workflows" {
 		g.workflows(w, r)
+		return
+	}
+	if p == "/skill-usage" {
+		g.serveSkillUsage(w, r)
 		return
 	}
 	if p == "/edit-skills" {

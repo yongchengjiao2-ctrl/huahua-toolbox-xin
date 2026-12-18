@@ -91,6 +91,9 @@ func (s *editSkillSet) validateLayers(old *editSkillSet) error {
 	for _, items := range [][]editSkill{s.Rules, s.Skills} {
 		for i := range items {
 			v := &items[i]
+			if !workflowFeature(v.FeatureID) {
+				return errors.New("Skill 必须归属已登记的剪辑 AI 功能")
+			}
 			if _, duplicate := nodes[v.ID]; duplicate {
 				return errors.New("Skill ID 重复")
 			}
@@ -110,6 +113,9 @@ func (s *editSkillSet) validateLayers(old *editSkillSet) error {
 			}
 			v.Version = 1
 			if prior, ok := previous[v.ID]; ok {
+				if prior.FeatureID != v.FeatureID {
+					return errors.New("已有 Skill 不能变更所属功能，请复制为新的 Skill")
+				}
 				if prior.Layer != v.Layer {
 					return errors.New("已有 Skill 不能更改层级")
 				}
@@ -136,8 +142,8 @@ func (s *editSkillSet) validateLayers(old *editSkillSet) error {
 		seen := map[string]bool{}
 		for _, ref := range v.Refs {
 			target, ok := nodes[ref]
-			if !ok || seen[ref] || target.Layer == layerPlan || v.Layer == layerCommon && target.Layer != layerCommon {
-				return errors.New("引用缺失、重复或层级不允许")
+			if !ok || target.FeatureID != v.FeatureID || seen[ref] || target.Layer == layerPlan || v.Layer == layerCommon && target.Layer != layerCommon {
+				return errors.New("引用缺失、重复、跨功能或层级不允许")
 			}
 			seen[ref] = true
 			if err := visit(ref); err != nil {
@@ -168,8 +174,8 @@ func (s *editSkillSet) preview(id string) ([]editSkill, error) {
 	var add func(string) error
 	add = func(key string) error {
 		v, ok := nodes[key]
-		if !ok {
-			return errors.New("引用不存在")
+		if !ok || v.FeatureID != nodes[id].FeatureID {
+			return errors.New("引用不存在或跨功能")
 		}
 		if seen[key] {
 			return nil

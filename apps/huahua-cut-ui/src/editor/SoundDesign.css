@@ -1,0 +1,18 @@
+.sound-design .sfx-scroll {max-height:65vh;padding:10px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.sound-design fieldset,.sound-design .sd-offer {display:grid;gap:8px;min-width:0;padding:0;border:0;margin:0}
+.sound-design .sd-row,.sound-design .sd-grid {display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.sound-design .sd-row label,.sound-design .sd-row input {flex:1;min-width:44px}
+.sound-design .sd-row img {width:64px;height:44px;object-fit:contain;border-radius:6px}
+.sound-design svg {width:15px;height:15px}
+.sound-design button {display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px}
+.sound-design button[aria-pressed=true],.music-tab>.seg button[aria-pressed=true],.sound-design .sd-offer button {background:linear-gradient(110deg,#5855df,#386ac8);color:white}
+.sound-design .sd-track,.sound-design .sd-offer {padding:8px;border:1px solid var(--line-2);border-radius:10px}
+.sound-design textarea,.sound-design select,.sound-design input[type=number]{display:block;width:100%;box-sizing:border-box;min-width:0}
+.sound-design textarea{resize:vertical;min-height:66px}
+.sound-design button:focus-visible{outline:2px solid #5855df;outline-offset:1px}
+.sound-design small{color:var(--text-2)}
+
+.music-tab .sound-design button[aria-pressed=true],.music-tab .sound-nav button[aria-pressed=true],.music-tab .sound-design .sd-offer button,.music-tab .sound-design .sd-quote:not(:disabled){background:linear-gradient(110deg,#5855df,#386ac8);color:#fff;border-color:transparent}
+.music-tab .sound-design .sd-track .sd-row input[type=range]{min-width:56px;flex:1;width:60px}
+.music-tab .sound-design .sd-row button{min-width:30px;padding:5px}
+.music-tab .sound-design button:disabled{opacity:.55}

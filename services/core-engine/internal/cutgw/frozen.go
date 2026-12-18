@@ -3,6 +3,7 @@ package cutgw
 import (
 	"errors"
 	"fmt"
+	goversion "go/version"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -19,26 +20,45 @@ type FrozenTarget struct {
 	Parameters      map[string]float64 `json:"parameters"`
 }
 type SkillRef struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Version int64  `json:"version"`
+	FeatureID string `json:"featureId,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Version   int64  `json:"version"`
 }
 type FrozenStep struct {
-	ID        string        `json:"id"`
-	FeatureID string        `json:"featureId"`
-	Primary   FrozenTarget  `json:"primary"`
-	Backup    *FrozenTarget `json:"backup,omitempty"`
-	OnFailure string        `json:"onFailure"`
-	Skills    []SkillRef    `json:"skills"`
-	Prompt    string        `json:"prompt"`
+	InheritFrom *ModelSource  `json:"inheritFrom,omitempty"`
+	DependsOn   []string      `json:"dependsOn,omitempty"`
+	ID          string        `json:"id"`
+	FeatureID   string        `json:"featureId"`
+	Primary     FrozenTarget  `json:"primary"`
+	Backup      *FrozenTarget `json:"backup,omitempty"`
+	OnFailure   string        `json:"onFailure"`
+	Skills      []SkillRef    `json:"skills"`
+	Prompt      string        `json:"prompt"`
 }
 type FrozenWorkflow struct {
+	SkillID     string               `json:"skillId,omitempty"`
+	Category    string               `json:"category,omitempty"`
+	Description string               `json:"description,omitempty"`
+	Selected    *bool                `json:"selected,omitempty"`
+	Inputs      *catalog.PlanInputs  `json:"inputs,omitempty"`
+	Pricing     *catalog.PlanPricing `json:"pricing,omitempty"`
+
 	Plan             SkillRef     `json:"plan"`
 	Sort             int          `json:"sort"`
 	Summary          string       `json:"summary"`
 	MinClientVersion string       `json:"minClientVersion"`
 	Revision         int64        `json:"revision"`
 	Steps            []FrozenStep `json:"steps"`
+}
+
+// Legacy snapshots were priced entirely under the parent plan. Preserve
+// that selection for confirmed tasks and rollbacks without a feature marker.
+func (step FrozenStep) PriceScheme(plan SkillRef) string {
+	if plan.FeatureID != "" && step.FeatureID != plan.FeatureID && len(step.Skills) > 0 {
+		return step.Skills[len(step.Skills)-1].ID
+	}
+	return plan.ID
 }
 
 func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
@@ -63,10 +83,25 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 		return FrozenWorkflow{}, err
 	}
 	p := set.Skills[slices.IndexFunc(set.Skills, func(s editSkill) bool { return s.ID == plan })]
-	if !p.Enabled {
+	f.Steps = f.activeSteps()
+	last := f.Steps[len(f.Steps)-1].FeatureID
+	if last != feature && !(feature == "cut.copywrite" && (last == "cut.tts" || last == "cut.sfx.text")) {
+		return FrozenWorkflow{}, errors.New("请把生成最终结果的功能步骤放在最后")
+	}
+	if err := p.Pricing.Validate(); err != nil {
+		return FrozenWorkflow{}, err
+	}
+	if err := p.Inputs.Validate(); err != nil {
+		return FrozenWorkflow{}, err
+	}
+	if !p.Enabled || p.Selected != nil && !*p.Selected {
 		return FrozenWorkflow{}, errors.New("用户方案已停用")
 	}
-	out := FrozenWorkflow{Plan: SkillRef{p.ID, p.Name, p.Version}, Sort: p.Sort, Summary: p.Summary, Revision: f.Revision, MinClientVersion: defaultStr(f.MinClientVersion, "0.1.0")}
+	out := FrozenWorkflow{SkillID: p.ID, Description: p.Summary, Category: p.Category, Selected: p.Selected, Inputs: p.Inputs, Pricing: p.Pricing, Plan: SkillRef{p.FeatureID, p.ID, p.Name, p.Version}, Sort: p.Sort, Summary: p.Summary, Revision: f.Revision, MinClientVersion: defaultStr(f.MinClientVersion, "0.1.0")}
+	// Earlier clients do not understand approved embedded WAV tracks.
+	if last != feature && goversion.IsValid("go"+out.MinClientVersion) && goversion.Compare("go"+out.MinClientVersion, "go6.9.17") < 0 {
+		out.MinClientVersion = "6.9.17"
+	}
 	freeze := func(step WorkflowStep, t StepTarget) (FrozenTarget, error) {
 		resolved, _, err := g.stepTarget(d, step, t, false)
 		if err != nil {
@@ -95,6 +130,9 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 			if c.ID != r.ChannelID {
 				continue
 			}
+			if c.Disabled || c.BaseURL != r.BaseURL {
+				return FrozenTarget{}, errors.New("服务所属渠道已停用或地址不一致")
+			}
 			target.ChannelRevision = c.Rev
 			for _, m := range c.Models {
 				if m.ID == r.Model {
@@ -108,7 +146,7 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 		return target, nil
 	}
 	for _, step := range f.Steps {
-		item := FrozenStep{ID: step.ID, FeatureID: step.FeatureID, OnFailure: step.OnFailure}
+		item := FrozenStep{DependsOn: step.DependsOn, InheritFrom: step.InheritFrom, ID: step.ID, FeatureID: step.FeatureID, OnFailure: step.OnFailure}
 		if item.Primary, err = freeze(step, step.Primary); err != nil {
 			return FrozenWorkflow{}, err
 		}
@@ -128,11 +166,17 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 		}
 		var prompts []string
 		for _, v := range chain {
-			item.Skills = append(item.Skills, SkillRef{v.ID, v.Name, v.Version})
+			if !v.Enabled {
+				return FrozenWorkflow{}, fmt.Errorf("Skill %s 已停用", v.ID)
+			}
+			item.Skills = append(item.Skills, SkillRef{v.FeatureID, v.ID, v.Name, v.Version})
 			if placeholder.MatchString(v.Prompt) {
 				return FrozenWorkflow{}, fmt.Errorf("Skill %s 存在未绑定变量", v.ID)
 			}
 			prompts = append(prompts, v.Prompt)
+		}
+		if step.Prompt != "" {
+			prompts = append(prompts, step.Prompt)
 		}
 		item.Prompt = strings.Join(prompts, "\n\n")
 		out.Steps = append(out.Steps, item)

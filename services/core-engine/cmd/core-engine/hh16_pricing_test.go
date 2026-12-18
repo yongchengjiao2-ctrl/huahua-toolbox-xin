@@ -68,7 +68,7 @@ func TestHH16Pricing(t *testing.T) {
 	if err := json.Unmarshal([]byte(call(staff, "GET", skillPath, "", 200)), &set); err != nil {
 		t.Fatal(err)
 	}
-	call(staff, "PUT", skillPath, fmt.Sprintf(`{"rev":%d,"skills":[{"id":"fixture.voice","name":"测试声音方案","category":"自由","prompt":"test","enabled":false,"serviceIds":["fixture.tts"]}]}`, set.Rev), 200)
+	call(staff, "PUT", skillPath, fmt.Sprintf(`{"rev":%d,"skills":[{"id":"fixture.voice","featureId":"cut.tts","name":"测试声音方案","category":"自由","prompt":"test","enabled":false,"serviceIds":["fixture.tts"]}]}`, set.Rev), 200)
 
 	read := func(body string) pricing.Quote {
 		t.Helper()

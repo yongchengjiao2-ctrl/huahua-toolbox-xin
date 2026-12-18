@@ -7,7 +7,7 @@
   <title>花花工具箱 · 站长后台</title>
   <meta name="robots" content="noindex, nofollow" />
   <style>
-    html, body { background-color: #faf8f4; color: #1f1c18; }
+    html, body { background-color: #f7f7f9; color: #25262b; }
     .hidden { display: none !important; }
   </style>
   <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
@@ -56,42 +56,40 @@
       </div>
 
       <nav class="nav-group" id="mainNav">
-        <section class="nav-section"><h2 class="nav-caption">运营总览</h2>
+        <section class="nav-section"><h2 class="nav-caption">数据</h2>
           <button type="button" class="nav-item active" data-tab="overview"><span class="nav-lbl">总览</span><span class="nav-pill warn hidden" id="badge-maint">0</span></button>
         </section>
-        <section class="nav-section"><h2 class="nav-caption">用户与会员</h2>
-          <button type="button" class="nav-item" data-tab="users"><span class="nav-lbl">用户</span></button>
-          <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员与充值</span><span class="nav-pill urgent hidden" id="badge-reviews">0</span></button>
+        <section class="nav-section"><h2 class="nav-caption">用户管理</h2>
+          <button type="button" class="nav-item" data-tab="users"><span class="nav-lbl">用户列表</span></button>
+          <button type="button" class="nav-item" data-tab="members"><span class="nav-lbl">会员管理</span></button>
+          <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">充值管理</span><span class="nav-pill urgent hidden" id="badge-reviews">0</span></button>
         </section>
-        <section class="nav-section"><h2 class="nav-caption">财务与积分</h2>
-          <button type="button" class="nav-item" data-tab="businessReport"><span class="nav-lbl">经营与财务报表</span></button>
+        <section class="nav-section"><h2 class="nav-caption">AI 服务</h2>
+          <button type="button" class="nav-item" data-ai="channels" data-tab="channels"><span class="nav-lbl">渠道与模型</span></button>
+          <button type="button" class="nav-item" data-ai="models" data-tab="features"><span class="nav-lbl">功能管理</span></button>
+          <button type="button" class="nav-item" data-ai="calls" data-tab="cutProgress"><span class="nav-lbl">调用记录</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">财务管理</h2>
+          <button type="button" class="nav-item" data-tab="ledger"><span class="nav-lbl">积分流水</span></button>
+          <button type="button" class="nav-item" data-tab="businessReport"><span class="nav-lbl">收入与成本</span></button>
           <button type="button" class="nav-item" data-tab="cutBilling"><span class="nav-lbl">剪辑结算与对账</span></button>
-          <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
         </section>
-        <section class="nav-section"><h2 class="nav-caption">应用与工具</h2>
-          <button type="button" class="nav-item" data-tab="applications"><span class="nav-lbl">应用与前端位置</span></button>
-          <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-lbl">工具收费设置</span></button>
-          <button type="button" class="nav-item" id="cutServices"><span class="nav-lbl">花花剪辑 API</span></button>
-        </section>
-        <section class="nav-section"><h2 class="nav-caption">AI 服务中心</h2>
-          <button type="button" class="nav-item" data-tab="cutProgress"><span class="nav-lbl">剪辑任务进度</span></button>
-          <button type="button" class="nav-item" data-tab="features"><span class="nav-lbl">功能编辑器</span></button>
-          <button type="button" class="nav-item" data-tab="skills"><span class="nav-lbl">剪辑 Skill</span></button>
-          <button type="button" class="nav-item" id="modelConnections"><span class="nav-lbl">模型与账单</span></button>
-        </section>
-        <section class="nav-section"><h2 class="nav-caption">内容与资源</h2>
-          <button type="button" class="nav-item" data-tab="announcements"><span class="nav-lbl">公告</span></button>
+        <section class="nav-section"><h2 class="nav-caption">内容管理</h2>
           <button type="button" class="nav-item" data-tab="media"><span class="nav-lbl">音乐与影视</span></button>
-        </section>
-        <section class="nav-section"><h2 class="nav-caption">网站与发布</h2>
-          <button type="button" class="nav-item" data-tab="configRelease"><span class="nav-lbl">配置发布中心</span></button>
+          <button type="button" class="nav-item" data-tab="announcements"><span class="nav-lbl">公告管理</span></button>
           <button type="button" class="nav-item" data-tab="website"><span class="nav-lbl">网站与版本</span></button>
         </section>
-        <section class="nav-section"><h2 class="nav-caption">客服与系统</h2>
+        <section class="nav-section"><h2 class="nav-caption">服务管理</h2>
           <button type="button" class="nav-item" data-tab="support"><span class="nav-lbl">用户沟通</span><span class="nav-pill urgent hidden" id="badge-support">0</span></button>
           <button type="button" class="nav-item" data-tab="bugs"><span class="nav-lbl">Bug 反馈</span><span class="nav-pill urgent hidden" id="badge-bugs">0</span></button>
           <button type="button" class="nav-item" data-tab="contact"><span class="nav-lbl">联系我们</span><span class="nav-pill warn hidden" id="badge-contact">0</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">系统管理</h2>
+          <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">支付设置</span></button>
           <button type="button" class="nav-item" data-tab="login"><span class="nav-lbl">登录与注册</span></button>
+          <button type="button" class="nav-item" data-tab="applications"><span class="nav-lbl">应用登记</span></button>
+          <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-lbl">工具收费设置</span></button>
+          <button type="button" class="nav-item" data-tab="configRelease"><span class="nav-lbl">配置发布中心</span></button>
         </section>
       </nav>
 
@@ -101,8 +99,8 @@
           <span id="wsStatusLabel">连接中…</span>
         </div>
         <div class="foot-links">
-          <a href="/website/" target="_blank" rel="noopener">官网 ↗</a>
-          <a href="/" target="_blank" rel="noopener">工具箱 ↗</a>
+          <a href="/website/" target="_blank" rel="noopener">官网</a>
+          <a href="/" target="_blank" rel="noopener">工具箱</a>
         </div>
       </div>
     </aside>
@@ -112,11 +110,10 @@
       <header class="topbar">
         <div class="topbar-left">
           <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-controls="sidebar" aria-label="展开侧栏">☰</button>
-          <h1 class="page-title" id="pageTitle">总览</h1>
+          <span class="crumb" aria-hidden="true">花花 /</span><h1 class="page-title" id="pageTitle">总览</h1>
         </div>
         <div class="topbar-right">
-          <button type="button" class="btn btn-ghost btn-sm" id="refreshAllBtn">↻ 刷新</button>
-          <button type="button" class="btn btn-soft btn-sm" id="themeToggleBtn" aria-label="切换深浅主题">🌙</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="refreshAllBtn">刷新</button>
           <div class="admin-chip">
             <span class="admin-avatar" id="adminAvatarTxt">管</span>
             <span id="adminNameTxt">站长</span>
@@ -127,10 +124,10 @@
 
       <main class="main-scroll" id="mainScroll">
         <!-- 总览 -->
-        <section class="tab-pane" data-pane="skills">
+        <section id="legacySkillHost" hidden>
           <div class="panel" id="editLab">
- <div class="panel-head"><h2>剪辑 Skill 列表</h2><button id="esRefresh" class="btn btn-ghost">刷新目录</button></div>
- <div class="esRow"><label>规则层级<select id="esLayerFilter"><option value="">全部层级</option><option value="common">通用规则</option><option value="software">软件执行规则</option><option value="plan">用户方案</option></select></label><label>按渠道筛选<select id="esFilter"></select></label><label>搜索方案<input id="esSearch" type="search" placeholder="名称、分类或说明"></label><button class="btn btn-ghost" id="esAdd">＋ 新增</button></div>
+ <div class="panel-head"><h2>功能规则</h2><button id="esRefresh" class="btn btn-ghost">刷新目录</button></div>
+ <div class="esRow"><label>规则层级<select id="esLayerFilter"><option value="">全部层级</option><option value="common">通用规则</option><option value="software">软件执行规则</option><option value="plan">用户方案</option></select></label><label>按渠道筛选<select id="esFilter"></select></label><label>搜索方案<input id="esSearch" type="search" placeholder="名称、分类或说明"></label><button class="btn btn-ghost" id="esAdd">新增</button></div>
  <div id="esStatus" role="status"></div><div id="esRows"></div>
  <dialog id="esEditor" aria-labelledby="esTitle">
  <div class="esRow"><h2 id="esTitle"></h2><button class="btn btn-ghost" id="esClose">关闭</button></div>
@@ -146,21 +143,6 @@
  <div><label><input type="checkbox" id="esEnabled"> 在剪辑端展示</label>　仅启用的用户方案正文会公开，勿填写密钥。价格只展示，未开启扣费。</div>
  <div class="esRow"><button id="esSave" class="btn btn-primary">保存修改</button><button class="btn btn-ghost" id="esDelete" type="button">删除</button><span role="status" id="esError"></span></div>
  </form></dialog></div>
- <div class="panel" id="skillLab">
-            <div class="panel-head"><h2>漫剧剪辑 · 本地试验</h2><span>零扣费</span></div>
-            <p>检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。</p>
-            <div class="skill-row">
-              <label>内置方案<select id="skillPreset"><option value="manju-single">单行字幕</option><option value="manju-bilingual">中英双语</option></select></label>
-              <label>声音来源<select id="skillAudio"><option>本机音效库</option><option>洛雪音乐</option><option>画面分析</option></select></label>
-            </div>
-            <label>测试台词 <small>每行一句，双语用 | 分隔中文和英文</small>
-              <textarea id="skillExample" rows="3" maxlength="1800"></textarea>
-            </label>
-            <div class="skill-row"><button id="skillRun" class="btn btn-primary">运行测试</button><button id="skillReset" class="btn btn-ghost">还原示例</button></div>
-            <p id="skillSummary" role="status"></p>
-            <div id="skillPreview"></div>
-            <details><summary>查看内置 Skill 全文</summary><pre id="skillSource"></pre></details>
-          </div>
         </section>
         <section class="tab-pane active" data-pane="overview">
           <div id="opsBoard" aria-live="polite"></div>
@@ -177,7 +159,7 @@
               <div class="panel">
                 <div class="panel-head">
                   <h2>最近注册</h2>
-                  <button type="button" class="btn btn-ghost btn-xs" data-goto="users">全部用户 →</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-goto="users">全部用户</button>
                 </div>
                 <div class="table-wrap">
                   <table class="tbl-compact">
@@ -189,7 +171,7 @@
             </div>
             <div class="col-stack">
               <div class="panel">
-                <div class="panel-head"><h2>系统</h2><button type="button" class="btn btn-ghost btn-xs" data-goto="website">设置 →</button></div>
+                <div class="panel-head"><h2>系统</h2><button type="button" class="btn btn-ghost btn-xs" data-goto="website">设置</button></div>
                 <div class="kv-list" id="websiteSummaryKv"></div>
               </div>
               <div class="panel">
@@ -233,7 +215,7 @@
                 <button id="nextUsers" class="btn btn-ghost btn-sm">下一页</button>
               </div>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="用户列表，可横向滚动">
               <table class="user-table">
                 <thead><tr><th>用户</th><th>注册时间</th><th>版本</th><th>最近登录</th><th>设备 / 端</th><th>档位 · 到期</th><th>状态</th></tr></thead>
                 <tbody id="adminUsersBody"></tbody>
@@ -333,7 +315,7 @@
         <section class="tab-pane" data-pane="businessReport">
           <div class="panel">
             <div class="panel-head"><h2>经营与财务报表</h2><span class="muted">北京时间 · 含起止日</span></div>
-            <form id="businessFilters" style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+            <form id="businessFilters">
               <label>开始日期<input class="input" name="from" type="date" required></label>
               <label>结束日期<input class="input" name="to" type="date" required></label>
               <label>用户 ID<input class="input" name="userId" placeholder="全部用户"></label>
@@ -342,33 +324,63 @@
               <label>模型 ID<input class="input" name="model" placeholder="精确匹配，支持多模型"></label>
               <button class="btn btn-primary">查询</button>
             </form>
-            <p class="muted">收款按到账日，退款和积分按入账日，成本及消费收入按调用日。充值不计消费收入。余额为查询时账面值，含冻结，按用户查询时只列个人余额。</p>
-            <p class="muted">估算毛利 = 调用回执核实的净实收 − 实际成本，不含固定开支。缺凭据或退分后未复核净实收时显示未知。多模型订单按已校验的成功步骤归集实扣。未标明步骤的退分和无法拆分的实扣归入“多模型”。</p>
+            <details class="report-guide"><summary>统计口径</summary>
+              <p class="muted">收款按到账日，退款和积分按入账日，成本及消费收入按调用日。充值不计消费收入。余额为查询时账面值，含冻结，按用户查询时只列个人余额。</p>
+              <p class="muted">估算毛利 = 调用回执核实的净实收 − 实际成本，不含固定开支。缺凭据或退分后未复核净实收时显示未知。多模型订单按已校验的成功步骤归集实扣。未标明步骤的退分和无法拆分的实扣归入“多模型”。</p>
+            </details>
             <div id="businessResults" aria-live="polite"></div>
           </div>
         </section>
         <section class="tab-pane" data-pane="cutBilling">
           <div class="panel">
-            <div class="panel-head"><h2>剪辑结算与对账</h2><button type="button" class="btn" id="refreshCutBills">刷新</button></div>
+            <div class="panel-head"><h2>剪辑结算与对账</h2><button type="button" class="btn btn-ghost" id="providerBills" hidden>接口消费账单</button><button type="button" class="btn" id="refreshCutBills">刷新</button></div>
             <form class="order-search" id="cutOrderFind"><input aria-label="剪辑订单查询" placeholder="订单号、任务号或流水号" required maxlength="128"><button class="btn">查询消费订单</button></form>
             <p class="muted">待核对任务优先显示。重试按原始交付记录核算，核销仅记录处理说明。</p>
             <div class="table-wrap"><table><thead><tr><th>用户与任务</th><th>冻结记录</th><th>最终流水</th><th>异常与处理</th></tr></thead>
               <tbody id="cutBillRows"></tbody></table></div>
           </div>
         </section>
-        <section class="tab-pane" data-pane="cutProgress">
+        <section class="tab-pane" data-pane="features">
+          <div class="ai-settings">
+        <div id="aiCalls" data-ai-page="calls" hidden>
           <div class="panel">
-            <div class="panel-head"><h2>剪辑任务进度</h2><span id="cutProgressStatus" class="muted" role="status"></span></div>
+            <div class="panel-head"><h2>调用记录</h2><span id="cutProgressStatus" class="muted" role="status"></span></div>
             <div class="table-wrap"><table>
               <thead><tr><th>任务 / 功能</th><th>阶段</th><th>完成步骤</th><th>累计耗时</th><th>重试</th><th>错误</th><th>更新时间</th></tr></thead>
               <tbody id="cutProgressRows"></tbody>
             </table></div>
           </div>
+            <details id="devicePanel"><summary>设备同步</summary>
+              <div class="panel-head"><span id="syncSummary" role="status"></span><button class="btn" id="syncRefresh">刷新设备状态</button></div>
+              <div class="table-wrap"><table><thead><tr><th>设备</th><th>客户端</th><th>修订 / 摘要</th><th>同步状态</th><th>最近回执</th><th>最近失败</th></tr></thead><tbody id="syncRows"></tbody></table></div>
+            </details>
+        </div>
+            <div id="aiChannels" data-ai-page="channels" hidden></div>
+            <div id="aiModels" data-ai-page="models" hidden>
+          <details class="panel" id="localSkillPreview" hidden><summary>本地字幕排版试验</summary>
+ <div class="panel" id="skillLab">
+            <div class="panel-head"><h2>漫剧剪辑 · 本地试验</h2><span>零扣费</span></div>
+            <p>检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。</p>
+            <div class="skill-row">
+              <label>内置方案<select id="skillPreset"><option value="manju-single">单行字幕</option><option value="manju-bilingual">中英双语</option></select></label>
+              <label>声音来源<select id="skillAudio"><option>本机音效库</option><option>洛雪音乐</option><option>画面分析</option></select></label>
+            </div>
+            <label>测试台词 <small>每行一句，双语用 | 分隔中文和英文</small>
+              <textarea id="skillExample" rows="3" maxlength="1800"></textarea>
+            </label>
+            <div class="skill-row"><button id="skillRun" class="btn btn-primary">运行测试</button><button id="skillReset" class="btn btn-ghost">还原示例</button></div>
+            <p id="skillSummary" role="status"></p>
+            <div id="skillPreview"></div>
+            <details><summary>查看内置 Skill 全文</summary><pre id="skillSource"></pre></details>
+          </div>
+          </details>
+            </div>
+            <div id="aiPreferences" data-ai-page="prompts" hidden></div>
+          </div>
         </section>
-        <section class="tab-pane" data-pane="features"></section>
         <section class="tab-pane" data-pane="applications">
           <div class="panel" id="canvasPlan" hidden>
-            <div class="panel-head"><h2>AI 画布 · 开发中</h2></div>
+            <div class="panel-head"><h2>花花画布 · 预留</h2></div>
             <p class="muted">暂无支持的客户端版本。开放前需发布应用，并由客户端声明该行全部能力。? 表示可选，| 表示任选其一。价格草稿仅供试算。</p>
             <div class="table-wrap"><table>
               <thead><tr><th>能力 / ID</th><th>输入</th><th>输出</th><th>客户端要求</th><th>模型来源 / 独立定价</th></tr></thead>
@@ -376,22 +388,36 @@
             </table></div>
           </div>
           <div class="panel" id="featurePanel">
-            <div class="panel-head"><h2>花花剪辑 · 功能草稿</h2><button class="btn btn-ghost btn-sm" id="reloadFeatures">刷新草稿</button><span class="muted" id="featureCount" aria-live="polite"></span></div>
-            <p class="muted">同一功能的多个入口共用一个功能 ID。云端服务是否可用及实际价格以剪辑网关为准。</p>
+            <div class="panel-head"><h2>功能管理</h2><button class="btn btn-ghost btn-sm" id="reloadFeatures">刷新功能</button><button class="btn btn-soft btn-sm" id="featureLibrary" hidden>渠道与模型</button></div>
+            <div id="featureApps" class="seg" role="group" aria-label="选择应用">
+              <button type="button" id="featureCut" aria-pressed="true" class="active">花花剪辑</button>
+              <button type="button" id="featureCanvas" aria-pressed="false">花花画布 · 预留</button>
+            </div>
+            <div id="canvasReserve" hidden><h3>AI 画布</h3><p>客户端尚未适配，暂不开放接口绑定或发布。</p><button class="btn btn-ghost" id="canvasRegistry" hidden>查看应用登记与能力要求</button></div>
+            <div id="cutFeatureList">
+            <div class="panel-head" id="featureBatch" hidden>
+              <button class="btn btn-soft" id="checkReady">检查配置</button>
+              <button class="btn btn-primary" id="enableReady" disabled>启用已就绪项</button>
+              <span id="readyState" class="muted" role="status"></span>
+            </div>
+            <p class="muted" id="featureGuide"></p>
+            <details id="featurePopularity" hidden><summary>Skill 使用排行</summary><div id="usageList" role="status"></div></details>
             <div class="panel-head">
-              <input id="featureSearch" class="input input-sm" type="search" aria-label="反查剪辑功能" placeholder="搜索名称、功能 ID、入口 ID 或组件">
+              <input id="featureSearch" class="input input-sm" type="search" aria-label="反查剪辑功能" placeholder="搜索功能、模型、提示词或 ID">
               <select id="featureArea" class="input input-sm" aria-label="前端位置">
                 <option value="">全部位置</option><option value="left">左栏</option><option value="right">右栏</option>
                 <option value="timeline">时间线</option><option value="top">顶部工具栏</option>
               </select>
               <select id="featureKind" class="input input-sm" aria-label="功能类别">
-                <option value="">全部类别</option><option value="local">本地</option><option value="resource">在线资源</option>
+                <option value="models">AI 与本机作曲</option><option value="">全部类别</option><option value="local">本地</option><option value="resource">在线资源</option>
                 <option value="member">会员</option><option value="ai">AI</option>
               </select>
             </div>
-            <div class="table-wrap" style="max-height:420px;overflow:auto">
-              <table><thead><tr><th>顺序</th><th>功能 / ID</th><th>类别与计费</th><th>能力 / 模式</th><th>入口 / 组件</th><th>操作</th></tr></thead>
+            <div id="featureCount" class="muted" aria-live="polite"></div>
+            <div class="table-wrap" id="featureTable">
+              <table><thead><tr><th>功能</th><th id="modelColumn">可选模型</th><th>配置状态</th><th>收费（草稿）</th><th>发布状态</th><th>操作</th></tr></thead>
               <tbody id="featureRows"></tbody></table>
+            </div>
             </div>
           </div>
           <div class="panel">
@@ -455,7 +481,7 @@
                   <div class="muted" id="supActiveSub"></div>
                 </div>
                 <div class="row-inline hidden" id="supChatActions">
-                  <button type="button" class="btn btn-ghost btn-xs" id="supResolveBtn">✓ 完结</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="supResolveBtn">标记已完结</button>
                 </div>
               </div>
               <div class="support-messages" id="supMessageStream">
@@ -464,7 +490,7 @@
               <div class="canned-strip" id="supCannedStrip"></div>
               <div class="support-composer">
                 <input type="file" id="supImgInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
-                <button type="button" class="btn btn-soft btn-sm" id="supImgBtn" title="发图片（也可 Ctrl+V 粘贴）">🖼</button>
+                <button type="button" class="btn btn-soft btn-sm" id="supImgBtn" title="发图片（也可 Ctrl+V 粘贴）">发图片</button>
                 <textarea id="supInput" class="input sup-textarea" rows="2" placeholder="回复（Enter 发送，Shift+Enter 换行）"></textarea>
                 <button type="button" class="btn btn-primary" id="supSendBtn">发送</button>
               </div>
@@ -489,7 +515,7 @@
               </div>
               <input id="bugSearchInput" class="input input-sm" style="width:220px" placeholder="搜索" />
               <span class="spacer"></span>
-              <button type="button" class="btn btn-ghost btn-sm" id="reloadBugsBtn">↻</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="reloadBugsBtn">刷新反馈</button>
             </div>
             <div class="bug-list" id="adminBugList"></div>
           </div>
@@ -548,7 +574,7 @@
             <div class="panel">
               <div class="panel-head">
                 <h2>编辑公告</h2>
-                <button type="button" class="btn btn-ghost btn-xs" id="annResetNewBtn">+ 新建</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="annResetNewBtn">新建</button>
               </div>
               <div class="tpl-bar">
                 <button type="button" class="chip-btn" data-ann-tpl="version">版本更新</button>
@@ -718,14 +744,14 @@
           <form id="channelsForm" autocomplete="off">
             <div class="panel channel-panel">
               <div class="panel-head"><h2>洛雪音乐 <small id="musicCount"></small></h2>
-                <button type="button" class="btn btn-ghost" id="addMusic">＋ 新增音源</button>
+                <button type="button" class="btn btn-ghost" id="addMusic">新增音源</button>
               </div>
               <p class="muted">从播放器已安装的音源中选择。保存后，退出并重新打开洛雪即可应用。</p>
               <div id="musicRows"></div>
             </div>
             <div class="panel channel-panel">
               <div class="panel-head"><h2>花花影视 <small id="filmCount"></small></h2>
-                <button type="button" class="btn btn-ghost" id="addFilm">＋ 新增片源</button>
+                <button type="button" class="btn btn-ghost" id="addFilm">新增片源</button>
               </div>
               <p class="muted">按优先顺序填写 CMS 接口，客户端只显示线路编号。</p>
               <div id="filmRows"></div>
@@ -744,7 +770,7 @@
             </div>
             <div class="config-grid" id="paymentProvidersCards"></div>
           </div>
-          <button type="button" class="btn btn-ghost" data-goto="login">前往登录与注册 →</button>
+          <button type="button" class="btn btn-ghost" data-goto="login">登录与注册</button>
         </section>
         <section class="tab-pane" data-pane="login">
           <div class="panel" style="margin-top:16px">
@@ -782,7 +808,7 @@
   <link rel="stylesheet" href="skills.css?v=4">
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
-  <script src="edit-lab.js?v=5"></script>
+  <script src="edit-lab.js?v=64"></script>
   <link rel="stylesheet" href="navigation.css?v=hh34">
   <script src="user-workspace.js?v=hh30"></script>
   <dialog class="admin-drawer" id="featureDialog" aria-labelledby="featureTitle">
@@ -797,8 +823,8 @@
         <div id="featureBasic">
           <label class="field">功能名称<input class="input" id="draftName" maxlength="80" required></label>
           <label class="field">显示顺序（数值越小越靠前）<input class="input" type="number" min="0" max="999999" step="1" id="draftSort" required></label>
-          <label><input type="checkbox" id="draftHidden"> 隐藏此功能</label>
-          <p class="muted">仅修改草稿。隐藏的功能仍可在后台查找，客户端保持原状。</p>
+          <label><input type="checkbox" id="draftHidden"> 停用此功能</label>
+          <p class="muted">保存草稿后，发布才生效。</p>
         </div>
         <div id="featureDetail"></div>
         <button class="btn btn-ghost btn-sm" id="featureJump"></button>
@@ -820,9 +846,11 @@
     </div>
   </dialog>
   <script src="pricing.js?v=hh18"></script>
-  <script src="feature-editor.js?v=hh24"></script>
-  <link rel="stylesheet" href="console.css?v=37">
-  <script src="console.js?v=37"></script>
-  <script src="app.js?v=hh37"></script>
+  <script src="feature-editor.js?v=hh64"></script>
+  <link rel="stylesheet" href="console.css?v=r17-01c">
+  <script src="console.js?v=r17-01c"></script>
+  <link rel="stylesheet" href="ai-preferences.css?v=64">
+  <script src="ai-preferences.js?v=64"></script>
+  <script src="app.js?v=r17-01c"></script>
 </body>
 </html>

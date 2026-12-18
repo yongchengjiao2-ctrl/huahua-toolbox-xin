@@ -68,7 +68,9 @@ func defaults() []Application {
 }
 
 func OpenRegistry(dir string) (*Registry, error) {
-	db, err := sql.Open("sqlite", filepath.Join(dir, "applications.db"))
+	// Publication and device sync may open separate handles to this catalog.
+	// Wait briefly for transient readers without replaying a release transaction.
+	db, err := sql.Open("sqlite", filepath.Join(dir, "applications.db")+"?_pragma=busy_timeout(3000)")
 	if err != nil {
 		return nil, err
 	}
@@ -83,34 +85,49 @@ func OpenRegistry(dir string) (*Registry, error) {
 }
 
 func (r *Registry) seed() error {
-	tx, err := r.db.Begin()
+	// IF NOT EXISTS may read the schema without obtaining a write lock.
+	// Concurrent deferred transactions can then deadlock upgrading to writers.
+	// Reserve the writer up front on this connection only, leaving normal
+	// release and wallet transactions unchanged.
+	ctx := context.Background()
+	conn, err := r.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS applications(
+	defer conn.Close()
+	exec := func(query string, args ...any) (sql.Result, error) { return conn.ExecContext(ctx, query, args...) }
+	if _, err = exec("BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = exec("ROLLBACK")
+		}
+	}()
+	_, err = exec(`CREATE TABLE IF NOT EXISTS applications(
  id TEXT PRIMARY KEY,name TEXT NOT NULL,entry TEXT UNIQUE NOT NULL,frontend TEXT NOT NULL,
  versions TEXT NOT NULL,owner TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL)`)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS feature_drafts (
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS feature_drafts (
  app_id TEXT NOT NULL REFERENCES applications(id), feature_id TEXT NOT NULL,
  revision INTEGER NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL,
  hidden INTEGER NOT NULL, PRIMARY KEY(app_id,feature_id,revision))`); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS price_drafts(
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS price_drafts(
  app_id TEXT NOT NULL REFERENCES applications(id),feature_id TEXT NOT NULL,revision INTEGER NOT NULL,
  rules TEXT NOT NULL,PRIMARY KEY(app_id,feature_id,revision))`); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS compiled_drafts(
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS compiled_drafts(
  hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, feature_id TEXT NOT NULL,
  plan_id TEXT NOT NULL, body BLOB NOT NULL)`); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS release_checks(
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS release_checks(
  revision INTEGER NOT NULL, tester TEXT NOT NULL, digest TEXT NOT NULL,
  PRIMARY KEY(revision,tester,digest));
  CREATE TABLE IF NOT EXISTS release_log(
@@ -120,7 +137,7 @@ func (r *Registry) seed() error {
  app_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, hashes TEXT NOT NULL)`); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS cut_executions(
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS cut_executions(
  task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,config_hash TEXT NOT NULL,state TEXT NOT NULL,
  output BLOB,applied_revision INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS cut_attempts(
@@ -139,18 +156,20 @@ func (r *Registry) seed() error {
 	apps := defaults()
 	for _, a := range apps {
 		if a.ID == "canvas" {
-			_, err = tx.Exec(`UPDATE applications SET name=?,entry=?,frontend=?,revision=revision+1
+			_, err = exec(`UPDATE applications SET name=?,entry=?,frontend=?,revision=revision+1
  WHERE id='canvas' AND entry='yingce-collab-canvas' `, a.Name, a.Entry, a.Frontend)
 			if err != nil {
 				return err
 			}
 		}
-		_, err = tx.Exec(`INSERT INTO applications(id,name,entry,frontend,versions,owner,status,revision) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, a.ID, a.Name, a.Entry, a.Frontend, a.Versions, a.Owner, a.Status, a.Revision)
+		_, err = exec(`INSERT INTO applications(id,name,entry,frontend,versions,owner,status,revision) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, a.ID, a.Name, a.Entry, a.Frontend, a.Versions, a.Owner, a.Status, a.Revision)
 		if err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	_, err = exec("COMMIT")
+	committed = err == nil
+	return err
 }
 
 func (r *Registry) List(id string, public bool) ([]Application, error) {

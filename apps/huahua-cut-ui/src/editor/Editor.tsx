@@ -72,6 +72,17 @@ export function Editor() {
   const [tlH, setTlH] = useStoredSize("cut-tl-h", 300);
   const [name, setName] = useState(p.name);
   const [exporting, setExporting] = useState(false);
+  // Only focus a newly pending decision once. A refresh or an unrelated
+  // plan update must not pull the user back from the rough-cut tab.
+  const focused = useRef(new Set<string>());
+  useEffect(() => {
+    for (const plan of s.plans) {
+      if (plan.projectId !== p.id || plan.status !== "pending" ||
+          !(plan as {needsApproval?: boolean}).needsApproval || focused.current.has(plan.id)) continue;
+      focused.current.add(plan.id);
+      useCut.getState().setAgentTab("chat");
+    }
+  }, [p.id, s.plans]);
   const pendingPlans = s.plans.filter((x) => x.status === "pending").length;
   const liveClients = Object.entries(s.clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000).map(([n]) => n);
 

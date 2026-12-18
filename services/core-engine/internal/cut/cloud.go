@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"huahua-toolbox/core-engine/internal/cutjob"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -246,6 +247,10 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	stream := cutjob.Streaming(ctx)
+	if stream != nil && path == gwPrefix+"/task-run" {
+		req.Header.Set("Accept", cutjob.StreamType)
+	}
 	resp, err := h.cloudClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -254,7 +259,12 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		return nil, fmt.Errorf("连不上花花云端：%v", err)
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	var out []byte
+	if stream != nil && resp.StatusCode == 200 && cutjob.IsStream(resp.Header.Get("Content-Type")) {
+		out, err = stream.Receive(resp.Body)
+	} else {
+		out, err = io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

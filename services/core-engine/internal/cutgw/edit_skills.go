@@ -6,16 +6,25 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
+	"huahua-toolbox/core-engine/internal/catalog"
 )
 
 //go:embed edit_skills.json
 var defaultEditSkills []byte
 
 type editSkill struct {
+	Description string               `json:"description,omitempty"`
+	Selected    *bool                `json:"selected,omitempty"`
+	Inputs      *catalog.PlanInputs  `json:"inputs,omitempty"`
+	Pricing     *catalog.PlanPricing `json:"pricing,omitempty"`
+
 	skillMetadata
+	FeatureID   string   `json:"featureId"`
+	SkillID     string   `json:"skillId,omitempty"`
 	ServiceIDs  []string `json:"serviceIds,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -30,12 +39,47 @@ type editSkill struct {
 	Enabled     bool     `json:"enabled"`
 }
 type editSkillSet struct {
-	Rules  []editSkill `json:"rules"`
-	Rev    int64       `json:"rev"`
-	Skills []editSkill `json:"skills"`
+	Rules      []editSkill         `json:"rules"`
+	Rev        int64               `json:"rev"`
+	Skills     []editSkill         `json:"skills"`
+	Categories map[string][]string `json:"categories,omitempty"`
+}
+
+const roughFeature = "cut.copywrite"
+
+func (set *editSkillSet) normalizeFeatures() {
+	for _, items := range [][]editSkill{set.Rules, set.Skills} {
+		for i := range items {
+			// Old bulk editors clone a record and change only id. Keep id
+			// authoritative and expose the same key as skillId for usage joins.
+			if items[i].ID == "" {
+				items[i].ID = items[i].SkillID
+			}
+			items[i].SkillID = items[i].ID
+			if items[i].Description == "" {
+				items[i].Description = items[i].Summary
+			}
+			if items[i].FeatureID == "" {
+				items[i].FeatureID = roughFeature
+			}
+		}
+	}
 }
 
 func (data channelFile) editCatalog() (*editSkillSet, error) {
+	set, err := data.readSkillSet()
+	if err == nil {
+		set.normalizeFeatures()
+	}
+	return set, err
+}
+
+func (data channelFile) readSkillSet() (*editSkillSet, error) {
+	// Compilation and admin reads see the working copy. The 6.9.16
+	// public endpoint keeps the last legacy catalog, including on rollback.
+	if data.SkillDraft != nil {
+		return data.SkillDraft, nil
+	}
 	if data.SkillSet != nil && data.SkillSet.Rules != nil {
 		return data.SkillSet, nil
 	}
@@ -78,9 +122,16 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		apiError(w, 500, "read", "渠道数据不可用")
 		return
 	}
+	if !admin {
+		data.SkillDraft = nil
+	}
 	set, err := data.editCatalog()
 	if err != nil {
 		apiError(w, 500, "read", "内置目录异常")
+		return
+	}
+	if admin && r.Method == http.MethodGet && r.URL.Query().Get("baseline") != "" {
+		g.promptBaseline(w, r, data, set)
 		return
 	}
 	channels := map[string]string{}
@@ -93,8 +144,19 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			return
 		}
 		if request.Skill != nil {
+			if request.Skill.ID == "" {
+				request.Skill.ID = request.Skill.SkillID
+			}
 			in.upsert(set, *request.Skill)
 		}
+		if in.Categories == nil {
+			in.Categories = set.Categories
+		}
+		if err := in.syncOptions(set); err != nil {
+			apiError(w, 400, "options", err.Error())
+			return
+		}
+		in.normalizeFeatures()
 		if in.Rules == nil {
 			in.Rules = set.Rules
 		}
@@ -114,10 +176,14 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			v.ChannelName = ""
 		}
 		seen := map[string]bool{}
+		routes := g.store.Routes()
 		for i := range in.Skills {
 			v := &in.Skills[i]
 			if v.Layer == "" {
 				v.Layer = layerPlan
+			}
+			if v.FeatureID != roughFeature && v.Category == "" {
+				v.Category = "自由"
 			}
 			if v.Layer != layerPlan {
 				apiError(w, 400, "layer", "内部规则不能作为用户方案")
@@ -130,16 +196,23 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 				return
 			}
 			seen[v.ID] = true
-			if len(v.ServiceIDs) > 0 {
-				_, valid := skillServices(v.ServiceIDs, g.store.Routes(), false)
+			// Preserve legacy associations on untouched records so operators can
+			// copy them to a new feature before repairing the original. They
+			// never select a workflow target or enter another feature's prices.
+			unchanged := request.Skill != nil && request.Skill.ID != v.ID
+			if len(v.ServiceIDs) > 0 && !unchanged {
+				_, valid := skillServices(v.ServiceIDs, routes, false)
+				for _, r := range routes {
+					if slices.Contains(v.ServiceIDs, r.ID) && catalog.CutFeatureID(defaultStr(r.Capability, defaultCap(r.Kind)), r.Mode) != v.FeatureID {
+						valid = false
+					}
+				}
 				if !valid {
-					apiError(w, 400, "services", "请选择现有服务，每项能力只能关联一个 API")
+					apiError(w, 400, "services", "请选择与 Skill 功能一致的 API，每项能力只能关联一个 API")
 					return
 				}
 			}
-			switch v.Category {
-			case "口播", "带货", "Vlog", "混剪", "短剧", "自由":
-			default:
+			if !validCategory(v.Category) {
 				apiError(w, 400, "category", "不支持的分类")
 				return
 			}
@@ -166,7 +239,14 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			return
 		}
 		in.Rev++
-		data.SkillSet = in
+		// Older admin integrations have no draft flag. Once editing starts
+		// in the release center, never implicitly promote a mixed working copy.
+		scoped := slices.ContainsFunc(in.all(), func(v editSkill) bool { return v.FeatureID != roughFeature })
+		if scoped || in.Categories != nil || slices.ContainsFunc(in.Skills, func(v editSkill) bool { return v.Selected != nil || v.Pricing != nil || v.Inputs != nil }) || data.SkillDraft != nil || r.URL.Query().Get("draft") == "1" || len(data.Workflows) > 0 {
+			data.SkillDraft = in
+		} else {
+			data.SkillSet = in
+		}
 		if saveChannels(path, data) != nil {
 			apiError(w, 500, "save", "保存失败")
 			return
@@ -186,7 +266,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 	items := []any{}
 	routes := g.store.Routes()
 	for _, v := range set.Skills {
-		if !admin && !v.Enabled {
+		if !admin && (!v.Enabled || v.FeatureID != roughFeature) {
 			continue
 		}
 		v.ChannelName = channels[v.ChannelID]
@@ -196,11 +276,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		}
 		reason := editReadiness(v, routes, g.opt.Locked || g.opt.Preview)
 		// Public clients receive only the plan's own text, never expanded rules.
-		items = append(items, map[string]any{"id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
+		items = append(items, map[string]any{"featureId": v.FeatureID, "skillId": v.ID, "id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
 	}
 	result := map[string]any{"skills": items, "billingLocked": g.opt.Locked || g.opt.Preview, "rev": set.Rev}
 	if admin {
 		result["rules"] = set.Rules
+		result["categories"] = set.Categories
 		result["channels"] = channels
 		var defaults editSkillSet
 		if json.Unmarshal(defaultEditSkills, &defaults) == nil {

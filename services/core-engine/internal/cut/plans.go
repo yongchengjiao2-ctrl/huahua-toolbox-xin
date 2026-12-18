@@ -24,6 +24,8 @@ type EditPlan struct {
 	Steps     []*PlanStep `json:"steps"`
 	// Manual：必须用户点「应用」才执行（对话改片的计划），不受「自动执行」设置影响
 	Manual bool `json:"manual,omitempty"`
+	// NeedsApproval distinguishes a real pending decision from auto-start notifications.
+	NeedsApproval bool `json:"needsApproval,omitempty"`
 	// Undone：已整组撤销（撤销 / 重做时更新）
 	Undone bool `json:"undone,omitempty"`
 	// Marks：预演得出的受影响位置，界面在时间线上高亮
@@ -133,8 +135,9 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 	}
 	e.plans[plan.ID] = plan
 	auto := !e.Settings.RequirePlanApproval && !manual
+	plan.NeedsApproval = !auto
 	e.mu.Unlock()
-	e.Hub.Publish(Event{Type: "plan", ProjectID: projectID, Data: plan})
+	e.publishPlan(plan.ID, projectID)
 	if auto {
 		_ = e.ApprovePlan(plan.ID, 0, 0)
 	}
@@ -193,6 +196,7 @@ func (e *Engine) DiscardPlan(id string) error {
 		e.mu.Unlock()
 		return errors.New("只有待执行的计划可以放弃")
 	}
+	p.NeedsApproval = false
 	p.Status = "discarded"
 	pid := p.ProjectID
 	e.mu.Unlock()
@@ -227,6 +231,7 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 	if pace <= 0 {
 		pace = e.Settings.Pace
 	}
+	p.NeedsApproval = false
 	p.Status, p.Cursors, p.Pace = "running", cursors, pace
 	if _, ok := e.projects[p.ProjectID]; !ok {
 		p.Status, p.Error = "failed", "草稿已删除"
@@ -294,6 +299,11 @@ func trackPatch(prev, next *Project) *planPatch {
 	if !reflect.DeepEqual(a, b) {
 		return nil
 	}
+	return trackDelta(prev, next)
+}
+
+// A preview may contain metadata edits too, but only draws timeline tracks.
+func trackDelta(prev, next *Project) *planPatch {
 	old := make(map[string]*Track, len(prev.Tracks))
 	for _, t := range prev.Tracks {
 		old[t.ID] = t

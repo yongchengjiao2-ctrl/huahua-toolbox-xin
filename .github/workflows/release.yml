@@ -1,91 +1,66 @@
-# 自动发版：以下任一情况都会触发，GitHub 自动打包安装版 / 绿色版 / 后台管理，并创建 Release 上传三个文件：
-#   1. main 分支上的版本号变化（packaging/build-installer-linux.sh 里的 APP_VERSION）——该版本还没有 Release 时才发布；
-#   2. 推送 v* 版本标签（如 v6.9.7）；
-#   3. 在 Actions 页面手动运行（可填版本号，留空则用脚本里的版本号）。
 name: Release
-
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - packaging/build-installer-linux.sh
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（不带 v，例如 6.9.7；留空则用打包脚本里的版本号）"
-        required: false
+        description: "与源码一致的版本号，例如 6.9.17"
+        required: true
+      downloader_asset:
+        description: "本仓库已核验的 payload-3.1.0.zip 的 Release asset ID"
+        required: true
+      publish:
+        description: "通过全部验证后创建新版本（禁止覆盖）"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-
+  contents: read
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.version }}
   cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+  TAG: v${{ inputs.version }}
 
 jobs:
-  build-and-release:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 55
     outputs:
-      tag: ${{ steps.ver.outputs.tag }}
-      skip: ${{ steps.ver.outputs.skip }}
-      sha256: ${{ steps.publish.outputs.sha256 }}
-    timeout-minutes: 45
+      sha256: ${{ steps.verify.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: 解析版本号
-        id: ver
+        with:
+          persist-credentials: false
+      - name: 核对基线、版本及已发布记录
         shell: bash
-        run: |
-          v="${{ github.event.inputs.version }}"
-          if [ -z "$v" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            v="${GITHUB_REF_NAME#v}"
-          fi
-          if [ -z "$v" ]; then
-            v="$(sed -nE 's/^APP_VERSION="\$\{1:-([0-9.]+)\}"$/\1/p' packaging/build-installer-linux.sh)"
-          fi
-          v="${v#v}"
-          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "版本号格式不正确：$v（应为 6.9.7 这种格式）" >&2
-            exit 1
-          fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          # main 分支自动触发时：该版本已发布过就跳过，避免重复打包
-          skip=false
-          if [ "${{ github.event_name }}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "branch" ]; then
-            if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "v$v 已有 Release，跳过"; skip=true
-            fi
-          fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-
+          ASSET: ${{ inputs.downloader_asset }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$ASSET" =~ ^[0-9]+$ ]]
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" || "$GITHUB_REF" == refs/heads/main ]]
+          grep -Fq "AssemblyFileVersion(\"$VERSION.0\")" packaging/installer-src/SetupProgram.cs
+          grep -Fq "APP_VERSION=\"\${1:-$VERSION}\"" packaging/build-installer-linux.sh
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > tags.txt
+          if grep -Fxq "$TAG" tags.txt; then echo "已有版本，拒绝重打包"; exit 1; fi
+          mkdir -p build/tiktok-drama-downloader
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET" > build/tiktok-drama-downloader/payload-3.1.0.zip
+          echo 'e89fdc0a8ff98997fc6d4a5cabB6dba993b9fc9750b907dcea6376ab694855cd  build/tiktok-drama-downloader/payload-3.1.0.zip' | sha256sum -c -
       - uses: actions/setup-go@v5
-        if: steps.ver.outputs.skip != 'true'
         with:
           go-version-file: services/core-engine/go.mod
           cache-dependency-path: services/core-engine/go.sum
-
       - uses: actions/setup-node@v4
-        if: steps.ver.outputs.skip != 'true'
         with:
           node-version: '22'
-
       - uses: actions/setup-dotnet@v4
-        if: steps.ver.outputs.skip != 'true'
         with:
           dotnet-version: "8.0.x"
-
       - name: 补齐影策画布引擎（仓库不含该二进制，从最近一个包含它的正式版安装包中取出）
-        if: steps.ver.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
         shell: bash
         run: |
           dest=tools/yingce-engine/yingce-engine.exe
@@ -109,7 +84,6 @@ jobs:
           exit 1
 
       - name: 下载视频下载组件（官方 yt-dlp.exe，供「主流视频下载」使用）
-        if: steps.ver.outputs.skip != 'true'
         shell: bash
         run: |
           mkdir -p tools/yt-dlp
@@ -123,64 +97,89 @@ jobs:
           fi
           echo "yt-dlp.exe 校验通过：$got"
 
-      - name: 打包安装包
-        if: steps.ver.outputs.skip != 'true'
-        run: bash packaging/build-installer-linux.sh "${{ steps.ver.outputs.version }}"
-
-      - name: 创建或更新 Release 并上传安装包
-        id: publish
-        if: steps.ver.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
-          VERSION: ${{ steps.ver.outputs.version }}
+      - name: 验证下载及更新逻辑并重建工作台
         shell: bash
         run: |
-          cd build/dist
-          files="HuahuaToolbox-Setup-x64.exe HuahuaToolbox-Green-Win64.zip HuahuaAdmin-x64.exe"
-          {
-            echo "## 花花工具箱 v$VERSION 正式版"
-            echo
-            echo "### 更新内容"
-            VERSION="$VERSION" node -e '
-              const fs = require("fs"); const vm = require("vm");
-              const ctx = { window: {} }; ctx.HH = undefined;
-              const src = fs.readFileSync(process.argv[1], "utf8").replace("window.HH = window.HH || {};", "var HH = window.HH = window.HH || {};");
-              vm.runInNewContext(src, ctx);
-              const hh = ctx.window.HH || {};
-              const e = (hh.changelog || []).find((x) => x.ver === process.env.VERSION);
-              (e ? e.items : ["性能与稳定性改进"]).forEach((i) => console.log("- " + i));
-            ' ../../apps/website/data.js || echo "- 性能与稳定性改进"
-            echo
-            echo "### 安装包校验信息 (SHA-256)"
-            for f in $files; do echo "- \`$f\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`"; done
-          } > notes.md
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" $files --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" $files --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "花花工具箱 v$VERSION 正式版" --notes-file notes.md --latest
-          fi
-          echo "sha256=$(sha256sum HuahuaToolbox-Setup-x64.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          (cd services/core-engine && go test ./internal/updater ./internal/siteadmin -count=1)
+          node scripts/test-installer-resume.mjs
+          cd apps/workspace-ui
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: 完整构建和文件校验
+        id: verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'tools/yt-dlp/yt-dlp.exe'
+          $digest = (Get-FileHash -LiteralPath $exe).Hash
+          if ((Get-FileHash tools/yingce-engine/yingce-engine.exe).Hash -ne 'FEA96BC6112CB2EB3EDA9EEA8A4FA8AACAB9CD8347E8881056312758A50B0FFC') { throw 'yingce digest mismatch' }
+          ./packaging/build-installer.ps1 -AppVersion $env:VERSION -YtDlpPath $exe -YtDlpSha256 $digest
+          python scripts/check-release-layout.py build/stage/app
+          if ($LASTEXITCODE) { throw 'layout verification failed' }
+          $green = Join-Path $env:RUNNER_TEMP HuahuaToolbox
+          Copy-Item build/stage/app $green -Recurse
+          [IO.Compression.ZipFile]::CreateFromDirectory($green, "$PWD/build/dist/HuahuaToolbox-Green-Win64.zip", [IO.Compression.CompressionLevel]::Optimal, $true)
+          Set-Location build/dist
+          $setup = 'HuahuaToolbox-Setup-x64.exe'
+          if ((Get-Item $setup).VersionInfo.FileVersion -ne "$env:VERSION.0") { throw 'setup version mismatch' }
+          "sha256=$((Get-FileHash $setup).Hash)" >> $env:GITHUB_OUTPUT
+          @($setup,'HuahuaAdmin-x64.exe','HuahuaToolbox-Green-Win64.zip') | ForEach-Object {
+            "$((Get-FileHash $_).Hash.ToLowerInvariant())  $_"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-candidate
+          if-no-files-found: error
+          path: |
+            build/dist/HuahuaToolbox-Setup-x64.exe
+            build/dist/HuahuaToolbox-Green-Win64.zip
+            build/dist/HuahuaAdmin-x64.exe
+            build/dist/SHA256SUMS.txt
 
   windows-components:
-    needs: build-and-release
-    if: needs.build-and-release.outputs.skip != 'true'
-    permissions:
-      contents: read
+    needs: build
     runs-on: windows-2025
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         pack: [media, drama-roughcut, tts1, tts2]
-    env:
-      TAG: ${{ needs.build-and-release.outputs.tag }}
-      PACK: ${{ matrix.pack }}
-      SHA256: ${{ needs.build-and-release.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verify released installer in an isolated profile
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-candidate
+          path: candidate
+      - name: 发布前隔离安装和组件验证
+        env:
+          PACK: ${{ matrix.pack }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          LOCAL_SETUP: candidate/HuahuaToolbox-Setup-x64.exe
         shell: pwsh
         run: ./packaging/check-windows-release.ps1
+
+  publish:
+    if: inputs.publish
+    needs: [build, windows-components]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-candidate
+      - name: 只创建已验收的新版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          echo "$EXPECTED  HuahuaToolbox-Setup-x64.exe" | sha256sum -c -
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > tags.txt
+          if grep -Fxq "$TAG" tags.txt; then exit 1; fi
+          gh release create "$TAG" HuahuaToolbox-Setup-x64.exe HuahuaToolbox-Green-Win64.zip HuahuaAdmin-x64.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "花花工具箱 v$VERSION" --generate-notes

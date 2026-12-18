@@ -161,6 +161,7 @@ export interface ClientPlan {
 export interface AICatalog {
   release?: { revision: number; version: string; restricted?: boolean; plans: ClientPlan[] };
   configOffline?: boolean;
+  configOwner?: string;
   billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
 export interface AITask {
   id: string; projectId: string; capability: string; serviceId: string; service?: string; cloud?: boolean; input?: AIInput;

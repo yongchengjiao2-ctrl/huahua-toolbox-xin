@@ -1,0 +1,4 @@
+=== RUN   TestR17PublishedSound
+--- PASS: TestR17PublishedSound (47.42s)
+PASS
+ok  	huahua-toolbox/core-engine/cmd/core-engine	47.703s

@@ -1,4 +1,5 @@
 
+import { useMCPPreview } from "./useMCPPreview";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
@@ -167,8 +168,11 @@ export function Timeline() {
   const dragRef = useRef<Drag | null>(null);
   const dropRef = useRef<{ us: number; row?: Row } | null>(null);
   const dirty = useRef(true);
-  const rows = useMemo(() => layout(project), [project]);
-  const end = timelineEnd(project);
+  const batch = useMCPPreview(project);
+  const paused = !!batch && plans.some(p => p.id === batch.batch && p.status === "paused");
+  const displayed = batch?.project ?? project;
+  const rows = useMemo(() => layout(displayed), [displayed]);
+  const end = timelineEnd(displayed);
   const ppx = pxPerSec / US;
   const contentW = Math.max(view.w, (end / US + 30) * pxPerSec + PAD * 2);
   const contentH = Math.max(view.h, (rows.at(-1)?.y || 0) + (rows.at(-1)?.h || 0) + 40);
@@ -209,8 +213,23 @@ export function Timeline() {
     return ()=>el.removeEventListener("wheel",wheel);
   },[]);
 
+  // Reveal edits outside the viewport without seeking or touching selection.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || dragRef.current || st().playing) return;
+    const latest = Object.values(cursors).filter(c => c.state === "moving" || c.state === "acting")
+      .sort((a, b) => b.ts - a.ts)[0];
+    if (!latest) return;
+    const x = PAD + latest.atUs * ppx;
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 48)
+      el.scrollLeft = Math.max(0, x - el.clientWidth / 3);
+    const row = rows.find(r => r.track.id === latest.trackId);
+    if (row && (row.y < el.scrollTop + RULER || row.y + row.h > el.scrollTop + el.clientHeight))
+      el.scrollTop = Math.max(0, row.y - RULER - 8);
+  }, [cursors, rows, ppx, st]);
+
   // ---------- 绘制 ----------
-  useEffect(() => {
+  useLayoutEffect(() => {
     let raf = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
@@ -241,7 +260,7 @@ export function Timeline() {
       const cv = canvasRef.current;
       if (!cv) return;
       const s = st();
-      const p = s.project;
+      const p = batch?.project ?? s.project;
       if (!p) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const W = view.w, H = view.h;
@@ -256,6 +275,10 @@ export function Timeline() {
       const X = (us: number) => PAD + us * ppx2 - view.sl;
       const rowsNow = layout(p);
       const sel = new Set(s.selection);
+      for (const id of batch?.clipIds ?? []) sel.add(id);
+      const latest = Object.values(s.cursors).filter(c => c.state === "moving" || c.state === "acting").sort((a,b) => b.ts-a.ts)[0];
+      const active = latest && p.tracks.find(t=>t.id===latest.trackId)?.clips.find(c=>c.startUs<=latest.atUs && latest.atUs<c.startUs+c.durationUs);
+      if (active) sel.add(active.id);
       const drag = dragRef.current;
 
       // 轨道底
@@ -440,9 +463,11 @@ export function Timeline() {
       ctx.fill();
     };
     dirty.current = true;
-    raf = requestAnimationFrame(draw);
+    // Render temporary tracks in the same frame as their preview badge.
+    if (batch) draw();
+    else raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, batch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- 命中测试 ----------
   const hit = (cx: number, cy: number) => {
@@ -868,6 +893,16 @@ export function Timeline() {
             })}
           </div>
         ) : null}
+        {batch && (
+          <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, cursor:"progress", border:"1px dashed #22d3ee", pointerEvents:"auto"}}
+            onContextMenu={e => e.preventDefault()}>
+            <span role="status" style={{position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"#133347",color:"#a5f3fc"}}>
+              临时预览 · {batch.index}/{batch.total}
+              <button className="btn" onClick={() => st().planAction(batch.batch, paused ? "resume" : "pause")}>{paused ? "继续" : "暂停"}</button>
+              <button className="btn" title="撤回整组临时预览" onClick={() => st().planAction(batch.batch, "stop")}>停止</button>
+            </span>
+          </div>
+        )}
         <div className="tl-cursors" style={{ left: HEAD_W }}>
           {Object.values(cursors).map((c, i, all) => (
             <CursorSprite key={c.key} c={c} stack={all.slice(0,i).filter(other => other.trackId === c.trackId && Math.abs(xOf(other.atUs)-xOf(c.atUs)) < 100).length} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />

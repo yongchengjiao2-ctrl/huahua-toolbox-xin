@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, mediaUrl, musicUrl, thumbUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
-import type { CloudState, MusicItem, Project, Op, HistoryInfo } from "@/lib/types";
+import { ConfirmedTasks, PlanConfirmation } from "./PublishedPlans";
+import type { AICatalog, CloudState, MusicItem, Project, Op, HistoryInfo } from "@/lib/types";
 import { srcAt } from "./anim";
 import "./SfxStudio.css";
+import {SoundDesign, type DesignMeta, type DesignQuote} from "./SoundDesign";
 import { SoundAutomation } from "./SoundAutomation";
 
 import { Mic, Wind, Music, Footprints, Sparkles } from "lucide-react";
@@ -19,7 +21,8 @@ const labels = { text: "文字生成", video: "视频拟音", separate: "音频�
 type Mode = keyof typeof labels;
 type Output = { name: string; mediaId: string; durationUs: number };
 type Quote = { teamId?: string; quoteId: string; maxMicros: number; estimatedMicros: number; expires: number; key: string };
-type Order = {
+export type Order = {
+  design?: DesignMeta;
   requestId: string; jobId?: string; max: number; settled?: number; error?: string;
   outputs?: Output[]; targetUs: number; durationUs: number; tracks: number; mode: Mode;
   anchor: string; eventId?: string;
@@ -53,29 +56,83 @@ function totals(list: Order[]) {
   }, { held: 0, spent: 0 });
 }
 
-type Workspace = {local:boolean; library:React.ReactNode};
+function PublishedSound({ catalog, project, owner }: { catalog: AICatalog; project: Project; owner?: string }) {
+  const [text, setText] = useState("");
+  const release = catalog.release;
+  if (!release) return null;
+  const authorized = owner && catalog.configOwner === owner && !release.restricted;
+  const plans = authorized && release.version ? release.plans.filter(plan =>
+    plan.featureId === "cut.sfx.text" && plan.rates.length > 0 &&
+    plan.rates.every(step => step.featureId === "cut.sfx.text")) : [];
+  // Match cutjob.Input.Duration, including the source-only project fallback.
+  let duration = 0;
+  for (const track of project.tracks) {
+    for (const c of track.clips || []) duration = Math.max(duration, c.startUs + c.durationUs);
+  }
+  if (!duration) duration = project.media.reduce((sum, m) => sum + (m.durationUs || 0), 0);
+  const instruction = text.trim();
+  const blocked = !authorized ? "请登录并同步当前账号的方案" :
+    catalog.configOffline || catalog.billingLocked ? "离线或计费锁定，暂不能报价" :
+    !release.version ? "正在同步发布清单…" : !plans.length ? "当前版本暂无兼容的文字音效方案" :
+    !(duration >= unit / 10 && duration <= 60 * unit) ? "文字音效需要 0.1 至 60 秒的项目" : "";
+  return <section className="sfx-studio" aria-label="已发布文字音效" onKeyDown={e => e.stopPropagation()}>
+    <div className="sfx-scroll picture-studio">
+      <div className="picture-head"><strong>文字音效 · 版本 {release.revision || "—"}</strong>
+        <button onClick={() => useCut.getState().refreshCatalog(true)}>刷新方案</button></div>
+      {owner && <ConfirmedTasks api={api} owner={owner} projectId={project.id} project={project} catalog={catalog} />}
+      {!!plans.length && <>
+        <small>执行时发送本次描述和素材、片段的编号、类型与时间，不发送剧本或音视频。确认应用后从时间线起点落轨。</small>
+        <div className="sound-brief">
+          <label htmlFor="published-sfx">音效描述</label>
+          <textarea id="published-sfx" rows={3} maxLength={4000} placeholder="雨声渐弱，脚步由远及近…"
+            value={text} onChange={e => setText(e.target.value)} />
+        </div>
+        <small>按整个项目 {seconds(duration)} 秒报价，空时间线按素材总时长。按方案全部步骤从个人钱包计费，不沿用旧版预算。</small>
+      </>}
+      {blocked && <p role="status">{blocked}</p>}
+      {plans.map(plan => {
+        const turn = { instruction, owner: owner || "", projectId: project.id, revision: project.rev, hash: plan.hash };
+        return <details key={plan.hash} data-feature-id={plan.featureId} data-plan-id={plan.planId}>
+          <summary style={{ cursor: "pointer" }}>{plan.name} · {plan.planName}</summary>
+          <small>{plan.summary}</small>
+          <div>参考价 · {plan.rates.map(r => r.micros / unit + " 积分/" + r.unit).join(" + ")}</div>
+          {!blocked && (instruction ?
+            <PlanConfirmation key={JSON.stringify([release.version, turn])} api={api} projectId={project.id}
+              owner={owner} hash={plan.hash} turn={turn} disabled={!!blocked}
+              onConfirmed={() => setText(current => current.trim() === instruction ? "" : current)} />
+            : <small>请输入音效描述后报价</small>)}
+        </details>;
+      })}
+    </div>
+  </section>;
+}
+
+type Workspace = {design?:boolean;local:boolean; library:React.ReactNode};
 export function SfxStudio(props:Workspace) {
   const p = useCut(s => s.project);
   const cloud = useCut(s => s.cloud);
   const account = owner(cloud);
-  return p ? <Studio {...props} key={JSON.stringify([p.id, account])} p={p} account={account} /> : null;
+  const catalog = useCut(s => s.catalog);
+  if (!props.local && !catalog) return <small>正在同步音效服务…</small>;
+  return p ? <Studio {...props} key={JSON.stringify([p.id, account, !!catalog?.release])} p={p} account={account} /> : null;
 }
 
-function Studio({ p, account, local, library }: Workspace & { p: Project; account: string }) {
+function Studio({ p, account, local, library, design }: Workspace & { p: Project; account: string }) {
   const pid = p.id;
   const ledger = "cut.sfx." + JSON.stringify([pid, account]);
   const cloud = useCut(s => s.cloud);
   const catalog = useCut(s => s.catalog);
   const selection = useCut(s => s.selection);
-  const available = catalog?.capabilities?.find(c => c.id === "sfx")?.services || [];
+  const managed = !!catalog?.release;
+  const available = managed ? [] : catalog?.capabilities?.find(c => c.id === "sfx")?.services || [];
   const [orders, setOrders] = useState<Order[]>([]);
   const [budget, setBudget] = useState("");
   const [storageError, setStorageError] = useState("");
   const [workspace, setWorkspace] = useState("");
-  const [quick, setQuick] = useState(true);
+  const [quick, setQuick] = useState(!managed);
   const [sounds, setSounds] = useState(["环境声","拟音"]);
   const [notes, setNotes] = useState("");
-  const [mode, setMode] = useState<Mode>("video");
+  const [mode, setMode] = useState<Mode>(managed ? "text" : "video");
   const services = available.filter(s => s.available && "mode" in s && s.mode === mode);
   const [serviceId, setService] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -227,7 +284,11 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
     window.dispatchEvent(new CustomEvent("cut-sfx-orders", { detail: ledger }));
   }
   function receive(order: Order, result: any) {
-    return navigator.locks.request(ledger, () => updateOrder(order, result));
+    return navigator.locks.request(ledger, () => updateOrder(order, result)).then(async()=>{
+      if(!order.design||result.status!=="ready")return;
+      const r=await api.project(pid);
+      if(current().rev<r.project.rev)useCut.setState({project:r.project,history:r.history});
+    });
   }
   function updateOrder(order: Order, result: any) {
     // 提交回包与其他窗口的查单可能乱序。只合并同一请求的同一任务。
@@ -285,11 +346,12 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
       const result = await api.sfxStatus(pending.jobId!, pid);
       current();
       await receive(pending, result);
-    }), 5000);
+    }), pending.design ? 1200 : 5000);
     return () => clearTimeout(timer);
   }, [pending, busy, account]);
 
   function checkInput() {
+    if (managed || useCut.getState().catalog?.release) throw Error(changed);
     if (problem || current().rev !== p.rev || anchorOf(current()) !== anchor || latest.current !== key ||
       useCut.getState().catalog !== catalog || useCut.getState().selection !== selection) throw Error(problem || changed);
   }
@@ -358,8 +420,9 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
   const [localAudio, setLocalAudio] = useState<Order[]>([]);
   useEffect(() => {
     setLocalAudio([]);
+    if(design)return;
     api.sound<{available: boolean}>("/api/cut/sfx/woosh").then(v => setWoosh(v.available)).catch(() => setWoosh(false));
-  }, [pid]);
+  }, [pid,design]);
   async function makeLocal() {
     const r = await api.sound<{project: Project; history: HistoryInfo; outputs: Output[]}>("/api/cut/sfx/woosh",
       {projectId: pid, prompt: prompt.trim(), durationUs});
@@ -427,17 +490,56 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
   }
   const frame = scope.find(c => c.startUs <= startUs && c.startUs+c.durationUs>startUs);
   const studio = useRef<HTMLDivElement>(null);
+  const [progress,setProgress]=useState("");
+  async function dispatchBatch(group:DesignQuote,meta:DesignMeta) {
+    const check=()=>{
+      const c=useCut.getState().catalog;
+      if (!hash || !account || !navigator.locks || storageError || !budget || !valid(cap) ||
+          current().rev!==p.rev || anchorOf(current())!==anchor || !c || c.billingLocked || c.configOffline ||
+          c.version!==catalog?.version || (c.release ? c.release.restricted || c.configOwner!==useCut.getState().cloud.user?.id ||
+          !c.release.plans.some(plan=>plan.hash===group.lines[0].input.serviceId && plan.featureId==="cut.sfx."+group.lines[0].input.mode)
+          : !c.capabilities.find(x=>x.id==="sfx")?.services.some(s=>s.id===group.lines[0].input.serviceId && s.available && s.cloud)))
+        throw Error("账号、工程或配置变化，请重新核对");
+    };
+    check();
+    if(owner(await api.cloud())!==account)throw Error(changed);
+    try {
+      for(const [i,line] of group.lines.entries()){
+        setProgress("提交 "+(i+1)+"/"+group.lines.length+" · "+line.label);
+        const {order,response}=await navigator.locks.request(ledger,()=>{
+          check();
+          const sums=totals(readOrders(ledger));
+          if(localStorage.getItem(ledger+".budget")!==budget || sums.spent+sums.held+group.lines.slice(i).reduce((v,l)=>v+l.quote.maxMicros,0)>cap)
+            throw Error("预算变化或余额不足，剩余任务未提交");
+          if(Date.now()>=group.expiry)throw Error("报价到期，剩余任务未提交");
+          const eventId=meta.slot || "design-"+crypto.randomUUID();
+          const order:Order={requestId:crypto.randomUUID(),max:line.quote.maxMicros,targetUs:line.input.startUs,
+            durationUs:line.input.durationUs,tracks:1,mode:line.input.mode,anchor:hash,eventId,
+            design:{...meta,label:line.label,slot:eventId}};
+          save(order);
+          return {order,response:api.sfxJob({...line.input,requestId:order.requestId})};
+        });
+        await receive(order,await response);
+      }
+    } finally { setProgress(""); }
+  }
+  if(design && !local && catalog)return <SoundDesign {...{p,account,catalog,orders,budget,remaining,hash,current,run,recover}}
+    busy={progress||busy} notice={notice||storageError} submit={dispatchBatch}
+    setBudget={v=>{try{localStorage.setItem(ledger+".budget",v);setBudget(v)}catch{setStorageError("预算无法保存")}}}
+    />;
+
   return <>
+    {!local && managed && <PublishedSound catalog={catalog} project={p} owner={cloud.loggedIn ? cloud.user?.id : undefined} />}
     <div hidden={!!workspace || local} ref={studio} className="sfx-studio" onKeyDown={e => e.stopPropagation()}>
     <div className="sfx-scroll picture-studio">
-      <div className="picture-head">
+      {managed ? <strong>本机音效与历史订单</strong> : <div className="picture-head">
         {quick ? <div className="picture-source">
           {frame?.mediaId && <img alt="" src={thumbUrl(pid,frame.mediaId,srcAt(frame,startUs-frame.startUs))}/>}
           <div><strong>{scope.length ? selectedVideos.length ? "已选画面" : "时间线画面" : "等待画面"}</strong>
           <small>{scope.length ? seconds(startUs).toFixed(1)+" – "+seconds(endUs).toFixed(1)+" 秒"+(last-first>60*unit?" · 随播放头":"") : "将视频放入主轨"}</small></div>
         </div> : <strong>音效工作室</strong>}
         <button disabled={!!busy} onClick={() => {switchMode(quick ? "text" : "video"); setQuick(!quick);setNotice("");}}>
-          {quick ? "更多工具" : "返回"}</button></div>
+          {quick ? "更多工具" : "返回"}</button></div>}
       <div role="status">{busy || notice}</div>
       <fieldset disabled={!!busy}>
         {quick ? <>
@@ -460,6 +562,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           {problem && <div className="picture-reason">{problem}</div>}
           <small>{service?.name || "后台 API"} · 确认报价后上传无声画面。{sounds.includes("人声") && "人声仅含呼吸、惊叹等反应。"}{sounds.includes("音乐") && "独立音乐片段请用「本机库 → 分段配乐」。"}</small>
         </> : <>
+        {!managed && <>
         <div className="sfx-studio-line">{(Object.keys(labels) as Mode[]).map(m =>
           <button data-cut-entry={"left.sfx." + m} key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}>{labels[m]}</button>)}</div>
         <small>{mode==="text" ? "填写音效描述和时长，取播放头为落点。可选本机 Woosh 或云端服务。" : mode==="video" ? "选中一个视频片段，设置起点和时长，按指定范围生成拟音。" : "选择工程音频和输出轨数，描述需提取的人声、伴奏等声部。"}</small>
@@ -467,6 +570,8 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           <option value="">选择{labels[mode]}服务</option>
           {services.map(s => <option key={s.id} value={s.id}>{s.name} · {s.id}</option>)}
         </select>
+        </>}
+        {(!managed || woosh) && <>
         <textarea placeholder={mode === "text" ? "描述声音，例如厚木门关上，无音乐" : "补充描述（可选）"}
           value={prompt} onChange={e => setPrompt(e.target.value)} />
         {mode === "video" && <div>{video && clip ? video.name + " · 时间线 " + seconds(clip.startUs) + " 至 " +
@@ -496,6 +601,8 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           <img alt="源片选区尾帧" src={thumbUrl(pid, video.id, srcAt(clip, Math.max(startUs, endUs - Math.ceil(unit / p.fps)) - clip.startUs))} />
         </div></>}
         </>}
+        </>}
+        {!managed && <>
         {(!quick || !!quote && !problem) && <>
         <label>本机当前账号工程预算（积分）<input type="number" min="0" step="0.01" placeholder="未设限额，暂不可生成" value={budget}
           onChange={e => { try { localStorage.setItem(ledger + ".budget", e.target.value); setBudget(e.target.value); } catch { setStorageError("预算无法保存"); } }} /></label>
@@ -514,6 +621,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           </div>
         </section>}
 
+        </>}
         {orders.map(o => <small key={o.requestId} title={o.jobId || o.requestId}>
           {labels[o.mode]} · {o.settled == null ? (o.jobId ? "处理中" : "提交待核对，请勿重复生成 " + o.requestId) : "实扣 " + seconds(o.settled)}
           {o.settled == null && !o.jobId && <button type="button" onClick={() => recover(o)}>查原单</button>}
@@ -530,10 +638,10 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
             setRelocated({ ...relocated, [order.requestId]: Math.round(useCut.getState().playheadUs) });
             setPicked([]);
           }}>整单重新定位到播放头</button>}
-          <button onClick={() => {
+          {!managed && <button onClick={() => {
             switchMode("separate"); setAudio(out.mediaId); setOffset("0");
             setLength(String(seconds(out.durationUs))); setTarget(order.targetUs);
-          }}>分轨</button>
+          }}>分轨</button>}
         </div>)}
         {candidates.length > 0 && <button disabled={!chosen.length || chosen.some(c => c.order.anchor !== hash)}
           onClick={() => run("落轨中", () => place(false))}>确认候选落轨（{chosen.length}）</button>}
@@ -544,9 +652,9 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           <div className="sfx-studio-line">
             <input aria-label="事件关键词" value={r.query} onChange={e => edit(r, { query: e.target.value, items: [], choice: "", checked: false })} />
             <button disabled={!r.query.trim()} onClick={() => run("搜索中", () => search(r))}>搜索</button>
-            <button disabled={!r.query.trim() || planAnchor !== anchor} onClick={() => {
+            {(!managed || woosh) && <button disabled={!r.query.trim() || planAnchor !== anchor} onClick={() => {
               switchMode("text"); setPrompt(r.query); setTarget(r.targetUs); setEvent(r.eventId);
-            }}>填入生成区</button>
+            }}>填入生成区</button>}
           </div>
           {r.items.length ? <div className="sfx-studio-line">
             <label><input type="checkbox" checked={r.checked} onChange={e => edit(r, { checked: e.target.checked })} />采用</label>
@@ -561,13 +669,13 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
     </div>
   </div>
     {local && !workspace && (library || <small>支持本地或共享文件夹，含子文件夹。</small>)}
-    <SoundAutomation local={local} onTab={name=>{
+    {(!managed || local) && <SoundAutomation local={local} onTab={name=>{
       setWorkspace(name);
       audio.current?.pause();
       setPlaying("");
       setConsent(false);
       setQuote(undefined);
-      if (!name && !quick) {switchMode("video");setQuick(true);}
+      if (!managed && !name && !quick) {switchMode("video");setQuick(true);}
     }} p={p} current={current} blocked={!!busy} generate={event => {
       switchMode("text");
       setPrompt(event.query);
@@ -579,6 +687,6 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
         studio.current.scrollIntoView({ block: "nearest" });
         studio.current.querySelector("textarea")?.focus();
       }
-    }} />
+    }} />}
   </>;
 }

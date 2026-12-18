@@ -26,6 +26,18 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux, authWrap func(http.HandlerF
 	mux.HandleFunc("/api/v1/updater/config", wrap(m.handleConfig))
 	mux.HandleFunc("/api/v1/updater/check", wrap(m.handleCheck))
 	mux.HandleFunc("/api/v1/updater/download", wrap(m.handleDownload))
+	mux.HandleFunc("/api/v1/updater/download/pause", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErrJSON(w, 405, "仅支持 POST 请求")
+			return
+		}
+		st := m.PauseDownload()
+		if st.State != StatePaused {
+			writeErrJSON(w, 409, "仅有大小和校验值的活动下载可暂停")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "status": st})
+	}))
 	mux.HandleFunc("/api/v1/updater/download/cancel", wrap(m.handleDownloadCancel))
 	mux.HandleFunc("/api/v1/updater/select-local", wrap(m.handleSelectLocal))
 	mux.HandleFunc("/api/v1/updater/mark-installing", wrap(m.handleMarkInstalling))

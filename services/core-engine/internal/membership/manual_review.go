@@ -133,7 +133,9 @@ func (e *Engine) ReviewManual(actor string, in ReviewRequest) (ReviewItem, error
 			return empty, errors.New("实收金额或到账时间无效")
 		}
 		in.ReceivedAt = in.ReceivedAt.UTC()
-		in.Reason = ""
+		if len([]rune(in.Reason)) > 200 || strings.IndexFunc(in.Reason, unicode.IsControl) >= 0 {
+			return empty, errors.New("充值备注限 200 字且不能包含控制字符")
+		}
 	}
 	var o *RechargeOrder
 	if in.Action == "direct" {

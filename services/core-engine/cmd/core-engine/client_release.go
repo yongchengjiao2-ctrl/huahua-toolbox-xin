@@ -9,6 +9,7 @@ import (
 
 func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 	svc := configdraft.Service{Prices: prices}
+	registerDeviceSync(mux, svc)
 	mux.HandleFunc("/api/v1/cut/client-config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if r.Method != "GET" {
@@ -33,6 +34,7 @@ func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 		}
 		tag := `"` + v.Version + `"`
 		w.Header().Set("ETag", tag)
+		w.Header().Set("X-HH-Config-Sync", "1")
 		if r.Header.Get("If-None-Match") == tag {
 			w.WriteHeader(304)
 			return

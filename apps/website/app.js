@@ -1239,6 +1239,72 @@
     }
   }
 
+  // Resume only the exact same manifest and account in the current tab.
+  let partialInstaller = null;
+  async function fetchInstaller(url, options, release, owner, progress) {
+    const key = JSON.stringify([owner, url, release.version, release.sha256, release.sizeBytes]);
+    if (partialInstaller?.busy) throw Error('busy');
+    if (partialInstaller?.key !== key) partialInstaller = { key, parts: [], bytes: 0 };
+    const file = partialInstaller;
+    file.busy = true;
+    const reset = () => { file.parts = []; file.bytes = 0; };
+    const total = release.sizeBytes;
+    try {
+      for (let round = 0; round < 4; round++) {
+        const controller = new AbortController();
+        let timer;
+        function arm() {
+          clearTimeout(timer);
+          timer = setTimeout(() => controller.abort(), 15000);
+        }
+        try {
+          const headers = { ...options.headers };
+          if (file.bytes) headers.Range = 'bytes=' + file.bytes + '-';
+          arm();
+          const response = await fetch(url, { ...options, headers, signal: controller.signal });
+          if (response.status === 416) { reset(); continue; }
+          if (!response.ok) return { response };
+          const version = response.headers.get('X-Huahua-Release-Version');
+          const digest = response.headers.get('X-Huahua-SHA256');
+          if ((version && version !== release.version) || (digest && digest.toLowerCase() !== release.sha256.toLowerCase())) {
+            reset(); controller.abort(); throw Error('identity');
+          }
+          if (response.status === 200) reset();
+          else if (response.status !== 206 || !file.bytes || response.headers.get('Content-Range') !== 'bytes ' + file.bytes + '-' + (total - 1) + '/' + total) {
+            controller.abort(); reset(); continue;
+          }
+          let sample = Date.now(), prev = file.bytes;
+          const read = response.body?.getReader();
+          while (true) {
+            const {done, value} = read ? await read.read() : {value:new Uint8Array(await response.arrayBuffer())};
+            if (done) break;
+            if (file.bytes + value.byteLength > total) { reset(); controller.abort(); throw Error('identity'); }
+            file.parts.push(value);
+            file.bytes += value.byteLength;
+            arm();
+            const elapsed = Date.now() - sample;
+            if (elapsed >= 300 || file.bytes === total) {
+              progress(file.bytes, (file.bytes - prev) * 1000 / Math.max(1, elapsed));
+              prev = file.bytes; sample = Date.now();
+            }
+            if (!read) break;
+          }
+          if (file.bytes !== total) continue;
+          const blob = new Blob(file.parts, {type:'application/octet-stream'});
+          const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
+          reset();
+          if (sha === release.sha256.toLowerCase()) return { response, blob };
+          if (round === 3) throw Error('identity');
+        } catch (e) {
+          if (round === 3 || e.message === 'identity') throw e;
+          await new Promise(resolve => setTimeout(resolve, 300 * (round + 1)));
+        } finally { clearTimeout(timer); }
+      }
+      throw Error('incomplete');
+    } finally { file.busy = false; }
+  }
+
   async function downloadMain(humanPassToken = '') {
     const p = HH.mainPackage;
 
@@ -1281,7 +1347,13 @@
         if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
         if (humanPassToken) headers['X-Human-Pass-Token'] = humanPassToken;
         const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website&version=' + encodeURIComponent(release.version) + '&sha256=' + encodeURIComponent(release.sha256);
-        const res = await fetch(url, { method: 'GET', headers, credentials: backend.apiBase ? 'omit' : 'same-origin' });
+        const {response:res, blob} = await fetchInstaller(url,
+          {headers,credentials:backend.apiBase?'omit':'same-origin'}, release, auth.user.id || auth.user.username,
+          (received, speed) => {
+            k.p = Math.min(99, Math.round(received / release.sizeBytes * 100));
+            k.size = fmtBytes(received) + ' / ' + fmtBytes(release.sizeBytes) + ' · ' + fmtBytes(speed) + '/s · 剩余 ' + Math.ceil((release.sizeBytes-received)/Math.max(1,speed)) + ' 秒';
+            renderTasks();
+          });
         if (res.status === 401) {
           tasks.shift(); renderTasks();
           pendingDownloads.afterLogin = true;
@@ -1300,38 +1372,7 @@
           toast((errJson && errJson.error) || `下载失败 (HTTP ${res.status})`, '⚠', 4000);
           return;
         }
-        const totalBytes = Number(res.headers.get('content-length') || 0) || Number(p.sizeBytes || 0);
-        let blob;
-        if (res.body && typeof res.body.getReader === 'function' && totalBytes > 0) {
-          const reader = res.body.getReader();
-          const chunks = [];
-          let received = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) {
-              chunks.push(value);
-              received += value.byteLength;
-              k.p = Math.min(99, Math.max(5, Math.round((received / totalBytes) * 100)));
-              k.size = `${fmtBytes(received)} / ${fmtBytes(totalBytes)}`;
-              renderTasks();
-            }
-          }
-          blob = new Blob(chunks, { type: 'application/octet-stream' });
-          k.size = fmtBytes(blob.size);
-        } else {
-          k.p = 70; renderTasks();
-          blob = await res.blob();
-          if (blob.size > 0) k.size = fmtBytes(blob.size);
-        }
-        const served = res.headers.get('X-Huahua-Release-Version');
-        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-        const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
-        if (blob.size !== release.sizeBytes || (served && served !== release.version) || sha !== release.sha256.toLowerCase()) {
-          tasks.shift(); renderTasks();
-          toast('安装包与发布清单不一致，已停止下载，请刷新后重试', '⚠', 5000);
-          return;
-        }
+        k.size = fmtBytes(blob.size);
         const blobUrl = URL.createObjectURL(blob);
         triggerBrowserDownload(blobUrl, release.fileName);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
@@ -1340,7 +1381,7 @@
         toast(`下载完成：${p.file}（${k.size}），请双击运行安装向导`, '✅', 4200);
       } catch (err) {
         tasks.shift(); renderTasks();
-        toast('下载请求被中断，请检查网络连接后重试', '⚠');
+        toast(err.message === 'identity' ? '安装包与发布清单不一致，已阻止下载' : err.message === 'busy' ? '已有下载任务' : '传输中断，本页再次下载可续传', '⚠');
       }
       return;
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.9.16}"
+APP_VERSION="${1:-6.9.17}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -108,7 +108,15 @@ build_single_net48 "Uninstall" \
   "<EmbeddedResource Include=\"$BRAND_LOGO_PNG\" LogicalName=\"HuahuaLogo.png\" /><EmbeddedResource Include=\"$BRAND_WAVE_PNG\" LogicalName=\"HuahuaWave.png\" />"
 
 echo "=== [4/5] Staging UI, website, admin, plugins, tools & generating managed-files.sha256 ==="
-cp -a "$ROOT/apps/workspace-web" "$STAGE_APP/ui"
+if ! grep -Fq '/api/v1/updater/download/pause' "$ROOT/apps/workspace-web/app.js"; then
+  mkdir -p "$STAGE_ROOT/workspace-ui"
+  cp -a "$ROOT/apps/workspace-ui/"{src,public,package.json,package-lock.json,tsconfig.json,vite.config.ts,index.html} "$STAGE_ROOT/workspace-ui/"
+  (cd "$STAGE_ROOT/workspace-ui" && npm ci --no-fund --no-audit && npm run build)
+  cp -a "$STAGE_ROOT/workspace-web" "$STAGE_APP/ui"
+else
+  cp -a "$ROOT/apps/workspace-web" "$STAGE_APP/ui"
+fi
+
 rm -rf "$STAGE_APP/ui/m12_boot_cat.js" "$STAGE_APP/ui/m12_studio_ui.css" "$STAGE_APP/ui/splash-preview.html"
 
 cp -a "$ROOT/apps/website" "$STAGE_APP/website"
@@ -146,6 +154,17 @@ if [[ -d "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked" ]]; then
 elif [[ -d "$ROOT/tools/tiktok-drama-downloader" ]]; then
   cp -a "$ROOT/tools/tiktok-drama-downloader" "$STAGE_APP/tools/tiktok-drama-downloader"
 fi
+# Do not redistribute optional third-party installers from older unpacked payloads.
+downloader="$STAGE_APP/tools/tiktok-drama-downloader"
+if [[ -d "$downloader" ]]; then
+  if [[ -d "$downloader/tools/proxy-clients" ]]; then
+    find "$downloader/tools/proxy-clients" -type f -iname '*.exe' -delete
+  fi
+  if [[ -f "$STAGE_APP/tools/yt-dlp/yt-dlp.exe" && -f "$downloader/runtime/yt-dlp/yt-dlp.exe" ]] && cmp -s "$STAGE_APP/tools/yt-dlp/yt-dlp.exe" "$downloader/runtime/yt-dlp/yt-dlp.exe"; then
+    rm -f "$downloader/runtime/yt-dlp/yt-dlp.exe"
+  fi
+fi
+
 
 # Validate staged assets, generate managed-files.sha256, payload.zip, and HuahuaToolbox-Green-Win64.zip
 python3 - "$STAGE_APP" "$STAGE_ROOT/payload.zip" "$DIST_DIR/HuahuaToolbox-Green-Win64.zip" <<'PY'

@@ -55,15 +55,16 @@ def console(msg):
         record("console.error " + kind + " " + source.split("/")[-1][:48], True)
 
 
-def layout(label, shot=False):
-    sizes = page.evaluate("""() => {
+def layout(label, shot=False, scope=None):
+    view = scope or page
+    sizes = view.evaluate("""() => {
       const nodes = [document.documentElement,document.body,
         ...document.querySelectorAll('#mainScroll,.tab-pane.active,dialog[open],main')];
       return nodes.filter(n=>n.clientWidth).map(n=>[n.id||n.tagName,n.scrollWidth-n.clientWidth]);
     }""")
     problems = [(n, dx) for n, dx in sizes if dx > 0]
     if problems:
-        edges = page.evaluate("""() => {
+        edges = view.evaluate("""() => {
           const pane = document.querySelector('.tab-pane.active') || document.querySelector('main');
           if (!pane) return [];
           const right = pane.getBoundingClientRect().right;
@@ -77,27 +78,40 @@ def layout(label, shot=False):
         record(f"{width} {label} overflow=[]")
     if shot and phase == "write":
         page.screenshot(path=out / f"{width}-{label}.png", animations="disabled",
-                        mask=[page.locator('input[type=password]:visible')])
+                        mask=[view.locator('input[type=password]:visible')])
 
 
 def click_menu(key):
     page.wait_for_selector("#adminShell:visible")
-    button = page.locator("#cutServices" if key == "api" else f'[data-tab="{key}"]')
+    button = page.locator(f'[data-tab="{key}"]')
     menu = page.locator("#mobileMenuBtn")
     if menu.is_visible() and not page.locator("#sidebar.open").count():
         menu.click()
     button.click()
-    if key == "api":
-        page.wait_for_url("**/cut/admin-ui/**")
-        expect(page.locator("#lock")).to_contain_text("锁定")
-        expect(page.locator("#list").get_by_role("button", name=re.compile("全部 Skill"))).to_be_visible()
-    else:
-        expect(page.locator(f'[data-pane="{key}"].active')).to_be_visible()
+    expect(page.locator(f'[data-pane="{key}"].active')).to_be_visible()
 
 
-def save(selector, path):
+def ai(section):
+    click_menu("features")
+    page.click(f'#aiNav [data-ai="{section}"]')
+    expect(page.locator(f'[data-ai-page="{section}"]')).to_be_visible()
+    if section == "models":
+        page.select_option("#featureKind", "")
+        expect(page.locator("#featureRows [data-edit-feature]").first).to_be_visible()
+
+
+def channels():
+    ai("channels")
+    frame = page.locator("#aiChannels iframe")
+    expect(frame).to_have_attribute("src", "/api/v1/cut/admin-ui/?embed=1")
+    child = frame.element_handle().content_frame()
+    expect(child.locator("#statusLine")).to_contain_text("付费调用未开放")
+    return child
+
+
+def save(button, path):
     with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "PUT") as req:
-        page.click(selector)
+        button.click()
     assert req.value.status == 200
 
 
@@ -120,24 +134,28 @@ def readback(field, value):
 
 
 def feature():
-    click_menu("features")
+    ai("models")
     edit = page.locator('[data-edit-feature="cut.tts"]')
+    basic = page.locator("#featureTabs").get_by_role("button", name="基本信息")
     edit.click()
+    basic.click()
     if writing:
         original = page.input_value("#draftName")
         assert original.strip() and original != RENAME
         record(f"{width} before cut.tts={original}")
         layout("feature-before", True)
         page.fill("#draftName", RENAME)
-        save("#featureSave", "/api/v1/webmaster/features")
+        save(page.locator("#featureSave"), "/api/v1/webmaster/features")
         expect(page.locator("#featureMessage")).to_contain_text("已保存")
         page.click("#featureJump")
         expect(page.locator('[data-pane="applications"].active')).to_be_visible()
+        basic.click()
         expect(page.locator("#draftName")).to_have_value(RENAME)
         page.click("#featureClose")
         page.reload()
-        click_menu("features")
+        ai("models")
         edit.click()
+        basic.click()
     expect(page.locator("#draftName")).to_have_value(RENAME)
     readback("cut.tts", page.input_value("#draftName"))
     layout("feature", True)
@@ -146,78 +164,97 @@ def feature():
 
 
 def skill():
-    click_menu("skills")
-    expect(page.locator("#esRows article").first).to_be_visible()
+    ai("models")
+    dialog = page.locator("#featureDialog")
+    launch = page.locator('[data-edit-feature="cut.copywrite"]:visible').first
+    launch.click()
+    pick = dialog.locator("[data-skill]").filter(has_text=SKILL)
+    form = dialog.locator(".hh-skill-form")
+    name, prompt = form.locator('[name="name"]'), form.locator('[name="prompt"]')
+    enabled = form.get_by_role("checkbox", name="启用此 Skill")
+    expect(dialog.locator("[data-skill]").first).to_be_visible()
     if writing:
-        expect(page.locator("#esRows article").filter(has_text=SKILL)).to_have_count(0)
-        page.click("#esAdd")
-        expect(page.locator("#esPrompt")).to_have_value("")
+        expect(pick).to_have_count(0)
+        dialog.get_by_role("button", name="新增 Skill", exact=True).click()
+        expect(prompt).to_have_value("")
         record(f"{width} before Skill={SKILL} count=0 prompt=empty")
         layout("skill-before", True)
-        page.fill("#esName", SKILL)
-        page.fill("#esPrompt", PROMPT)
-        page.uncheck("#esEnabled")
-        save("#esSave", "/api/v1/cut/admin/edit-skills")
-        expect(page.locator("#esStatus")).to_contain_text("已保存")
+        name.fill(SKILL)
+        prompt.fill(PROMPT)
+        enabled.uncheck()
+        save(form.locator('button[type="submit"]'), "/api/v1/cut/admin/edit-skills")
+        expect(page.locator("#featureMessage")).to_contain_text("已保存 Skill 草稿")
         page.reload()
-    row = page.locator("#esRows article").filter(has_text=SKILL)
-    expect(row).to_have_count(1)
-    row.get_by_role("button", name="编辑", exact=True).click()
-    expect(page.locator("#esName")).to_have_value(SKILL)
-    expect(page.locator("#esEnabled")).not_to_be_checked()
-    expect(page.locator("#esPrompt")).to_have_value(PROMPT)
-    page.click("#esPreview")
-    expect(page.locator("#esSteps")).to_contain_text(PROMPT)
-    readback("Skill", f"{SKILL} count={row.count()} enabled=false prompt={page.input_value('#esPrompt')}")
+        ai("models")
+        launch.click()
+    expect(pick).to_have_count(1)
+    pick.click()
+    pick.locator("..").get_by_role("button", name="编辑", exact=True).click()
+    expect(name).to_have_value(SKILL)
+    expect(enabled).not_to_be_checked()
+    expect(prompt).to_have_value(PROMPT)
+    readback("Skill", f"{SKILL} count={pick.count()} enabled=false prompt={prompt.input_value()}")
     layout("skill", True)
-    page.click("#esClose")
+    form.get_by_role("button", name="取消", exact=True).click()
+    dialog.get_by_role("button", name="提示词偏好", exact=True).click()
+    pref = page.locator("#aiPreferences")
+    expect(pref.locator('[data-el="skill"] option:checked')).to_contain_text(SKILL)
+    expect(pref.locator('[data-el="preview"]')).to_contain_text(PROMPT)
     layout("skills")
 
 
 def channel():
-    click_menu("api")
+    child = channels()
     if writing:
-        expect(page.locator("#list .bar select").first.locator("option", has_text=CHANNEL)).to_have_count(0)
-        page.click("#new")
-        expect(page.locator("#name")).to_have_value("")
+        expect(child.locator("article.provider").filter(has_text=CHANNEL)).to_have_count(0)
+        child.click("#new")
+        expect(child.locator("#name")).to_have_value("")
         record(f"{width} before channel={CHANNEL} count=0 name=empty")
-        layout("channel-before", True)
-        page.select_option("#directory", "manual")
-        page.click("#save")
-        expect(page.locator("#feedback")).to_contain_text("请填写渠道名称")
-        expect(page.locator("#edit")).to_be_visible()
-        page.fill("#name", CHANNEL)
-        page.fill("#customURL", ADDRESS)
-        save("#save", "/api/v1/cut/admin/channels")
-        expect(page.locator("#notice")).to_contain_text("已保存")
+        layout("channel-before", True, child)
+        child.locator("#directories").get_by_text("手动录入").click()
+        child.click("#save")
+        expect(child.locator("#feedback")).to_contain_text("请填写渠道名称")
+        expect(child.locator("#edit")).to_be_visible()
+        child.fill("#name", CHANNEL)
+        child.fill("#customURL", ADDRESS)
+        save(child.locator("#save"), "/api/v1/cut/admin/channels")
+        expect(child.locator("#notice")).to_contain_text("已保存")
         page.reload()
-    select = page.locator("#list .bar select").first
-    expect(select.locator("option", has_text=CHANNEL)).to_have_count(1)
-    select.select_option(label=CHANNEL)
-    expect(page.locator("#name")).to_have_value(CHANNEL)
-    expect(page.locator("#directory")).to_have_value("manual")
-    expect(page.locator("#customURL")).to_have_value(ADDRESS)
-    expect(page.locator("#channelKey")).to_have_value("")
-    readback("channel", f"{page.input_value('#name')} count=1 {page.input_value('#directory')} "
-             f"{page.input_value('#customURL')} credential-field=empty")
-    layout("channel", True)
-    page.locator("#edit [data-close]").first.click()
-    layout("api", True)
+        child = channels()
+    row = child.locator("article.provider").filter(has_text=CHANNEL)
+    expect(row).to_have_count(1)
+    row.locator(".providerActions").get_by_role("button", name=re.compile("编辑")).click()
+    expect(child.locator("#name")).to_have_value(CHANNEL)
+    expect(child.locator("#directory")).to_have_value("manual")
+    expect(child.locator("#customURL")).to_have_value(ADDRESS)
+    expect(child.locator("#channelKey")).to_have_value("")
+    readback("channel", f"{child.input_value('#name')} count=1 {child.input_value('#directory')} "
+             f"{child.input_value('#customURL')} credential-field=empty")
+    layout("channel", True, child)
+    child.locator("#edit [data-close]").first.click()
+    layout("api", True, child)
 
 
 def cross():
-    click_menu("api")
-    page.get_by_role("button", name=re.compile("全部 Skill")).click()
-    page.fill("#findSkill", SKILL)
-    card = page.locator("#skillList details").filter(has_text=SKILL)
-    card.locator("summary").click()
-    expect(card.get_by_label("执行要求")).to_have_value(PROMPT)
-    readback("API Skill", card.get_by_label("执行要求").input_value())
+    child = channels()
+    expect(child.locator("article.provider").filter(has_text=CHANNEL)).to_have_count(1)
+    # The former channel dropdown now shares its source with prompt preferences.
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/cut/admin/edit-skills"
+                              and not urlsplit(r.url).query and r.request.method == "GET") as req:
+        page.click('#aiNav [data-ai="prompts"]')
+    catalog = req.value.json()
+    assert list(catalog["channels"].values()).count(CHANNEL) == 1
+    plans = [s for s in catalog["skills"] if s["name"] == SKILL]
+    assert len(plans) == 1 and plans[0]["featureId"] == "cut.copywrite"
+    assert not plans[0]["enabled"] and plans[0]["prompt"] == PROMPT
+    pref = page.locator("#aiPreferences")
+    pref.locator('[data-el="feature"]').select_option("cut.copywrite")
+    pref.locator('[data-el="skill"]').select_option(plans[0]["id"])
+    editor = pref.locator('[data-el="editor"]')
+    expect(editor).to_have_value(PROMPT)
+    expect(pref.locator('[data-el="preview"]')).to_contain_text(PROMPT)
+    readback("API Skill", editor.input_value())
     layout("cross", True)
-    page.locator("#skillDesk [data-close]").click()
-    page.locator('header a.btn[href="/admin/"]').click()
-    click_menu("skills")
-    expect(page.locator("#esChannel option", has_text=CHANNEL)).to_have_count(1)
 
 
 with sync_playwright() as pw:

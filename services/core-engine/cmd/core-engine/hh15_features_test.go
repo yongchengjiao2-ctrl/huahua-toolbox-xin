@@ -77,7 +77,7 @@ func TestHH15FeatureEditor(t *testing.T) {
 	if err := json.Unmarshal([]byte(call(staff, "GET", skillPath, "", 200)), &set); err != nil {
 		t.Fatal(err)
 	}
-	call(staff, "PUT", skillPath, fmt.Sprintf(`{"rev":%d,"skills":[{"id":"fixture.voice","name":"测试声音方案","category":"自由","prompt":"test","enabled":false,"serviceIds":["fixture.tts"]}]}`, set.Rev), 200)
+	call(staff, "PUT", skillPath, fmt.Sprintf(`{"rev":%d,"skills":[{"id":"fixture.voice","featureId":"cut.tts","name":"测试声音方案","category":"自由","prompt":"test","enabled":false,"serviceIds":["fixture.tts"]}]}`, set.Rev), 200)
 	const workflows = "/api/v1/cut/admin/workflows"
 	const steps = `{"featureId":"cut.tts","planId":"fixture.voice","steps":[{"id":"voice","featureId":"cut.tts","skillId":"fixture.voice","primary":{"routeId":"fixture.tts","accountId":"route:fixture.tts","model":"fixture","supplierId":"https://test.invalid"},"onFailure":"stop"}]}`
 	call(staff, "PUT", workflows, steps, 200)
@@ -88,7 +88,7 @@ func TestHH15FeatureEditor(t *testing.T) {
 		t.Fatal("locked execution allowed")
 	}
 	const health = "/api/v1/cut/admin/route-health"
-	if reply := call(staff, "GET", health, "", 200); !strings.Contains(reply, `"directory":"地址不支持"`) || !strings.Contains(reply, `"trial":"未试运行"`) {
+	if reply := call(staff, "GET", health, "", 200); !strings.Contains(reply, `"directory":"仅本地校验，未开放在线探测"`) || !strings.Contains(reply, `"supported":false`) || !strings.Contains(reply, `"trial":"未试运行"`) {
 		t.Fatal(reply)
 	}
 	call(staff, "POST", health, `{"routeId":"fixture.tts"}`, 400)

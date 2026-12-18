@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -16,25 +15,24 @@ var starterSkills []byte
 
 // Only fetch public metadata. A preview must never inherit the user's cloud token.
 func (s *Server) editCatalog(w http.ResponseWriter, r *http.Request) {
-	base, source := strings.TrimRight(s.E.AI.cloudBase(), "/"), "cloud"
-	if exe, err := os.Executable(); err == nil {
+	w.Header().Set("Cache-Control", "private, no-store")
+	base, source := "", "builtin"
+	// A local preview marker is never a source of online plans for a signed-in desktop.
+	managed := false
+	if s.E != nil && s.E.AI != nil {
+		h := s.E.AI
+		h.mu.Lock()
+		managed = h.requireRelease && h.CloudTok != ""
+		h.mu.Unlock()
+	}
+	if exe, err := os.Executable(); err == nil && !managed {
 		if _, err = os.Stat(filepath.Join(filepath.Dir(exe), "skill-preview.enabled")); err == nil {
 			base, source = "http://127.0.0.1:19486", "preview"
 		}
 	}
-	// A managed release supplies cloud plans via the authenticated catalog.
-	// Local editing retains the bundled rules, never a second live cloud plan list.
-	if source == "cloud" {
-		h := s.E.AI
-		h.mu.Lock()
-		managed := h.releaseLocked().managed()
-		h.mu.Unlock()
-		if managed {
-			base = ""
-		}
-	}
+	// Only an explicit local preview may replace the bundled local rules.
+	// Public /edit-skills exposes drafts even before the first release.
 	var data struct {
-		Locked *bool             `json:"billingLocked"`
 		Skills []json.RawMessage `json:"skills"`
 	}
 	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -57,5 +55,5 @@ func (s *Server) editCatalog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply(w, map[string]any{"skills": data.Skills, "source": source, "billingLocked": source != "cloud" || data.Locked == nil || *data.Locked}, nil)
+	reply(w, map[string]any{"skills": data.Skills, "source": source, "billingLocked": true}, nil)
 }

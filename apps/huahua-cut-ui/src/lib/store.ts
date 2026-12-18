@@ -106,6 +106,7 @@ interface State {
   rerunAI(id: string, input?: AIInput): Promise<void>;
   dismissAI(id: string): Promise<void>;
   loadCloud(): Promise<void>;
+  refreshCatalog(force?: boolean): Promise<void>;
   setLoginOpen(v: boolean): void;
   logout(): Promise<void>;
   toast(text: string, tone?: Toast["tone"]): void;
@@ -177,6 +178,21 @@ function opTarget(p: Project | undefined, op: Op): { trackId?: string; atUs: num
     trackId = (kind === "text" ? p.tracks.find((t) => t.kind === "text") : p.tracks.find((t) => t.main))?.id;
   }
   return { trackId, atUs: atUs ?? 0 };
+}
+
+// Catalog and account events can arrive while a previous local HTTP read
+// is still pending. Order by request, not revision (rollback is legitimate).
+let catalogRead = 0, cloudRead = 0;
+let disconnected = false;
+function switchingAccount(): AICatalog {
+  return { groups: [], capabilities: [], billingLocked: true, source: "builtin", version: "",
+    release: { revision: 0, version: "", plans: [] } };
+}
+function paused(c?: AICatalog): AICatalog | undefined {
+  if (!c) return;
+  return { ...c, billingLocked: true, configOffline: true,
+    capabilities: c.capabilities.map(cap => ({ ...cap, services: cap.services.filter(s => !s.cloud) }))
+      .filter(cap => cap.services.length) };
 }
 
 export const useCut = create<State>((set, get) => ({
@@ -280,19 +296,31 @@ export const useCut = create<State>((set, get) => ({
   },
 
   async boot() {
-    const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
-    set({ info, catalog, settings: info.settings });
+    const info = await api.info();
+    set({ info, settings: info.settings });
+    void get().refreshCatalog(true);
     applyLocalPrefs(info.settings);
     await get().refreshProjects();
     get().loadExports().catch(() => undefined);
     get().loadCloud().catch(() => undefined);
     // 已打开时被花花工具箱再次唤起（可能换了账号）：回到窗口就重新读一次账号
-    window.addEventListener("focus", () => get().loadCloud().catch(() => undefined));
+    window.addEventListener("focus", () => {
+      void get().loadCloud().catch(() => undefined);
+      void get().refreshCatalog(true);
+    });
     const es = new EventSource(eventsUrl());
     // 云端目录在引擎后台刷新；连上事件流（含断线重连）后再取一次，避免错过刷新事件
+    es.onerror = () => {
+      disconnected = true;
+      ++catalogRead;
+      const { catalog, chat } = get();
+      set({ catalog: paused(catalog), chat: chat && { ...chat, service: undefined } });
+    };
     es.onopen = () => {
+      disconnected = false;
       if (get().project) get().reloadProject().catch(() => undefined);
-      api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+      void get().loadCloud().catch(() => undefined);
+      void get().refreshCatalog(true);
     };
     es.onmessage = (m) => {
       try {
@@ -462,8 +490,43 @@ export const useCut = create<State>((set, get) => ({
     set({ tasks: next });
   },
 
+  async refreshCatalog(force = false) {
+    const read = ++catalogRead;
+    try {
+      const catalog = await api.catalog(force);
+      if (read !== catalogRead || disconnected) return;
+      const { cloud, project, chat } = get();
+      if (catalog.configOwner && (!cloud.loggedIn || cloud.user?.id !== catalog.configOwner)) {
+        set({ catalog: switchingAccount(), chat: chat && { ...chat, service: undefined } });
+        return;
+      }
+      set({ catalog, chat: chat && { ...chat, service: undefined } });
+      if (project && chat && !catalog.billingLocked && !catalog.configOffline) {
+        api.chat(project.id).then(next => {
+          const now = get();
+          if (read === catalogRead && now.project?.id === project.id && now.chat)
+            set({ chat: { ...now.chat, service: next.service } });
+        }).catch(() => undefined);
+      }
+    } catch {
+      if (read !== catalogRead) return;
+      const { catalog, chat } = get();
+      set({ catalog: paused(catalog), chat: chat && { ...chat, service: undefined } });
+    }
+  },
+
   async loadCloud() {
-    set({ cloud: await api.cloud() });
+    const read = ++cloudRead;
+    const cloud = await api.cloud();
+    if (read !== cloudRead) return;
+    const previous = get().cloud;
+    if (cloud.loggedIn !== previous.loggedIn || cloud.user?.id !== previous.user?.id ||
+        cloud.url !== previous.url || !get().catalog?.version) {
+      ++catalogRead;
+      const { chat } = get();
+      set({ cloud, catalog: switchingAccount(), chat: chat && { ...chat, service: undefined } });
+      await get().refreshCatalog(true);
+    } else set({ cloud });
   },
 
   // 花花剪辑没有自己的登录界面：账号由花花工具箱打开时同步，这里只提示
@@ -474,7 +537,7 @@ export const useCut = create<State>((set, get) => ({
   async logout() {
     await api.cloudLogout();
     await get().loadCloud();
-    set({ catalog: await api.catalog() });
+    await get().refreshCatalog(true);
   },
 
   async loadExports(probeHW = false) {
@@ -569,17 +632,13 @@ export const useCut = create<State>((set, get) => ({
         set({ cloud: { ...st.cloud, balance: ev.data?.balance } });
         return;
       case "cloud.changed":
+        ++catalogRead;
+        set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false },
+          chat: st.chat && { ...st.chat, service: undefined } });
         st.loadCloud().catch(() => undefined);
-        if (cur) api.chat(cur.id).then((chat) => get().project?.id === cur.id && set({ chat })).catch(() => undefined);
-        api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
         return;
       case "ai.catalog":
-        if (cur) api.chat(cur.id).then(chat => {
-          const current = get();
-          if (current.project?.id === cur.id && current.chat)
-            set({ chat: { ...current.chat, service: chat.service } });
-        }).catch(() => undefined);
-        api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+        void st.refreshCatalog();
         return;
       case "analysis":
         if (cur && ev.projectId === cur.id) set({ analysis: ev.data as AnalysisState });
@@ -630,7 +689,8 @@ export const useCut = create<State>((set, get) => ({
         const clip = result?.clipIds?.length ? findClip(project, result.clipIds[0])?.clip : undefined;
         const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
         const follow = !st.playing && at !== undefined && (clip || result?.trackId);
-        set({ project, selection, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
+        const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
+        set({ project, selection, history, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
         return;
       }
       case "plan.step": {
@@ -655,7 +715,7 @@ export const useCut = create<State>((set, get) => ({
       case "project.changed": {
         if (!cur || ev.projectId !== cur.id) return;
         const preview = ev.type === "mcp.step";
-        if (ev.actor?.kind === "mcp" && (preview || (ev.ops?.length ?? 0) < 2)) {
+        if (ev.actor && (ev.actor.kind === "mcp" || preview) && (preview || (ev.ops?.length ?? 0) < 2)) {
           const count = Math.max(1, st.settings.cursors);
           const cursors = { ...st.cursors };
           const name = ev.actor.name || "MCP";

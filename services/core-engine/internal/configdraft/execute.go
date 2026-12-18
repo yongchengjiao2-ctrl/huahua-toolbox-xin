@@ -21,12 +21,15 @@ import (
 var ErrTask = errors.New("任务、工程版本或已确认用量不匹配")
 var ErrRunning = errors.New("任务执行中或未取得有效结果，请勿重复提交")
 
-func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d Document) (TaskPrice, error) {
+func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (TaskPrice, error) {
 	var p TaskPrice
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(task.PriceJSON))) != task.RequestDigest || json.Unmarshal([]byte(task.PriceJSON), &p) != nil {
 		return p, ErrTask
 	}
 	q := p.Input
+	if !selectQuotedSteps(d, q.SelectedExtras) {
+		return p, ErrTask
+	}
 	if q.Hash != task.ConfigHash || q.ProjectID != in.Project || q.ProjectRev != in.Rev || task.ProjectID != in.Project || task.ProjectRev != in.Rev {
 		return p, ErrTask
 	}
@@ -46,6 +49,9 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d Document) (T
 			return p, ErrTask
 		}
 	}
+	if len(in.SoundVideo) > 0 && (task.FeatureID != "cut.sfx.video" || !q.SoundDesign) {
+		return p, ErrTask
+	}
 	if q.DurationUs != in.Duration() || q.Images != int64(len(in.Frames)) {
 		return p, ErrTask
 	}
@@ -55,20 +61,39 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d Document) (T
 			return p, ErrTask
 		}
 	}
+	if rate := d.Workflow.Pricing; rate != nil {
+		var sources, timeline int64
+		for _, m := range in.Sources {
+			sources += m.Duration
+		}
+		for _, c := range in.Clips {
+			timeline = max(timeline, c.Start+c.Duration)
+		}
+		line, err := planLine(*rate, q)
+		if err != nil || p.Retail == nil || *p.Retail != *rate || p.Steps[0].Final != line.Final || (rate.Unit == "minute" && (rate.Basis == "input" && sources != q.SourceDurationUs || rate.Basis == "output" && timeline != q.TimelineDurationUs)) {
+			return p, ErrTask
+		}
+	} else if p.Retail != nil {
+		return p, ErrTask
+	}
 	total := int64(0)
 	for i, step := range d.Workflow.Steps {
 		item := p.Steps[i]
-		if item.UserID != task.UserID || item.ServiceID != step.Primary.Route.ID || item.FeatureID != step.FeatureID || item.SchemeID != task.PlanID || item.AppID != "cut" || item.Unit != step.Primary.Route.Unit || len(step.Skills) == 0 || step.Prompt == "" {
+		if item.UserID != task.UserID || item.ServiceID != step.Primary.Route.ID || item.FeatureID != step.FeatureID || item.SchemeID != step.PriceScheme(d.Workflow.Plan) || item.AppID != "cut" || item.Unit != step.Primary.Route.Unit || len(step.Skills) == 0 || step.Prompt == "" {
+			return p, ErrTask
+		}
+		if p.Retail != nil && i > 0 && item.Final != p.Retail.ExtraPoints(step.FeatureID)*membership.MicrocreditScale {
 			return p, ErrTask
 		}
 		total += item.Final
+		duration, chars := q.stepDimensions(task.FeatureID, step.FeatureID)
 		units := int64(1)
 		switch item.Unit {
 		case cutgw.UnitCall:
 		case cutgw.UnitKChars:
-			units = (q.Characters + 999) / 1000
+			units = (chars + 999) / 1000
 		case cutgw.UnitMinute:
-			units = (q.DurationUs + 59999999) / 60000000
+			units = (duration + 59999999) / 60000000
 		case cutgw.UnitImage:
 			units = q.Images
 		default:
@@ -88,11 +113,18 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d Document) (T
 				return p, ErrTask
 			}
 		case "cut.tts":
+			if task.FeatureID == "cut.copywrite" && q.NarrationCharacters != nil && (chars <= 0 || chars != int64(utf8.RuneCountInString(cutjob.RoughScript(in.Script)))) {
+				return p, ErrTask
+			}
 			if in.Script == "" {
 				return p, ErrTask
 			}
+		case "cut.sfx.video":
+			if !q.SoundDesign || len(d.Workflow.Steps) != 1 || in.Script == "" || duration < 4000000 || duration > 60000000 || !cutgw.SoundVideoValid(in.SoundVideo, duration) {
+				return p, ErrTask
+			}
 		case "cut.sfx.text":
-			if q.DurationUs < 100000 || q.DurationUs > 60000000 || in.Script == "" {
+			if duration < 100000 || duration > 60000000 || (task.FeatureID != "cut.copywrite" && in.Script == "") {
 				return p, ErrTask
 			}
 		case "cut.copywrite", "cut.agent", "cut.title", "cut.translate":
@@ -123,7 +155,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	if err != nil {
 		return out, ErrTask
 	}
-	price, err := verifyInput(task, req.Input, d)
+	price, err := verifyInput(task, req.Input, &d)
 	if err != nil {
 		return out, err
 	}
@@ -167,6 +199,16 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	var prior []string
 	number := 0
 	for i, step := range d.Workflow.Steps {
+		stepInput := req.Input
+		var cue int64
+		roughSound := task.FeatureID == "cut.copywrite" && (step.FeatureID == "cut.tts" || step.FeatureID == "cut.sfx.text")
+		if roughSound {
+			var ok bool
+			stepInput, cue, ok = out.Result.RoughSoundInput(req.Input, step.FeatureID)
+			if !ok {
+				return out, ErrTask
+			}
+		}
 		call := func(t cutgw.FrozenTarget, phase string) (cutjob.Result, error) {
 			if !prices.Members.ExecutableCut(uid, req.Task) || ctx.Err() != nil {
 				return cutjob.Result{}, ErrTask
@@ -186,7 +228,10 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			if err := reg.SaveAttempt(req.Task, a); err != nil {
 				return cutjob.Result{}, err
 			}
-			v, e := prices.Gateway.InvokeFrozen(ctx, req.Task, step, t, req.Input, prior, &a)
+			v, e := prices.Gateway.InvokeFrozen(ctx, req.Task, step, t, stepInput, prior, &a)
+			if e == nil && roughSound && !out.Result.AddRoughSound(v, cue) {
+				e = cutgw.ErrFrozenResponse
+			}
 			end := time.Now().UTC()
 			a.Finished = &end
 			a.Status = "success"
@@ -216,7 +261,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			now := time.Now()
 			account := prices.Members.PricingAccount(uid, now)
 			backup, calcErr := pricing.Calculate(d.Prices[sel.ServiceID].Config, sel, account, item.Access, uid, now)
-			if calcErr != nil || backup.PlanID != item.PlanID || backup.Final != item.Final || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
+			if calcErr != nil || backup.PlanID != item.PlanID || (price.Retail == nil && backup.Final != item.Final) || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
 				return out, ErrRequote
 			}
 			v, e = call(*step.Backup, "retry")
@@ -264,7 +309,10 @@ func (s Service) Result(uid, task string) (cutjob.Output, error) {
 
 func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 	t, ok := s.Prices.Members.CutTask(uid, a.Task)
-	if !ok || a.Project != t.ProjectID || a.Rev != t.ProjectRev+1 {
+	if !ok || a.Project != t.ProjectID {
+		return ErrTask
+	}
+	if !validAppliedRevision(t, a.Rev) {
 		return ErrTask
 	}
 	if s.Prices.Registry.AckCut(a.Task, uid, a.Project, a.Digest, a.Rev) != nil {
@@ -275,4 +323,17 @@ func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 		return ErrTask
 	}
 	return s.ReconcileCut(uid, a.Task)
+}
+
+// One plan per sound candidate, all quoted on the same timeline. Importing
+// earlier candidates advances the project revision before later receipts.
+func validAppliedRevision(t membership.CutTaskBinding, rev int64) bool {
+	if rev == t.ProjectRev+1 {
+		return true
+	}
+	if rev <= t.ProjectRev || rev-t.ProjectRev > 5 || (t.FeatureID != "cut.sfx.video" && t.FeatureID != "cut.sfx.text") {
+		return false
+	}
+	var price TaskPrice
+	return json.Unmarshal([]byte(t.PriceJSON), &price) == nil && price.Input.SoundDesign && price.Input.ProjectRev == t.ProjectRev && price.Input.ProjectID == t.ProjectID && price.Input.BatchSize <= 5 && rev-t.ProjectRev <= price.Input.BatchSize
 }

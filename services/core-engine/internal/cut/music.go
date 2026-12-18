@@ -2,10 +2,11 @@ package cut
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -149,11 +150,9 @@ func (m *MusicLib) ServeStream(w http.ResponseWriter, r *http.Request, id string
 		return nil
 	}
 	if strings.HasPrefix(id, "lx_") {
-		m.mu.Lock()
-		path := m.lx[id]
-		m.mu.Unlock()
-		if path == "" {
-			return errors.New("找不到这首歌")
+		path, err := m.lxPath(id, "", "音乐")
+		if err != nil {
+			return err
 		}
 		http.ServeFile(w, r, path)
 		return nil
@@ -175,17 +174,10 @@ func (m *MusicLib) Import(ctx context.Context, pid string, actor Actor, id strin
 			return nil, err
 		}
 	} else if strings.HasPrefix(id, "lx_") {
-		m.mu.Lock()
-		path = m.lx[id]
-		m.mu.Unlock()
-		if path == "" {
-			m.lxDownloads(true)
-			m.mu.Lock()
-			path = m.lx[id]
-			m.mu.Unlock()
-		}
-		if path == "" {
-			return nil, errors.New("找不到这首歌（洛雪音乐的下载目录里没有了）")
+		var err error
+		path, err = m.lxPath(id, "", "音乐")
+		if err != nil {
+			return nil, err
 		}
 	} else {
 		if m.lib == nil {
@@ -279,6 +271,44 @@ func lxSavePath(doc map[string]any) string {
 	return ""
 }
 
+// Bind the selection to the indexed file, not just its display name. A
+// replacement at the same path requires a new selection.
+func lxFileID(path string, fi os.FileInfo) string {
+	h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d:%d", path, fi.Size(), fi.ModTime().UnixNano())))
+	return "lx_" + hex.EncodeToString(h[:16])
+}
+
+// Resolve only indexed direct children of a current download directory.
+// Neither the client-supplied name nor the ID may be interpreted as a path.
+func (m *MusicLib) lxPath(id, name, kind string) (string, error) {
+	changed := errors.New("洛雪下载目录或歌曲已变化，请重新选择配乐")
+	if kind != "音乐" {
+		return "", errors.New("洛雪歌曲仅可用于配乐")
+	}
+	m.lxDownloads(false)
+	m.mu.Lock()
+	path := m.lx[id]
+	m.mu.Unlock()
+	if path == "" || name != "" && strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) != name {
+		return "", changed
+	}
+	for _, dir := range m.lxDownloadDirs() {
+		if filepath.Clean(dir) != filepath.Dir(path) || !filepath.IsAbs(dir) {
+			continue
+		}
+		root, err := os.Lstat(dir)
+		if err != nil || musicLink(root) || !root.IsDir() {
+			return "", changed
+		}
+		fi, err := os.Lstat(path)
+		if err != nil || musicLink(fi) || !fi.Mode().IsRegular() || lxFileID(path, fi) != id {
+			return "", changed
+		}
+		return path, nil
+	}
+	return "", changed
+}
+
 // lxDownloads 列出洛雪下载目录里的歌（最新的在前），1 秒内复用上次的结果。
 func (m *MusicLib) lxDownloads(force bool) []MusicItem {
 	m.mu.Lock()
@@ -289,11 +319,18 @@ func (m *MusicLib) lxDownloads(force bool) []MusicItem {
 	}
 	m.mu.Unlock()
 	type f struct {
-		path string
-		mod  time.Time
+		path, id string
+		mod      time.Time
 	}
 	var files []f
 	for _, d := range m.lxDownloadDirs() {
+		if !filepath.IsAbs(d) || strings.HasPrefix(filepath.ToSlash(d), "//./") {
+			continue
+		}
+		root, err := os.Lstat(d)
+		if err != nil || musicLink(root) || !root.IsDir() {
+			continue
+		}
 		ents, err := os.ReadDir(d)
 		if err != nil {
 			continue
@@ -302,8 +339,9 @@ func (m *MusicLib) lxDownloads(force bool) []MusicItem {
 			if en.IsDir() || !audioExts[strings.ToLower(filepath.Ext(en.Name()))] {
 				continue
 			}
-			if fi, err := en.Info(); err == nil {
-				files = append(files, f{filepath.Join(d, en.Name()), fi.ModTime()})
+			if fi, err := en.Info(); err == nil && fi.Mode().IsRegular() && !musicLink(fi) {
+				path := filepath.Join(d, en.Name())
+				files = append(files, f{path, lxFileID(path, fi), fi.ModTime()})
 			}
 		}
 	}
@@ -311,8 +349,7 @@ func (m *MusicLib) lxDownloads(force bool) []MusicItem {
 	items := make([]MusicItem, 0, len(files))
 	ids := map[string]string{}
 	for _, x := range files {
-		h := sha1.Sum([]byte(strings.ToLower(x.path)))
-		id := "lx_" + hex.EncodeToString(h[:8])
+		id := x.id
 		ids[id] = x.path
 		name := strings.TrimSuffix(filepath.Base(x.path), filepath.Ext(x.path))
 		items = append(items, MusicItem{ID: id, Name: name, Kind: "音乐", Category: "洛雪下载", Source: "lx"})

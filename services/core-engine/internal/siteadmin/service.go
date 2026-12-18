@@ -2007,8 +2007,24 @@ func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*Soft
 
 func (s *Service) resolveReleaseFilePath(rel *SoftwareRelease, localInstallerPath string) (string, error) {
 	if rel != nil && strings.TrimSpace(rel.ManagedFileName) != "" {
-		managedDir := s.ManagedReleasesDir()
-		return resolveLocalInstallerFile(managedDir, rel.ManagedFileName)
+		// Generated managed releases are direct children, never arbitrary local
+		// paths. Validate relative to the open directory, including on Windows
+		// where resolving every ancestor can require extra permissions.
+		leaf, e := ValidateReleaseFileName(rel.ManagedFileName)
+		if e != nil {
+			return "", e
+		}
+		dir := s.ManagedReleasesDir()
+		root, e := os.OpenRoot(dir)
+		if e != nil {
+			return "", newSiteError(404, ErrCodeDownloadNotFound, "受管目录不可访问", nil)
+		}
+		defer root.Close()
+		fi, e := root.Lstat(leaf)
+		if e != nil || !fi.Mode().IsRegular() {
+			return "", newSiteError(404, ErrCodeDownloadNotFound, "受管文件缺失或不是普通文件", nil)
+		}
+		return filepath.Join(dir, leaf), nil
 	}
 	fileName := ""
 	if rel != nil {

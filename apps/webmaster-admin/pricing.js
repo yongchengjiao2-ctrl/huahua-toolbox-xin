@@ -133,3 +133,93 @@ window.featurePricing = async function (box, item, api, esc) {
     finally { fieldset.disabled = false; }
   };
 };
+
+// Finance-only ledger. Reuse the report dates, app, account ID and model.
+document.addEventListener('DOMContentLoaded', () => {
+  const filters = document.querySelector('#businessFilters');
+  const report = document.querySelector('#businessResults');
+  if (!filters || !report) return;
+  const panel = document.createElement('details');
+  panel.className = 'report-guide';
+  panel.innerHTML = `<summary>积分流水与账单导出</summary>
+    <p class="muted">沿用上方日期、用户 ID、应用和模型。余额为当前值，按功能、应用或模型筛选时不显示。成本与利润仅列已核账金额。</p>
+    <form style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+      <label>用户名、昵称或账号<input class="input" name="search"></label>
+      <label>功能 ID<input class="input" name="featureId" placeholder="cut.copywrite"></label>
+      <label>Skill ID<input class="input" name="skillId"></label>
+      <button class="btn btn-primary">查询流水</button>
+      <button class="btn" type="button" data-export>导出全部匹配 CSV</button>
+    </form>
+    <p aria-live="polite"></p><div class="table-wrap"></div>
+    <button type="button" class="btn" data-prev disabled>上一页</button>
+    <button type="button" class="btn" data-next disabled>下一页</button>`;
+  filters.after(panel);
+  const find = s => panel.querySelector(s), form = find('form'), box = find('div');
+  const info = find('[aria-live]'), prev = find('[data-prev]'), next = find('[data-next]');
+  const pts = n => (n / 1e6).toLocaleString('zh-CN',{maximumFractionDigits:6});
+  const money = n => n == null ? '待核账' : '¥' + (n / 100).toFixed(2);
+  const date = v => v ? new Date(v).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : '—';
+  const kinds = {reserve:'冻结',settle:'结算',refund:'解冻返还',credited:'到账',points_refund:'退分',cash_refund:'现金退款',admin_grant:'赠送',promotion:'活动赠分',membership_gift:'会员赠分',support_compensation:'客服补偿'};
+  let version = 0, page = 1;
+  function clear() {
+    version++;
+    box.replaceChildren();
+    info.textContent = '';
+    next.disabled = prev.disabled = true;
+  }
+  new MutationObserver(clear).observe(report,{childList:true});
+  filters.addEventListener('input',clear);
+  form.addEventListener('input',clear);
+  async function read(number, download = false) {
+    if (!filters.reportValidity()) return;
+    const {api,esc,state} = window.hhAI;
+    const q = new URLSearchParams(new FormData(filters));
+    for (const [k,v] of new FormData(form)) q.set(k,v.trim());
+    q.set('view','ledger');
+    q.set('page',number);
+    const url = '/api/v1/webmaster/business-report?' + q;
+    const ticket = ++version, token = state.token;
+    const valid = () => ticket === version && token === state.token && state.tab === 'businessReport';
+    info.textContent = '正在读取账单…';
+    try {
+      if (download) {
+        const res = await fetch((state.apiBase || '') + url + '&format=csv', {
+          headers:{Authorization:'Bearer ' + token}, redirect:'error', cache:'no-store'
+        });
+        if (!res.ok || !res.headers.get('Content-Type')?.startsWith('text/csv')) throw Error('导出失败，请核对权限和日期');
+        const blob = await res.blob();
+        if (!valid()) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ledger-' + q.get('from') + '-' + q.get('to') + '.csv';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href),30000);
+        info.textContent = '已生成全部匹配流水';
+        return;
+      }
+      const data = await api(url);
+      if (!valid()) return;
+      page = number;
+      prev.disabled = page <= 1;
+      next.disabled = page * 50 >= data.Total;
+      const wallet = ['appId','model','featureId','skillId'].some(k => q.get(k)) ? '' :
+        ` · 可用 ${pts(data.Available)} · 冻结 ${pts(data.Frozen)}`;
+      info.textContent = `第 ${page} 页，共 ${data.Total} 条 · 实收 ${money(data.ReceivedFen)} · 退款 ${money(data.RefundFen)} · 付费积分 ${pts(data.PaidMicros)} · 赠送 ${pts(data.GiftMicros)} · 消费 ${pts(data.Charged)} · 退分 ${pts(data.Returned)}${wallet} · 历史实收 ${money(data.LifetimeReceivedFen)} · 历史退款 ${money(data.LifetimeRefundFen)} · 历史净消费 ${pts(data.LifetimeNetMicros)}`;
+      box.innerHTML = `<table><thead><tr><th>时间与账号</th><th>应用、功能与 Skill</th><th>任务与模型</th><th>进度与结果</th><th>开始与结束</th><th>积分变动</th><th>可用与冻结</th><th>实收与退款</th><th>成本与利润</th><th>经办与备注</th><th>流水与原单</th></tr></thead><tbody>` +
+        data.Rows.map(x => '<tr>' + [
+          [date(x.At),x.Name,x.Account,x.User],[x.App,x.Feature,x.Skill],[x.Task,...(x.Models||[])],
+          [x.Result,x.Task && `${x.Done}/${x.Total} · ${x.ElapsedMs} ms`],[date(x.StartMs),date(x.EndMs)],
+          [kinds[x.Kind]||x.Kind,pts(x.AfterMicros-x.BeforeMicros),x.Charged && '消费 ' + pts(x.Charged)],
+          [pts(x.BeforeMicros)+' → '+pts(x.AfterMicros),pts(x.FrozenBefore)+' → '+pts(x.FrozenAfter)],
+          [money(x.ReceivedFen),money(x.RefundFen)],[money(x.CostFen),money(x.ProfitFen)],
+          [x.Operator,x.Remark,x.Issue],[x.Ledger,x.Source,x.Order,x.Reservation]
+        ].map(parts => '<td>'+parts.filter(Boolean).map(s=>esc(String(s))).join('<br>')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+    } catch (err) {
+      if (valid()) { clear(); info.textContent = err.message; }
+    }
+  }
+  form.onsubmit = e => { e.preventDefault(); read(1); };
+  prev.onclick = () => read(page-1);
+  next.onclick = () => read(page+1);
+  find('[data-export]').onclick = () => read(1,true);
+});

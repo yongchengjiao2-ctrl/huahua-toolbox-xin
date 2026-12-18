@@ -25,6 +25,13 @@ type ClientRelease struct {
 }
 
 type ClientPlan struct {
+	SkillID     string       `json:"skillId,omitempty"`
+	Category    string       `json:"category,omitempty"`
+	Description string       `json:"description,omitempty"`
+	Selected    *bool        `json:"selected,omitempty"`
+	Inputs      *PlanInputs  `json:"inputs,omitempty"`
+	Pricing     *PlanPricing `json:"pricing,omitempty"`
+
 	Hash      string       `json:"hash"`
 	FeatureID string       `json:"featureId"`
 	Name      string       `json:"name"`
@@ -98,6 +105,7 @@ func (r *Registry) WithRelease(fn func() error) error {
 
 // ReleaseEvent records the stable manifest even while a test account is on a pilot.
 type ReleaseEvent struct {
+	FeatureID                          string `json:",omitempty"`
 	Seq, Revision                      int64
 	Action, Actor, Tester              string
 	At                                 time.Time

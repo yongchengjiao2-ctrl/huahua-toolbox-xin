@@ -48,6 +48,7 @@ namespace TikTokDramaDownloader
             string[] candidates = new[]
             {
                 Path.Combine(baseDir, "runtime", "yt-dlp", "yt-dlp.exe"),
+                Path.GetFullPath(Path.Combine(baseDir, "..", "yt-dlp", "yt-dlp.exe")),
                 Path.Combine(baseDir, "yt-dlp.exe"),
                 Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "vendor", "yt-dlp", "yt-dlp.exe")),
                 @"D:\花花工具箱重构\vendor\yt-dlp\yt-dlp.exe"

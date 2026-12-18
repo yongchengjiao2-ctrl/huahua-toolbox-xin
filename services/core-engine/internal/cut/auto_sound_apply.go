@@ -77,8 +77,12 @@ func (e *Engine) matchAutoSound(p *Project, v *autoSoundEvent, notes map[string]
 // Music.Import commits its own revision. Stage in an isolated cache instead,
 // so equal filenames cannot overwrite one another and the batch has one undo.
 func (e *Engine) stageAutoSound(ctx context.Context, p *Project, id, name, kind string) (*Media, error) {
-	if strings.HasPrefix(id, "local_") {
-		path, err := e.Music.localPath(id, name, kind)
+	if strings.HasPrefix(id, "local_") || strings.HasPrefix(id, "lx_") {
+		resolve := e.Music.localPath
+		if strings.HasPrefix(id, "lx_") {
+			resolve = e.Music.lxPath
+		}
+		path, err := resolve(id, name, kind)
 		if err != nil {
 			return nil, err
 		}

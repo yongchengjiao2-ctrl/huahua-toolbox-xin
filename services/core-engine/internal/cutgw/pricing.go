@@ -50,18 +50,21 @@ func (g *Gateway) PriceSources(featureID string) ([]PriceSource, []PriceScheme, 
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, s := range set.Skills {
+	for _, s := range set.all() {
+		if s.FeatureID != featureID {
+			continue
+		}
 		var ids []string
 		bound := map[string]bool{}
 		for _, id := range s.ServiceIDs {
 			bound[id] = true
 		}
 		for _, flow := range data.Workflows {
-			if flow.PlanID != s.ID {
+			if flow.FeatureID == featureID && flow.PlanID != s.ID {
 				continue
 			}
 			for _, step := range flow.Steps {
-				if step.FeatureID != featureID {
+				if step.FeatureID != featureID || flow.FeatureID != featureID && step.SkillID != s.ID {
 					continue
 				}
 				bound[step.Primary.RouteID] = true

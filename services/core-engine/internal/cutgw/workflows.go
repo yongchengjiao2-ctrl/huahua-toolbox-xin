@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -21,14 +22,27 @@ type StepTarget struct {
 	Model      string `json:"model"`
 	SupplierID string `json:"supplierId"`
 }
+
+// ModelSource identifies a copied target, never a live link to another draft.
+type ModelSource struct {
+	FeatureID string `json:"featureId"`
+	PlanID    string `json:"planId"`
+	StepID    string `json:"stepId"`
+	Revision  int64  `json:"revision"`
+}
+
 type WorkflowStep struct {
-	ID         string             `json:"id"`
-	FeatureID  string             `json:"featureId"`
-	SkillID    string             `json:"skillId"`
-	Primary    StepTarget         `json:"primary"`
-	Backup     *StepTarget        `json:"backup,omitempty"`
-	Parameters map[string]float64 `json:"parameters"`
-	OnFailure  string             `json:"onFailure"`
+	InheritFrom *ModelSource       `json:"inheritFrom,omitempty"`
+	Enabled     *bool              `json:"enabled,omitempty"`
+	Prompt      string             `json:"prompt,omitempty"`
+	DependsOn   []string           `json:"dependsOn,omitempty"`
+	ID          string             `json:"id"`
+	FeatureID   string             `json:"featureId"`
+	SkillID     string             `json:"skillId"`
+	Primary     StepTarget         `json:"primary"`
+	Backup      *StepTarget        `json:"backup,omitempty"`
+	Parameters  map[string]float64 `json:"parameters"`
+	OnFailure   string             `json:"onFailure"`
 }
 type Workflow struct {
 	MinClientVersion string         `json:"minClientVersion,omitempty"`
@@ -119,27 +133,107 @@ func (g *Gateway) stepTarget(d channelFile, step WorkflowStep, t StepTarget, liv
 	return ResolvedStep{Route: r, Parameters: params}, key, nil
 }
 
+// Rough-cut analysis steps use an ASR or vision Skill, never the parent
+// writing prompt. Main steps still select their own plan or an internal rule.
+func (flow Workflow) checkSkill(step WorkflowStep, set *editSkillSet) error {
+	chain, err := set.preview(step.SkillID)
+	if err != nil {
+		return err
+	}
+	for _, v := range chain {
+		if v.FeatureID != step.FeatureID || (v.Layer == layerPlan && step.FeatureID == flow.FeatureID && v.ID != flow.PlanID) {
+			return errors.New("步骤 Skill 必须属于实际执行功能，主步骤请选择本方案或同功能规则")
+		}
+	}
+	return nil
+}
+
+// Verify a new source against the same locked draft generation as the write.
+// Preserve an existing copy when a later edit changes or removes its source.
+func (d channelFile) copyModel(flow Workflow, step *WorkflowStep) error {
+	ref := step.InheritFrom
+	if ref == nil {
+		return nil
+	}
+	if i := d.workflowIndex(flow.FeatureID, flow.PlanID); i >= 0 {
+		for _, old := range d.Workflows[i].Steps {
+			if old.ID == step.ID && old.InheritFrom != nil && *old.InheritFrom == *ref && old.FeatureID == step.FeatureID && old.Primary == step.Primary {
+				return nil
+			}
+		}
+	}
+	i := d.workflowIndex(ref.FeatureID, ref.PlanID)
+	if i < 0 || (ref.FeatureID == flow.FeatureID && ref.PlanID == flow.PlanID) || ref.Revision != d.Workflows[i].Revision {
+		return errors.New("复用来源不存在、已更新或指向自身")
+	}
+	for _, s := range d.Workflows[i].Steps {
+		if s.ID == ref.StepID && s.active() && s.FeatureID == step.FeatureID {
+			if step.Primary != (StepTarget{}) && step.Primary != s.Primary {
+				return errors.New("模型与复用来源不一致")
+			}
+			step.Primary = s.Primary
+			if step.Parameters == nil {
+				step.Parameters = maps.Clone(s.Parameters)
+			}
+			return nil
+		}
+	}
+	return errors.New("请选择已启用且能力相同的模型来源")
+}
+
+func (s WorkflowStep) active() bool { return s.Enabled == nil || *s.Enabled }
+func (flow Workflow) activeSteps() []WorkflowStep {
+	var steps []WorkflowStep
+	for _, s := range flow.Steps {
+		if s.active() {
+			steps = append(steps, s)
+		}
+	}
+	return steps
+}
+
 func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) error {
 	if !workflowFeature(flow.FeatureID) || len(flow.Steps) == 0 || len(flow.Steps) > 32 {
 		return errors.New("请选择 AI 功能并设置 1 至 32 个步骤")
 	}
-	if !slices.ContainsFunc(set.Skills, func(s editSkill) bool { return s.ID == flow.PlanID }) {
-		return errors.New("用户方案不存在")
+	if !slices.ContainsFunc(set.Skills, func(s editSkill) bool { return s.ID == flow.PlanID && s.FeatureID == flow.FeatureID }) {
+		return errors.New("用户方案不存在或不属于当前功能")
 	}
 	seen := map[string]bool{}
+	enabled := map[string]bool{}
 	hasMain := false
+	soundSteps := map[string]bool{}
 	for _, step := range flow.Steps {
 		if !routeID.MatchString(step.ID) || seen[step.ID] {
 			return errors.New("步骤 ID 无效或重复")
 		}
 		seen[step.ID] = true
-		if step.FeatureID == flow.FeatureID {
+		if len([]rune(step.Prompt)) > 8000 || placeholder.MatchString(step.Prompt) || len(step.DependsOn) > 32 {
+			return errors.New("步骤指令过长、变量未绑定或依赖过多")
+		}
+		if !step.active() {
+			continue
+		}
+		for i, id := range step.DependsOn {
+			if !enabled[id] || slices.Contains(step.DependsOn[:i], id) {
+				return errors.New("步骤依赖缺失、重复、已关闭或顺序不正确")
+			}
+		}
+		enabled[step.ID] = true
+		if flow.FeatureID == "cut.copywrite" && (step.FeatureID == "cut.tts" || step.FeatureID == "cut.sfx.text") {
+			if !hasMain || soundSteps[step.FeatureID] {
+				return errors.New("配音和文字音效各限一次，请放在粗剪规划之后")
+			}
+			soundSteps[step.FeatureID] = true
+		} else if len(soundSteps) > 0 {
+			return errors.New("配音和文字音效后不能再修改规划")
+		} else if step.FeatureID == flow.FeatureID {
 			hasMain = true
 		} else if flow.FeatureID != "cut.copywrite" || step.FeatureID != "cut.vision" && step.FeatureID != "cut.asr" {
 			return errors.New("该功能不支持此步骤")
 		}
-		if step.SkillID != flow.PlanID && !slices.ContainsFunc(set.Rules, func(s editSkill) bool { return s.ID == step.SkillID }) {
-			return errors.New("请选择本方案或内部规则作为步骤 Skill")
+		if err := flow.checkSkill(step, set); err != nil {
+			return err
 		}
 		if _, _, err := g.stepTarget(d, step, step.Primary, false); err != nil {
 			return err
@@ -205,14 +299,17 @@ func (g *Gateway) ResolveWorkflowStep(feature, plan, id, failedRouteID string) (
 	}
 	flow := d.Workflows[i]
 	set, err := d.editCatalog()
-	if err != nil || !slices.ContainsFunc(set.Skills, func(s editSkill) bool { return s.ID == plan && s.Enabled }) {
+	if err != nil || !slices.ContainsFunc(set.Skills, func(s editSkill) bool { return s.ID == plan && s.Enabled && s.FeatureID == feature }) {
 		return ResolvedStep{}, "", errors.New("用户方案不可用")
 	}
 	g.store.mu.RLock()
 	defer g.store.mu.RUnlock()
 	for _, step := range flow.Steps {
-		if step.ID != id {
+		if !step.active() || step.ID != id {
 			continue
+		}
+		if err := flow.checkSkill(step, set); err != nil {
+			return ResolvedStep{}, "", err
 		}
 		target := step.Primary
 		if failedRouteID != "" {
@@ -227,6 +324,9 @@ func (g *Gateway) ResolveWorkflowStep(feature, plan, id, failedRouteID string) (
 		}
 		var prompts []string
 		for _, v := range chain {
+			if !v.Enabled || placeholder.MatchString(v.Prompt) {
+				return ResolvedStep{}, "", errors.New("引用的 Skill 已停用或存在未绑定变量")
+			}
 			prompts = append(prompts, v.Prompt)
 		}
 		result, key, err := g.stepTarget(d, step, target, true)
@@ -234,6 +334,9 @@ func (g *Gateway) ResolveWorkflowStep(feature, plan, id, failedRouteID string) (
 			return ResolvedStep{}, "", err
 		}
 		result.Revision = flow.Revision
+		if step.Prompt != "" {
+			prompts = append(prompts, step.Prompt)
+		}
 		result.Prompt = strings.Join(prompts, "\n\n")
 		return result, key, nil
 	}
@@ -295,6 +398,17 @@ func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 	if i < 0 && in.Revision != 0 || i >= 0 && in.Revision != d.Workflows[i].Revision {
 		apiError(w, 409, "revision", "步骤已变更，请重新读取")
 		return
+	}
+	for j := range in.Steps {
+		step := &in.Steps[j]
+		if err := d.copyModel(in, step); err != nil {
+			apiError(w, 400, "inherit", err.Error())
+			return
+		}
+		step.Prompt = strings.TrimSpace(step.Prompt)
+		if step.SkillID == "" && step.FeatureID == in.FeatureID && (in.FeatureID == "cut.agent" || in.FeatureID == "cut.tts" || strings.HasPrefix(in.FeatureID, "cut.sfx.")) {
+			step.SkillID = in.PlanID
+		}
 	}
 	if err := in.validate(g, d, set); err != nil {
 		apiError(w, 400, "workflow", err.Error())

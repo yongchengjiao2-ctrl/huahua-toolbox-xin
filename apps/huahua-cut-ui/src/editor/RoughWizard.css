@@ -1,0 +1,22 @@
+.r17-agent.agent { display:flex; flex-direction:column; min-width:0 }
+.r17-agent .panel-head { flex-wrap:wrap; height:auto; min-height:40px; padding-block:5px }
+.r17-agent .agent-tabs { flex-wrap:wrap; height:auto; max-width:100% }
+.r17-agent .agent-tabs button { font-size:12px; padding:6px 7px }
+.r17-meter,.r17-wizard nav,.r17-wizard ol { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.r17-meter { padding:7px 10px; font-size:11px; justify-content:space-between; opacity:.85 }
+.r17-wizard { min-width:0; display:flex; flex-direction:column; gap:10px; font-size:13px; overflow-wrap:anywhere }
+.r17-wizard p { margin:3px 0; white-space:pre-line }
+.r17-wizard ol { padding:0; margin:0; font-size:12px; list-style:none }
+.r17-wizard li { padding:6px 0; border-bottom:2px solid transparent; opacity:.65 }
+.r17-wizard li[aria-current] { border-color:currentColor; opacity:1; font-weight:600 }
+.r17-wizard fieldset { min-width:0; padding:0; border:none; display:grid; gap:12px }
+.r17-wizard :is(textarea,select).input { width:100%; height:auto; margin:6px 0; padding:8px; resize:vertical }
+.r17-wizard .btn { align-self:flex-start; height:auto; padding:7px 10px; white-space:normal }
+.r17-wizard .btn[aria-pressed=true] { box-shadow:inset 0 0 0 1px currentColor }
+.r17-choice { text-align:left; display:grid; gap:7px; line-height:1.55; background:color-mix(in srgb,currentColor 5%,transparent); color:inherit; border:1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius:12px; padding:12px; cursor:pointer }
+.r17-choice:hover { border-color:currentColor }
+.r17-choice b { display:flex; justify-content:space-between }
+.r17-wizard small { font-size:12px; opacity:.85; line-height:1.5 }
+.r17-wizard a { color:inherit; text-decoration:underline }
+.r17-wizard [role=alert] { font-weight:600 }
+

@@ -15,6 +15,18 @@ const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(
 
 export function MusicTab() {
   const mode = useCut(s=>s.settings.soundMode) || "local";
+  const catalog = useCut(s => s.catalog);
+  const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
+  const release = catalog?.release;
+  const cloudLabel = "AI 声音设计";
+  const [legacy,setLegacy]=useState(false);
+  const cloudHint = !catalog ? "同步中" : !release ? "收费" :
+    !owner || catalog.configOwner !== owner || release.restricted ? "待授权" :
+    catalog.configOffline ? "离线" : !release.version ? "同步中" :
+    !release.revision ? "未发布" :
+    !release.plans.some(plan => ["cut.sfx.text","cut.sfx.video"].includes(plan.featureId) && plan.rates.length > 0 &&
+      plan.rates.every(step => step.featureId === plan.featureId)) ? "无方案" :
+    catalog.billingLocked ? "已锁定" : "收费";
   const [folder,setFolder] = useState({path:"",count:0});
   const [scanning,setScanning]=useState(false);
   const [revision,refresh]=useState(0);
@@ -38,9 +50,9 @@ export function MusicTab() {
   }
   return <div className="music-tab">
     <div className="sound-nav" aria-label="声音来源">
-      {([["cloud","画面分析",ScanLine],["local","本机库",FolderOpen],["lx","洛雪音乐",Radio]] as const).map(([id,label,Icon])=>
+      {([["cloud",cloudLabel,ScanLine],["local","本机库",FolderOpen],["lx","洛雪音乐",Radio]] as const).map(([id,label,Icon])=>
         <button data-cut-entry={"left.music." + id} key={id} disabled={scanning} aria-pressed={mode===id} onClick={()=>{setError("");useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("保存失败"))}}>
-          <Icon size={16}/>{label}<small>{id==="cloud"?"收费":"免费"}</small>
+          <Icon size={16}/>{label}<small>{id==="cloud"?cloudHint:"免费"}</small>
         </button>)}
     </div>
     {error && <div className="picture-reason">{error}</div>}
@@ -50,7 +62,11 @@ export function MusicTab() {
       <button disabled={scanning} className="btn" onClick={()=>bind("")}>解绑</button>
       <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
     </div>}
-    {mode==="lx" ? <MusicLibrary kind="lx"/> : <SfxStudio key={mode} local={mode==="local"} library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
+    {mode==="cloud" && <div className="seg">
+      <button aria-pressed={!legacy} onClick={()=>setLegacy(false)}>声音设计与独立生成</button>
+      <button aria-pressed={legacy} onClick={()=>setLegacy(true)}>{release?"已发布文字音效":"旧版工具"}与订单</button>
+    </div>}
+    {mode==="lx" ? <MusicLibrary kind="lx"/> : <SfxStudio design={mode==="cloud"&&!legacy} key={mode} local={mode==="local"} library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
   </div>;
 }
 

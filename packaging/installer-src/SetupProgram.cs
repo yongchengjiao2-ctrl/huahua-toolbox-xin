@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.16.0")]
-[assembly: AssemblyFileVersion("6.9.16.0")]
+[assembly: AssemblyVersion("6.9.17.0")]
+[assembly: AssemblyFileVersion("6.9.17.0")]
 
 namespace HuahuaSetup
 {
@@ -610,79 +610,87 @@ namespace HuahuaSetup
                 });
 
                 // Extract new/changed files incrementally, skipping files whose on-disk SHA-256 already matches!
-                int processed = 0;
-                foreach (KeyValuePair<string, string> item in orderedItems)
+                using (var rollback = new InstallTransaction(targetDir))
                 {
-                    string relPath = item.Key;
-                    string expectedHash = item.Value;
-                    string fullDest = ResolveSafeTargetPath(targetDir, relPath);
+                    int processed = 0;
+                    foreach (KeyValuePair<string, string> item in orderedItems)
+                    {
+                        string relPath = item.Key;
+                        string expectedHash = item.Value;
+                        string fullDest = ResolveSafeTargetPath(targetDir, relPath);
 
-                    if (File.Exists(fullDest))
+                        if (File.Exists(fullDest))
+                        {
+                            try
+                            {
+                                string existingDiskHash = ComputeFileSha256(fullDest);
+                                if (string.Equals(existingDiskHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    summary.SkippedUnchangedFiles++;
+                                    processed++;
+                                    if (processed % 12 == 0 || processed == newManifest.Count)
+                                    {
+                                        int pctSkip = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
+                                        ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pctSkip);
+                                    }
+                                    continue;
+                                }
+                            }
+                            catch
+                            {
+                                // If existing file cannot be read right now, fall through to atomic replace with retry.
+                            }
+                        }
+
+                        string parentDir = Path.GetDirectoryName(fullDest);
+                        if (!string.IsNullOrEmpty(parentDir))
+                        {
+                            Directory.CreateDirectory(parentDir);
+                        }
+
+                        string tmpDest = fullDest + ".setup.tmp";
+                        try { if (File.Exists(tmpDest)) File.Delete(tmpDest); } catch { }
+                        archiveFiles[relPath].ExtractToFile(tmpDest, true);
+
+                        string writtenHash = ComputeFileSha256(tmpDest);
+                        if (!string.Equals(writtenHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { File.Delete(tmpDest); } catch { }
+                            throw new InvalidDataException("释放后磁盘文件 SHA-256 校验失败: " + relPath);
+                        }
+
+                        rollback.Save(fullDest);
+                        ReplaceDiskFileWithRetry(tmpDest, fullDest, targetDir);
+                        summary.WrittenFiles++;
+
+                        processed++;
+                        if (processed % 6 == 0 || processed == newManifest.Count)
+                        {
+                            int pct = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
+                            ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pct);
+                        }
+                    }
+
+                    // Atomically write authoritative managed-files.sha256 AFTER 100% of new files are safely written!
+                    if (!string.IsNullOrEmpty(oldManifestText))
                     {
                         try
                         {
-                            string existingDiskHash = ComputeFileSha256(fullDest);
-                            if (string.Equals(existingDiskHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                            {
-                                summary.SkippedUnchangedFiles++;
-                                processed++;
-                                if (processed % 12 == 0 || processed == newManifest.Count)
-                                {
-                                    int pctSkip = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
-                                    ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pctSkip);
-                                }
-                                continue;
-                            }
+                            string prevBackupPath = Path.Combine(targetDir, PreviousManifestFileName);
+                            rollback.Save(prevBackupPath);
+                            File.WriteAllText(prevBackupPath, oldManifestText, new UTF8Encoding(false));
                         }
-                        catch
-                        {
-                            // If existing file cannot be read right now, fall through to atomic replace with retry.
-                        }
+                        catch { }
                     }
+                    string tmpManifest = currentManifestDiskPath + ".setup.tmp";
+                    File.WriteAllText(tmpManifest, manifestContent, new UTF8Encoding(false));
+                    rollback.Save(currentManifestDiskPath);
+                    ReplaceDiskFileWithRetry(tmpManifest, currentManifestDiskPath, targetDir);
 
-                    string parentDir = Path.GetDirectoryName(fullDest);
-                    if (!string.IsNullOrEmpty(parentDir))
-                    {
-                        Directory.CreateDirectory(parentDir);
-                    }
-
-                    string tmpDest = fullDest + ".setup.tmp";
-                    try { if (File.Exists(tmpDest)) File.Delete(tmpDest); } catch { }
-                    archiveFiles[relPath].ExtractToFile(tmpDest, true);
-
-                    string writtenHash = ComputeFileSha256(tmpDest);
-                    if (!string.Equals(writtenHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        try { File.Delete(tmpDest); } catch { }
-                        throw new InvalidDataException("释放后磁盘文件 SHA-256 校验失败: " + relPath);
-                    }
-
-                    ReplaceDiskFileWithRetry(tmpDest, fullDest, targetDir);
-                    summary.WrittenFiles++;
-
-                    processed++;
-                    if (processed % 6 == 0 || processed == newManifest.Count)
-                    {
-                        int pct = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
-                        ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pct);
-                    }
+                    // Now safely remove unmodified obsolete files from the previous version (best-effort, never failing completed install).
+                    rollback.Commit();
                 }
 
-                // Atomically write authoritative managed-files.sha256 AFTER 100% of new files are safely written!
-                if (!string.IsNullOrEmpty(oldManifestText))
-                {
-                    try
-                    {
-                        string prevBackupPath = Path.Combine(targetDir, PreviousManifestFileName);
-                        File.WriteAllText(prevBackupPath, oldManifestText, new UTF8Encoding(false));
-                    }
-                    catch { }
-                }
-                string tmpManifest = currentManifestDiskPath + ".setup.tmp";
-                File.WriteAllText(tmpManifest, manifestContent, new UTF8Encoding(false));
-                ReplaceDiskFileWithRetry(tmpManifest, currentManifestDiskPath, targetDir);
-
-                // Now safely remove unmodified obsolete files from the previous version (best-effort, never failing completed install).
                 if (oldManifest != null && oldManifest.Count > 0)
                 {
                     ReportProgress(onProgress, "正在平滑清理旧版废弃缓存文件…", 91);
@@ -830,7 +838,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.16", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.17", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -1079,6 +1087,64 @@ namespace HuahuaSetup
                 }
             }
             catch { }
+        }
+
+        // Commit only when every changed file and the new manifest are on disk.
+        internal sealed class InstallTransaction : IDisposable
+        {
+            private readonly string folder;
+            private readonly List<KeyValuePair<string,string>> saved = new List<KeyValuePair<string,string>>();
+            private bool committed;
+
+            internal InstallTransaction(string target)
+            {
+                folder = Path.Combine(target, ".install-recovery-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+            }
+
+            internal void Save(string target)
+            {
+                string backup = null;
+                if (File.Exists(target))
+                {
+                    if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("安装目标不能是链接");
+                    backup = Path.Combine(folder, saved.Count.ToString(CultureInfo.InvariantCulture));
+                    File.Copy(target, backup);
+                    if (ComputeFileSha256(backup) != ComputeFileSha256(target))
+                        throw new IOException("旧文件备份校验失败");
+                }
+                File.AppendAllText(Path.Combine(folder, "paths.txt"), (backup ?? "-") + "\t" + target + Environment.NewLine);
+                saved.Add(new KeyValuePair<string,string>(target, backup));
+            }
+
+            internal void Commit() { committed = true; }
+
+            public void Dispose()
+            {
+                var errors = new List<Exception>();
+                if (!committed)
+                {
+                    for (int i = saved.Count - 1; i >= 0; i--)
+                    {
+                        var file = saved[i];
+                        try
+                        {
+                            if (file.Value == null) File.Delete(file.Key);
+                            else if (!File.Exists(file.Key) || ComputeFileSha256(file.Value) != ComputeFileSha256(file.Key))
+                            {
+                                File.Copy(file.Value, file.Key, true);
+                                if (ComputeFileSha256(file.Value) != ComputeFileSha256(file.Key))
+                                    throw new IOException("恢复校验失败");
+                            }
+                        }
+                        catch (Exception e) { errors.Add(e); }
+                    }
+                }
+                if (errors.Count != 0)
+                    throw new AggregateException("恢复未完成，已保留备份和清单：" + folder, errors);
+                try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static void ReplaceDiskFileWithRetry(string tmpDest, string fullDest, string targetDir)
@@ -4074,7 +4140,7 @@ namespace HuahuaSetup
                 {
                     string queue = SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
                     string pending = queue + ".pending";
-                    File.WriteAllText(pending, "6.9.16");
+                    File.WriteAllText(pending, "6.9.17");
                     Action<string,int> progress = (msg,pct) => {
                         if (IsHandleCreated && !IsDisposed)
                             BeginInvoke((Action)(() => {
@@ -4123,7 +4189,7 @@ namespace HuahuaSetup
                         }
                     }
                     else File.Delete(queue);
-                    File.WriteAllText(queue + ".6912.done", "6.9.16");
+                    File.WriteAllText(queue + ".6912.done", "6.9.17");
                     File.Delete(pending);
                     return res;
                 });

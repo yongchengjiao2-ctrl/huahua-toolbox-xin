@@ -52,7 +52,8 @@ func TestHH31Release(t *testing.T) {
 	if _, err := app.CutGateway.Store().Upsert(rt); err != nil {
 		t.Fatal(err)
 	}
-	const flow = `{"featureId":"cut.title","planId":"talk-clear","minClientVersion":"1.1.0","steps":[{"id":"write","featureId":"cut.title","skillId":"talk-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
+	call(root, "PUT", "/api/v1/cut/admin/edit-skills?draft=1", `{"rev":0,"rules":[{"id":"title.subtitle","layer":"common","name":"标题规范","featureId":"cut.title","prompt":"字幕按时间去重","enabled":true}],"skills":[{"id":"title-clear","featureId":"cut.title","name":"title-clear","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true},{"id":"title-tutorial","featureId":"cut.title","name":"title-tutorial","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true}]}`, 200)
+	const flow = `{"featureId":"cut.title","planId":"title-clear","minClientVersion":"6.9.18","steps":[{"id":"write","featureId":"cut.title","skillId":"title-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
 	call(root, "PUT", "/api/v1/cut/admin/workflows", flow, 200)
 	const path = adminaccess.ConfigRelease
 	call(staff, "GET", path, "", 403)
@@ -66,7 +67,7 @@ func TestHH31Release(t *testing.T) {
 		}
 		return c
 	}
-	plans := []configdraft.PlanKey{{FeatureID: "cut.title", PlanID: "talk-clear"}}
+	plans := []configdraft.PlanKey{{FeatureID: "cut.title", PlanID: "title-clear"}}
 	tester := uid
 	act := func(action string, status int) {
 		t.Helper()
@@ -75,7 +76,7 @@ func TestHH31Release(t *testing.T) {
 		call(staff, "POST", path, string(b), status)
 	}
 	act("preview", 400)
-	compatible := strings.Replace(flow, "1.1.0", "0.1.0", 1)
+	compatible := strings.Replace(flow, "6.9.18", "6.9.17", 1)
 	put := func(body string, rev int) {
 		t.Helper()
 		call(root, "PUT", "/api/v1/cut/admin/workflows", fmt.Sprintf(`{"revision":%d,`, rev)+body[1:], 200)
@@ -114,9 +115,9 @@ func TestHH31Release(t *testing.T) {
 	act("pilot", 200)
 	act("pass", 400)
 	syncPilot := func() {
-		call(root, "GET", "/api/v1/cut/client-config?appId=cut&schema=1&version=0.1.0&feature=cut.title", "", 200)
+		call(root, "GET", "/api/v1/cut/client-config?appId=cut&schema=1&version=6.9.17&feature=cut.title", "", 200)
 	}
-	call(root, "GET", "/api/v1/cut/client-config?appId=cut&schema=1&version=0.0.1&feature=cut.title", "", 200)
+	call(root, "GET", "/api/v1/cut/client-config?appId=cut&schema=1&version=6.9.16&feature=cut.title", "", 200)
 	act("pass", 400)
 	syncPilot()
 	act("pass", 200)
@@ -138,8 +139,8 @@ func TestHH31Release(t *testing.T) {
 	put(changed, 2)
 	act("full", 400)
 	act("rollback", 200)
-	put(strings.ReplaceAll(changed, "talk-clear", "talk-tutorial"), 0)
-	plans = append(plans, configdraft.PlanKey{FeatureID: "cut.title", PlanID: "talk-tutorial"})
+	put(strings.ReplaceAll(changed, "title-clear", "title-tutorial"), 0)
+	plans = append(plans, configdraft.PlanKey{FeatureID: "cut.title", PlanID: "title-tutorial"})
 	act("preview", 200)
 	c := read()
 	if len(c.Impact) != 2 || c.Impact[1].Status != "新增" || len(c.Preview.Plans) != 2 || c.Preview.Plans[0].Name != "新标题" {

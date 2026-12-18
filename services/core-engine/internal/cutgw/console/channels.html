@@ -1,289 +1,169 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模型与账单 · 花花站长后台</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>渠道管理 · 花花站长后台</title>
 <style>
 *{box-sizing:border-box}
-body{--bg:#f4f6f9;--card:#fff;--ink:#18263b;--muted:#59697f;--edge:#dfe5ed;--soft:#f5f7fa;--accent:#ec701c;--tint:#fff2e5;--warn:#9d490b;--good:#087450;--green:#e6f7ef;--danger:#be423b;--nav:#111e34;--field:#cdd6e1;--focus:#ce5806;--blue:#345da2;--sky:#ecf2fe;margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
-body.night{color-scheme:dark;--bg:#0c1421;--card:#162235;--ink:#f1f5fa;--muted:#b2c1d5;--edge:#2d3d54;--soft:#202f44;--accent:#ff9c4b;--tint:#412d20;--warn:#ffb574;--good:#77dbb8;--green:#153d36;--danger:#ff938e;--nav:#0b1424;--field:#435570;--focus:#ffac69;--blue:#accbff;--sky:#233b5d}
-b,strong,h1,h2,h3,th,summary{font-weight:600}
-h1,h2,h3{margin:0;line-height:1.4}h1{font-size:24px}h2{font-size:20px}h3{font-size:16px}
+body{--ink:#222329;--muted:#72747d;--edge:#e6e6eb;--card:#fff;--soft:#f1f1f3;--accent:#484bc8;--green:#00865d;--red:#ce3737;margin:0;background:#f7f7f9;color:var(--ink);font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+[hidden],.embed header,.embed #theme{display:none!important}
+.embed{background:white}
+h1,h2,h3,p{margin:0}h1,h2{font-size:16px;font-weight:600}h3,b,strong{font-size:14px;font-weight:600}
+small,p,.hint,.count{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 a{color:inherit;text-decoration:none}
-header,.bar,.row,footer,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.line,.bar,footer,.row,.provider,.providerActions,.chips,.providerMeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{padding:14px 26px}header .brand{font-size:15px;font-weight:600}.mark{border-radius:9px;background:var(--accent);padding:6px;color:white;margin-right:8px}
+header .crumb,#sectionName{display:none}
+main{max-width:1456px;margin:12px auto;padding:24px;border-radius:16px;border:1px solid var(--edge);background:var(--card)}
+.embed main{border:0;margin:0;max-width:none;border-radius:0}
 .push{margin-left:auto}
-input,select,textarea,button,.btn{font:inherit;color:inherit;border:1px solid var(--field);border-radius:8px;padding:7px 11px;background:var(--card);max-width:100%;min-width:0}
-button,.btn{display:inline-flex;gap:7px;justify-content:center;align-items:center;cursor:pointer;font-weight:500;white-space:nowrap;min-height:36px}
-button:hover:not(:disabled),.btn:hover{background:var(--soft);border-color:var(--muted)}
-button:disabled{opacity:.55;cursor:not-allowed}
-button.primary{color:#321b09;background:#ff963f;border-color:#ff963f;font-weight:600}
-button.primary:hover:not(:disabled){background:#ffab60;border-color:#ffab60}
-button.del,.error{color:var(--danger)}
-button.sel{color:var(--warn);background:var(--tint);border-color:var(--accent)}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;vertical-align:middle}
-svg{width:18px;height:18px;flex:none;vertical-align:middle;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
-small,.hint,.pill{font-size:13px;color:var(--muted)}
-p{margin:6px 0 12px;color:var(--muted)}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:6px;background:var(--soft);font-weight:500}
-.note,.warn{color:var(--warn)}.ok,.ready{color:var(--good)}
-.note{padding:8px 0}
-.blank{padding:52px 16px;text-align:center}
-.blank b{font-size:16px;display:block}
-.blank svg{width:32px;height:32px;color:var(--muted);margin-bottom:10px}
-header{background:var(--card);height:66px;padding:0 32px;border-bottom:1px solid var(--edge);flex-wrap:nowrap}
-body:not(.cutOnly){padding-left:222px}
-.brand{display:flex;align-items:center;gap:11px;font-size:17px;font-weight:600;white-space:nowrap}
-.mark{display:grid;place-items:center;border-radius:10px;width:34px;height:34px;font-size:20px;color:#341a05;background:#ff973e}
-body:not(.cutOnly) .brand{position:fixed;top:0;left:0;width:222px;padding:0 21px;height:74px;z-index:2;background:var(--nav);color:#fff}
-header .crumb{color:var(--muted);display:flex;align-items:center;gap:12px}
-header .crumb svg{width:15px}
-header .btn,#theme{background:none;border-color:var(--edge)}
-#theme{width:36px;padding:0}
-#lock{background:var(--tint);color:var(--warn);font-size:13px;padding:5px 10px}
-#lock svg{width:15px;height:15px}
-nav{position:fixed;inset:0 auto 0 0;width:222px;background:var(--nav);color:#dce5f0;padding:86px 14px 24px;z-index:1}
-nav h3{font-size:13px;color:#a8bad2;margin:11px 14px 12px;font-weight:500}
-nav button{background:none;color:inherit;border:0;justify-content:flex-start;display:flex;width:100%;margin:4px 0;gap:13px;padding:12px 14px;font-size:14px}
-nav button:hover:not(:disabled){background:#ffffff12;color:white}
-nav button.sel,nav button.sel:hover:not(:disabled){background:#ff963f;color:#291704;font-weight:600}
-nav hr{border-color:#32405a}
-.shell main{min-width:0;max-width:1520px;margin:auto;padding:28px 32px 46px}
-#intro{margin:6px 0 24px}
-#notice:not(:empty){margin:12px 0;padding:10px 14px;border-radius:8px;background:var(--card);border:1px solid var(--edge);overflow-wrap:anywhere}
-#title{margin-right:auto}
-#list>.bar:first-child,.panel,.row,.info,.sheet,.stats>div{background:var(--card);border:1px solid var(--edge);border-radius:12px}
-#list>.bar:first-child{padding:14px 16px;margin-bottom:16px}
-#list>.bar:not(:first-child){margin-top:18px}
-.panel{overflow:hidden}
-.panelTools{padding:16px 20px;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.panelTools h3{margin-right:auto}
-.count{font-size:13px;color:var(--muted);font-weight:400;margin-left:9px}
-.search{position:relative;min-width:0;max-width:100%}
-.search svg{position:absolute;left:11px;top:10px;color:var(--muted);width:16px}
-.panelTools .search input:not([type=checkbox]){padding-left:34px;width:245px}
-.panelTools input:not([type=checkbox]),.panelTools select{margin:0;min-height:36px;width:auto;font-size:14px}
-.row{padding:18px;overflow-wrap:anywhere;margin-top:12px}
-.row>div:first-child{flex:1;min-width:130px}
-.provider{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:14px;border-top:1px solid var(--edge);padding:21px 20px;overflow-wrap:anywhere}
-.provider:hover,.cutLine:hover{background:color-mix(in srgb,var(--soft) 52%,transparent)}
-.symbol{display:grid;place-items:center;color:var(--blue);background:var(--sky);width:40px;height:40px;border-radius:11px}
-.symbol svg{width:21px;height:21px}
-.provider:nth-of-type(3n+1) .symbol{color:var(--warn);background:var(--tint)}
-.provider:nth-of-type(3n+2) .symbol{color:var(--good);background:var(--green)}
-.provider b{font-size:16px}
-.provider p{font-size:14px;margin:5px 0}
-.provider .bar{gap:8px}
-.providerMeta{display:flex;flex-wrap:wrap;color:var(--muted);gap:6px 16px;font-size:13px;margin-top:9px}
-.providerMeta span{display:inline-flex;align-items:center;gap:6px;max-width:100%}
-.providerMeta svg{width:15px;height:15px}
-.keyMissing{background:var(--tint);color:var(--warn)}
-.keyReady{background:var(--green);color:var(--good)}
-.providerActions{display:flex;flex-wrap:wrap;gap:7px;align-self:center;justify-content:flex-end;max-width:370px}
-.providerActions button{font-size:13px;padding:5px 10px}
-.providerActions .del{border-color:transparent}
-.providerActions svg{width:16px}
-dialog{width:min(95vw,1010px);max-width:none;background:var(--card);color:inherit;border:1px solid var(--edge);padding:0;border-radius:15px;box-shadow:0 15px 64px #0003}
-dialog[open]{display:flex;flex-direction:column;max-height:92dvh}
-dialog::backdrop{background:#09112085;backdrop-filter:blur(3px)}
-.head,footer{padding:16px 22px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
-footer{border-top:1px solid var(--edge);border-bottom:0}
-.scroll{padding:20px 22px;overflow:auto;min-height:0;overflow-wrap:anywhere}
-.grid,.catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:12px 0 20px}
-.grid>*{min-width:0}
-label{display:block;font-size:14px;font-weight:500}
-input:not([type=checkbox]),select{margin-top:5px;min-height:38px;width:100%}
-.line>*{flex:1}
-hr{border:0;border-top:1px solid var(--edge);margin:20px 0}
-.chips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 0}
-.chips button{padding:4px 9px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
-.catalog{overflow:auto;max-height:290px;gap:4px}
-.catalog label{padding:7px;overflow-wrap:anywhere}
-.catalog label:hover{background:var(--soft)}
-.info{padding:16px}
-.info small,.choices small{display:block;margin-bottom:6px}
-.choices button{display:block;width:100%;text-align:left;margin-bottom:6px;white-space:normal}
-.summary{font-size:18px;font-weight:600}
-.toggle{display:flex;align-items:center;gap:6px}
-.tabs{margin:10px 0 20px}
-[hidden]{display:none!important}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px;margin:20px 0 10px}
-.stats div{padding:16px}
-.stats strong{display:block;font-size:22px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.stats div:last-child strong{color:var(--warn)}
-.sheet{overflow:auto;margin:12px 0 24px}
-.sheet table{font-size:14px;border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}
-.sheet td,.sheet th{padding:13px 14px;min-width:100px;max-width:235px;overflow-wrap:anywhere;border-bottom:1px solid var(--edge)}
-.sheet tr:last-child td{border:0}
-.sheet th{background:var(--soft);color:var(--muted);font-size:13px}
-.sheet small{display:block}
-.sheet button{white-space:normal;overflow-wrap:anywhere}
-.bar select,.bar input{width:auto;max-width:min(100%,190px);margin:0}
-#moneyDialog{padding:22px;width:min(460px,94vw);overflow-wrap:anywhere}
-#moneyDialog label{margin:12px 0}
-#moneyDialog input{width:100%}
-#list .row>div:first-child{min-width:0;overflow-wrap:anywhere}
-nav{overflow:auto}
-#skillDesk summary{cursor:pointer;font-weight:600;padding:15px 0;border-bottom:1px solid var(--edge)}
-#skillDesk details[open]{background:var(--soft);padding:0 12px}
-#skillDesk textarea{display:block;width:100%;padding:12px}
-#skillDesk label{overflow-wrap:anywhere;align-self:center}
-.cutOnly nav,.cutOnly .crumb,.cutOnly #sectionName{display:none}
-.cutOnly header{padding:0 max(28px,calc(50% - 660px))}
-.cutOnly main{max-width:1384px}
-.cutOnly .brand{color:var(--ink)}
-.cutOnly .panelTools{justify-content:space-between}
-.cutOnly #list>.bar:first-child{background:none;border:0;padding:0}
-.cutOnly #list>.bar:first-child small{margin-right:auto;font-size:14px}
-.groups{display:flex;gap:4px;flex-wrap:wrap}
-.groups button{border:0;background:none;color:var(--muted);padding:7px 13px}
-.groups .sel{color:var(--warn);background:var(--tint);font-weight:600}
-.groups span{font-size:13px;font-variant-numeric:tabular-nums}
-.columns,.cutLine{display:grid;grid-template-columns:minmax(162px,1.35fr) minmax(210px,2fr) minmax(95px,.86fr) minmax(105px,1fr) minmax(120px,1fr) minmax(128px,1fr);align-items:center;gap:16px;padding:16px 21px;border-top:1px solid var(--edge)}
-.columns{padding-block:10px;background:var(--soft);font-size:13px;font-weight:500;color:var(--muted)}
-.columns span:last-child{text-align:right}
-.cutLine>*{min-width:0}
-.cutLine small{display:block;overflow-wrap:anywhere;margin-top:4px;line-height:1.5}
-.cutLine .line{justify-content:flex-end;gap:6px}
-.cutLine button{padding:6px 10px;min-height:34px;font-size:14px}
-.cutLine .line button{flex:none}
-.cutLine select{margin:0;height:37px;padding:5px 8px;text-overflow:ellipsis}
-.ability{display:flex;align-items:center;gap:11px}
-.ability b{display:block;font-size:14px;white-space:nowrap}
-.ability .pill{font-size:12px;margin-top:4px;padding:1px 6px;gap:5px}
-.ability .pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-.ability .ready{color:var(--good);background:var(--green)}
-.ability .symbol{width:36px;height:36px;flex:none}
-[data-group="声音处理"] .symbol{background:var(--green);color:var(--good)}
-[data-group="内容生成"] .symbol{background:var(--tint);color:var(--warn)}
-.rate{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.rate strong{font-size:16px}
-.cutLine .textAction{color:var(--blue);background:none;border:0;min-height:24px;padding:0;font-weight:500;text-align:left;white-space:normal}
-.cutLine .textAction:disabled{opacity:1;color:var(--muted)}
-.cutLine .textAction svg{width:15px;height:15px}
-.oneLine{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.testDetail{grid-column:1/-1;padding:12px 16px;border-radius:8px;background:var(--soft);overflow-wrap:anywhere}
-.testDetail button{margin:9px 8px 0 0}
-.testDetail small{margin:2px 0}
-#list>.note{font-size:13px;color:var(--muted);display:flex;align-items:flex-start;gap:8px;margin-top:12px}
-@media(max-width:1190px){.providerActions{grid-column:2;justify-content:flex-start;max-width:100%}.provider{grid-template-columns:40px minmax(0,1fr)}.panelTools{gap:8px}.cutOnly .panelTools .search{margin-left:auto}.cutOnly .panelTools .search input{width:200px}}
-@media(max-width:990px){
-body:not(.cutOnly){padding-left:0}
-body:not(.cutOnly) .brand{position:static;background:none;color:inherit;width:auto;height:auto;padding:0}
-header .crumb,header #sectionName{display:none}
-nav{position:static;display:flex;padding:9px;width:100%;gap:6px;overflow:auto}
-nav h3,nav hr{display:none}nav button{margin:0;width:auto;flex:none;padding:9px 13px;gap:8px}
-.columns{display:none}
-.cutLine{grid-template-columns:1.1fr 1.7fr 1fr;gap:14px}
-.cutLine .line{justify-content:flex-start}
-.shell main{padding:22px}
-header,.cutOnly header{padding:0 22px}
-.cutOnly .panelTools .search{margin-left:0}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}
+button,.btn,input,select{font:inherit;color:inherit;border:1px solid transparent;background:var(--soft);border-radius:10px;min-width:0;max-width:100%}
+button,.btn{display:inline-flex;gap:6px;align-items:center;justify-content:center;padding:7px 12px;min-height:36px;font-weight:500;cursor:pointer;white-space:nowrap}
+button:hover:enabled,.btn:hover{background:#e6e6e9}
+button:disabled{opacity:.48;cursor:not-allowed}
+button.primary{background:linear-gradient(110deg,#5855df,#386ac8);color:white;font-weight:600}
+button.primary:hover:enabled{background:linear-gradient(110deg,#4946ca,#305caf)}
+button.del,.error{color:var(--red)}.error{font-size:12px}
+button.del,button[data-close],.link{background:transparent}
+button[data-close]{min-width:30px;padding:4px;font-size:15px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:not([type=checkbox]),select{width:100%;height:38px;padding:8px 12px;margin-top:6px;font-size:13px;font-weight:400}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin:0 6px 0 0;vertical-align:middle}
+#intro{flex:1 1 390px}#functions{font-size:12px;font-weight:600;margin-left:12px;cursor:pointer}
+.toolbar{margin-top:10px;margin-bottom:18px}
+#notice:not(:empty){margin-bottom:12px}
+.panelTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}
+.panelTools h3{margin-right:auto}.count{margin-left:8px;font-weight:400}
+.search{position:relative;max-width:100%}.search svg{position:absolute;left:10px;top:10px}
+.panelTools input:not([type=checkbox]),.panelTools select{width:auto;margin:0;height:34px;font-size:12px}
+.panelTools input:not([type=checkbox]){padding-left:32px;width:224px}
+.provider{padding:12px;border-radius:14px;border:1px solid var(--edge);margin-bottom:8px;min-height:78px;align-items:flex-start;overflow-wrap:anywhere}
+.provider>.infoMain,.row>.rowMain{flex:1 1 235px;min-width:0}
+.providerActions{justify-content:flex-end}.providerActions button,.providerActions .btn,.mini{font-size:12px;padding:5px 10px;min-height:30px}
+.provider .bar{gap:6px}.providerMeta{margin-top:5px;color:var(--muted);font-size:12px}
+.provider small{display:block;margin:4px 0}.provider .line{margin-top:6px}
+.provider details{width:100%;min-width:0}
+summary{cursor:pointer;color:#50525b;font-size:12px}
+.provider>details>summary{list-style:none}
+.provider>details>summary::-webkit-details-marker{display:none}
+.provider:has(details[open]){background:#fdfdff}
+.state{font-size:12px;color:var(--green)}.state:before{content:"";display:inline-block;border-radius:50%;width:6px;height:6px;background:currentColor;vertical-align:middle;margin-right:6px}
+.quiet{color:var(--muted)}.pill{font-size:12px;color:#5a5b66;background:var(--soft);border-radius:6px;padding:3px 7px}
+.keyReady{color:var(--green)}.keyMissing{color:var(--muted)}
+.interface{min-height:0;background:white}.provider .interface{margin:8px 0 0;border-radius:10px}
+.blank{text-align:center;padding:18px}
+dialog{border:none;border-radius:20px;width:min(1120px,96vw);max-width:96vw;height:min(880px,85vh);max-height:85vh;box-shadow:0 8px 34px #17172230;padding:0;background:var(--card);color:inherit}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgba(0,0,0,.46);backdrop-filter:blur(4px)}
+#picker,#moneyDialog,#routeEditor{height:auto}#picker{width:min(800px,96vw)}#moneyDialog{width:min(480px,96vw);padding:22px;gap:10px}
+.head{padding:18px 22px 12px 24px;align-items:flex-start}.head small{display:block;margin-top:4px}
+.scroll{overflow:auto;overscroll-behavior:contain;min-height:0;padding:20px 24px;flex:1}
+footer{border-top:1px solid var(--edge);padding:16px 24px;flex:none}
+footer span{flex:1 1 160px;overflow-wrap:anywhere}
+.grid,.catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px;margin:20px 0}
+label{font-size:12px;font-weight:500;min-width:0;overflow-wrap:anywhere}
+.toggle{display:flex;align-items:center;margin:8px 0}
+.info,.sheet{border-radius:9px;border:1px solid var(--edge);padding:12px;overflow:auto}
+#headers .line>*:not(button){flex:1 1 140px}
+hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
+.segment,#kinds{display:flex;gap:3px;background:#f7f7f8;border-radius:8px;padding:3px;margin-top:6px}
+.segment button,#kinds button{flex:1;padding:5px 2px;font-size:12px;border-radius:6px;background:transparent;color:var(--muted);min-height:32px}
+.segment .sel,#kinds .sel{background:#e6e6e8;color:var(--ink);box-shadow:0 1px 4px #1111}
+.chips{background:var(--soft);border-radius:16px;padding:5px 10px;gap:5px;margin:6px 0 22px}
+.chips button{border:1px solid #d9d9de;border-radius:7px;min-height:26px;padding:2px 7px;font-size:12px;white-space:normal;overflow-wrap:anywhere;background:#eaeaec}
+.chips #pick{margin-left:auto;background:transparent;border:0}
+.row{background:#eeeeef;padding:10px 12px;margin-top:8px;min-height:62px;overflow-wrap:anywhere;border-radius:7px}
+.row b{font-size:13px}.row button{font-size:12px;background:transparent}
+.row .symbol{background:#e2e2e5;padding:6px;border-radius:8px;display:flex}
+.tabs{border-bottom:1px solid var(--edge);padding:0 24px;gap:30px}
+.tabs button{padding:12px 0;background:none;border-radius:0;border:0;border-bottom:2px solid transparent}
+.tabs .sel{border-bottom-color:var(--ink)}
+#basicForm h3{font-size:12px}#basicForm hr{border:0}
+.protocolGrid{margin-top:8px;border-radius:9px;border:1px solid var(--edge);display:grid;grid-template-columns:2fr 1fr;min-height:250px}
+#protocols{padding:5px}#protocols button{position:relative;display:block;text-align:left;padding:7px 30px 7px 9px;width:100%;white-space:normal;background:white;border-radius:6px;font-size:12px}
+#protocols small{display:block;font:11px/1.8 monospace}
+#protocols button:after{content:"";position:absolute;right:10px;top:40%;width:11px;height:11px;border:1px solid #777;border-radius:50%}
+#protocols button.sel{background:#eee;border-color:#cacacf}
+#protocols button.sel:after{background:#222;box-shadow:inset 0 0 0 2px white}
+#detail{padding:16px;border:0;border-left:1px solid var(--edge);border-radius:0;overflow-wrap:anywhere}
+#detail>*{margin-bottom:10px}
+#manual{margin-top:8px}
+#price{display:block;font-size:16px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--edge)}.stats{display:flex;gap:16px;flex-wrap:wrap;margin:18px 0}.stats strong{display:block}
+@media(max-width:700px){
+ main,.embed main,.scroll,.head,footer{padding:14px}
+ .grid,.protocolGrid,.catalog{grid-template-columns:minmax(0,1fr)}
+ #detail{border:0;border-top:1px solid var(--edge)}
+ .panelTools h3{width:100%}.panelTools .search{flex:1;min-width:125px}
+ .providerActions{justify-content:flex-start}.provider{gap:6px}
+ .provider .provider{padding:8px}.providerActions button{padding:5px 7px}
+ .head h2{overflow-wrap:anywhere}.head>div{max-width:80%}
+ .row>.symbol{display:none}footer{gap:5px}
 }
-@media(max-width:650px){
-header,.cutOnly header{padding:0 14px;gap:7px;height:60px}
-header .brand{font-size:15px;gap:7px}
-header .brand .mark{width:29px;height:29px;font-size:17px}
-header .btn{font-size:0;gap:0;width:35px;padding:0}
-#lock{font-size:12px;padding:5px 7px;gap:4px}
-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-nav button{font-size:13px;padding:8px 0;gap:5px;justify-content:center}
-nav svg{width:16px}
-.shell main,.scroll,.head,footer{padding:16px 14px}
-h1{font-size:22px}
-h2{font-size:18px}
-.grid,.catalog{grid-template-columns:1fr}.grid{gap:12px}
-dialog{width:96vw}
-.line{flex-wrap:wrap}.line button{font-size:13px}
-.bar{gap:7px}
-.bar button,footer button{padding:6px 9px;font-size:13px}
-#intro{margin-bottom:16px}
-#title{width:100%;margin-bottom:6px}
-.cutOnly #title{width:auto}
-#new{margin-left:auto}
-.cutOnly #list>.bar:first-child small{flex-basis:100%}
-.cutOnly #list>.bar:first-child select{flex:1;min-width:110px}
-.panelTools{padding:13px;gap:9px}
-.panelTools h3{flex-basis:100%}
-.panelTools .search{flex:1}
-.panelTools .search input:not([type=checkbox]){width:100%}
-.panelTools select{font-size:13px;padding:6px;max-width:120px}
-.provider{padding:16px 13px;gap:10px;grid-template-columns:minmax(0,1fr)}
-.provider>.symbol{display:none}.providerActions{grid-column:1;gap:4px}
-.providerActions button{padding:5px 8px}
-.providerMeta{gap:6px 10px}
-.groups{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:5px}
-.groups button{font-size:13px;padding:6px 4px;background:var(--soft)}
-.groups button.sel{background:var(--tint)}
-.cutLine{padding:16px 13px;grid-template-columns:1fr 1fr;gap:12px 9px}
-.ability,.pick,.cutLine .line{grid-column:1/-1}
-.ability>div:last-child{flex:1;display:flex;justify-content:space-between;align-items:center}
-.ability .pill{margin:0;padding:3px 8px}
-.ability b{font-size:16px}
-.rate{grid-column:1/-1;display:flex;align-items:center;gap:6px}
-.rate small{margin:0}
-.cutLine .line{justify-content:flex-end}
-.cutLine .line button{flex:1}
-.cutLine .line button:only-child{flex:0 1 auto}
-.cutLine .line button svg{flex:none}
-.cutLine .line button .addLabel{display:inline}
-.row{gap:6px;padding:12px}
-.row>div:first-child{flex-basis:100%}
-#list>.bar:first-child select,#list>.bar:first-child input{max-width:100%}
-}
+.channelName{font-size:14px;font-weight:600;background:transparent;padding:0;min-height:22px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.channelName svg{width:13px;color:#96969e}
+.channelName[aria-expanded=true] svg{transform:rotate(180deg)}
+.provider>details:not([open]),.provider>details>summary{display:none}
+.provider>details[open]{border-top:1px solid var(--edge);padding-top:8px}
 
-.provider details{font-size:13px;margin-top:8px;color:var(--muted)}
-summary{cursor:pointer}
-@media(max-width:360px){nav button{font-size:12px}nav svg,#lock svg{display:none}.brand{font-size:14px}}
-input::placeholder{color:var(--muted);opacity:1}
-svg{pointer-events:none}
+
+button.iconOnly,.providerActions button.iconOnly,.btn.iconOnly{padding:0;width:36px;height:36px;min-height:36px;flex:none;border-radius:10px}
+button.iconOnly:hover:enabled{background:#e8e8ef;color:var(--accent)}
+button.iconOnly.del:hover:enabled{background:#fff1f1;color:var(--red)}
+button.iconOnly:disabled{cursor:not-allowed}
+.searchField{position:relative;display:block}
+.searchField svg{position:absolute;top:17px;left:12px;color:var(--muted)}
+.searchField input:not([type=checkbox]){padding-left:36px}
+.chips button svg{width:13px}
+.providerActions{align-items:center}
+#statusLine:not(:empty){margin-bottom:10px}
+@media(pointer:coarse){
+ button.iconOnly,.providerActions button.iconOnly,.btn.iconOnly{width:42px;height:42px}
+ button,.btn,.providerActions button,.chips button{min-height:40px}
+}
 </style>
-<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">模型与账单</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
-<div class="shell"><nav aria-label="模型与账单">
-<h3>模型与账单</h3>
-<button class="sel" id="channels">渠道管理</button>
-<button id="routes">软件 API</button>
-<button id="defaults">模型选择</button>
-<button id="health">模型健康</button>
-<button id="bills">经营账单</button>
-<hr><h3>快捷入口</h3>
-<button id="cutShortcut">花花剪辑 API</button></nav>
-<main><div class="bar"><h1 id="title">模型渠道</h1><button id="all">拉取全部</button><button class="primary" id="new">新增渠道</button></div><p id="intro">正在读取渠道和模型。</p><div role="status" id="notice"></div><div id="list"></div></main></div>
-<dialog id="skillDesk"><div class="bar head"><h2 id="deskTitle"></h2><button data-close class="push">关闭</button></div>
-<div class="scroll"><p>每个 Skill 可以关联多项能力，每项能力选择一个已保存的 API。剪辑端使用各能力的默认服务，关联不会自动切换或上线。</p><input id="findSkill" placeholder="搜索 Skill 名称或分类"><div id="skillList"></div></div>
-<footer><small id="deskStatus" role="status">启用的用户方案正文会公开，请勿填写密钥。价格仅作规划。</small><button class="primary push" id="saveSkills">保存修改</button></footer></dialog>
-<dialog id="moneyDialog"><h2>核对人民币账单</h2><small id="billTitle"></small><label>用户净实收（元，已减退款）<input id="income" inputmode="decimal"></label><label>上游实际成本（元）<input id="expense" inputmode="decimal"></label><label>对账凭据编号<input id="ref" maxlength="50"></label><p id="billMsg"></p><div class="bar"><button data-close>取消</button><button id="book" class="primary push">确认入账</button></div></dialog><dialog id="edit"><div class="bar head"><h2 id="editTitle">新增渠道</h2><button class="push" data-close aria-label="关闭渠道">✕</button></div>
-<div class="scroll"><h3>连接信息</h3><p>A6 支持公开目录，其他网站请选择手动录入。保存后请到花花剪辑 API 按能力选择。</p>
-<div class="grid"><label>渠道名称<input id="name" maxlength="50" placeholder="例如，剪辑视觉"></label><label>目录连接类型<select id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select></label>
-<label>Base URL<select id="baseUrl"><option>https://a6api.vip/v1</option><option>https://api.a6api.vip/v1</option></select></label><label hidden>其他网站 Base URL<input type="url" id="customURL" placeholder="https://…/v1"></label><label>API Key<input id="channelKey" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="输入供应商 API Key"></label><label class="toggle" id="removeKey"><input type="checkbox" id="clearKey">清除渠道密钥</label><label class="toggle"><input type="checkbox" id="disableAccount">停用渠道账户</label><div id="impact"></div><div><small>密钥加密保存，不回显。拉取公开目录不使用密钥，不发起推理。轮换、清除或停用立即影响引用此账户的服务，独立密钥不受影响。</small></div></div>
-<div class="info"><div class="bar"><h3>自定义请求头</h3><button id="addHeader" class="push">＋ 添加请求头</button></div><small>仅支持非敏感标识。请勿填写凭证或个人信息。</small><div id="headers"></div></div>
-<hr><h3>模型与能力</h3><p>从目录勾选或手动添加模型 ID，再为每个模型配置用途。</p><div class="bar"><button id="pick">选择模型</button><span class="hint" id="fetched"></span></div><div class="chips" id="chips"></div><div id="models"></div></div>
-<footer><span id="feedback" role="status" class="hint"></span><button class="push" id="pull">↻ 拉取模型</button><button class="primary" id="save">保存渠道</button></footer></dialog>
-<dialog id="picker"><div class="bar head"><h2>选择模型</h2><button class="push" data-close>取消</button></div><div class="scroll"><input id="search" placeholder="搜索模型名称或输入完整模型 ID"><button id="manual">＋ 添加输入的 ID</button><div class="catalog" id="catalog"></div></div><footer><span id="count"></span><button id="choose" class="primary push">完成选择</button></footer></dialog>
+<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">接口库</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
+<div class="shell"><main>
+<div id="channelHead"><h1 id="title">接口库</h1>
+<div class="bar toolbar"><p id="intro">点击渠道名，查看模型和连接。<button class="link" id="functions">打开模型选择</button></p>
+<button id="all">拉取全部</button><button class="primary" id="new">新增渠道</button></div></div>
+<div id="statusLine"></div><div role="status" id="notice"></div><div id="list"></div>
+<button id="newRoute" hidden>新增接口</button></main></div>
+<dialog id="moneyDialog"><h2>核对人民币账单</h2><small id="billTitle"></small><label>用户净实收（元，已减退款）<input id="income" inputmode="decimal"></label><label>上游实际成本（元）<input id="expense" inputmode="decimal"></label><label>对账凭据编号<input id="ref" maxlength="50"></label><p id="billMsg"></p><div class="bar"><button data-close>取消</button><button id="book" class="primary push">确认入账</button></div></dialog><dialog id="edit"><div class="bar head"><div><h2 id="editTitle">新增渠道</h2><small id="subtitle"></small></div><button class="push" data-close aria-label="关闭渠道">✕</button></div>
+<div class="scroll"><h3>连接信息</h3><p>A6、OpenAI、Gemini 可匿名拉取目录。需要鉴权时请手动添加模型。</p>
+<div class="grid"><label>渠道名称<input id="name" maxlength="50" placeholder="例如，剪辑视觉"></label><div>目录连接类型<div class="segment" id="directories"></div><select hidden id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select><small>仅影响模型目录拉取。</small></div>
+<label>Base URL<select id="baseUrl"><option>https://a6api.vip/v1</option><option>https://api.a6api.vip/v1</option><option data-type="openai">https://api.openai.com/v1</option><option data-type="gemini">https://generativelanguage.googleapis.com/v1beta</option></select></label><label hidden>其他网站 Base URL<input type="url" id="customURL" placeholder="https://…/v1"></label><label>API Key<input id="channelKey" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="输入供应商 API Key"></label><label hidden id="signatureField">Secret Key（可选）<input type="password" autocomplete="new-password" id="signature" maxlength="4096" placeholder="仅签名协议需要，当前仅加密托管"><small>现有 Bearer 接口不会发送此密钥。</small></label><label class="toggle" id="removeSignature" hidden><input type="checkbox" id="clearSignature">清除 Secret Key</label><label class="toggle" id="removeKey"><input type="checkbox" id="clearKey">清除渠道密钥</label><label class="toggle"><input type="checkbox" id="disableAccount">停用渠道账户</label><div id="impact"></div><div><small>密钥加密保存，变更立即影响共享账户。</small></div></div>
+<div class="info"><div class="bar"><h3>自定义请求头</h3><button id="addHeader" class="push">添加请求头</button></div><small>仅支持非敏感标识。请勿填写凭证或个人信息。</small><div id="headers"></div></div>
+<hr><h3>模型与能力</h3><p>选择模型后逐项配置协议和定价。</p><div class="bar"><label>模型列表</label><span class="hint" id="fetched"></span></div><div class="chips"><div class="line" id="chips"></div><button id="pick">选择模型</button></div>
+<div class="bar"><b>模型能力与请求协议</b><small class="push" id="modelCount"></small></div><div id="models"></div></div>
+<footer><span id="feedback" role="status" class="hint"></span><button class="push" id="pull">拉取模型</button><button class="primary" id="save">保存渠道</button></footer></dialog>
+<dialog id="picker"><div class="bar head"><h2>选择模型</h2><button class="push" data-close>取消</button></div><div class="scroll"><input id="search" placeholder="搜索模型名称或输入完整模型 ID"><button id="manual">添加模型 ID</button><div class="catalog" id="catalog"></div></div><footer><span id="count"></span><button id="choose" class="primary push">完成选择</button></footer></dialog>
 <dialog id="config"><div class="head bar"><div><h2>编辑模型使用配置</h2><small id="modelName"></small></div><button class="push" data-close>✕</button></div>
-<div class="scroll"><div class="line tabs"><button id="basic" class="sel">基本信息</button><button id="advanced">能力与参数</button></div>
-<section id="basicForm"><h3>模型能力</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="grid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
-<section id="params" hidden><div class="grid"><label>使用软件<select id="product"><option value="">未分配</option><option value="cut">花花剪辑</option><option value="canvas">花花画布（规划）</option></select></label><label>前端显示名<input id="displayName" maxlength="50" placeholder="默认使用模型 ID"></label><label>音效模式<select id="mode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label><label>业务用途<select id="cap"></select></label><label>基础积分<input type="number" step="0.01" id="base" min="0.000001"></label><label>收费倍率<input id="factor" type="number" step=".1" min="0.000001"></label><div class="info"><small>前台积分预览</small><span id="price" class="summary"></span></div><label>Temperature 下限<input id="tempMin" type="number" min="0" max="2" step="any"></label><label>Temperature 上限<input id="tempMax" type="number" min="0" max="2" step="any"></label>
+<div class="line tabs"><button id="basic" class="sel">基本信息</button><button id="advanced">能力与参数</button></div>
+<div class="scroll"><section id="basicForm"><h3>模型能力</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="protocolGrid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
+<section id="params" hidden><div class="grid"><label>使用软件<select id="product"><option value="">未分配</option><option value="cut">花花剪辑</option><option value="canvas">花花画布（规划）</option></select></label><label>前端显示名<input id="displayName" maxlength="50" placeholder="默认使用模型 ID"></label><label>音效模式<select id="mode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label><label>业务用途<select id="cap"></select></label><label>基础积分<input type="number" step="any" id="base" min="0.000001"></label><label>收费倍率<input id="factor" type="number" step="any" min="0.000001"></label><label>上游参考成本（元 / 计价单位）<input type="number" min="0" max="1000000" step="0.000001" id="supplierCost" placeholder="可选，不参与扣费"></label><div class="info"><small>前台积分预览</small><span id="price" class="summary"></span></div><label>Temperature 下限<input id="tempMin" type="number" min="0" max="2" step="any"></label><label>Temperature 上限<input id="tempMax" type="number" min="0" max="2" step="any"></label>
 <label>输出 token 下限<input id="tokenMin" type="number" min="1" max="4096"></label><label>输出 token 上限<input id="tokenMax" type="number" min="1" max="4096"></label>
-<label>Temperature<input type="number" id="temperature" min="0" max="2" step="any"></label><label>最大输出 token<input id="tokens" type="number" min="1" max="4096"></label></div><label class="toggle"><input type="checkbox" id="modelDisabled">停用模型，禁止新发布（已上线服务继续运行）</label><label class="toggle"><input type="checkbox" id="default">设为此渠道该用途的默认模型</label></section></div>
-<footer><span id="tip" role="status" class="hint">不发送真实推理请求</span><button id="validate" class="push">检查配置</button><button class="primary" id="finish">完成</button></footer></dialog>
-<dialog id="routeEditor"><div class="head bar"><h2>花花剪辑 · 服务路由</h2><button class="push" data-close>关闭</button></div>
+<label>Temperature<input type="number" id="temperature" min="0" max="2" step="any"></label><label>最大输出 token<input id="tokens" type="number" min="1" max="4096"></label></div><label class="toggle"><input type="checkbox" id="reuseModel">允许同协议模型按功能创建服务，输入能力需单独验证</label><label class="toggle"><input type="checkbox" id="modelDisabled">停用模型，禁止新发布（已上线服务继续运行）</label><label class="toggle"><input type="checkbox" id="default">设为此渠道该用途的默认模型</label></section></div>
+<footer><span id="tip" role="status" class="hint">不发送真实推理请求</span><button id="validate" class="push">本地测试</button><button class="primary" id="finish">保存配置</button></footer></dialog>
+<dialog id="routeEditor"><div class="head bar"><h2>接口配置</h2><button class="push" data-close>关闭</button></div>
 <div class="scroll"><div class="grid">
 <label>服务 ID<input id="routeId" placeholder="例如 cut.sfx.text"></label>
 <label>前端名称<input id="routeName"></label>
-<label>剪辑入口<select id="routeType"></select></label>
+<label>接口用途<select id="routeType"></select></label>
 <label>音效模式<select id="routeMode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label>
 <label>上游 Base URL<input id="routeURL" placeholder="https://…/v1"></label>
 <label>关联渠道<select id="routeChannel"></select></label><label>模型 ID<input id="routeModel"></label>
 <label><span id="routeUnit"></span><input type="number" min="0.000001" step="any" id="routePrice"></label>
 <label>倍率<input type="number" min="0.000001" step="any" id="routeFactor"></label>
-<label>更换 API Key<input type="password" id="routeSecret" autocomplete="new-password"></label>
+<label>独立 API Key<input type="password" id="routeSecret" autocomplete="new-password"></label>
 <label class="toggle"><input id="importKey" type="checkbox">引用同地址渠道账户（跟随轮换），取消勾选使用独立密钥</label>
 <label class="toggle"><input type="checkbox" id="routeDefault">设为该用途默认服务</label><label class="toggle"><input type="checkbox" id="routeOn">启用服务</label>
 </div><p>音效使用火山方舟音效协议。其他服务使用兼容的接口地址。更换网站请新建独立服务 ID。</p></div>
-<footer><span id="routeHint" role="status"></span><button id="routeSave" class="primary push">保存路由</button></footer></dialog>
+<footer><span id="routeHint" role="status"></span><button id="routeSave" class="primary push">保存接口</button></footer></dialog>
 <script>
 'use strict'
-if(localStorage.getItem('hh-admin-theme')==='night')document.body.className='night'
+const embedded=new URLSearchParams(location.search).get('embed')==='1'&&parent!==window
+if(embedded)document.body.classList.add('embed')
 const $=id=>document.getElementById(id),token=sessionStorage.getItem('cut.admin.token')
 const kind={text:'文本',image:'图片',video:'视频',audio:'音频'}
-const proto={chat:['Chat 兼容','/chat/completions','text'],json:['结构化 JSON（非流式）','/chat/completions','text'],images:['图像生成','/images/generations','image'],video:['视频任务','/videos','video'],speech:['语音合成','/audio/speech','audio'],transcriptions:['语音识别','/audio/transcriptions','audio'],sfx:['音效生成','/audio/generations','audio']}
+const proto={chat:['Chat 兼容','/chat/completions','text'],json:['结构化 JSON（非流式）','/chat/completions','text'],images:['图像生成','/images/generations','image'],video:['视频任务','/videos','video'],speech:['语音合成','/audio/speech','audio'],transcriptions:['语音识别','/audio/transcriptions','audio'],sfx:['音效生成','/contents/generations','audio']}
 const cap={vision:'视觉分析',copywrite:'粗剪剧本与文案',title:'标题生成',translate:'翻译',agent:'对话改片',cover:'封面生成',video:'视频生成',tts:'语音合成',asr:'语音识别',sfx:'音效生成'}
 const allowed=p=>({images:['cover'],video:['video'],speech:['tts'],transcriptions:['asr'],sfx:['sfx']}[p]||['copywrite','vision','title','translate','agent'])
 // Preserve the originating list and its history entry when opened from the same tab.
@@ -294,18 +174,21 @@ if (document.referrer && new URL(document.referrer).origin === location.origin &
     history.back()
   }
 }
-const cutOnly=location.hash==='#cut'||new URLSearchParams(location.search).get('view')==='cut'
-if(cutOnly){document.body.classList.add('cutOnly');document.title=$('sectionName').textContent='花花剪辑 API'}
-let rows=[],draft,model,selected,manualIDs,view=cutOnly?'cut':'channels',directory=[],orig='',dirty=false
+document.body.classList.add('cutOnly')
+let rows=[],draft,model,selected,manualIDs,view='channels',directory=[],orig='',dirty=false
 function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function btn(text,fn,cls){const b=el('button',text,cls);b.onclick=fn;return b}
 const iconPaths={
+ close:'M6 6l12 12M18 6 6 18',
+ check:'M4 12l5 5L20 6',
+ test:'M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8',
+ settings:'M4 6h10m4 0h2M4 12h3m4 0h9M4 18h8m4 0h4M18 6a2 2 0 1 0-4 0 2 2 0 0 0 4 0M11 12a2 2 0 1 0-4 0 2 2 0 0 0 4 0M16 18a2 2 0 1 0-4 0 2 2 0 0 0 4 0',
+ copy:'M9 9h12v12H9zM5 15H3V3h12v2',
  channels:'M3 5h18v5H3zM3 14h18v5H3zM6 7.5h.5M6 16.5h.5',
  routes:'M8 5H4v4m12-4h4v4M4 15v4h4m12-4v4h-4M9 12h6m-3-3v6',
  defaults:'m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
  health:'M3 12h4l3-8 4 16 3-8h4',
  bills:'M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6M9 12h6M9 16h2',
- cutShortcut:'M10 8 20 18M10 16 20 6M9 6a3 3 0 1 0 0 .01M9 18a3 3 0 1 0 0 .01',
  back:'M20 12H4m7-7-7 7 7 7',arrow:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',plus:'M12 5v14M5 12h14',
  refresh:'M20 11a8 8 0 0 0-14-4L3 10m0-5v5h5M4 13a8 8 0 0 0 14 4l3-3m0 5v-5h-5',
  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
@@ -316,7 +199,6 @@ const iconPaths={
  edit:'m4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1zM14 6l4 4',
  key:'M21 8a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12 3 21m2-2 3 3m0-6 2 2',
  info:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 11v5m0-9v.5',
- skill:'M12 3 9 9l-6 3 6 3 3 6 3-6 6-3-6-3zM19 2v5m-2.5-2.5h5',
  copywrite:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4',
  agent:'M3 4h18v13H9l-5 4v-4H3zM7 9h10m-10 4h6',
  vision:'M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
@@ -337,19 +219,32 @@ function searchBox(placeholder){
  input.type='search';input.placeholder=placeholder;input.setAttribute('aria-label',placeholder)
  wrap.append(icon('search'),input);return wrap
 }
-function themeIcon(){
- const dark=document.body.classList.contains('night'),title=dark?'切换浅色模式':'切换深色模式'
- $('theme').title=title;$('theme').setAttribute('aria-label',title)
- $('theme').replaceChildren(icon(dark?'sun':'moon'))
+$('theme').hidden=true
+const newRoute=$('newRoute')
+if(embedded)$('title').textContent='渠道管理'
+function actionIcon(node,key,title,only=false){
+ node.title=title;node.setAttribute('aria-label',title)
+ if(only){node.replaceChildren();node.classList.add('iconOnly')}
+ return withIcon(node,key)
 }
-$('theme').onclick=()=>{const dark=document.body.classList.toggle('night');themeIcon();localStorage.setItem('hh-admin-theme',dark?'night':'day')}
-themeIcon()
-for(const id of ['channels','routes','defaults','health','bills','cutShortcut'])withIcon($(id),id)
-$('cutShortcut').onclick=()=>location.assign(location.pathname+'?view=cut#cut')
-withIcon($('all'),'refresh');withIcon($('new'),'plus');withIcon(document.querySelector('header .btn'),'back')
-document.querySelector('.crumb').append(icon('arrow'))
+function iconButton(title,key,fn,only=true,cls){
+ return actionIcon(btn(title,fn,cls),key,title,only)
+}
+for(const [id,key] of Object.entries({all:'refresh',new:'plus',newRoute:'plus',functions:'settings',
+ addHeader:'plus',pick:'down',manual:'plus',choose:'check',save:'check',routeSave:'check',finish:'check',book:'check',pull:'refresh',validate:'test'})){
+ const n=$(id)
+ actionIcon(n,key,n.textContent,['all','validate','addHeader'].includes(id))
+}
+for(const n of document.querySelectorAll('[data-close]'))actionIcon(n,'close',n.getAttribute('aria-label')||'关闭',true)
+actionIcon(document.querySelector('header .btn'),'back','返回后台',true)
+for(const id of ['search','protocolSearch']){
+ const input=$(id),wrap=el('label',null,'searchField')
+ input.setAttribute('aria-label',input.placeholder)
+ input.before(wrap);wrap.append(icon('search'),input)
+}
 function lockText(text,locked){
  $('lock').replaceChildren(icon(locked?'lock':'info'),text)
+ if(embedded)$('statusLine').replaceChildren(...(locked?[el('small',text+'，可维护配置草稿。')]:[]))
 }
 function msg(id,text,error=false){$(id).textContent=text;$(id).className=error?'error':'hint'}
 function openDialog(id){if(!$(id).open)$(id).showModal()}
@@ -368,87 +263,296 @@ function impactText(c){
 function accountText(r){
  return (r.useChannelKey?'引用 '+r.channelId:'独立账户')+' · '+(r.credentialBlocked?'不可用':r.hasKey?'密钥 v'+r.credentialVersion:'未填写')
 }
-function render(){
- $('list').replaceChildren()
- $('title').textContent=view==='channels'?'渠道管理':'模型选择'
- $('intro').textContent=view==='channels'?'管理供应商账户、密钥和模型目录。保存后可在软件 API 中配置服务。':'按业务用途查看默认模型。修改后请保存所在渠道，草稿不会自动上线。'
- for(const v of ['channels','defaults','health','bills','routes'])$(v).className=view===v?'sel':''
- $('all').hidden=view!=='channels'
- if(!cutOnly)$('sectionName').textContent=$(view).textContent
- $('lock').hidden=false
- $('new').hidden=view==='health'||view==='bills'
- if(loadError)msg('notice',loadError,true)
- if(view==='cut')return cutPage()
- if(view==='routes')return routesPage()
- if(view==='bills')return bills()
- if(view==='health')return healthPage()
- if(!rows.length){
- const empty=el('div',null,'blank');empty.classList.add('panel');empty.append(icon('channels'),el('b','还没有模型渠道'),el('p','从 A6 公开目录选择模型，配置用途和价格。'),btn('创建第一个渠道',()=>edit(),'primary'));$('list').append(empty);return
+const healthRows=new Map()
+let routeData={routes:[],locked:true},query=''
+const when=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
+function refs(h){return h?(h.references||[]).join('、')||'暂无方案引用':'引用数据未读取'}
+function healthPanel(r,showCheck){
+ const area=el('details'),summary=el('summary','检测详情'),body=el('div')
+ area.append(summary,body)
+ let busy=false
+ function draw(){
+  const h=healthRows.get(r.id)
+  body.replaceChildren()
+  if(!h){body.append(el('small','检测数据未读取，请刷新接口库'));return}
+  body.append(el('p',h.configuration+' · '+(h.issues?.join('、')||'未发现本地配置问题')),
+   el('small','目录 '+h.directory+' · 鉴权 '+h.auth+' · 模型权限 '+h.permission),
+   el('small','协议 '+h.protocol+' · 试运行 '+h.trial+(h.trialAt?' · '+when(h.trialAt):'')),
+   el('small',h.checkedAt.startsWith('0001')?'尚无在线检测记录':when(h.checkedAt)+' · '+h.ms+' ms · '+(h.lastError||'无错误')))
+  const bar=el('div',null,'line')
+  const action=(title,level,disabled=false)=>{
+   const button=btn(title,async()=>{
+    if(busy)return
+    const paid=level==='trial',confirmed=paid||level==='permission'
+    if(confirmed&&!confirm(h.id+' / '+h.model+'\n'+(paid?'使用管理员账户按 '+h.priceMicros/1000000+' 积分试运行一次文本生成，可能扣费。确认执行？':'将向已配置的供应商发送此服务的凭据读取账号目录，不发起推理。确认鉴权？')))return
+    busy=true;draw()
+    try{
+     const result=await api('route-health','POST',{routeId:h.id,level,confirmed,...(paid?{ticket:h.ticket,priceMicros:h.priceMicros}:{})})
+     healthRows.set(r.id,result);showCheck(result)
+     summary.textContent=level==='local'?'已完成本地校验 · 未外连、未扣费':'检测详情 · '+(result.lastError||'已更新')
+    }catch(e){summary.textContent='检测失败 · '+e.message}
+    finally{busy=false;draw()}
+   })
+   button.disabled=busy||disabled;bar.append(actionIcon(button,level==='permission'?'key':level==='directory'?'health':'test',title))
+  }
+  action('本地校验','local')
+  if(h.supported){
+   action('免费探测','directory')
+   action('鉴权与权限','permission',!h.canAuth)
+   action('计费试运行','trial',!!h.trialBlock)
+  }
+  body.append(bar,el('small',busy?'检测中…':h.trialBlock||'试运行需要单独确认'))
  }
- const panel=el('section',null,'panel'),tools=el('div',null,'panelTools')
- const heading=el('h3',view==='defaults'?'默认模型':'渠道列表'),count=el('span',null,'count')
- const search=searchBox('搜索渠道、地址或模型'),state=el('select')
- state.setAttribute('aria-label','渠道状态')
- for(const option of ['全部状态','已存密钥','未配置密钥','已停用'])state.add(new Option(option,option))
- heading.append(count);tools.append(heading,search,state);panel.append(tools)
- $('list').append(panel)
- const items=[]
- for(const c of rows){
- const row=el('article',null,'provider'),info=el('div'),actions=el('div',null,'providerActions')
- const badge=withIcon(el('div',null,'symbol'),c.directory==='manual'?'channels':'defaults')
- const key=c.disabled?'已停用':c.hasKey?'已存密钥':'未配置密钥'
- const label=el('div',null,'bar')
- label.append(el('b',c.name),el('span',key,'pill '+(c.disabled?'':c.hasKey?'keyReady':'keyMissing')))
- const dir=c.directory==='manual'?'手动渠道':c.directory==='gemini'?'Gemini':'OpenAI 兼容'
- info.append(label,el('p',dir+'  ·  '+c.baseUrl))
- const meta=el('div',null,'providerMeta'),check=checks[c.id],dayRows=logs.filter(r=>r.inDay&&r.channel===c.id)
- meta.append(withIcon(el('span',c.models.length+' 个模型'),'defaults'),withIcon(el('span',check?(check.endpoint||'仅公开目录')+' · '+when(check.checkedAt):'公开目录未测试'),'health'),withIcon(el('span','当日成本 '+(loadError?'不可用':totals(dayRows)[3])),'bills'))
- const account=el('details'),summary=el('summary','账户与引用 · '+(c.impact?.length||0)+' 条')
- account.append(summary,el('small',c.accountId+' · 密钥 v'+c.credentialVersion+' · '+impactText(c)))
- info.append(meta,account)
- if(c.directory!=='manual')actions.append(withIcon(btn('测试连接',e=>probe(c,e.currentTarget)),'health'))
- actions.append(withIcon(btn('账单',()=>{day='';report().then(()=>openBills({channel:c.id}))}),'bills'))
- if(view==='defaults'){
- const def=c.models.filter(m=>m.isDefault&&!m.disabled&&m.status!=='missing');info.append(el('p',def.map(m=>cap[m.capability]+' / '+m.id).join('　')||'未指定默认模型'))
- actions.append(btn('配置使用',()=>edit(c),'primary'))
- }else{
- actions.append(withIcon(btn('剪辑 Skill',()=>location.assign('/admin/?tab=skills&skillChannel='+encodeURIComponent(c.id))),'skill'))
- if(c.directory!=='manual')actions.append(withIcon(btn('拉取模型',()=>{edit(c);pull()}),'refresh'))
- const remove=withIcon(btn('',async e=>{if(confirm('删除渠道“'+c.name+'”及其模型配置？'))await run(e.currentTarget,'notice',async()=>{await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE');await load()})},'del'),'trash')
- remove.title='删除渠道';remove.setAttribute('aria-label','删除 '+c.name)
- actions.append(withIcon(btn('编辑',()=>edit(c)),'edit'),remove)
- }
- row.append(badge,info,actions);panel.append(row)
- items.push({row,key,term:[c.name,c.id,c.baseUrl,...c.models.map(m=>m.id)].join(' ').toLowerCase()})
- }
- const empty=el('div',null,'blank')
- empty.append(icon('search'),el('b','没有匹配的渠道'),el('p','试试其他名称或清空筛选。'),btn('清空筛选',()=>{state.selectedIndex=0;search.lastChild.value='';apply()}))
- panel.append(empty)
- function apply(){
- const term=search.lastChild.value.toLowerCase().trim()
- for(const item of items)item.row.hidden=!!(state.selectedIndex&&state.value!==item.key)||!item.term.includes(term)
- const n=items.filter(x=>!x.row.hidden).length
- count.textContent=n===items.length?n+' 个渠道 · '+rows.reduce((sum,c)=>sum+c.models.length,0)+' 个模型':n+' / '+items.length
- empty.hidden=!!n
- }
- state.onchange=search.lastChild.oninput=apply;apply()
+ draw();return area
 }
-async function load(){const data=await api('channels');rows=data.items||[];checks=data.checks||{};if(!cutOnly)await report();lockText(data.billingLocked?'计费已锁定':'渠道草稿',data.billingLocked);msg('notice','');return render()}
+function canSelect(r){
+ const h=healthRows.get(r.id)
+ return r.enabled&&r.hasKey&&!r.credentialBlocked&&h&&!h.issues?.length&&h.model===r.model&&h.enabled!==false&&
+  ['cut.copywrite','cut.agent','cut.title','cut.translate','cut.vision','cut.tts','cut.asr','cut.sfx.text','cut.sfx.video'].includes(r.featureId)
+}
+async function configureFeature(r){
+ if(r){
+  if(!canSelect(r))return msg('notice','请先确认已启用服务、模型与凭据。',true)
+  try{
+   const latest=await api('routes')
+   const saved=latest.routes.find(x=>x.id===r.id)
+   if(!saved||!saved.enabled||!saved.hasKey||saved.credentialBlocked||
+    ['featureId','model','channelId','baseUrl','accountId','unit','price'].some(k=>r[k]!==saved[k])){
+    await load()
+    return msg('notice','连接已更新，请重新选择服务。',true)
+   }
+  }catch(e){return msg('notice',e.message,true)}
+ }
+ const selection={type:'hh:configure',featureId:r?.featureId||'',routeId:r?.id||'',channelId:r?.channelId||'',modelId:r?.model||''}
+ if(embedded)parent.postMessage(selection,location.origin)
+ else{
+  const url=new URL('/admin/?tab=features',location.origin)
+  if(r)for(const key of ['featureId','routeId'])url.searchParams.set(key,selection[key])
+  location.assign(url)
+ }
+}
+$('functions').onclick=()=>configureFeature()
+function matchesModel(c,m,r){
+ return r.channelId===c.id&&r.model===m.id&&(r.capability||r.featureId?.split('.')[1])===m.capability&&
+  (m.capability!=='sfx'||r.mode===(m.mode||'text'))
+}
+function linkModel(c,m){
+ const found=routeData.routes.filter(r=>matchesModel(c,m,r))
+ if(found.length===1)return editRoute(found[0])
+ if(found.length)return msg('notice','已有多个服务，请在渠道下选择具体服务。',true)
+ const price=Number((m.basePrice*m.multiplier).toFixed(6))
+ editRoute({channelId:c.id,model:m.id,name:m.displayName||m.id,capability:m.capability,mode:m.mode,
+  baseUrl:c.baseUrl,price,basePrice:m.basePrice,multiplier:m.multiplier,
+  provider:c.directory!=='manual'&&c.baseUrl==='https://a6api.vip/v1'&&m.kind==='text'?'a6':''},true)
+}
+function removeButton(name,action){
+ const b=iconButton('删除','trash',action,true,'del')
+ b.title='删除'+name;b.setAttribute('aria-label','删除')
+ return b
+}
+function connection(r){
+ const row=el('article',null,'provider interface'),info=el('div',null,'infoMain'),actions=el('div',null,'providerActions')
+ const h=healthRows.get(r.id),feature=target(r.capability||r.featureId?.split('.')[1],r.mode)
+ const label=el('div',null,'bar'),local=el('span')
+ label.append(el('b',r.name||r.id),el('span',r.enabled?'已启用':'已停用','state'+(r.enabled?'':' quiet')),local)
+ const diagnostics=el('small')
+ function showCheck(v){
+  local.textContent=!v?.configuration?'未校验':v.issues?.length?'本地校验待完善':'本地校验通过'
+  local.className='pill '+(v?.configuration&&!v.issues?.length?'keyReady':'')
+  diagnostics.textContent=[v?.supported===false?'仅本地校验，未开放在线探测':'',...(v?.issues||[])].filter(Boolean).join(' · ')
+  diagnostics.hidden=!diagnostics.textContent
+ }
+ showCheck(h)
+ const detail=healthPanel(r,showCheck)
+ info.append(label,el('small',feature+' · '+r.model+' · '+r.price+' 积分/'+r.unit+' · '+accountText(r)),
+  el('small',r.id+' · '+r.baseUrl+' · '+refs(h)),diagnostics,detail)
+ const use=iconButton('选择功能','settings',()=>configureFeature(r),false)
+ use.disabled=!canSelect(r)
+ if(use.disabled)use.title='需要已启用、配置有效且支持发布的服务'
+ const remove=removeButton(r.name,e=>{
+  if(confirm('删除接口「'+r.name+'」？方案引用 · '+refs(h)))run(e.currentTarget,'notice',async()=>{
+   await api((r.provider==='a6'?'connectors/':'routes/')+encodeURIComponent(r.id),'DELETE');await load()
+  })
+ })
+ remove.disabled=routeData.locked||r.enabled||!h||!!h.references?.length
+ if(remove.disabled)remove.title='请先解除方案引用、停用接口并核对权限'
+ const copy=iconButton('复制服务 ID','copy',async()=>{
+  try{await navigator.clipboard.writeText(r.id);msg('notice','已复制服务 ID')}
+  catch{msg('notice','无法复制，请手动选择服务 ID。',true)}
+ })
+ actions.append(use,copy,iconButton('检测','health',()=>{detail.open=!detail.open}),iconButton('编辑接口','edit',()=>editRoute(r)),remove)
+ row.append(info,actions)
+ return row
+}
+function channelDiagnostic(check){
+ // Both the legacy “模型接口 HTTP 401” and current anonymous directory probe omit credentials.
+ if(!check)return ''
+ const endpoint=String(typeof check==='object'?check.endpoint||check.status||check.message||'':check).trim()
+ if(!check.authenticated&&/\b401\b/.test(endpoint))return 'HTTP 401 · 匿名检测需鉴权，本次未发送密钥'
+ return endpoint
+}
+function render(){
+ const box=$('list')
+ const opened=new Set([...box.querySelectorAll('details[data-channel][open]')].map(node=>node.dataset.channel))
+ box.replaceChildren()
+ if(view==='bills'){
+  $('channelHead').querySelector('.toolbar').hidden=true;newRoute.hidden=true
+  if(loadError)msg('notice',loadError,true)
+  return bills()
+ }
+ const items=[],connections=routeData.routes,ids=new Set(rows.map(c=>c.id))
+ const standalone=connections.filter(r=>!ids.has(r.channelId))
+ const search=searchBox('搜索渠道、模型、接口或功能')
+ search.lastChild.value=query
+ const tools=el('div',null,'panelTools')
+ tools.append(el('h3','独立连接'),search,iconButton('刷新','refresh',()=>load().catch(e=>msg('notice',e.message,true))),newRoute)
+ newRoute.hidden=false
+ for(const c of rows){
+  const linked=connections.filter(r=>r.channelId===c.id)
+  const usedBy=[...new Set(linked.flatMap(r=>healthRows.get(r.id)?.references||[]))]
+  const row=el('article',null,'provider'),main=el('div',null,'infoMain'),actions=el('div',null,'providerActions')
+  const type={manual:'手动录入',openai:'OpenAI 兼容',gemini:'Gemini'}[c.directory]
+  const info=el('div',null,'providerMeta')
+  const state=!c.hasKey?'未配置密钥':!c.models.length&&!c.disabled?'待选模型':'已配置密钥'
+  const details=el('details')
+  details.dataset.channel=c.id
+  details.open=opened.has(c.id)
+  const toggle=btn(c.name,()=>{details.open=!details.open},'channelName');toggle.title='展开或收起模型与连接'
+  toggle.append(icon('down'));toggle.setAttribute('aria-expanded',String(details.open))
+  details.ontoggle=()=>toggle.setAttribute('aria-expanded',String(details.open))
+  info.append(el('span',type+' · 已保存 '+c.models.length+' 个模型'),el('span',state,'state'+(state==='已配置密钥'&&!c.disabled?'':' quiet')))
+  if(c.disabled)info.append(el('span','已停用','state quiet'))
+  main.append(toggle,info)
+  if(usedBy.length)main.append(el('small','功能引用 · '+usedBy.join('、')))
+  const check=checks[c.id],diagnostic=channelDiagnostic(check)
+  if(diagnostic){
+   const stamp=check.checkedAt&&Number.isFinite(Date.parse(check.checkedAt))&&!String(check.checkedAt).startsWith('0001')?' · '+when(check.checkedAt):''
+   main.append(el('small',diagnostic+stamp))
+  }
+  details.append(el('summary','模型与连接'),el('small',c.baseUrl+' · '+impactText(c)),iconButton('免费检测','health',e=>probe(c,e.currentTarget)))
+  for(const m of c.models){
+   const line=el('div',null,'row'),matches=linked.filter(r=>matchesModel(c,m,r))
+   const text=el('div',null,'rowMain')
+   text.append(el('b',m.id),el('small',cap[m.capability]+' · '+price(m)+' · '+modelState(m)))
+   line.append(text)
+   if(matches.length===1&&canSelect(matches[0]))line.append(iconButton('选择功能','settings',()=>configureFeature(matches[0]),false))
+   else if(matches.length===1)line.append(iconButton('编辑服务','edit',()=>editRoute(matches[0])))
+   else if(matches.length>1)line.append(el('small','请从下方连接选择具体服务'))
+   else if(m.protocol==='video')line.append(el('small','仅保存协议，尚未接入视频执行服务'))
+   else if(m.capability==='sfx'&&c.baseUrl!==seedURL)line.append(el('small','音效需要火山方舟协议地址'))
+   else if(eligible(m)){
+    const create=iconButton('创建服务','plus',()=>linkModel(c,m),false)
+    create.disabled=newRoute.disabled
+    line.append(create)
+   }
+   if(m.reusable&&m.protocol==='sfx'&&m.mode!=='separate'&&c.baseUrl===seedURL&&eligible(m)){
+    const alt={...m,mode:m.mode==='video'?'text':'video'}
+    if(!linked.some(r=>matchesModel(c,alt,r))){
+     const add=iconButton(alt.mode==='video'?'复用为视频配声':'复用为文字声音','plus',()=>linkModel(c,alt),false)
+     add.disabled=newRoute.disabled
+     line.append(add)
+    }
+   }
+   if(m.reusable&&m.kind==='text'&&eligible(m)){
+    const other=allowed(m.protocol).filter(id=>id!==m.capability&&!linked.some(r=>matchesModel(c,{...m,capability:id},r)))
+    if(other.length){
+     const choose=el('select')
+     choose.setAttribute('aria-label','复用模型 '+m.id)
+     choose.style.width='auto'
+     for(const id of other)choose.add(new Option(cap[id],id))
+     const add=iconButton('复用到功能','plus',()=>linkModel(c,{...m,capability:choose.value}),false)
+     add.disabled=newRoute.disabled
+     line.append(choose,add)
+    }
+   }
+   details.append(line)
+  }
+  for(const r of linked)details.append(connection(r))
+  if(c.directory!=='manual')actions.append(iconButton('拉取模型','refresh',()=>{edit(c);pull()}))
+  else actions.append(iconButton('添加模型','plus',()=>{edit(c);picker()},false))
+  actions.append(iconButton('编辑','edit',()=>edit(c)),removeButton(c.name,e=>{
+   if(confirm('删除渠道「'+c.name+'」及其模型配置？'+impactText(c)))run(e.currentTarget,'notice',async()=>{
+    await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE');await load()
+   })
+  }))
+  row.append(main,actions,details);box.append(row)
+  items.push({row,details,term:[c.name,c.id,c.baseUrl,...c.models.map(m=>m.id),...linked.flatMap(r=>[r.id,r.name,r.model,r.featureId])].join(' ').toLowerCase()})
+ }
+ if(!rows.length)box.append(el('p','暂无渠道，可新增渠道或使用下方独立连接。','blank'))
+ box.append(tools)
+ for(const r of standalone){
+  const row=connection(r)
+  box.append(row)
+  items.push({row,term:[r.name,r.id,r.model,r.baseUrl,r.featureId,cap[r.capability]].join(' ').toLowerCase()})
+ }
+ const blank=el('p','暂无匹配的独立连接','blank')
+ box.append(blank)
+ function apply(){
+  query=search.lastChild.value
+  for(const item of items){
+   item.row.hidden=!item.term.includes(query.trim().toLowerCase())
+   if(item.details&&query.trim()&&!item.row.hidden)item.details.open=true
+  }
+  blank.hidden=items.some(x=>!x.details&&!x.row.hidden)
+ }
+ search.lastChild.oninput=apply;apply()
+}
+async function load(){
+ if(view==='bills'){
+  // Finance can read the ledger without access to provider configuration.
+  await report();return render()
+ }
+ const [accounts,services,health]=await Promise.allSettled([api('channels'),api('routes'),api('route-health')])
+ const errors=[]
+ for(const result of [accounts,services,health])if(result.status==='rejected')errors.push(result.reason.message)
+ rows=accounts.value?.items||[];checks=accounts.value?.checks||{}
+ routeData=services.value||{routes:[],locked:true}
+ routeData.locked=!!(routeData.locked||accounts.value?.billingLocked||!accounts.value)
+ $('newRoute').disabled=!services.value||!accounts.value
+ $('new').disabled=!accounts.value
+ healthRows.clear();for(const h of health.value?.items||[])healthRows.set(h.id,h)
+ lockText(routeData.locked?'付费调用未开放':'配置管理',routeData.locked)
+ msg('notice',errors.length?'部分数据未读取，请核对权限或刷新 · '+errors.join('、'):'',!!errors.length)
+ render()
+}
 function directoryFields(){
  const manual=$('directory').value==='manual'
+ $('directories').replaceChildren()
+ for(const [value,name] of [['openai','OpenAI'],['gemini','Gemini'],['manual','手动录入']]){
+  const active=$('directory').value===value
+  const b=btn(name,()=>{
+   if(active)return
+   $('channelKey').value='';$('signature').value=''
+   $('directory').value=value;dirty=true;directoryFields()
+  },active?'sel':'')
+  b.setAttribute('aria-pressed',String(active))
+  $('directories').append(b)
+ }
  $('customURL').parentNode.hidden=!manual;$('baseUrl').parentNode.hidden=manual
  $('pull').hidden=manual
- if(!manual&&!$('baseUrl').value)$('baseUrl').selectedIndex=0
+ $('signatureField').hidden=!manual
+ for(const opt of $('baseUrl').options)opt.hidden=!!opt.dataset.type&&opt.dataset.type!==$('directory').value
+ if(!manual&&(!$('baseUrl').value||$('baseUrl').selectedOptions[0]?.hidden))$('baseUrl').selectedIndex=0
+ resetDirectory()
 }
 $('directory').onchange=directoryFields
+function resetDirectory(){
+ const unchanged=draft.directory===$('directory').value&&draft.baseUrl===$('baseUrl').value
+ directory=unchanged?checks[draft.id]?.directoryIds||[]:[]
+ msg('fetched',directory.length?'公开目录 '+directory.length+' 项':'')
+}
+for(const id of ['customURL','baseUrl'])$(id).oninput=()=>{resetDirectory();$('channelKey').value='';$('signature').value=''}
 function edit(c){
  draft=c?structuredClone(c):{id:'channel-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join(''),rev:0,name:'',directory:'openai',baseUrl:'https://a6api.vip/v1',headers:{},models:[]}
  draft.models??=[];draft.headers??={};orig=JSON.stringify(draft);dirty=false
  $('disableAccount').checked=!!c?.disabled
  $('impact').textContent=impactText(c)
- $('channelKey').value='';$('clearKey').checked=false;$('removeKey').hidden=!c?.hasKey
+ $('channelKey').value='';$('signature').value='';$('clearSignature').checked=false;$('removeSignature').hidden=!c?.hasSecret
+ $('signature').placeholder=c?.hasSecret?'已保存，留空保留':'仅适用签名协议，选填'
+ $('clearKey').checked=false;$('removeKey').hidden=!c?.hasKey
  $('channelKey').placeholder=c?.hasKey?'已加密保存，留空保留，输入可替换':'输入供应商 API Key（可稍后填写）'
- $('edit').onclose=()=>{$('channelKey').value=''}
+ $('edit').onclose=()=>{$('channelKey').value='';$('signature').value=''}
+ $('subtitle').textContent=c?.name||''
  $('editTitle').textContent=c?'编辑自定义渠道':'新增渠道'
  for(const k of ['name','baseUrl','directory'])$(k).value=draft[k]
  $('customURL').value=draft.directory==='manual'?draft.baseUrl:'';directoryFields()
@@ -462,10 +566,10 @@ function header(k='',v=''){
  for(const key of ['User-Agent','X-Client-Name'])select.add(new Option(key,key))
  select.value=k||($('headers').children.length?'X-Client-Name':'User-Agent')
  input.placeholder='非敏感标识';input.value=v
- row.append(select,input,btn('移除',()=>{row.remove();dirty=true},'del'));$('headers').append(row)
+ row.append(select,input,iconButton('移除请求头','trash',()=>{row.remove();dirty=true},true,'del'));$('headers').append(row)
 }
 function modelState(m){
- if(m.needsReview)return '协议为建议值，请配置确认'
+ if(!m.status)return '自动识别 · 可在高级配置中调整'
  const source={directory:'公开目录',manual:'手动',legacy:'历史配置'}[m.source]||'历史配置'
  const status={disabled:'已停用',missing:'目录缺失',listed:'目录已收录',manual:'未验证推理',unverified:'待同步'}[m.status]||'待保存'
  return source+' · '+(m.disabled?'已停用':status)
@@ -479,21 +583,28 @@ function updateDirectory(c,result){
  for(const m of c.models)if(!m.disabled&&m.source!=='manual')m.status=ids.has(m.id)?'listed':'missing'
 }
 function renderModels(){
- $('models').replaceChildren();$('chips').replaceChildren()
+ $('modelCount').textContent=draft.models.length+' 个模型';$('models').replaceChildren();$('chips').replaceChildren()
  for(const m of draft.models){
  const remove=()=>{draft.models=draft.models.filter(x=>x!==m);dirty=true;renderModels()}
- $('chips').append(btn(m.id+'　×',remove))
- const row=el('div',null,'row'),text=el('div')
+ const chip=btn(m.id,remove);chip.append(icon('close'));chip.title='移除 '+m.id;chip.setAttribute('aria-label',chip.title);$('chips').append(chip)
+ const row=el('div',null,'row'),text=el('div',null,'rowMain')
  text.append(el('b',m.id+(m.isDefault?'　· 默认':'')),el('p',kind[m.kind]+'　'+cap[m.capability]+'　POST '+proto[m.protocol][1]))
  const media={text:'文本',audio:'音频',video:'视频',image:'图片',json:'JSON'}
- text.append(el('small',modelState(m)+(m.inputs?' · '+m.inputs.map(x=>media[x]).join('+')+' → '+media[m.output]:'')))
- row.append(text,el('small',price(m)),btn('配置使用 ›',()=>configure(m)));$('models').append(row)
+ text.append(el('small',(m.protocol==="chat"&&!/gpt|gemini|deepseek|qwen|claude|glm|kimi|chat|vision|[-.]vl/i.test(m.id)?"未知型号，请确认协议 · ":"")+modelState(m)+(m.inputs?' · '+m.inputs.map(x=>media[x]).join('+')+' → '+media[m.output]:'')))
+ row.append(withIcon(el('div',null,'symbol'),'settings'),text,el('small',price(m)),iconButton('配置使用','arrow',()=>configure(m),false));$('models').append(row)
  }
 }
 function price(m){return +(m.basePrice*m.multiplier).toFixed(6)+' 积分 / '+({vision:'张',cover:'张',asr:'分钟',tts:'千字',sfx:'分钟'}[m.capability]||'次')}
 function newModel(id){
- const p=/video|veo|sora|seedance/i.test(id)?'video':/image|flux|dall-e/i.test(id)?'images':/whisper|transcri|asr/i.test(id)?'transcriptions':/tts|speech/i.test(id)?'speech':'chat'
- return {id,needsReview:true,source:!manualIDs.has(id)&&$('directory').value!=='manual'&&directory.includes(id)?'directory':'manual',product:'cut',kind:proto[p][2],protocol:p,capability:allowed(p)[0],basePrice:1,multiplier:1,parameters:{},isDefault:false}
+ // Model names are suggestions for drafts, never evidence of permission or live compatibility.
+ const p=/seed[-_.]?audio|sound[-_.]?effect|foley|\bsfx\b/i.test(id)?'sfx':
+  /video|veo|sora|seedance|kling|viduq|happyhorse/i.test(id)?'video':
+  /image|flux|dall-e|seedream|banana|ideogram/i.test(id)?'images':
+  /whisper|transcri|asr/i.test(id)?'transcriptions':/tts|speech/i.test(id)?'speech':'chat'
+ const capability=p==='chat'&&/vision|[-.]vl(\b|[-.])/i.test(id)?'vision':allowed(p)[0]
+ return {id,source:!manualIDs.has(id)&&$('directory').value!=='manual'&&directory.includes(id)?'directory':'manual',
+  product:'cut',kind:proto[p][2],protocol:p,capability,reusable:p==='chat'||p==='sfx',mode:p==='sfx'?'text':'',
+  basePrice:1,multiplier:1,parameters:{},isDefault:false}
 }
 function catalog(){
  const term=$('search').value.trim().toLowerCase()
@@ -511,11 +622,15 @@ function picker(){
  manualIDs=new Set();selected=new Set(draft.models.map(m=>m.id));$('search').value='';catalog();openDialog('picker')
 }
 async function pull(){
+ const pullID=draft.id
  await run($('pull'),'feedback',async()=>{
- if(draft.rev&&draft.directory!=='manual'){
+ if(draft.rev&&draft.directory!=='manual'&&draft.directory===$('directory').value&&draft.baseUrl===$('baseUrl').value){
  const result=await api('channels/'+encodeURIComponent(draft.id)+'/test','POST',{})
- directory=result.directoryIds
+ if(draft.id!==pullID||draft.directory!==$('directory').value||draft.baseUrl!==$('baseUrl').value)return
+ directory=result.directoryIds||[]
  updateDirectory(draft,result);updateDirectory(rows.find(x=>x.id===draft.id),result);renderModels()
+ }else if($('baseUrl').selectedOptions[0]?.dataset.type){
+  throw Error('请先保存渠道，再拉取该地址的匿名目录。')
  }else directory=(await api('connectors/check','POST',{})).models
  msg('fetched','公开目录可达 · '+directory.length+' 个模型');msg('feedback','公开目录仅供选择，模型权限待验证');picker()
  })
@@ -528,7 +643,7 @@ $('manual').onclick=()=>{
 }
 $('choose').onclick=()=>{
  draft.models=[...selected].map(id=>draft.models.find(m=>m.id===id)||newModel(id))
- dirty=true;renderModels();$('picker').close();msg('feedback','请核对每个模型的用途和单价后保存')
+ dirty=true;renderModels();$('picker').close();msg('feedback','已自动识别，保存不会启用或调用模型。')
 }
 function tab(params){
  $('basicForm').hidden=params;$('params').hidden=!params
@@ -550,12 +665,17 @@ function renderProtocol(){
  }
  if(!$('protocols').childElementCount)$('protocols').append(el('small','未匹配到协议'))
  const [name,path]=proto[model.protocol]
- $('detail').replaceChildren(el('small','当前选择'),el('h3',name),el('p','POST '+path),el('p','请求体　'+(model.protocol==='transcriptions'?'multipart/form-data':'application/json')),el('p','仅保存协议配置，实际服务能力待验证。'))
+ const response={chat:'对话文本',json:'结构化 JSON',images:'图片',video:'视频任务',speech:'音频',transcriptions:'识别文本',sfx:'音效任务'}
+ $('detail').replaceChildren(el('small','当前选择'),el('h3',name),el('p','请求　POST '+path),
+  el('p','请求体　'+(model.protocol==='transcriptions'?'multipart/form-data':'application/json')),
+  el('p','响应　'+response[model.protocol]),el('p',model.protocol==='video'?'仅保存协议，尚未接入视频执行服务。':'实际服务能力需另行验证。'))
  $('cap').replaceChildren()
  for(const key of allowed(model.protocol))$('cap').add(new Option(cap[key],key))
  $('cap').value=model.capability
+ $('reuseModel').parentNode.hidden=model.kind!=='text'&&model.protocol!=='sfx'
  $('mode').parentNode.hidden=model.protocol!=='sfx'
- for(const id of ['temperature','tokens','tempMin','tempMax','tokenMin','tokenMax'])$(id).parentNode.hidden=model.kind!=='text'
+ for(const option of $('mode').options)option.hidden=option.value==='separate'&&model.mode!==option.value
+ for(const id of ['temperature','tokens','tempMin','tempMax','tokenMin','tokenMax'])$(id).parentNode.hidden=model.kind!=='text'&&model.protocol!=='sfx'
  calc()
 }
 function chooseProtocol(p){
@@ -564,10 +684,13 @@ function chooseProtocol(p){
  $('protocolSearch').value='';renderProtocol()
 }
 function configure(m){
- model=structuredClone(m)
+ $('supplierCost').value=m.costMicros==null?'':String(m.costMicros/1e6)
+ $('reuseModel').checked=!!m.reusable
+ $('product').querySelector('[value="canvas"]').hidden=m.product!=='canvas'
+ model=structuredClone(m);$('config').querySelector('.scroll').scrollTop=0
  $('product').value=m.product||'';$('displayName').value=m.displayName||'';$('mode').value=m.mode||'text'
  $('modelName').textContent=m.id;$('base').value=m.basePrice;$('factor').value=m.multiplier
- $('temperature').value=m.parameters.temperature??'';$('tokens').value=m.parameters.max_tokens??''
+ $('temperature').value=m.parameters?.temperature??'';$('tokens').value=m.parameters?.max_tokens??''
  $('modelDisabled').checked=!!m.disabled
  for(const [id,key,min,max] of [['temp','temperature',0,2],['token','max_tokens',1,4096]]){
  $(id+'Min').value=m.ranges?.[key]?.min??min;$(id+'Max').value=m.ranges?.[key]?.max??max
@@ -585,6 +708,10 @@ function validate(){
  if(!(model.basePrice>0&&model.multiplier>0&&n>=.000001&&n<=100000)){tab(true);msg('tip','请核对基价和倍率，单价需介于 0.000001 和 100000 之间',true);return false}
  model.product=$('product').value;model.displayName=$('displayName').value.trim()
  model.mode=model.protocol==='sfx'?$('mode').value:''
+ if(!$('supplierCost').validity.valid){tab(true);msg('tip','请检查上游参考成本',true);return false}
+ if($('supplierCost').value==='')delete model.costMicros
+ else model.costMicros=Math.round($('supplierCost').valueAsNumber*1e6)
+ model.reusable=(model.kind==='text'||model.protocol==='sfx')&&$('reuseModel').checked
  model.disabled=$('modelDisabled').checked
  delete model.inputs;delete model.output;delete model.unit
  model.status=model.disabled?'disabled':model.source==='manual'?'manual':'unverified'
@@ -601,9 +728,8 @@ function validate(){
  if(f.value!=='')model.parameters[key]=Number(f.value)
  }
  }
- delete model.needsReview
  model.isDefault=$('default').checked
- msg('tip','配置有效 · '+price(model)+' · 未发起调用');return true
+ msg('tip','本地校验通过 · '+price(model)+' · 未发起调用');return true
 }
 $('finish').onclick=()=>{
  if(!validate())return
@@ -613,10 +739,11 @@ $('finish').onclick=()=>{
 }
 $('save').onclick=()=>run($('save'),'feedback',async()=>{
  for(const k of ['name','baseUrl','directory'])draft[k]=$(k).value.trim()
- if(draft.directory==='manual')draft.baseUrl=$('customURL').value.trim()
+ if(draft.directory==='manual'){
+  draft.baseUrl=$('customURL').value.trim()
+  for(const m of draft.models)if(m.source!=='manual'){m.source='manual';m.status=m.disabled?'disabled':'manual'}
+ }
  if(!draft.name)throw Error('请填写渠道名称')
- const pending=draft.models.find(m=>m.needsReview)
- if(pending)throw Error('请先配置并确认模型的协议与用途 · '+pending.id)
  draft.headers={}
  for(const row of $('headers').children){
  const key=row.querySelector('select').value
@@ -626,21 +753,34 @@ $('save').onclick=()=>run($('save'),'feedback',async()=>{
  let saved
  if($('clearKey').checked&&$('channelKey').value.trim())throw Error('清除和更换密钥不能同时选择')
  const disabled=$('disableAccount').checked
- if(draft.impact?.length&&(disabled!==!!draft.disabled||$('clearKey').checked||$('channelKey').value.trim())&&!confirm('账户变更立即生效，'+impactText(draft)+'。确认保存？'))return msg('feedback','已取消')
- try{saved=await api('channels','PUT',{...draft,impact:draft.impact||[],disabled,credential:$('channelKey').value.trim(),clearKey:$('clearKey').checked})}finally{$('channelKey').value=''}
+ if(draft.impact?.length&&(disabled!==!!draft.disabled||$('clearKey').checked||$('channelKey').value.trim()||$('signature').value.trim()||$('clearSignature').checked)&&!confirm('账户变更立即生效，'+impactText(draft)+'。确认保存？'))return msg('feedback','已取消')
+ try{saved=await api('channels','PUT',{...draft,impact:draft.impact||[],disabled,credential:$('channelKey').value.trim(),secretKey:$('signature').value.trim(),clearSecret:$('clearSignature').checked,clearKey:$('clearKey').checked})}finally{$('channelKey').value='';$('signature').value=''}
  $('edit').close()
  if(saved.models.some(m=>m.source==='directory'&&m.status==='unverified')){
  try{await api('channels/'+encodeURIComponent(saved.id)+'/test','POST',{})}
  catch(e){await load();return msg('notice','渠道已保存，公开目录同步失败，待同步模型暂不可发布。'+e.message,true)}
  }
- await load();msg('notice','已保存渠道「'+saved.name+'」，共 '+saved.models.length+' 个模型。'+(saved.hasKey?'密钥已加密保存。':'')+'账户变更已生效，模型仍为草稿。')
+ await load()
+ for(const d of document.querySelectorAll('details[data-channel]'))if(d.dataset.channel===saved.id)d.open=true
+ msg('notice','已保存渠道「'+saved.name+'」，共 '+saved.models.length+' 个模型。'+(saved.hasKey?'密钥已加密保存。':'')+'账户变更已生效，模型仍为草稿。')
 })
 $('all').onclick=()=>run($('all'),'notice',async()=>{
- const result=await api('connectors/check','POST',{})
- directory=result.models
- msg('notice','A6 公开目录供选列表已更新，共 '+directory.length+' 个模型。请在对应渠道拉取模型以同步状态，未验证推理。')
+ const targets=rows.filter(c=>c.directory!=='manual'&&!c.disabled)
+ if(!targets.length){
+  return msg('notice','暂无可刷新的渠道，手动渠道和停用渠道不更新。')
+ }
+ const failed=[]
+ for(const [index,c] of targets.entries()){
+  msg('notice','正在拉取公开目录 '+(index+1)+' / '+targets.length+' · '+c.name)
+  try{
+   const check=await api('channels/'+encodeURIComponent(c.id)+'/test','POST',{})
+   updateDirectory(c,check)
+  }catch(e){failed.push(c.name+' · '+e.message)}
+ }
+ render()
+ msg('notice','已更新 '+(targets.length-failed.length)+' 个渠道的公开目录，未发送密钥或推理请求。'+failed.join('、'),!!failed.length)
 })
-for(const id of ['defaults','channels','health','bills','routes'])$(id).onclick=async()=>{day='';filter={};await report();navigate(id)}
+$('newRoute').onclick=()=>editRoute({capability:'copywrite'})
 $('new').onclick=()=>edit();$('pull').onclick=pull;$('pick').onclick=picker
 $('addHeader').onclick=()=>header();$('edit').oninput=()=>dirty=true
 $('protocolSearch').oninput=renderProtocol;$('basic').onclick=()=>tab(false);$('advanced').onclick=()=>tab(true)
@@ -648,14 +788,18 @@ for(const id of ['base','factor','cap'])$(id).oninput=calc
 $('validate').onclick=validate
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{const d=b.closest('dialog');if(d.id!=='edit'||!dirty||confirm('放弃尚未保存的修改？'))d.close()}
 $('edit').oncancel=e=>{if(dirty&&!confirm('放弃尚未保存的修改？'))e.preventDefault()}
-let checks={},logs=[],day='',loadError='',user=sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
-sessionStorage.removeItem('cut.bill.user')
-if(user&&!cutOnly){view='bills';filter.userId=user}
+let checks={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
+if(!embedded)sessionStorage.removeItem('cut.bill.user')
+if(user||location.hash==='#bills'||new URLSearchParams(location.search).get('view')==='bills'){
+ view='bills'
+ if(user)filter.userId=user
+ document.title='经营账单 · 花花站长后台'
+ $('lock').hidden=true
+}
 const stateName={charged:'已扣费',uncharged:'未扣费',refunded:'已退回',pending:'待核对'}
 const productName={cut:'花花剪辑',canvas:'花花画布'}
 const label=(k,v)=>({product:productName,capability:cap,billingStatus:stateName}[k]?.[v]|| (k==='channel'?rows.find(c=>c.id===v)?.name:null)||v||'未标记')
 const yuan=n=>'¥'+(n/100).toFixed(2)
-const when=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 const root=$('list')
 async function report(){
  try{
@@ -671,38 +815,15 @@ function table(head,body){
  box.append(t);if(!body.length)box.append(el('p','当前范围没有记录','blank'))
  return box
 }
-function health(a){
- const tries=a.filter(r=>r.recent&&r.attempted&&!r.byok),n=tries.length,ok=tries.filter(r=>r.success).length
- return !n?'暂无样本':(100*ok/n).toFixed(1)+'% · '+ok+'/'+n+(n<10?' · 样本少':ok/n<.95?' · 建议更换':'')
-}
 function openBills(f){filter=f;navigate('bills')}
 async function probe(c,b){
  await run(b,'notice',async()=>{
  const result=await api('channels/'+encodeURIComponent(c.id)+'/test','POST',{})
- updateDirectory(c,result);render()
- msg('notice',c.name+' · '+result.message+' · '+result.count+' 个模型。'+result.endpoint+'。仅测试连接，不扣费。')
+ if(c.directory==='manual')checks[c.id]=result
+ else updateDirectory(c,result)
+ render()
+ msg('notice',c.name+' · '+result.message+' · '+result.count+' 个模型。'+channelDiagnostic(result)+'。未扣费。')
  })
-}
-function healthPage(){
- $('title').textContent='模型健康'
- $('intro').textContent='最近 24 小时 · 已完成的上游尝试，排除自带密钥和模拟。满 10 次且低于 95% 提示更换。价格与首次公开报价比较，手动测试更新。'
- const body=[]
- for(const c of rows){
- const check=checks[c.id]
- const line=el('div',null,'bar');line.append(el('b',c.name),el('small',check?(check.endpoint||'仅公开目录')+' · '+when(check.checkedAt):'尚未检测'),c.directory==='manual'?'手动渠道':btn('测试连接',e=>probe(c,e.currentTarget),'push'));root.append(line)
- const items=c.models.map(m=>{
- const a=logs.filter(r=>r.channel===c.id&&r.model===m.id)
- const p=check?.models?.find(q=>q.id===m.id)
- const desc=el('div',m.source==='manual'?modelState(m):({changed:'价格变动 · 建议更换',missing:'目录缺失 · 核对模型',baseline:'已建立基准',stable:'报价未变',unknown:'报价未知'})[p?.status]||'待检测', ['changed','missing'].includes(p?.status)?'warn':'')
- if(p?.previous&&p.status==='changed')desc.append(el('small','原 '+p.previous))
- if(p?.current)desc.append(el('small',p.current))
- return [m.id,cap[m.capability],health(a),desc,price(m),btn('更换模型',()=>{edit(c);msg('feedback','选择替代模型并设置为该能力的默认模型，保存后仅更新草稿。');picker()})]
- })
- root.append(table(['模型','用途','成功率','上游公开报价','用户定价','操作'],items))
- }
- for(const r of logs.filter(r=>r.recent&&!rows.some(c=>c.id===r.channel&&c.models.some(m=>m.id===r.model)))){if(!body.some(x=>x[0]===r.channel&&x[1]===r.model))body.push([r.channel,r.model,health(logs.filter(x=>x.channel===r.channel&&x.model===r.model))])}
- if(body.length)root.append(el('b','未绑定当前草稿的历史调用'),table(['渠道','模型','成功率'],body))
- if(!rows.length&&!body.length)root.append(el('p','暂无模型。请先在渠道管理中添加渠道和模型。','blank'))
 }
 function reconcile(r){
  const d=$('moneyDialog');$('billTitle').textContent=r.model+' · '+r.receiptId
@@ -737,7 +858,7 @@ function bills(){
    else sessionStorage.removeItem('cut.orders.owner')
    location.assign('/admin/?tab=cutBilling')
  }))
- bar.append(btn('清空筛选',()=>openBills({})),btn('刷新',async()=>{await report();render()}));root.append(bar)
+ bar.append(btn('清空筛选',()=>openBills({})),iconButton('刷新','refresh',async()=>{await report();render()}));root.append(bar)
  if(loadError)return
  const a=all.filter(r=>Object.entries(filter).every(([k,v])=>!v||r[k]===v))
  const cards=el('div',null,'stats'),values=totals(a)
@@ -758,75 +879,9 @@ function bills(){
 const modes={text:'文字生成',video:'视频拟音',separate:'音频分轨'}
 const entries={vision:'画面理解 / 音乐音效画面分析',copywrite:'粗剪 / 剧本、分镜与选镜',title:'标题',translate:'字幕翻译',agent:'对话改片（工具调用）',cover:'AI 图片',tts:'配音',asr:'识别字幕',sfx:'音乐音效'}
 const target=(id,mode)=>[entries[id]||cap[id]||id,modes[mode]].filter(Boolean).join(' / ')
-let software='cut',routeData,visibleIds
-async function routesPage(){
- const box=$('list')
- $('title').textContent='软件 API'
- $('intro').textContent='每行对应一个服务。剪辑端按服务 ID 调用，展示前端名称。渠道模型需单独配置路由，引用账户会跟随密钥轮换和停用。'
- $('new').hidden=true
- try{
- const [data,res]=await Promise.all([api('routes'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
- if(!res.ok)throw Error('无法核对客户端目录 HTTP '+res.status)
- const catalog=await res.json()
- if(view!=='routes')return
- routeData=data
- lockText(data.locked?'计费已锁定':'启用后按量计费',data.locked)
- visibleIds=new Set(catalog.capabilities.flatMap(c=>c.services.map(s=>s.id)))
- drawRoutes()
- }catch(e){if(view==='routes')msg('notice',e.message,true)}
-}
-function drawRoutes(){
- const box=$('list'),bar=el('div',null,'bar')
- box.replaceChildren(bar)
- for(const [key,name] of Object.entries({cut:'花花剪辑',canvas:'花花画布',none:'未分配'})){
- bar.append(btn(name,()=>{software=key;drawRoutes()},software===key?'sel':''))
- }
- bar.append(btn('刷新',routesPage,'push'))
- const live=routeData.routes
- if(software==='cut'){
- const add=btn('新增剪辑 API',()=>editRoute(),'primary')
-
- bar.append(add)
- box.append(el('h3','剪辑目录可见 '+visibleIds.size+' 条 · 已配置 '+live.length+' 条'))
- const stages=el('div',null,'grid')
- for(const [name,needs] of [['对话改片',['agent']],['云端粗剪',['copywrite','vision','asr']],['音乐音效',['vision','text','video','separate']]]){
- const card=el('div',null,'info')
- card.append(el('b',name))
- for(const need of needs){
- const candidates=live.filter(r=>modes[need]?r.kind==='sfx'&&r.mode===need:r.capability===need)
- const available=candidates.filter(r=>visibleIds.has(r.id))
- const current=available.find(r=>r.default)||available[0]
- card.append(el('small',(modes[need]||cap[need])+' · '+(current?current.name+' ('+current.id+')':candidates.length?'未启用或不可用':'未配置')))
- }
- stages.append(card)
- }
- box.append(stages)
- if(routeData.locked)box.append(el('p','计费已锁定。可以配置密钥和停用的服务，不能启用或扣费。'))
- const paths={chat:'chat/completions',image:'images/generations',speech:'audio/speech',transcription:'audio/transcriptions',sfx:'sfx/quotes → sfx/jobs'}
- const rowsLive=live.map(r=>[r.id,r.name+(r.default?' · 默认':''),target(r.capability,r.mode),'/api/v1/cut/v1/'+paths[r.kind],r.baseUrl,r.model,r.price+' / '+r.unit,accountText(r),visibleIds.has(r.id)?'目录可见':r.enabled?'暂不可用':'停用',btn(routeData.locked&&r.enabled?'查看':'编辑',()=>editRoute(r))])
- box.append(table(['服务 ID','前端名称','剪辑入口','网关接口','上游网站','模型','积分','密钥','状态','操作'],rowsLive))
- box.append(el('small','音乐音效中的本机音效库和洛雪音乐不走计费 API。画面分析使用视觉服务，视频拟音还需要素材暂存服务。'))
- }else if(software==='canvas')box.append(el('p','画布使用独立网关，这里只显示规划中的配置。'))
- function actions(c,m){
- const bar=el('div',null,'line')
- bar.append(btn('编辑',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
- if(software==='cut'&&eligible(m)){
- if(m.capability==='sfx'&&c.baseUrl!==seedURL){
- bar.append(el('small','音效需使用火山方舟渠道 https://ark.cn-beijing.volces.com/api/v3'))
- return bar
- }
-
- const existing=live.find(r=>r.channelId===c.id&&r.model===m.id&&r.capability===m.capability&&(!m.mode||r.mode===m.mode))
- bar.append(btn(existing?'查看路由':'配置路由',()=>editRoute(existing||{provider:c.directory!=='manual'&&m.kind==='text'?'a6':'',basePrice:m.basePrice,multiplier:m.multiplier,channelId:c.id,default:false,model:m.id,name:m.displayName||m.id,capability:m.capability,mode:m.mode,price:Number((m.basePrice*m.multiplier).toFixed(6)),baseUrl:m.capability==='sfx'?seedURL:c.baseUrl})))
- }
- return bar
- }
- const plans=rows.flatMap(c=>c.models.filter(m=>(m.product||'none')===software).map(m=>[c.name,c.baseUrl,m.id+' · '+modelState(m),m.displayName||m.id,software==='cut'?target(m.capability,m.mode):cap[m.capability],proto[m.protocol][0],price(m),actions(c,m)]))
- box.append(el('h3','渠道草稿 · '+plans.length+' 条'),table(['渠道','网站','模型 ID','前端名称','用途','协议','预计积分','操作'],plans))
-}
 const routeTypes={vision:['chat','张'],copywrite:['chat','次'],title:['chat','次'],agent:['chat','次'],translate:['chat','次'],asr:['transcription','分钟'],tts:['speech','千字'],cover:['image','张'],sfx:['sfx','分钟']}
 const seedURL='https://ark.cn-beijing.volces.com/api/v3'
-function editRoute(r={}){
+function editRoute(r={},fromModel=false){
  const dlg=$('routeEditor'),locked=routeData.locked&&!!r.enabled
  const old=!!r.id
  $('routeChannel').replaceChildren(new Option('独立服务',''))
@@ -835,27 +890,34 @@ function editRoute(r={}){
  $('routeChannel').value=r.channelId||''
  $('routeType').replaceChildren()
  for(const id of Object.keys(routeTypes))$('routeType').add(new Option(entries[id],id))
- for(const [id,value] of Object.entries({routeId:r.id,routeName:r.name,routeType:r.capability||'sfx',routeMode:r.mode||'text',routeURL:r.baseUrl,routeModel:r.model,routePrice:r.provider==='a6'?r.basePrice:r.price,routeFactor:r.multiplier||1,routeSecret:''}))$(id).value=value??''
+ for(const [id,value] of Object.entries({routeId:r.id,routeName:r.name,routeType:r.capability||({chat:'copywrite',image:'cover',speech:'tts',transcription:'asr',sfx:'sfx'}[r.kind]||'copywrite'),routeMode:r.mode||'text',routeURL:r.baseUrl,routeModel:r.model,routePrice:r.provider==='a6'?r.basePrice:r.price,routeFactor:r.multiplier||1,routeSecret:''}))$(id).value=value??''
+ if(fromModel)$('routeId').value='cut-'+crypto.randomUUID()
  $('routeOn').checked=!!r.enabled;$('routeDefault').checked=!!r.default
 
+ $('routeOn').onchange=()=>{if(!$('routeOn').checked)$('routeDefault').checked=false}
  $('importKey').checked=false
  $('routeSecret').placeholder=r.useChannelKey?'改为独立账户时须输入新密钥':r.hasKey?'已配置，留空保持原密钥':'仅在保存时提交'
  for(const n of dlg.querySelectorAll('input,select'))n.disabled=locked
  $('routeOn').disabled=routeData.locked
- $('routeId').disabled=old||locked
+ $('routeId').disabled=old||locked||fromModel
+ for(const id of ['routeChannel','routeModel','routeMode'])$(id).disabled=locked||fromModel
  const refreshKey=()=>{
  const c=rows.find(x=>x.id===$('routeChannel').value)
  const ok=!!c?.hasKey&&!c.disabled&&c.baseUrl===$('routeURL').value.trim().replace(/\/$/,'')
- const current=r.useChannelKey&&c?.id===r.channelId
+ const current=(r.useChannelKey||fromModel&&ok)&&c?.id===r.channelId
  $('importKey').disabled=locked||(!ok&&!current)
  $('importKey').checked=!!current
  $('routeSecret').disabled=locked||$('importKey').checked
  }
  $('routeChannel').onchange=()=>{
  const channel=rows.find(x=>x.id===$('routeChannel').value)
- if(!old&&channel&&!$('routeURL').disabled)$('routeURL').value=channel.baseUrl
+ if(!old&&channel&&!$('routeURL').disabled){
+  // A typed independent credential must not follow a change of supplier.
+  if($('routeURL').value!==channel.baseUrl)$('routeSecret').value=''
+  $('routeURL').value=channel.baseUrl
+ }
  refreshKey()
- };$('routeURL').oninput=refreshKey
+ };$('routeURL').oninput=()=>{$('routeSecret').value='';refreshKey()}
  $('importKey').onchange=()=>{$('routeSecret').disabled=$('importKey').checked;$('routeSecret').value=''}
  $('routeType').disabled=old||locked||!!r.channelId
  $('routeURL').disabled=old||locked
@@ -863,24 +925,33 @@ function editRoute(r={}){
  const update=()=>{
  const type=$('routeType').value
  $('routeMode').parentNode.hidden=type!=='sfx'
- if(!old){$('routeURL').value=type==='sfx'?seedURL:r.provider==='a6'?'https://a6api.vip/v1':(r.baseUrl===seedURL?'':r.baseUrl||'');$('routeURL').disabled=type==='sfx'||r.provider==='a6'||locked}
+ for(const option of $('routeMode').options)option.hidden=option.value==='separate'&&r.mode!==option.value
+ if(!old){$('routeURL').value=fromModel?r.baseUrl:type==='sfx'?seedURL:r.provider==='a6'?'https://a6api.vip/v1':(r.baseUrl===seedURL?'':r.baseUrl||'');$('routeURL').disabled=fromModel||type==='sfx'||r.provider==='a6'||locked}
  refreshKey()
  $('routeUnit').textContent='基础积分 / '+(r.unit||routeTypes[type]?.[1]||'次')
  }
- $('routeType').onchange=update;update()
- msg('routeHint',!old&&r.channelId?'已带入名称、模型和单价。请核对网站和协议，草稿请求头和生成参数不会自动发布。':locked?'锁定期间不可修改实际路由。':'启用后会进入剪辑服务目录。保存不会发送推理请求。')
+ $('routeType').onchange=()=>{$('routeSecret').value='';update()};update()
+ msg('routeHint',!old&&r.channelId?'已带入名称、模型和单价。请核对网站和协议，草稿请求头和生成参数不会自动发布。':locked?'锁定期间不可修改实际路由。':'启用后可在模型选择中使用。保存不会发送推理请求。')
  dlg.onclose=()=>{$('routeSecret').value=''}
  if(routeData.locked&&!locked)msg('routeHint','可保存密钥及默认选择。计费锁定中，服务保持停用。')
  $('routeSave').hidden=locked
  $('routeSave').onclick=e=>run(e.target,'routeHint',async()=>{
  const capability=$('routeType').value,[kind,unit]=routeTypes[capability]
  const a={...r,channelId:$('routeChannel').value,id:$('routeId').value.trim(),name:$('routeName').value.trim(),model:$('routeModel').value.trim(),capability,kind,unit:r.unit||unit,baseUrl:$('routeURL').value.trim(),price:Number($('routePrice').value),enabled:$('routeOn').checked,default:$('routeDefault').checked}
+ if(a.id==='.'||a.id==='..')throw Error('服务 ID 无效')
  if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/.test(a.id)||!a.name||!a.model||a.price<.000001||a.price>100000)throw Error('请检查服务 ID、名称、模型和积分')
  if(!Number.isFinite(a.price))throw Error('请输入有效积分')
  if(!routeData.locked&&!a.enabled&&a.default)throw Error('停用服务请同时取消默认设置')
+ if(fromModel){
+  const latest=await api('routes')
+  if(latest.routes.some(x=>matchesModel({id:r.channelId},{id:r.model,capability:r.capability,mode:r.mode},x))){
+   await load();throw Error('该模型已有对应服务，请关闭弹窗后展开渠道查看。')
+  }
+ }
  if(!old&&routeData.routes.some(x=>x.id===a.id))throw Error('此服务 ID 已存在')
  const channel=rows.find(c=>c.id===a.channelId),entry=channel?.models.find(m=>m.id===a.model)
- if(a.enabled&&channel?.managedModels&&(!entry||!eligible(entry)||entry.capability!==capability||entry.unit!==a.unit||channel.baseUrl!==a.baseUrl||kind==='sfx'&&(entry.mode||'text')!==$('routeMode').value))throw Error('请核对渠道模型的状态、地址、能力和计价单位')
+ const reuse=entry?.reusable&&entry.kind==='text'&&kind==='chat'&&allowed(entry.protocol).includes(capability)&&routeTypes[capability][1]===a.unit
+ if(a.enabled&&channel?.managedModels&&(!entry||!eligible(entry)||!reuse&&(entry.capability!==capability||entry.unit!==a.unit)||channel.baseUrl!==a.baseUrl||kind==='sfx'&&(entry.mode||'text')!==$('routeMode').value&&!(entry.reusable&&entry.mode!=='separate'&&$('routeMode').value!=='separate')))throw Error('请核对渠道模型的状态、地址、能力和计价单位')
  const url=new URL(a.baseUrl)
  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('请使用不含凭证和参数的 HTTPS 地址')
  if(kind==='sfx')a.mode=$('routeMode').value
@@ -890,300 +961,14 @@ function editRoute(r={}){
  if(r.useChannelKey&&!a.useChannelKey&&!a.apiKey)throw Error('切换独立账户须填写新密钥')
  if(!r.useChannelKey&&r.hasKey&&a.useChannelKey&&!confirm('保存后将移除原独立密钥并跟随渠道轮换，确认切换？'))return msg('routeHint','已取消')
  if(a.enabled&&!a.apiKey&&!a.useChannelKey&&!r.hasKey)throw Error('启用前需配置密钥')
- if(a.enabled&&!confirm('确认发布「'+a.name+'」到花花剪辑？上游地址 '+a.baseUrl+'，用户调用可能扣除积分。'))return msg('routeHint','已取消发布')
+ if(a.enabled&&!confirm('确认启用接口「'+a.name+'」？上游地址 '+a.baseUrl+'，用户调用可能扣除积分。'))return msg('routeHint','已取消发布')
  try{await api(a.provider==='a6'?'connectors':'routes','PUT',a)}finally{$('routeSecret').value=''}
- dlg.close();await load();msg('notice',a.enabled?'已发布，剪辑端约 10 秒内刷新目录。':'已保存服务，尚未启用。')
+ dlg.close();await load()
+ const saved=routeData.routes.find(x=>x.id===a.id&&x.model===a.model&&(x.channelId||'')===a.channelId)
+ msg('notice',a.enabled?'服务已启用，可前往模型选择。':'已保存服务，尚未启用。')
+ if(saved&&canSelect(saved))$('notice').append(iconButton('选择功能','settings',()=>configureFeature(saved),false,'mini'))
  })
  openDialog('routeEditor')
-}
-function skillDesk(data,focus){
- const skills=structuredClone(data.skills),rules=structuredClone(data.rules),list=$('skillList')
- const layers={common:'通用规则',software:'软件执行规则',plan:'用户方案'}
- const invalid=new Set()
- $('deskTitle').textContent=(focus?focus.name+' · ':'')+'关联与编辑 Skill'
- $('findSkill').value=''
- msg('deskStatus','内部规则仅后台可见，启用的用户方案正文会公开。')
- list.replaceChildren()
- const linked=s=>focus&&s.serviceIds?.includes(focus.id)
- function renderCard(s){
- const plan=s.layer==='plan'
- const card=el('details'),summary=el('summary'),fields=el('div',null,'grid')
- const update=()=>summary.textContent=layers[s.layer]+' · '+(s.version?'v'+s.version:'新建')+' · '+(linked(s)?'✓ 已关联 · ':'')+s.name+(plan?'　'+s.category+' · '+(s.enabled?'展示':'隐藏')+' · '+(s.pointsPerMinute??'未定价')+' 积分/分钟 · '+(s.serviceIds?.length||0)+' 条 API':' · 内部')
- update()
- function field(key,title,type='text'){
- const l=el('label',title),input=el(type==='area'?'textarea':'input')
- if(type==='area'){l.style.gridColumn='1/-1';input.rows=7;input.maxLength=8000}
- else input.type=type
- input.value=s[key]??''
- input.oninput=()=>{s[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;update()}
- l.append(input);fields.append(l)
- }
- field('name','名称');field('summary','说明');field('sort','排序（从小到大）','number')
- const vars=el('textarea'),varLabel=el('label','变量默认值 · JSON 对象，正文使用 {{变量名}}')
- vars.value=JSON.stringify(s.variables||{},null,2)
- vars.oninput=()=>{
- try{
- const value=JSON.parse(vars.value||'{}')
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.values(value).some(v=>typeof v!=='string'))throw Error()
- s.variables=value;invalid.delete(s);vars.setCustomValidity('')
- }catch{invalid.add(s);vars.setCustomValidity('变量须为文本键值对')}
- }
- varLabel.append(vars);fields.append(varLabel)
- const refs=new Set(s.refs||[]),refBox=el('div')
- function renderRefs(){
- refBox.replaceChildren(el('b','引用规则 · 按勾选顺序执行'))
- for(const rule of rules){
- if(rule===s||s.layer==='common'&&rule.layer!=='common')continue
- const label=el('label'),cb=el('input')
- cb.type='checkbox';cb.checked=refs.has(rule.id)
- cb.onchange=()=>{if(cb.checked)refs.add(rule.id);else refs.delete(rule.id);s.refs=[...refs]}
- label.append(cb,' '+rule.name+' v'+(rule.version||'新'));refBox.append(label)
- }
- }
- card.ontoggle=()=>{if(card.open)renderRefs()}
- fields.append(refBox)
- if(plan){
- field('pointsPerMinute','成片积分 / 分钟','number');field('editPoints','改片积分 / 次','number')
- const channel=el('select'),label=el('label','未指定 API 的粗剪步骤使用此渠道')
- channel.add(new Option('未绑定',''))
- for(const [id,name] of Object.entries(data.channels))channel.add(new Option(name,id))
- channel.value=s.channelId||'';channel.onchange=()=>s.channelId=channel.value
- label.append(channel);fields.append(label)
- const enabled=el('input'),toggle=el('label','在剪辑端展示 ')
- enabled.type='checkbox';enabled.checked=s.enabled;enabled.onchange=()=>{s.enabled=enabled.checked;update()}
- toggle.append(enabled);fields.append(toggle)
- const routes=routeData.routes
- const slot=r=>r.capability+(r.capability==='sfx'?'.'+r.mode:'')
- const ids=new Set(s.serviceIds||[])
- if(!routes.length)fields.append(el('small','请先在能力行保存 API，再关联。'))
- for(const r of [...routes].sort((a,b)=>Number(b===focus)-Number(a===focus))){
- const l=el('label'),box=el('input')
- box.type='checkbox';box.checked=ids.has(r.id)
- box.onchange=()=>{
- if(box.checked&&routes.some(x=>slot(x)===slot(r)&&ids.has(x.id))){box.checked=false;msg('deskStatus','请先取消同一能力的其他 API。',true);return}
- if(box.checked)ids.add(r.id);else ids.delete(r.id)
- s.serviceIds=[...ids];update();msg('deskStatus','有修改待保存')
- }
- l.append(box,el('span',' '+target(r.capability,r.mode)+' · '+(data.channels[r.channelId]||'独立')+' / '+r.name+' / '+r.model+(r.default?' · 默认':'')+(visibleIds.has(r.id)?'':' · 未上线')))
- fields.append(l)
- }
- for(const id of ids)if(!routes.some(r=>r.id===id)){
- fields.append(btn('移除失效关联 '+id,e=>{ids.delete(id);s.serviceIds=[...ids];update();e.target.remove()}))
- }
- }
- field('prompt','执行要求','area')
- const preview=el('pre')
- preview.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;grid-column:1/-1'
- if(s.version)fields.append(btn('预览已保存的引用与正文',e=>run(e.target,'deskStatus',async()=>{
- const result=await api('edit-skills?preview='+encodeURIComponent(s.id))
- preview.textContent=result.steps.map(x=>layers[x.layer]+' · '+x.name+' v'+x.version+'\n'+x.prompt).join('\n\n')
- msg('deskStatus','已展开保存版本')
- })))
- fields.append(btn('复制',()=>{
- if(invalid.has(s))return msg('deskStatus','请检查变量格式',true)
- const copy={...structuredClone(s),id:'skill-'+crypto.randomUUID(),version:0,name:s.name+' 副本',enabled:!plan}
- ;(plan?skills:rules).push(copy)
- renderCard(copy)
- }),preview)
- card.append(summary,fields);list.append(card)
- if(!s.version){card.open=true;card.scrollIntoView({block:'nearest'})}
- }
- const tools=el('div',null,'bar')
- for(const [layer,name] of Object.entries(layers))tools.append(btn('新增'+name,()=>{
- const item={id:'skill-'+crypto.randomUUID(),name:'新'+name,layer,sort:0,category:'自由',enabled:layer!=='plan',prompt:''}
- ;(layer==='plan'?skills:rules).push(item)
- renderCard(item)
- }))
- list.before(tools)
- $('skillDesk').onclose=()=>tools.remove()
- for(const s of [...rules,...skills].sort((a,b)=>Number(!!linked(b))-Number(!!linked(a))))renderCard(s)
- $('findSkill').oninput=e=>{for(const d of list.children)d.hidden=!d.firstChild.textContent.toLowerCase().includes(e.target.value.toLowerCase())}
- $('saveSkills').onclick=e=>run(e.target,'deskStatus',async()=>{
- if(invalid.size)throw Error('请检查变量 JSON 格式，值须为文本')
- await api('edit-skills','PUT',{rev:data.rev,skills,rules})
- $('skillDesk').close();await cutPage();msg('notice','Skill 与关联已保存。')
- })
- openDialog('skillDesk');$('skillDesk').querySelector('.scroll').scrollTop=0
-}
-const healthRows=new Map()
-const cutFilter={term:'',state:'全部状态',group:'粗剪与对话'}
-function testRow(select,choices,update){
- const area=el('div')
- area.setAttribute('role','status')
- let busy=false
- area.refresh=()=>{
- const r=choices[select.value],h=healthRows.get(r?.id)
- area.replaceChildren();update(h,busy)
- if(!h){area.append(el('small',r?.id?'未读取检测记录':'请先保存 API'));return}
- const time=h.checkedAt.startsWith('0001')?'未检测':when(h.checkedAt)+' · '+h.ms+' ms'
- area.append(el('small','目录 '+h.directory+' · 鉴权 '+h.auth+' · 模型权限 '+h.permission),
- el('small','协议 '+h.protocol+' · 试运行 '+h.trial+(h.trialAt?' · '+when(h.trialAt):'')),
- el('small','耗时 '+time+' · 最近错误 '+(h.lastError||'无')))
- const action=(title,level,disabled)=>{
- const b=btn(title,async()=>{
- if(busy)return
- const paid=level==='trial'
- if(level!=='directory'&&!confirm(h.id+' / '+h.model+'\n'+(paid?'将使用当前登录账户按 '+h.priceMicros/1000000+' 积分/次试运行一次文本生成，可能扣费。确认执行？':'将向已配置的供应商发送此服务的凭据读取账号目录，不发起推理。确认鉴权？')))return
- busy=true;area.refresh()
- try{
- const result=await api('route-health','POST',{routeId:h.id,level,confirmed:level!=='directory',...(paid?{ticket:h.ticket,priceMicros:h.priceMicros}:{})})
- healthRows.set(h.id,result)
- }catch(e){msg('notice',e.message,true)}
- finally{busy=false;area.refresh()}
- })
- b.disabled=busy||disabled;area.append(b)
- }
- action('免费探测','directory',!h.supported)
- action('鉴权与权限','permission',!h.canAuth)
- action('计费试运行','trial',!!h.trialBlock)
- if(h.trialBlock||busy)area.append(el('small',busy?'检测中…':h.trialBlock))
- }
- return area
-}
-async function cutPage(){
- $('title').textContent='花花剪辑 API'
- $('new').hidden=false;$('all').hidden=true
- $('intro').textContent='选择渠道模型，保存 API 后关联 Skill。免费探测仅查目录，不携带密钥。鉴权与计费试运行需分别确认。'
- const box=$('list')
- box.replaceChildren(el('p','正在读取剪辑服务…'))
- const [data,skills,healthData,res]=await Promise.all([api('routes'),api('edit-skills'),api('route-health'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
- if(!res.ok)throw Error('无法加载剪辑目录')
- const catalog=await res.json()
- healthRows.clear();for(const h of healthData.items)healthRows.set(h.id,h)
- routeData=data
- lockText(data.locked?'计费已锁定':'启用后按量计费',data.locked)
- visibleIds=new Set(catalog.capabilities.flatMap(c=>c.services.map(s=>s.id)))
- const bar=el('div',null,'bar')
- const channels=el('select')
- channels.style.width='auto';channels.add(new Option('编辑渠道与密钥',''))
- for(const c of rows)channels.add(new Option(c.name,c.id))
- channels.onchange=()=>{if(channels.value)edit(rows.find(c=>c.id===channels.value));channels.value=''}
- bar.append(el('small','已配置 '+data.routes.length+' 项服务 · 已上线 '+visibleIds.size+' 项'),channels,withIcon(btn('全部 Skill · '+skills.skills.length,()=>skillDesk(skills)),'skill'),withIcon(btn('刷新',e=>run(e.currentTarget,'notice',load)),'refresh'))
- box.replaceChildren(bar)
- const specs=[
- ['copywrite','粗剪 · 剧本规划','文本或 JSON · 分镜、选镜与剪辑计划'],
- ['agent','对话改片','支持工具调用的对话模型'],
- ['vision','画面识别','视觉理解 · 粗剪和音效画面分析'],
- ['asr','语音识别','音频转字幕 · 粗剪对白定位'],
- ['tts','配音','语音合成 · 文字转音频'],
- ['sfx','文字生成音效','火山方舟 · 文字描述生成声音','text'],
- ['sfx','视频拟音','火山方舟 · 还需素材暂存服务','video'],
- ['sfx','音乐与人声分离','火山方舟 · 分轨处理','separate'],
- ['title','标题生成','文本模型'],['translate','字幕翻译','文本模型'],['cover','封面生成','图像生成模型']]
- const panel=el('section',null,'panel'),tools=el('div',null,'panelTools'),groups=el('div',null,'groups')
- const search=searchBox('搜索能力、服务或模型'),states=el('select')
- states.setAttribute('aria-label','能力状态')
- for(const label of ['全部状态','已上线','未上线','未配置'])states.add(new Option(label,label))
- states.value=cutFilter.state;search.lastChild.value=cutFilter.term
- const categories=['粗剪与对话','声音处理','内容生成','全部能力']
- const category=id=>['copywrite','agent','vision','asr'].includes(id)?categories[0]:['sfx','tts'].includes(id)?categories[1]:categories[2]
- const tabs=categories.map((name,i)=>{
- const b=btn(name,()=>{cutFilter.group=name;apply()})
- b.append(el('span',i===3?specs.length:specs.filter(s=>category(s[0])===name).length))
- groups.append(b);return b
- })
- const columns=el('div',null,'columns')
- for(const name of ['能力与状态','服务与模型','单价','Skill 关联','检测结果','操作'])columns.append(el('span',name))
- tools.append(groups,search,states);panel.append(tools,columns);box.append(panel)
- const entries=[]
- const empty=el('div',null,'blank')
- empty.append(icon('search'),el('b','未找到匹配的能力'),el('p','更换分组或清空筛选条件。'),btn('查看全部能力',()=>{
- search.lastChild.value='';states.selectedIndex=0;cutFilter.group=categories[3];apply()
- }))
- function apply(){
- cutFilter.term=search.lastChild.value;cutFilter.state=states.value
- const term=cutFilter.term.trim().toLowerCase()
- let count=0
- for(const v of entries){
- const matches=(!term||v.text.includes(term))&&(!states.selectedIndex||v.status===states.value)
- v.line.hidden=!matches||cutFilter.group!==categories[3]&&v.line.dataset.group!==cutFilter.group
- if(!v.line.hidden)count++
- }
- for(const [i,b] of tabs.entries()){
- const active=categories[i]===cutFilter.group
- b.className=active?'sel':'';b.setAttribute('aria-pressed',String(active))
- }
- empty.hidden=!!count;columns.hidden=!count
- }
- states.onchange=apply
- search.lastChild.oninput=()=>{if(search.lastChild.value.trim())cutFilter.group=categories[3];apply()}
- for(const [ability,name,desc,mode] of specs){
- const line=el('div',null,'cutLine'),info=el('div',null,'ability'),pick=el('div',null,'pick'),actions=el('div',null,'line')
- const live=data.routes.filter(r=>r.capability===ability&&(!mode||r.mode===mode))
- const current=live.find(r=>r.default)||live.find(r=>visibleIds.has(r.id))||live[0]
- const select=el('select'),hint=el('small',null,'oneLine'),title=el('div')
- line.dataset.group=category(ability);title.append(el('b',name));title.title=desc
- select.setAttribute('aria-label',name+' API')
- title.append(el('span'))
- info.append(withIcon(el('div',null,'symbol'),ability),title)
- const choices=[]
- function choice(label,r){select.add(new Option(label,String(choices.length)));choices.push(r)}
- for(const r of live)choice((r.default?'默认 · ':'')+r.name+' / '+r.model,r)
- for(const c of rows)for(const m of c.models){
- if(!eligible(m)||live.some(r=>r.channelId===c.id&&r.model===m.id&&r.baseUrl===c.baseUrl)||m.product==='canvas'||m.capability!==ability||mode&&((m.mode||'text')!==mode||c.baseUrl!==seedURL))continue
- choice(c.name+' · '+m.id,{channelId:c.id,model:m.id,name:m.displayName||name,capability:ability,mode,baseUrl:c.baseUrl,price:Number((m.basePrice*m.multiplier).toFixed(6)),default:true})
- }
- if(!current)select.insertBefore(new Option(choices.length?'请选择匹配的 API':'暂无可选 API',''),select.firstChild)
- select.disabled=!choices.length
- select.value=current?String(choices.indexOf(current)):choices.length===1?'0':''
- const configure=btn('配置',()=>open(choices[select.value]),'primary')
- function open(r){
- editRoute(r||{name,capability:ability,mode,default:true,price:1})
- if(r?.id&&!r.default&&!$('routeDefault').disabled)msg('routeHint','勾选“设为该用途默认服务”并保存即可切换。计费锁定时不能启用。')
- if(!r?.id)$('routeId').value='cut.'+(mode||ability)+'.'+crypto.randomUUID().slice(0,8)
- $('routeType').disabled=true
- if(mode)$('routeMode').disabled=true
- }
- const link=btn('关联 Skill',()=>skillDesk(skills,choices[select.value]),'textAction'),names=el('small',null,'oneLine'),links=el('div')
- const cost=el('div',null,'rate'),checks=el('div'),summary=btn('检测详情',()=>{
- test.hidden=!test.hidden;summary.setAttribute('aria-expanded',String(!test.hidden))
- }),result=el('small',null,'oneLine')
- summary.className='textAction';summary.setAttribute('aria-expanded','false')
- const test=testRow(select,choices,(h,busy)=>{
- summary.disabled=!h
- summary.replaceChildren(busy?'检测中':h?(h.supported?'检测详情':'暂不支持'):'未检测')
- if(h)summary.append(icon('down'))
- result.textContent=h?(h.lastError||(!h.supported?'自定义地址':h.checkedAt.startsWith('0001')?'尚无记录':h.trialAt?h.trial:'目录 · '+h.directory)):choices[select.value]?.id?'未读取记录':'先保存 API'
- result.classList.toggle('warn',!!h?.lastError)
- result.title=result.textContent
- })
- test.className='testDetail';test.hidden=true
- checks.append(summary,result)
- links.append(link,names)
- const entry={line,text:[name,desc,ability,...choices.flatMap(r=>[r.id,r.name,r.model,r.channelId])].join(' ').toLowerCase()}
- entries.push(entry)
- const add=withIcon(btn('',()=>open()),'plus')
- add.title='新增 '+name+' API';add.setAttribute('aria-label',add.title)
- select.onchange=()=>{
- const r=choices[select.value],c=rows.find(x=>x.id===r?.channelId)
- test.hidden=true;summary.setAttribute('aria-expanded','false');test.refresh()
- const related=skills.skills.filter(s=>r?.id&&s.serviceIds?.includes(r.id))
- link.disabled=!r?.id
- link.textContent=r?.id?'关联 Skill · '+related.length:'未关联'
- names.textContent=r?.id?related.map(s=>s.name).join('、')||'暂无关联':'先保存 API'
- names.title=names.textContent
- const online=visibleIds.has(r?.id)
- entry.status=online?'已上线':live.length||r?'未上线':'未配置'
- const status=online?'已上线':!r?'未配置':!r.id?'待保存':r.credentialBlocked?'账户不可用':!r.hasKey?'缺密钥':r.enabled?'暂不可用':'已停用'
- title.lastChild.textContent=status
- title.lastChild.className='pill'+(online?' ready':r?' keyMissing':'')
- configure.hidden=!r
- configure.className=r?.id?'':'primary'
- configure.textContent=r?.id?(routeData.locked&&r.enabled?'查看':r.default?'编辑':'选择 / 编辑'):'配置'
- add.className=r?'':'primary'
- add.replaceChildren(icon('plus'));if(!r)add.append('新增 API')
- hint.textContent=r?[c?.name||'独立服务',r.id?(r.useChannelKey?'引用账户':'独立账户'):'渠道草稿'].join(' · '):choices.length?'选择已有模型或新增服务':'尚无匹配的服务'
- hint.title=r?[r.baseUrl,r.id?accountText(r):c?.hasKey?'渠道有密钥':'未填密钥'].join(' · '):desc
- select.title=r?[r.name,r.model,r.baseUrl].join(' · '):desc
- cost.replaceChildren(el('strong',r?r.price:'—'),el('small','积分 / '+(r?.unit||routeTypes[ability][1])))
- apply()
- }
- select.onchange()
- pick.append(select,hint);actions.append(configure,add)
- line.append(info,pick,cost,links,checks,actions,test);panel.append(line)
- }
- panel.append(empty);apply()
- box.append(withIcon(el('div','本机音效库和洛雪音乐不使用付费 API。视频生成模型不能用于粗剪或配音。','note'),'info'))
 }
 load().catch(e=>msg('notice',e.message,true))
 </script></body></html>

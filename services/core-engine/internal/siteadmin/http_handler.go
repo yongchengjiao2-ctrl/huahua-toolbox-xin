@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
+	"huahua-toolbox/core-engine/internal/releaseblocks"
 )
 
 const (
@@ -781,20 +782,36 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 
-	_, _ = s.RecordDownload(DownloadLog{
-		ReleaseID:     rel.ID,
-		Version:       rel.Version,
-		Channel:       rel.Channel,
-		FileName:      rel.FileName,
-		DownloadMode:  rel.DownloadMode,
-		UserID:        userID,
-		Username:      username,
-		IP:            clientIP,
-		UserAgent:     r.UserAgent(),
-		ClientSurface: surface,
-		HumanVerified: humanVerified,
-	})
+	if q.Get("blockmap") == "1" && rel.SHA256 != "" && strings.EqualFold(rel.SHA256, q.Get("sha256")) {
+		blocks, e := releaseblocks.Index(f)
+		if e != nil {
+			writeAnyErr(w, e)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha256": rel.SHA256, "blocks": blocks})
+		return
+	}
+	if rel.SHA256 != "" {
+		w.Header().Set("ETag", strconv.Quote(rel.SHA256))
+	}
+	if r.Method == "GET" && r.Header.Get("Range") == "" {
+		_, _ = s.RecordDownload(DownloadLog{
+			ReleaseID:     rel.ID,
+			Version:       rel.Version,
+			Channel:       rel.Channel,
+			FileName:      rel.FileName,
+			DownloadMode:  rel.DownloadMode,
+			UserID:        userID,
+			Username:      username,
+			IP:            clientIP,
+			UserAgent:     r.UserAgent(),
+			ClientSurface: surface,
+			HumanVerified: humanVerified,
+		})
 
+	}
 	safeFileName, _ := ValidateReleaseFileName(rel.FileName)
 	if safeFileName == "" {
 		safeFileName = "HuahuaToolbox-Setup.exe"

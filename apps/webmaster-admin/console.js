@@ -8,11 +8,29 @@ const adminShellUI = (() => {
     payments:'M2 5h20v14H2zM2 10h20M6 15h3',
     applications:'M3 4h18v16H3zM3 9h18M9 9v11',
     entitlements:'M3 6h7m4 0h7M3 18h12m4 0h2M3 12h2m4 0h12M10 4h4v4h-4zM5 10h4v4H5zM15 16h4v4h-4z',
-    cutServices:'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
+    apiLibrary:'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
     cutProgress:'M3 12h4l3-8 4 16 3-8h4',
-    features:'M4 17L17 4a2 2 0 0 1 3 3L7 20l-4 1zM14 7l3 3m-5 11h9',
-    skills:'M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4',
-    modelConnections:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+    features:'M9 4H4v5h5zM20 4h-5v5h5zM4 15h5v5H4zM17 12v10m-5-5h10',
+    channels:'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',
+    models:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+    prompts:'M4 4h16v13H9l-5 4zM8 9h8m-8 4h5',
+    close:'M5 5l14 14M19 5 5 19',
+    exit:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+    copy:'M8 8h13v13H8zM4 16H3V3h13v1',
+    delete:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+    test:'M6 3v18l14-9z',
+    back:'M20 12H4m7-7-7 7 7 7',
+    add:'M12 4v16M4 12h16',
+    save:'M4 3h12l5 5v13H3V3zM8 3v6h8V3M8 21v-7h8v7',
+    publish:'M3 10l18-7-7 18-3-8zM11 13 21 3',
+    external:'M14 3h7v7m0-7L10 14M10 5H4v15h15v-6',
+    check:'M4 12l5 5L20 6',
+    prev:'M15 6l-6 6 6 6',
+    up:'M12 20V4M5 11l7-7 7 7',
+    down:'M12 4v16m-7-7 7 7 7-7',
+    image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h.1',
+    edit:'M4 17L17 4a2 2 0 0 1 3 3L7 20l-4 1zM14 7l3 3m-5 11h9',
     announcements:'M3 9h5l12-5v15L8 14H3zM8 9v5l2 7H6l-2-7',
     media:'M9 17V6l11-3v12M9 17a3 3 0 1 0-6 0 3 3 0 1 0 6 0M20 15a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
     configRelease:'M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6',
@@ -29,20 +47,69 @@ const adminShellUI = (() => {
     moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11',
     sun:'M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1'
   };
-  const aliases = {members:'plans',active:'cutProgress',failed:'bugs',issues:'cutBilling',
-    tasks:'modelConnections',news:'announcements',releases:'configRelease'};
+  const aliases = {ledger:'cutBilling',calls:'cutProgress',members:'plans',active:'cutProgress',failed:'bugs',issues:'cutBilling',
+    tasks:'apiLibrary',news:'announcements',releases:'configRelease'};
   const icon = key => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[aliases[key] || key]}"/></svg>`;
   const nav = document.querySelector('#mainNav');
   const sidebar = document.querySelector('#sidebar');
   const trigger = document.querySelector('#mobileMenuBtn');
   const mobile = matchMedia('(max-width:820px)');
   trigger.innerHTML = icon('menu');
-  document.querySelector('#refreshAllBtn').innerHTML = icon('refresh') + '刷新';
+  // Preserve button text for callbacks, including actions rendered after API loads.
+  const actions = [
+    [/^上一页$/, 'prev'], [/^下一页$/, 'arrow'], [/^↑$/, 'up'], [/^↓$/, 'down'],
+    [/^标记已完结$/, 'check',true], [/^登录$/, 'login',true], [/^重试$|^重新开启会话$/, 'refresh',true],
+    [/^刷新|^重新读取$|^重新核对$/, 'refresh'], [/^(修改|编辑|载入编辑|去配置|定价)$/, 'edit'],
+    [/^(删除|移除)$/, 'delete'], [/^(查询|搜索|查找)$/, 'search'], [/^复制/, 'copy'],
+    [/^(测试|运行测试|测试连接|测试接口|试算)$/, 'test'], [/^返回/, 'back'],
+    [/^(关闭|✕|×|✖)$/, 'close'], [/^退出$/, 'exit'], [/^发图片$/, 'image'],
+    [/^(新增|添加|新建)/, 'add',true], [/^保存/, 'save',true],
+    [/^(发布|确认发布|发送|回复)/, 'publish',true], [/^检查配置$/, 'check',true], [/^启用已就绪项/, 'check',true], [/^确认删除/, 'delete',true]
+  ];
+  function decorate(button) {
+    if (!button.matches('button') || button.closest('#aiPreferences,#featureDialog,#mainNav,#aiNav,.seg')) return;
+    if (button.children.length) return;
+    const text = button.textContent.trim();
+    const action = actions.find(([pattern]) => pattern.test(text));
+    button.classList.remove('action-only','action-label');
+    if (button.dataset.autoLabel) {
+      button.removeAttribute('aria-label');
+      delete button.dataset.autoLabel;
+    }
+    if (button.dataset.autoTitle) {
+      button.removeAttribute('title');
+      delete button.dataset.autoTitle;
+    }
+    if (!action) return;
+    const [,key,keep] = action;
+    if (!button.hasAttribute('aria-label')) {
+      button.setAttribute('aria-label',key === 'close' ? '关闭' : text);
+      button.dataset.autoLabel = '1';
+    }
+    if (!button.title) {
+      button.title = button.getAttribute('aria-label');
+      button.dataset.autoTitle = '1';
+    }
+    button.classList.add(keep ? 'action-label' : 'action-only');
+    button.insertAdjacentHTML('afterbegin',icon(key));
+  }
+  document.querySelectorAll('.foot-links a').forEach(a => a.insertAdjacentHTML('beforeend',icon('external')));
+  document.querySelectorAll('button').forEach(decorate);
+  new MutationObserver(records => {
+    for (const {target,addedNodes} of records) {
+      if (target.tagName === 'BUTTON') decorate(target);
+      for (const node of addedNodes) {
+        if (node.nodeType !== 1 || node.tagName === 'svg') continue;
+        if (node.tagName === 'BUTTON') decorate(node);
+        else node.querySelectorAll('button').forEach(decorate);
+      }
+    }
+  }).observe(document.body,{subtree:true,childList:true});
   nav.querySelectorAll('.nav-section').forEach((section, i) => {
     const heading = section.querySelector('h2');
     const toggle = document.createElement('button');
     const items = document.createElement('div');
-    items.id = 'navItems' + i;
+    items.id = section.querySelector('[data-ai]') ? 'aiNav' : 'navItems' + i;
     toggle.type = 'button';
     toggle.textContent = heading.textContent;
     toggle.insertAdjacentHTML('beforeend', icon('arrow'));
@@ -74,9 +141,6 @@ const adminShellUI = (() => {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && sidebar.classList.contains('open')) menu(false);
   });
-  nav.addEventListener('click', e => {
-    if (e.target.closest('#cutServices,#modelConnections')) menu(false);
-  }, true);
   mobile.addEventListener('change', () => menu(false));
   menu(false);
 

@@ -34,8 +34,28 @@ func (s Service) validateManifest(app string, expected int64, hashes []string) e
 		d, err := snap.Internal()
 		f := d.Feature
 		key := [2]string{f.ID, d.Workflow.Plan.ID}
+		if d.Workflow.Selected != nil && !*d.Workflow.Selected || d.Workflow.Pricing.Validate() != nil || d.Workflow.Inputs.Validate() != nil {
+			return ErrRelease
+		}
 		if err != nil || f.AppID != app || f.ID == "" || key[1] == "" || seen[key] || d.Requires.Schema != Schema || len(d.Workflow.Steps) == 0 {
 			return ErrRelease
+		}
+		// Old stored manifests have no owner marker. Never consult today's
+		// mutable Skill catalog to reinterpret one during rollback.
+		if plan := d.Workflow.Plan; plan.FeatureID != "" {
+			if plan.FeatureID != f.ID {
+				return ErrRelease
+			}
+			for _, step := range d.Workflow.Steps {
+				if len(step.Skills) == 0 {
+					return ErrRelease
+				}
+				for _, skill := range step.Skills {
+					if skill.FeatureID != step.FeatureID {
+						return ErrRelease
+					}
+				}
+			}
 		}
 		if prev, ok := features[f.ID]; ok && (prev.Revision != f.Revision || prev.Name != f.Name || prev.Hidden != f.Hidden || prev.Sort != f.Sort) {
 			return ErrRelease
@@ -85,7 +105,12 @@ func (s Service) view(uid string, c Client, rev int64, hashes []string) (catalog
 			if err != nil || p.AppID != app || p.Hidden || !slices.Contains(c.Features, p.FeatureID) {
 				continue
 			}
-			out.Plans = append(out.Plans, catalog.ClientPlan{Hash: p.Hash, FeatureID: p.FeatureID, Name: p.Name, Sort: p.Sort, PlanID: p.PlanID, PlanName: p.PlanName, Summary: p.Summary, PlanSort: p.PlanSort, Rates: p.Rates})
+			// An old client's digest omits unknown fields. Serialize the original shape.
+			if (Requirement{MinVersion: "6.9.17"}).Check(c) != nil {
+				p.SkillID, p.Description, p.Category = "", "", ""
+				p.Selected, p.Pricing, p.Inputs = nil, nil, nil
+			}
+			out.Plans = append(out.Plans, catalog.ClientPlan{SkillID: p.SkillID, Description: p.Description, Category: p.Category, Selected: p.Selected, Inputs: p.Inputs, Pricing: p.Pricing, Hash: p.Hash, FeatureID: p.FeatureID, Name: p.Name, Sort: p.Sort, PlanID: p.PlanID, PlanName: p.PlanName, Summary: p.Summary, PlanSort: p.PlanSort, Rates: p.Rates})
 		}
 	}
 	sort.Slice(out.Plans, func(i, j int) bool {

@@ -368,15 +368,20 @@ function AITab() {
     <>
       <CloudBar />
       <TaskList onUse={useDraft} />
-      <PublishedPlans owner={owner} api={api} catalog={catalog} project={project} />
+      <PublishedPlans owner={owner} api={api} catalog={catalog} project={project}
+        refresh={() => useCut.getState().refreshCatalog(true)} />
       {groups.map((g) => {
-        const caps = catalog.capabilities.filter((c) => c.group === g.id);
+        // Published cards carry the immutable plan and quote. Do not offer
+        // the legacy one-click cloud route alongside them.
+        const caps = catalog.capabilities.filter(c => c.group === g.id)
+          .map(c => catalog.release ? { ...c, services: c.services.filter(s => s.local || s.skill) } : c)
+          .filter(c => c.services.length);
         if (!caps.length) return null;
         return (
           <div key={g.id}>
             <div className="subhead">{g.name}</div>
             {caps.map((c) => {
-              const sel = picked[c.id] || c.services.find((s) => s.default)?.id || c.services[0]?.id;
+              const sel = c.services.find(s => s.id === picked[c.id])?.id || c.services.find((s) => s.default)?.id || c.services[0]?.id;
               const svc = c.services.find((s) => s.id === sel);
               // 对话改片在右侧 AI 对话里
               if (c.id === "agent" || c.group === "roughcut") return null;

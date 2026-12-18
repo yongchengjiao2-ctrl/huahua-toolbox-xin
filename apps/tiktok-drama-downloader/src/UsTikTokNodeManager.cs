@@ -27,7 +27,7 @@ namespace TikTokDramaDownloader
 
     /// <summary>
     /// Enforces US-only TikTok routing ("只能走美国 TikTok 节点"):
-    /// 1. Discovers local Clash Verge / Mihomo / Clash / FlClash controllers (Windows Named Pipes & HTTP REST APIs),
+    /// 1. Discovers local Mihomo / Clash / FlClash controllers (Windows Named Pipes & HTTP REST APIs),
     ///    enumerates all US nodes, benchmarks real latency to TikTok, and switches routing (including nested sub-groups
     ///    or Global mode fallback if rule mode has hardcoded non-US overrides) to a live US node automatically.
     /// 2. Supports restoring the user's previous node and Clash mode cleanly on app exit.
@@ -425,12 +425,11 @@ namespace TikTokDramaDownloader
 
             string secret = ReadClashSecretAndController(out string yamlController);
 
-            // 1. Prefer Clash Verge Rev / Mihomo Windows Named Pipe (works even when external-controller TCP port is disabled!)
+            // 1. Prefer Mihomo Windows Named Pipe (works even when external-controller TCP port is disabled!)
             try
             {
                 string[] pipes = Directory.GetFiles(@"\\.\pipe\");
                 string hit = pipes.FirstOrDefault(p =>
-                    p.IndexOf("verge-mihomo", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     p.IndexOf("mihomo", StringComparison.OrdinalIgnoreCase) >= 0);
                 if (!string.IsNullOrEmpty(hit))
                 {
@@ -446,7 +445,7 @@ namespace TikTokDramaDownloader
             }
             catch { }
 
-            // 2. Fallback to HTTP External Controller (Clash for Windows / FlClash / Clash Verge TCP)
+            // 2. Fallback to HTTP External Controller (Clash for Windows / FlClash /  TCP)
             var candidates = new List<string>();
             if (!string.IsNullOrWhiteSpace(yamlController))
             {
@@ -481,9 +480,6 @@ namespace TikTokDramaDownloader
             string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string[] yamlFiles = new[]
             {
-                Path.Combine(appData, "io.github.clash-verge-rev.clash-verge-rev", "clash-verge.yaml"),
-                Path.Combine(appData, "io.github.clash-verge-rev.clash-verge-rev", "config.yaml"),
-                Path.Combine(appData, "clash-verge", "clash-verge.yaml"),
                 Path.Combine(appData, "FlClash", "config.yaml"),
                 Path.Combine(profile, ".config", "clash", "config.yaml"),
                 Path.Combine(profile, ".config", "mihomo", "config.yaml")

@@ -121,7 +121,7 @@ window.editLab = function (api, channel) {
     el("Save").disabled = true;
     try {
       const next = await api(
-        root,
+        change ? root+"?draft=1" : root,
         change ? { method: "PUT", json: { rev: data.rev, ...change } } : {},
       );
       const entries = Object.entries(next.channels);
@@ -140,7 +140,7 @@ window.editLab = function (api, channel) {
         el("Search").value = "";
       }
       filter();
-      if (change) status("已保存 · 请在剪辑端刷新目录");
+      if (change) status("草稿已保存 · 在配置发布中心发布后对新版客户端生效，旧版目录保持不变");
     } catch (e) {
       if (el("Editor").open) el("Error").textContent = e.message;
       else status(e.message);

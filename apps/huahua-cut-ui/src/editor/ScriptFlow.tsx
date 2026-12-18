@@ -463,7 +463,13 @@ export function ScriptFlow() {
   const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
   const activeCatalog = useCut(s => s.catalog);
   const release = activeCatalog?.release;
-  const published = mode === "cloud" && release?.plans.filter(p => p.featureId === "cut.copywrite");
+  // An empty, unavailable or not-yet-loaded manifest must not fall back
+  // to editor drafts from the public legacy skill endpoint.
+  const published = mode === "cloud" && (release?.plans || []).filter(p => p.featureId === "cut.copywrite");
+  const blocked = !owner || !!release?.restricted || !!activeCatalog?.billingLocked || !!activeCatalog?.configOffline;
+  useEffect(() => {
+    if (mode === "cloud") choose("");
+  }, [mode, owner, release?.version, blocked]);
   const options = published ? [] :
     data?.skills.filter(
       (s) =>
@@ -642,12 +648,14 @@ export function ScriptFlow() {
           ) : published ? (
             <>
               <ConfirmedTasks owner={owner} api={api} projectId={p.id} />
-              <p>已发布的 Skill · 按当前已保存项目报价</p>
+              <p aria-live="polite">已发布的 Skill · {activeCatalog?.configOffline ? "离线缓存" : "按当前已保存项目报价"}
+                <button type="button" className="btn ghost" onClick={() => useCut.getState().refreshCatalog(true)}>刷新方案</button>
+              </p>
               <div className="sf-grid">
                 {published.map(plan => (
                   <button key={plan.hash} className={chosen === plan.hash ? "picked" : ""}
                     aria-pressed={chosen === plan.hash} onClick={() => choose(plan.hash)}>
-                    <b>{plan.planName}</b>
+                    <b>{plan.name} · {plan.planName}</b>
                     <span>{plan.summary}</span>
                     {plan.rates.map((rate, i) => <small key={i}>步骤 {i+1} · {price(rate.micros / 1e6, rate.unit)}</small>)}
                   </button>
@@ -655,9 +663,9 @@ export function ScriptFlow() {
               </div>
               {published.some(plan => plan.hash === chosen) && (script !== (p.script || "")
                 ? <p>请先将剧本保存到项目，再按项目报价。</p>
-                : <PlanConfirmation owner={owner} api={api} key={owner + ":" + chosen + ":" + p.rev} projectId={p.id} hash={chosen}
-                    disabled={!!activeCatalog?.billingLocked || !!activeCatalog?.configOffline} />)}
-              {!published.length && <p>暂无兼容的剧本剪辑方案</p>}
+                : <PlanConfirmation owner={owner} api={api} key={[owner, release?.version, chosen, p.id, p.rev, blocked].join(":")} projectId={p.id} hash={chosen}
+                    disabled={blocked} />)}
+              {!published.length && <p>{!owner ? "请从花花工具箱登录后同步" : release?.restricted ? "当前账号或应用暂不可用" : activeCatalog?.configOffline ? "暂时无法同步，重连后自动更新" : !release?.version ? "正在同步发布清单…" : "暂无兼容的剧本剪辑方案"}</p>}
             </>
           ) : (
             <>

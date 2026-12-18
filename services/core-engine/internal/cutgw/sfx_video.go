@@ -70,3 +70,12 @@ func mp4Box(data []byte, kind string) ([]byte, bool) {
 	}
 	return found, found != nil
 }
+
+func (g *Gateway) SoundVideoReady(r Route) bool {
+	return r.Mode == "video" && g.availableSFX(r)
+}
+
+// The published JSON request has a 32 MiB ceiling including base64 and metadata.
+func SoundVideoValid(b []byte, duration int64) bool {
+	return len(b) >= 12 && len(b) <= 22<<20 && duration >= 4000000 && duration <= 60000000 && videoProxy(b, duration)
+}

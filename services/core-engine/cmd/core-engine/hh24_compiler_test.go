@@ -50,7 +50,7 @@ func TestHH24Compiler(t *testing.T) {
 
 	const compile = adminaccess.DraftCompile
 	const references = adminaccess.DraftReferences
-	const q = `{"appId":"cut","featureId":"cut.title","planId":"talk-clear","client":{"schema":1,"version":"1.2.0","features":["cut.title"]}}`
+	const q = `{"appId":"cut","featureId":"cut.title","planId":"title-clear","client":{"schema":1,"version":"1.2.0","features":["cut.title"]}}`
 	call(staff, "POST", compile, q, 403)
 	call(staff, "GET", references+"?kind=model&id=mock", "", 403)
 	call(root, "PUT", adminaccess.Roles, fmt.Sprintf(`{"userId":%q,"role":"ai","reason":"reassignment"}`, id), 200)
@@ -61,7 +61,8 @@ func TestHH24Compiler(t *testing.T) {
 	if _, err := app.CutGateway.Store().Upsert(rt); err != nil {
 		t.Fatal(err)
 	}
-	const flow = `{"featureId":"cut.title","planId":"talk-clear","minClientVersion":"1.1.0","steps":[{"id":"write","featureId":"cut.title","skillId":"talk-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
+	call(root, "PUT", "/api/v1/cut/admin/edit-skills?draft=1", `{"rev":0,"rules":[{"id":"title.subtitle","layer":"common","name":"标题规范","featureId":"cut.title","prompt":"字幕按时间去重","enabled":true}],"skills":[{"id":"title-clear","featureId":"cut.title","name":"title-clear","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true},{"id":"title-tutorial","featureId":"cut.title","name":"title-tutorial","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true}]}`, 200)
+	const flow = `{"featureId":"cut.title","planId":"title-clear","minClientVersion":"1.1.0","steps":[{"id":"write","featureId":"cut.title","skillId":"title-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
 	call(staff, "PUT", "/api/v1/cut/admin/workflows", flow, 200)
 	call(staff, "POST", compile, q, 400)
 	rt.Price = 2
@@ -71,7 +72,7 @@ func TestHH24Compiler(t *testing.T) {
 	for _, bad := range []string{strings.Replace(q, "1.2.0", "1.0.9", 1), strings.Replace(q, `"schema":1`, `"schema":0`, 1), strings.Replace(q, `["cut.title"]`, "[]", 1), strings.Replace(q, `"cut"`, `"canvas"`, 1)} {
 		call(staff, "POST", compile, bad, 400)
 	}
-	const price = `{"appId":"cut","featureId":"cut.title","unit":"次","baseMicros":3000000,"schemeMicros":{"talk-clear":1500000},"revision":0}`
+	const price = `{"appId":"cut","featureId":"cut.title","unit":"次","baseMicros":3000000,"schemeMicros":{"title-clear":1500000},"revision":0}`
 	call(staff, "PUT", adminaccess.PriceRules, price, 200)
 	preview := func() configdraft.Preview {
 		t.Helper()
@@ -96,7 +97,7 @@ func TestHH24Compiler(t *testing.T) {
 	if again.Public.Hash != first.Public.Hash || len(again.Changes) != 0 {
 		t.Fatal("unstable compilation")
 	}
-	for _, key := range []string{"channel&id=demo", "model&id=mock", "skill&id=rule.subtitle", "skill&id=talk-clear"} {
+	for _, key := range []string{"channel&id=demo", "model&id=mock", "skill&id=title.subtitle", "skill&id=title-clear"} {
 		raw := call(staff, "GET", references+"?kind="+key, "", 200)
 		if !strings.Contains(raw, `"featureId":"cut.title"`) || !strings.Contains(raw, `"appId":"cut"`) {
 			t.Fatal(raw)
@@ -123,7 +124,7 @@ func TestHH24Compiler(t *testing.T) {
 		t.Fatal("snapshot mismatch", err)
 	}
 	frozen := old.Prices[rt.ID].Config
-	quote, err := pricing.Calculate(frozen, pricing.Selection{AppID: "cut", FeatureID: "cut.title", ServiceID: rt.ID, SchemeID: "talk-clear", Quantity: 1000000}, membership.PricingAccount{}, entitlement.AccessDecision{FeatureID: frozen.ToolID, Allowed: true}, id, time.Now())
+	quote, err := pricing.Calculate(frozen, pricing.Selection{AppID: "cut", FeatureID: "cut.title", ServiceID: rt.ID, SchemeID: "title-clear", Quantity: 1000000}, membership.PricingAccount{}, entitlement.AccessDecision{FeatureID: frozen.ToolID, Allowed: true}, id, time.Now())
 	if err != nil || quote.Final != 1500000 {
 		t.Fatal("old quote drift", quote, err)
 	}

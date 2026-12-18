@@ -154,29 +154,37 @@ func (g *Gateway) testChannel(w http.ResponseWriter, r *http.Request, id string,
 		return
 	}
 	c, last := data.Items[i], data.Checks[id]
-	if c.Directory == "manual" {
-		apiError(w, 400, "manual_directory", "手动渠道不查询 A6 公开目录")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 22*time.Second)
 	defer cancel()
-	result, err := checkPublicDirectory(ctx, client, c, last)
-	if err != nil {
-		apiError(w, 502, "catalog_error", err.Error())
-		return
+	result := channelCheck{CheckedAt: time.Now().UTC(), Count: len(c.Models), Models: []priceCheck{}, Message: "已校验手动渠道的本地配置，未验证鉴权或推理", Endpoint: "未开放在线探测，未发送请求"}
+	if c.Directory != "manual" {
+		if providerDirectory(c) != "" {
+			result, err = anonymousDirectory(ctx, client, c)
+		} else {
+			result, err = checkPublicDirectory(ctx, client, c, last)
+		}
+		if err != nil {
+			apiError(w, 502, "catalog_error", err.Error())
+			return
+		}
 	}
-
-	result.Endpoint = "模型接口未连通"
-	if c.BaseURL == "https://a6api.vip/v1" || c.BaseURL == "https://api.a6api.vip/v1" {
+	if providerDirectory(c) == "" && probeHost(c.BaseURL) {
+		result.Endpoint = "模型接口未连通"
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client.Jar = nil
 		req, _ := http.NewRequestWithContext(ctx, "GET", c.BaseURL+"/models", nil)
 		if resp, e := client.Do(req); e == nil {
 			resp.Body.Close()
-			result.Endpoint = fmt.Sprintf("模型接口 HTTP %d", resp.StatusCode)
-			if resp.StatusCode == 401 || resp.StatusCode == 403 {
-				result.Endpoint += " · 需鉴权"
-			} else if resp.StatusCode == 200 {
-				result.Endpoint += " · 未验证推理"
+			result.Endpoint = fmt.Sprintf("匿名目录 HTTP %d", resp.StatusCode)
+			switch resp.StatusCode {
+			case 401:
+				result.Endpoint += " · 需鉴权，本次未发送密钥"
+			case 403:
+				result.Endpoint += " · 匿名访问受限，未验证账号权限"
+			case 200:
+				result.Endpoint += " · 未验证模型权限或推理"
+			default:
+				result.Endpoint += " · 请核对目录地址与访问限制"
 			}
 		}
 	}
@@ -196,7 +204,9 @@ func (g *Gateway) testChannel(w http.ResponseWriter, r *http.Request, id string,
 		data.Checks = map[string]channelCheck{}
 	}
 	data.Checks[id] = result
-	data.Items[i].applyDirectory(result)
+	if c.Directory != "manual" {
+		data.Items[i].applyDirectory(result)
+	}
 	if saveChannels(path, data) != nil {
 		apiError(w, 500, "channel_error", "无法保存检测结果")
 		return

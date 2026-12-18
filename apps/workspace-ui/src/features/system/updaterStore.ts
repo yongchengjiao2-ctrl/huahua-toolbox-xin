@@ -11,6 +11,7 @@ export type UpdateLifecycleState =
   | "unconfigured"
   | "up_to_date"
   | "available"
+  | "paused"
   | "downloading"
   | "verifying"
   | "ready_to_install"
@@ -49,6 +50,7 @@ export interface UpdateStatus {
   downloadedBytes: number;
   totalBytes: number;
   percent: number;
+  transfer?: {source: string; switches: number; reusedBytes: number; failures?: Record<string,number>};
   speedBytesPerSec: number;
   etaSeconds: number;
   localFilePath?: string;
@@ -137,6 +139,7 @@ interface UpdaterStore {
   checkNow: (opts?: { serverUrl?: string; channel?: string; silent?: boolean }) => Promise<UpdateStatus | null>;
   startDownload: (opts?: { downloadUrl?: string; expectedSha256?: string; autoInstall?: boolean }) => Promise<UpdateStatus | null>;
   downloadAndInstallNow: () => Promise<void>;
+  pauseDownload: () => Promise<void>;
   cancelDownload: () => Promise<UpdateStatus | null>;
   selectLocalPackage: (filePath: string) => Promise<UpdateStatus | null>;
   ignoreVersion: (version: string) => Promise<void>;
@@ -376,6 +379,17 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
         return;
       }
       await get().startDownload({ autoInstall: isInDesktopShell() });
+    },
+
+    pauseDownload: async () => {
+      try {
+        const result = await updaterRequest<{status: UpdateStatus}>("/api/v1/updater/download/pause", {method: "POST"});
+        if (result?.status) {
+          stopPollTimer();
+          set({ autoInstallAfterDownload: false });
+          applyStatusSnapshot(result.status, true);
+        }
+      } catch (e) { toast.error(errMsg(e)); }
     },
 
     cancelDownload: async () => {

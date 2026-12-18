@@ -1,0 +1,43 @@
+=== RUN   TestR17Browser07
+R305 PASS
+R306 PASS
+R307 PASS
+R309 PASS
+R315 PASS
+R310 PASS
+R311 PASS
+R316 PASS
+R312 PASS
+R313 client-config pricing {'unit': 'call', 'points': 17, 'basis': 'input', 'rounding': 'ceil'} UI 新版粗剪
+自由 · 17 积分/次
+新版介绍
+R313 PASS
+R314 PASS
+R317 PASS
+R313 wizard 新版粗剪
+自由 · 17 积分/次
+新版介绍
+R313-wizard PASS
+R318-input PASS
+--- PASS: TestR17Browser07 (14.17s)
+=== RUN   TestR1707Title
+R305 PASS
+R306 PASS
+R307 PASS
+R309 PASS
+R315 PASS
+R310 PASS
+R311 PASS
+R316 PASS
+R312 PASS
+R313 client-config pricing {'unit': 'call', 'points': 17, 'basis': 'input', 'rounding': 'ceil'} UI 标题生成 · 新版标题 · 参考 17 积分/次
+新版介绍
+方案参考价 · 最终以确认报价为准
+
+离线或计费锁定，暂不能冻结
+R313 PASS
+R314 PASS
+R317 PASS
+--- PASS: TestR1707Title (7.27s)
+PASS
+ok  	huahua-toolbox/core-engine/cmd/core-engine	21.928s

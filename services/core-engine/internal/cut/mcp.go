@@ -81,7 +81,7 @@ func opTool(name, title, desc string, props map[string]any, required ...string) 
 				delete(a, "projectId")
 			}
 			clean, _ := json.Marshal(a)
-			p, res, err := e.Do(pid, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, title, []Op{{Type: name, Args: clean}})
+			p, res, err := e.doMCPBatch(ctx, pid, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, title, []Op{{Type: name, Args: clean}})
 			if err != nil {
 				return nil, err
 			}
@@ -275,7 +275,7 @@ func mcpTools() []mcpTool {
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
 
-		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（逐步显示光标、整组原子提交、一次撤销。长流程优先用 submit_edit_plan 逐步上轨）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
+		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（只在必须原子提交时使用，逐步临时预览，整组一次提交和撤销。多步优先用 submit_edit_plan，审批后逐步上轨）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
 			InputSchema: obj(map[string]any{"label": str("撤销记录名"), "ops": arr(obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "操作列表"), "projectId": projectIDProp}, "ops"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
@@ -579,6 +579,7 @@ type MCPServer struct {
 	tools    []mcpTool
 	index    map[string]*mcpTool
 	mu       sync.Mutex
+	replays  map[[32]byte]*mcpReplay
 	sessions map[string]string // Mcp-Session-Id → 客户端名
 }
 
@@ -632,7 +633,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 cloud 画面分析（收费）、local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。选择 cloud 不代表同意上传或扣费，必须另行报价并确认。免费模式禁止自动切换到收费服务。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 cloud 画面分析（收费）、local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。选择 cloud 不代表同意上传或扣费，必须另行报价并确认。免费模式禁止自动切换到收费服务。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。pending 时请用户到对话页点击执行，不要改用单步或批处理绕过审批。用 get_edit_plan_status 核对完成状态。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil
@@ -734,7 +735,7 @@ func (s *MCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, rq := range reqs {
 			name := clientName(rq, client)
 			remember(name)
-			if rp := s.Handle(r.Context(), name, rq); rp != nil {
+			if rp := s.handleSession(r.Context(), sid, name, rq); rp != nil {
 				resps = append(resps, rp)
 			}
 		}
@@ -751,7 +752,7 @@ func (s *MCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		name := clientName(rq, client)
 		remember(name)
-		rp := s.Handle(r.Context(), name, rq)
+		rp := s.handleSession(r.Context(), sid, name, rq)
 		if rp == nil {
 			w.WriteHeader(http.StatusAccepted)
 			return

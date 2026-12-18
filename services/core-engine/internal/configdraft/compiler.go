@@ -107,6 +107,13 @@ func (s Service) Load(hash string) (Snapshot, error) {
 
 type PublicRate = catalog.PublicRate
 type Public struct {
+	SkillID     string               `json:"skillId,omitempty"`
+	Category    string               `json:"category,omitempty"`
+	Description string               `json:"description,omitempty"`
+	Selected    *bool                `json:"selected,omitempty"`
+	Inputs      *catalog.PlanInputs  `json:"inputs,omitempty"`
+	Pricing     *catalog.PlanPricing `json:"pricing,omitempty"`
+
 	Hash      string       `json:"hash"`
 	AppID     string       `json:"appId"`
 	FeatureID string       `json:"featureId"`
@@ -131,7 +138,7 @@ func (s Snapshot) ClientView(c Client) (Public, error) {
 		return Public{}, err
 	}
 	f, w := d.Feature, d.Workflow
-	out := Public{Hash: s.Hash(), AppID: f.AppID, FeatureID: f.ID, Name: f.Name, Sort: f.Sort, Hidden: f.Hidden, PlanID: w.Plan.ID, PlanName: w.Plan.Name, Summary: w.Summary, PlanSort: w.Sort, Requires: d.Requires}
+	out := Public{SkillID: w.SkillID, Description: w.Description, Category: w.Category, Selected: w.Selected, Inputs: w.Inputs, Pricing: w.Pricing, Hash: s.Hash(), AppID: f.AppID, FeatureID: f.ID, Name: f.Name, Sort: f.Sort, Hidden: f.Hidden, PlanID: w.Plan.ID, PlanName: w.Plan.Name, Summary: w.Summary, PlanSort: w.Sort, Requires: d.Requires}
 	for _, e := range f.Entries {
 		out.Entries = append(out.Entries, e.ID)
 	}
@@ -160,9 +167,39 @@ func (s Service) build(q Request) ([]byte, error) {
 		return nil, err
 	}
 	d := Document{AppRevision: apps[0].Revision, Feature: features[0], Workflow: w, Requires: Requirement{Schema: Schema, MinVersion: w.MinClientVersion}, Prices: map[string]Price{}}
+	if w.Pricing != nil || w.Inputs != nil || q.FeatureID == "cut.sfx.video" {
+		v, err := version(d.Requires.MinVersion)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Compare(v, []int{6, 9, 17}) < 0 {
+			d.Requires.MinVersion = "6.9.17"
+		}
+	}
+	if w.Pricing != nil {
+		ids := make([]string, len(w.Steps))
+		for i, step := range w.Steps {
+			ids[i] = step.FeatureID
+		}
+		if _, err := w.Pricing.SelectSteps(q.FeatureID, ids, nil); err != nil {
+			return nil, err
+		}
+	}
 	configs := map[string]pricing.Config{}
 	for _, step := range w.Steps {
 		id := step.FeatureID
+		// Match TaskQuotes.calculate and Execute. Legacy-only routes stay
+		// usable through their own API but cannot produce a task preview.
+		switch id {
+		case "cut.sfx.video":
+			if q.FeatureID != id || len(w.Steps) != 1 || step.Primary.Route.Mode != "video" {
+				return nil, fmt.Errorf("视频配声只支持单独的声音方案")
+			}
+
+		case "cut.vision", "cut.asr", "cut.copywrite", "cut.agent", "cut.title", "cut.translate", "cut.tts", "cut.sfx.text":
+		default:
+			return nil, fmt.Errorf("步骤 %s 暂无发布任务执行器", step.ID)
+		}
 		if !slices.Contains(d.Requires.Features, id) {
 			d.Requires.Features = append(d.Requires.Features, id)
 		}
@@ -179,9 +216,15 @@ func (s Service) build(q Request) ([]byte, error) {
 				continue
 			}
 			r := target.Route
-			frozen, rate, err := cfg.ForTarget(r.ID, q.PlanID)
+			frozen, rate, err := cfg.ForTarget(r.ID, step.PriceScheme(w.Plan))
 			if err != nil || r.Unit != frozen.Rule.Unit {
 				return nil, fmt.Errorf("步骤 %s 的服务 %s 无有效价格或单位冲突", step.ID, r.ID)
+			}
+			if prev, ok := d.Prices[r.ID]; ok && prev.Config.Schemes[0].ID != step.PriceScheme(w.Plan) {
+				return nil, fmt.Errorf("同一服务 %s 在不同步骤绑定了不同计价方案", r.ID)
+			}
+			if target == step.Backup && d.Prices[step.Primary.Route.ID].Rate != rate {
+				return nil, fmt.Errorf("步骤 %s 主备报价不同，无法沿用已确认的价格", step.ID)
 			}
 			d.Prices[r.ID] = Price{rate, frozen}
 		}
@@ -237,12 +280,18 @@ func fields(d Document) map[string]string {
 	put("方案", d.Workflow.Plan)
 	put("方案排序", d.Workflow.Sort)
 	put("说明", d.Workflow.Summary)
+	put("分类", d.Workflow.Category)
+	put("选中发布", d.Workflow.Selected)
+	put("方案定价", d.Workflow.Pricing)
+	put("输入配置", d.Workflow.Inputs)
 	put("流程版本", d.Workflow.Revision)
 	for i, step := range d.Workflow.Steps {
 		prefix := fmt.Sprintf("步骤 %02d · ", i+1)
 		put(prefix+"标识", step.ID)
 		put(prefix+"功能", step.FeatureID)
 		put(prefix+"失败策略", step.OnFailure)
+		put(prefix+"模型来源", step.InheritFrom)
+		put(prefix+"依赖", step.DependsOn)
 		put(prefix+"Skill", step.Skills)
 		put(prefix+"正文摘要", fmt.Sprintf("%x", sha256.Sum256([]byte(step.Prompt))))
 		for name, t := range map[string]*cutgw.FrozenTarget{"主服务": &step.Primary, "备选": step.Backup} {

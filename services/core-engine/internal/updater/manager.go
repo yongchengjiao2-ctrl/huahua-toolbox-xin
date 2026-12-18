@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -50,6 +49,7 @@ const defaultGitHubLatestReleaseAPI = "https://api.github.com/repos/yongchengjia
 // Manager manages update configuration, remote version checking, streaming downloads,
 // PE/SHA-256 verification, and offline installer selection.
 type Manager struct {
+	controlMu            sync.Mutex
 	mu                   sync.RWMutex
 	dataDir              string
 	updaterDir           string
@@ -67,6 +67,7 @@ type Manager struct {
 	cfg    Config
 	status UpdateStatus
 
+	transferMu        sync.Mutex
 	activeDownloadSeq uint64
 	activeCancel      context.CancelFunc
 	activePartPath    string
@@ -335,6 +336,8 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 
 // StartDownload validates the download URL and asynchronously streams, tracks, and verifies the installer.
 func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateStatus, error) {
+	m.controlMu.Lock()
+	defer m.controlMu.Unlock()
 	m.mu.Lock()
 	if m.status.State == StateDownloading || m.status.State == StateVerifying {
 		snap := m.cloneStatusLocked()
@@ -390,6 +393,10 @@ func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateS
 	finalName := fmt.Sprintf("HuahuaToolbox-Setup-%s.exe", safeVer)
 	finalPath := filepath.Join(m.downloadsDir, finalName)
 	partPath := finalPath + ".part"
+	if digestPattern.MatchString(expectedSha) && expectedSize > 0 {
+		partPath = finalPath + "." + expectedSha + ".part"
+	}
+	m.status.Transfer = TransferStats{}
 
 	dlCtx, dlCancel := context.WithCancel(context.Background())
 	m.activeDownloadSeq++
@@ -425,20 +432,42 @@ func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateS
 	if snap.Release != nil && !snap.Release.RequireLoginToDownload && snap.Release.Version == version && snap.Release.FileName == "HuahuaToolbox-Setup-x64.exe" && len(expectedSha) == 64 && expectedSize > 0 && strings.HasPrefix(safeURL, "https://huahua-toolbox.duckdns.org/api/v1/site/download/latest?") && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+$`).MatchString(version) {
 		mirror = "https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v" + version + "/HuahuaToolbox-Setup-x64.exe"
 	}
+	if snap.Release != nil && snap.Release.Source == "github_release" {
+		req.AuthHeader = ""
+	}
 	go m.runDownloadWorker(dlCtx, seq, mirror, safeURL, req.AuthHeader, expectedSha, expectedSize, version, partPath, finalPath)
 	return snap, nil
 }
 
 // CancelDownload aborts an active download and cleans up any partial temporary file.
-func (m *Manager) CancelDownload() UpdateStatus {
+func (m *Manager) CancelDownload() UpdateStatus { return m.stopDownload(false) }
+func (m *Manager) PauseDownload() UpdateStatus  { return m.stopDownload(true) }
+func (m *Manager) stopDownload(pause bool) UpdateStatus {
+	m.controlMu.Lock()
+	defer m.controlMu.Unlock()
 	m.mu.Lock()
+	if pause {
+		if m.status.State == StateDownloading && m.status.Release != nil && digestPattern.MatchString(m.status.Release.SHA256) && m.status.Release.FileSizeBytes > 0 {
+			m.activeDownloadSeq++
+			if m.activeCancel != nil {
+				m.activeCancel()
+			}
+			m.activeCancel = nil
+			m.status.State = StatePaused
+			m.status.SpeedBytesPerSec = 0
+			m.status.ETASeconds = 0
+		}
+		defer m.mu.Unlock()
+		return m.cloneStatusLocked()
+	}
+
 	cancel := m.activeCancel
 	partPath := m.activePartPath
 	m.activeCancel = nil
 	m.activePartPath = ""
 	m.activeDownloadSeq++
 
-	if m.status.State == StateDownloading || m.status.State == StateVerifying {
+	if m.status.State == StateDownloading || m.status.State == StateVerifying || m.status.State == StatePaused {
 		if m.status.Release != nil && m.status.HasUpdate {
 			m.status.State = StateAvailable
 		} else {
@@ -458,6 +487,8 @@ func (m *Manager) CancelDownload() UpdateStatus {
 		cancel()
 	}
 	if partPath != "" {
+		m.transferMu.Lock()
+		defer m.transferMu.Unlock()
 		_ = os.Remove(partPath)
 	}
 	return snap
@@ -553,6 +584,11 @@ func (m *Manager) MarkInstalling() (UpdateStatus, error) {
 		m.syncStatusConfigFieldsLocked()
 		return m.cloneStatusLocked(), errors.New(m.status.ErrorMessage)
 	}
+	if actual, err := verifyPEAndHashFile(m.status.LocalFilePath); err != nil || !strings.EqualFold(actual, m.status.VerifiedSHA256) {
+		m.status.State = StateError
+		m.status.ErrorMessage = "安装前 SHA-256 校验失败，请重新下载"
+		return m.cloneStatusLocked(), errors.New(m.status.ErrorMessage)
+	}
 	m.status.State = StateInstalling
 	m.status.ErrorMessage = ""
 	m.syncStatusConfigFieldsLocked()
@@ -571,301 +607,44 @@ func (m *Manager) runDownloadWorker(
 	partPath string,
 	finalPath string,
 ) {
-	fail := func(msg string) {
-		_ = os.Remove(partPath)
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.activeDownloadSeq != seq {
-			return
+	m.transferMu.Lock()
+	defer m.transferMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	err := os.MkdirAll(m.downloadsDir, 0755)
+	actualSha := ""
+	if err == nil {
+		actualSha, err = m.transfer(ctx, seq, mirror, targetURL, authHeader, expectedSha, expectedSize, expectedVersion, partPath)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if seq != m.activeDownloadSeq {
+		return
+	}
+	if m.activeCancel != nil {
+		defer m.activeCancel()
+	}
+	var downloaded int64
+	if err == nil {
+		m.status.State = StateVerifying
+		var fi os.FileInfo
+		fi, err = os.Stat(partPath)
+		if err == nil {
+			downloaded = fi.Size()
+			err = replaceFileAtomically(partPath, finalPath)
+		}
+	}
+	if err != nil {
+		if fi, e := os.Stat(partPath); e == nil && (!digestPattern.MatchString(expectedSha) || expectedSize <= 0 || fi.Size() == 0 || fi.Size() >= expectedSize) {
+			_ = os.Remove(partPath)
 		}
 		m.activeCancel = nil
-		m.activePartPath = ""
 		m.status.State = StateError
 		m.status.SpeedBytesPerSec = 0
 		m.status.ETASeconds = 0
-		m.status.LocalFilePath = ""
-		m.status.VerifiedSHA256 = ""
-		m.status.ErrorMessage = msg
+		m.status.ErrorMessage = err.Error()
 		m.syncStatusConfigFieldsLocked()
-	}
-
-	if err := os.MkdirAll(m.downloadsDir, 0o755); err != nil {
-		fail("无法创建更新下载目录: " + err.Error())
-		return
-	}
-	_ = os.Remove(partPath)
-
-	client := m.buildHTTPClient(0)
-	outFile, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		fail("创建本地临时安装包文件失败: " + err.Error())
-		return
-	}
-
-	var (
-		headerSha  string
-		totalBytes int64
-		downloaded int64
-	)
-	buf := make([]byte, 256*1024)
-	startedAt := time.Now()
-	lastUpdate := startedAt
-
-	updateProgress := func(force bool) {
-		now := time.Now()
-		if !force && now.Sub(lastUpdate) < 150*time.Millisecond {
-			return
-		}
-		lastUpdate = now
-		elapsed := now.Sub(startedAt).Seconds()
-		var speed float64
-		if elapsed > 0.05 {
-			speed = float64(downloaded) / elapsed
-		}
-		var pct float64
-		var eta int64
-		if totalBytes > 0 {
-			pct = math.Min(100, math.Round((float64(downloaded)*10000.0)/float64(totalBytes))/100.0)
-			if speed > 1 && totalBytes > downloaded {
-				eta = int64(math.Ceil(float64(totalBytes-downloaded) / speed))
-			}
-		}
-
-		m.mu.Lock()
-		if m.activeDownloadSeq == seq {
-			m.status.DownloadedBytes = downloaded
-			if totalBytes > 0 {
-				m.status.TotalBytes = totalBytes
-			}
-			m.status.Percent = pct
-			m.status.SpeedBytesPerSec = math.Round(speed)
-			m.status.ETASeconds = eta
-		}
-		m.mu.Unlock()
-	}
-
-	abortCanceled := func() {
-		_ = outFile.Close()
-		_ = os.Remove(partPath)
-	}
-
-	// v6.9.5: 网络抖动时自动断点续传重试（最多 maxDownloadAttempts 次），避免 190MB 安装包中途断开即整体失败。
-	var lastErr string
-	completed := false
-	if mirror != "" {
-		totalBytes = expectedSize
-		completed = tryMirror(ctx, client, mirror, expectedSize, expectedSha, func(part []byte) error {
-			n, e := outFile.Write(part)
-			downloaded += int64(n)
-			updateProgress(false)
-			return e
-		})
-		if !completed && downloaded > 0 {
-			if _, err := outFile.Seek(0, io.SeekStart); err != nil || outFile.Truncate(0) != nil {
-				outFile.Close()
-				fail("无法重置下载")
-				return
-			}
-			downloaded = 0
-			startedAt = time.Now()
-			updateProgress(true)
-		}
-	}
-	for attempt := 1; attempt <= maxDownloadAttempts && !completed; attempt++ {
-		if ctx.Err() != nil {
-			abortCanceled()
-			return
-		}
-		if attempt > 1 {
-			select {
-			case <-ctx.Done():
-				abortCanceled()
-				return
-			case <-time.After(downloadRetryDelay(attempt)):
-			}
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-		if err != nil {
-			_ = outFile.Close()
-			fail("构造下载请求失败: " + err.Error())
-			return
-		}
-		req.Header.Set("User-Agent", "HuahuaToolbox-Updater/"+m.currentVersion)
-		if tok := strings.TrimSpace(authHeader); tok != "" {
-			req.Header.Set("Authorization", tok)
-		}
-		if downloaded > 0 {
-			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", downloaded))
-		}
-
-		resp, err := client.Do(req)
-		if err != nil {
-			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				abortCanceled()
-				return
-			}
-			lastErr = "连接更新服务器下载失败: " + err.Error()
-			continue
-		}
-
-		switch {
-		case resp.Header.Get("X-Huahua-Release-Version") != "" && expectedVersion != "latest" && resp.Header.Get("X-Huahua-Release-Version") != expectedVersion:
-			resp.Body.Close()
-			_ = outFile.Close()
-			fail("下载版本与更新清单不一致")
-			return
-		case resp.StatusCode == http.StatusUnauthorized:
-			resp.Body.Close()
-			_ = outFile.Close()
-			fail("更新服务器要求登录统一账号后方可下载，请先登录账号再重试")
-			return
-		case resp.StatusCode == http.StatusForbidden:
-			resp.Body.Close()
-			_ = outFile.Close()
-			fail("下载被服务器安全策略拦截，请检查账号状态或稍后重试")
-			return
-		case resp.StatusCode == http.StatusPartialContent && downloaded > 0:
-			// 服务器支持断点续传：在已下载字节后继续追加。
-		case resp.StatusCode == http.StatusOK:
-			if downloaded > 0 {
-				// 服务器不支持 Range：从头重新下载。
-				if _, err := outFile.Seek(0, io.SeekStart); err != nil {
-					resp.Body.Close()
-					_ = outFile.Close()
-					fail("重置本地临时安装包失败: " + err.Error())
-					return
-				}
-				if err := outFile.Truncate(0); err != nil {
-					resp.Body.Close()
-					_ = outFile.Close()
-					fail("重置本地临时安装包失败: " + err.Error())
-					return
-				}
-				downloaded = 0
-			}
-			if cl := resp.ContentLength; cl > 0 {
-				totalBytes = cl
-			}
-			if hs := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Huahua-SHA256"))); hs != "" {
-				headerSha = hs
-			}
-		default:
-			resp.Body.Close()
-			lastErr = fmt.Sprintf("下载安装包失败，服务器返回 HTTP %d", resp.StatusCode)
-			if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
-				_ = outFile.Close()
-				fail(lastErr)
-				return
-			}
-			continue
-		}
-		if totalBytes <= 0 && expectedSize > 0 {
-			totalBytes = expectedSize
-		}
-
-		streamErr := ""
-		for {
-			if ctx.Err() != nil {
-				resp.Body.Close()
-				abortCanceled()
-				return
-			}
-			n, readErr := resp.Body.Read(buf)
-			if n > 0 {
-				if _, wErr := outFile.Write(buf[:n]); wErr != nil {
-					resp.Body.Close()
-					_ = outFile.Close()
-					fail("写入本地安装包失败（请检查磁盘剩余空间）: " + wErr.Error())
-					return
-				}
-				downloaded += int64(n)
-				updateProgress(false)
-			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				if errors.Is(readErr, context.Canceled) || ctx.Err() != nil {
-					resp.Body.Close()
-					abortCanceled()
-					return
-				}
-				streamErr = "下载传输中断: " + readErr.Error()
-				break
-			}
-		}
-		resp.Body.Close()
-		if streamErr != "" {
-			lastErr = streamErr
-			continue
-		}
-		if totalBytes > 0 && downloaded < totalBytes {
-			lastErr = fmt.Sprintf("下载传输中断：仅收到 %d / %d 字节", downloaded, totalBytes)
-			continue
-		}
-		completed = true
-	}
-	if !completed {
-		_ = outFile.Close()
-		if lastErr == "" {
-			lastErr = "下载安装包失败"
-		}
-		fail(fmt.Sprintf("%s（已自动重试 %d 次，可稍后再试，或在「检查更新」中选择本地安装包离线更新）", lastErr, maxDownloadAttempts))
-		return
-	}
-
-	if err := outFile.Close(); err != nil {
-		fail("保存临时安装包文件失败: " + err.Error())
-		return
-	}
-	if totalBytes <= 0 {
-		totalBytes = downloaded
-	}
-	updateProgress(true)
-
-	// Transition to strict post-download verification stage.
-	m.mu.Lock()
-	if m.activeDownloadSeq != seq {
-		m.mu.Unlock()
-		_ = os.Remove(partPath)
-		return
-	}
-	m.status.State = StateVerifying
-	m.status.DownloadedBytes = downloaded
-	m.status.TotalBytes = totalBytes
-	m.status.Percent = 100
-	m.status.SpeedBytesPerSec = 0
-	m.status.ETASeconds = 0
-	m.mu.Unlock()
-
-	if expectedSize > 0 && downloaded != expectedSize {
-		fail("安装包大小与更新清单不一致")
-		return
-	}
-	actualSha, verifyErr := verifyPEAndHashFile(partPath)
-	if verifyErr != nil {
-		fail(verifyErr.Error())
-		return
-	}
-
-	if expectedSha != "" && !strings.EqualFold(actualSha, expectedSha) {
-		fail("安装包 SHA-256 校验失败，已自动删除防止损坏/篡改")
-		return
-	}
-	if headerSha != "" && !strings.EqualFold(actualSha, headerSha) {
-		fail("安装包 SHA-256 校验失败，已自动删除防止损坏/篡改")
-		return
-	}
-
-	if err := replaceFileAtomically(partPath, finalPath); err != nil {
-		fail("重命名正式安装包失败: " + err.Error())
-		return
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.activeDownloadSeq != seq {
 		return
 	}
 	m.activeCancel = nil
@@ -1261,6 +1040,12 @@ func (m *Manager) syncStatusConfigFieldsLocked() {
 
 func (m *Manager) cloneStatusLocked() UpdateStatus {
 	cp := m.status
+	if m.status.Transfer.Failures != nil {
+		cp.Transfer.Failures = make(map[string]int)
+		for k, v := range m.status.Transfer.Failures {
+			cp.Transfer.Failures[k] = v
+		}
+	}
 	if m.status.Release != nil {
 		relCopy := *m.status.Release
 		cp.Release = &relCopy
@@ -1422,10 +1207,6 @@ func isVersionIgnored(ignoredVersion, latestVersion string) bool {
 }
 
 func replaceFileAtomically(srcPath, dstPath string) error {
-	if err := os.Rename(srcPath, dstPath); err == nil {
-		return nil
-	}
-	_ = os.Remove(dstPath)
 	return os.Rename(srcPath, dstPath)
 }
 

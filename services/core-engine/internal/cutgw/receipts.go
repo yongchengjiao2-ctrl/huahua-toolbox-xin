@@ -39,21 +39,42 @@ func (g *Gateway) logUsage(c *charge) error {
 	return errors.Join(err, f.Close())
 }
 
+type timedUsage struct {
+	when time.Time
+	data json.RawMessage
+}
+
+// JSONL calls and SQLite jobs have independent append orders. Merge before
+// applying the administrator's recent-usage limit.
+func newestUsage(records []timedUsage) []json.RawMessage {
+	sort.SliceStable(records, func(i, j int) bool { return records[i].when.After(records[j].when) })
+	rows := make([]json.RawMessage, len(records))
+	for i, record := range records {
+		rows[i] = record.data
+	}
+	return rows
+}
+
 func (g *Gateway) allUsage() []json.RawMessage {
-	rows := []json.RawMessage{}
-	err := g.scanUsage(func(row []byte) { rows = append(rows, json.RawMessage(bytes.Clone(row))) })
+	var records []timedUsage
+	err := g.scanUsage(func(row []byte) {
+		var h struct{ Time time.Time }
+		_ = json.Unmarshal(row, &h)
+		records = append(records, timedUsage{h.Time, bytes.Clone(row)})
+	})
 	if err != nil {
 		log.Printf("cutgw: incomplete usage: %v", err)
 	}
-	reverseUsage(rows)
-	return rows
+	return newestUsage(records)
 }
-func reverseUsage(rows []json.RawMessage) {
-	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
-		rows[i], rows[j] = rows[j], rows[i]
-	}
-}
+
 func (g *Gateway) scanUsage(fn func([]byte)) error {
+	if err := g.scanChatUsage(fn); err != nil {
+		return err
+	}
+	return g.scanSFXUsage(fn)
+}
+func (g *Gateway) scanChatUsage(fn func([]byte)) error {
 	g.usageMu.Lock()
 	f, err := os.Open(g.usageFile())
 	var size int64
@@ -95,11 +116,7 @@ func (g *Gateway) usage() []json.RawMessage {
 // Only explicitly public fields may cross the customer boundary.
 func (g *Gateway) receipts(w http.ResponseWriter, uid string) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	type receipt struct {
-		when time.Time
-		data json.RawMessage
-	}
-	records := []receipt{}
+	var records []timedUsage
 	collect := func(line []byte) {
 		var owner struct {
 			UserID        string
@@ -126,7 +143,7 @@ func (g *Gateway) receipts(w http.ResponseWriter, uid string) {
 			row["status"], _ = json.Marshal(map[string]string{"pending": "待核对", "charged": "已结算", "uncharged": "未扣费", "refunded": "已退款"}[owner.BillingStatus])
 		}
 		b, _ := json.Marshal(row)
-		records = append(records, receipt{owner.Time, b})
+		records = append(records, timedUsage{owner.Time, b})
 	}
 	if err := g.scanUsage(collect); err != nil {
 		apiError(w, 500, "receipts_error", "回执读取失败，请稍后核对")
@@ -137,10 +154,5 @@ func (g *Gateway) receipts(w http.ResponseWriter, uid string) {
 			collect(line)
 		}
 	}
-	sort.SliceStable(records, func(i, j int) bool { return records[i].when.After(records[j].when) })
-	rows := make([]json.RawMessage, len(records))
-	for i, record := range records {
-		rows[i] = record.data
-	}
-	writeJSON(w, 200, map[string]any{"items": rows})
+	writeJSON(w, 200, map[string]any{"items": newestUsage(records)})
 }

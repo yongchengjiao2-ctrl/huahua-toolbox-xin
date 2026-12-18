@@ -68,10 +68,10 @@
 
   function surfaceLabel(sf) {
     const k = String(sf || '').toLowerCase();
-    if (k === 'desktop_app' || k === 'desktop' || k === 'app') return '🖥 桌面客户端';
-    if (k === 'workspace_web' || k === 'workspace') return '☁ 云端工作台';
+    if (k === 'desktop_app' || k === 'desktop' || k === 'app') return '桌面客户端';
+    if (k === 'workspace_web' || k === 'workspace') return '云端工作台';
     if (k === 'download_center') return '⬇ 下载中心';
-    return '🌐 官网网页端';
+    return '官网网页端';
   }
 
   function toast(msg, ms = 3200) {
@@ -108,7 +108,7 @@
   const state = {
     apiBase: init.apiBase,
     token: init.token,
-    theme: localStorage.getItem('hh-admin-theme') || 'day',
+
     tab: (params.get('tab') || location.hash.replace(/^#/, '') || 'overview').trim() || 'overview',
     adminUser: null,
     dashboard: null,
@@ -163,6 +163,7 @@
   function persistAuth(token, apiBase) {
     state.token = token || '';
     if(!state.token) {
+      resetAI();
       clearChannels();
       resourceRows = [];
       $('#resourceRows').replaceChildren();
@@ -227,7 +228,6 @@
 
   /* ═════════ 2. 主题切换与页面路由 ═════════ */
   const TAB_META = {
-    skills: { title: '剪辑 Skill' },
     overview: { title: '总览' },
     users: { title: '用户' },
     plans: { title: '会员与充值' },
@@ -236,10 +236,10 @@
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
-    features: { title: '功能编辑器' },
+    features: { title: 'AI 设置' },
     businessReport: { title: '经营与财务报表' },
     cutBilling: { title: '剪辑结算与对账' },
-    cutProgress: { title: '剪辑任务进度' },
+    cutProgress: { title: '任务进度' },
     applications: { title: '应用与前端位置' },
     configRelease: { title: '配置发布中心' },
     website: { title: '网站与版本' },
@@ -247,24 +247,25 @@
     payments: { title: '收款渠道' },
     login: { title: '登录与注册' }
   };
-  const TAB_ALIAS = { oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
+  const TAB_ALIAS = { members:'plans', ledger:'plans', calls:'features', cutProgress:'features', skills:'features', apiLibrary:'features', models:'features', prompts:'features', cutServices:'features', modelConnections:'features', channels:'features', bills:'cutBilling', oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
   const duties = {
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
     finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling', 'businessReport']],
     content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications', 'configRelease']],
-    ai: ['AI', 'configuration', ['skills', 'features', 'cutProgress']]
+    ai: ['AI', 'configuration', ['features', 'cutProgress']]
   };
 
   function applyAccess(role) {
     state.role = role;
     const scoped = role !== 'super';
     state.allowed = scoped ? [...duties[role][2], 'overview'] : Object.keys(TAB_META);
+    $('#providerBills').hidden = scoped;
     $('#superOverview').classList.toggle('hidden', scoped);
     $('#opsBoard').replaceChildren();
     $$('#mainNav .nav-item').forEach(b => {
-      const allowed = b.dataset.tab ? state.allowed.includes(b.dataset.tab) :
-        !scoped || (role === 'ai' && b.id === 'cutServices');
+      const tab = b.dataset.tab;
+      const allowed = ['channels','cutProgress'].includes(tab) ? canManageAI() : state.allowed.includes(TAB_ALIAS[tab] || tab);
       b.classList.toggle('hidden', !allowed);
     });
     $$('.nav-section').forEach(section =>
@@ -278,14 +279,6 @@
       $('#runtimeBadgeText').textContent = duties[role][0] + '岗位';
       $('#wsStatusLabel').textContent = '手动刷新';
     }
-  }
-
-  function applyTheme(theme) {
-    state.theme = theme === 'day' ? 'day' : 'night';
-    document.documentElement.setAttribute('data-theme', state.theme);
-    localStorage.setItem('hh-admin-theme', state.theme);
-    const btn = $('#themeToggleBtn');
-    if (btn) btn.innerHTML = adminShellUI.icon(state.theme === 'night' ? 'sun' : 'moon');
   }
 
   $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
@@ -467,10 +460,21 @@
         const s = await api('/api/v1/webmaster/business-report?' + params);
         if (ticket !== businessRequest || state.tab !== 'businessReport') return;
         const pages = Math.max(1,Math.ceil(s.Total / 50));
-        const wallet = s.WalletIncluded
-          ? `实收 ${money(s.ReceivedFen)}　现金退款 ${money(s.RefundFen)}　赠金 ${money(s.GiftFen)}　赠送 ${points(s.GiftMicros)} 积分<br>
-             未消耗 ${points(s.Available+s.Frozen)} 积分（可用 ${points(s.Available)}，冻结 ${points(s.Frozen)}）`
-          : '应用或模型筛选下不分摊账户级收款、现金退款、赠送及余额。';
+        const metrics = entries => '<dl class="report-metrics">' + entries.map(([label,value]) =>
+          `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>';
+        const financial = metrics([
+          ['消费收入',money(s.IncomeFen)], ['实际成本',money(s.CostFen)],
+          ['估算毛利',money(s.GrossFen)], ['调用',s.Calls+' 次']
+        ]);
+        const wallet = s.WalletIncluded ? metrics([
+          ['实收',money(s.ReceivedFen)], ['现金退款',money(s.RefundFen)], ['赠金',money(s.GiftFen)], ['赠送积分',points(s.GiftMicros)],
+          ['未消耗积分',points(s.Available+s.Frozen)], ['可用积分',points(s.Available)], ['冻结积分',points(s.Frozen)]
+        ]) : '<p class="muted">应用或模型筛选下不分摊账户级收款、现金退款、赠送及余额。</p>';
+        const reconciliation = metrics([
+          ['实扣积分',points(s.Charged)], ['退分',points(s.Returned)], ['净消耗积分',points(s.NetMicros)], ['异常',s.Issues+' 笔'],
+          ['已核收入',money(s.KnownIncomeFen)], ['未核收入',s.MissingIncome+' 笔'],
+          ['已核成本',money(s.KnownCostFen)], ['未核成本',s.MissingCost+' 笔']
+        ]);
         const rows = s.Rows.map(r => {
           const at = new Date(r.At).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
           const refs = [r.Order,r.Ledger,r.Source,r.Receipt,r.Reservation,r.ExtraReservation].filter(Boolean).map(esc).join('<br>');
@@ -482,15 +486,12 @@
             r.Kind === 'balance' && '可用 ' + points(r.Available) + ' · 冻结 ' + points(r.Frozen)
           ].filter(Boolean).join('<br>');
           return `<tr><td>${esc(types[r.Kind] || r.Kind)}<br>${esc(at)}</td>
-            <td>${esc(r.User)}<br>${esc(r.Team)}</td><td>${esc(r.App)} · ${esc(r.Model)}<br>${esc(r.Channel)}</td>
+            <td>${esc(r.User)}<br>${esc(r.Team)}</td><td>${[r.App,r.Model,r.Channel].filter(Boolean).map(esc).join('<br>') || '—'}</td>
             <td>${amounts || '—'}</td><td>${r.Kind === 'call' ? money(r.IncomeFen) + ' / ' + money(r.CostFen) : '—'}<br>${esc(r.Issue || r.Status)}</td>
             <td>${refs}${order}</td></tr>`;
         }).join('');
-        box.innerHTML = `<p>${wallet}</p>
-          <p>实扣 ${points(s.Charged)}　退分 ${points(s.Returned)}　净消耗 ${points(s.NetMicros)} 积分　调用 ${s.Calls} 次</p>
-          <p>消费收入 ${money(s.IncomeFen)}　实际成本 ${money(s.CostFen)}　<b>估算毛利 ${money(s.GrossFen)}</b></p>
-          <p class="muted">已核收入 ${money(s.KnownIncomeFen)} · 未核 ${s.MissingIncome} 笔　已核成本 ${money(s.KnownCostFen)} · 未核 ${s.MissingCost} 笔　异常 ${s.Issues} 笔</p>
-          <div class="table-wrap"><table><thead><tr><th>类型 / 时间</th><th>用户 / 小组</th><th>应用 / 模型 / 渠道</th><th>资金与积分</th><th>收入 / 成本</th><th>订单、流水、回执与任务</th></tr></thead>
+        box.innerHTML = `${financial}${wallet}${reconciliation}
+          <div class="table-wrap" tabindex="0" role="region" aria-label="收支明细，可横向滚动"><table><thead><tr><th>类型 / 时间</th><th>用户 / 小组</th><th>应用 / 模型 / 渠道</th><th>资金与积分</th><th>收入 / 成本</th><th>订单、流水、回执与任务</th></tr></thead>
           <tbody>${rows || '<tr><td colspan="6">没有匹配记录</td></tr>'}</tbody></table></div>
           <button class="btn" id="businessPrev" ${page === 1 ? 'disabled' : ''}>上一页</button>
           ${page} / ${pages} · 共 ${s.Total} 条
@@ -555,7 +556,42 @@
       };
     } catch (err) { toast(err.message); }
   }
+  let syncGeneration = 0;
+  function showDevices(host) {
+    host.append($('#devicePanel'));
+    const generation = ++syncGeneration;
+    const reasons = {network:'连接中断',server:'配置服务不可用',auth:'登录失效',cache:'缓存写入失败',invalid:'配置校验失败'};
+    async function refresh() {
+      const summary = $('#syncSummary');
+      if (generation !== syncGeneration || !$('#devicePanel').open) return;
+      summary.textContent = '读取回执…';
+      try {
+        const {items} = await api('/api/v1/webmaster/sync-devices');
+        if (generation !== syncGeneration) return;
+        summary.textContent = items.length ? items.filter(d=>d.online).length+' 台在线 · 最近 24 小时 '+items.length+' 台' : '暂无设备回执';
+        $('#syncRows').innerHTML = items.map(d=>`<tr><td>${esc(d.device.slice(0,10))}</td>
+          <td>${esc(d.client)}</td><td>${d.version ? 'v'+d.revision+' · '+esc(d.version.slice(0,10)) : '未记录'}</td>
+          <td>${d.online?'在线':'离线'} · ${reasons[d.failure] || (!d.version?'待同步':d.target!==d.revision?'版本落后 · 目标 v'+d.target:'已同步')}</td>
+          <td>${esc(fmtTime(d.seen))}</td><td>${reasons[d.lastFailure]||'—'}</td></tr>`).join('');
+      } catch(err) {
+        if (generation === syncGeneration) { summary.textContent = err.message; $('#syncRows').replaceChildren(); }
+      }
+    }
+    $('#devicePanel').ontoggle = refresh;
+    $('#syncRefresh').onclick = refresh;
+    refresh();
+    const tick = () => {
+      if (generation !== syncGeneration) return;
+      if (!document.hidden) refresh();
+      setTimeout(tick,15000);
+    };
+    setTimeout(tick,15000);
+  }
+
   function stopCutProgress() {
+    syncGeneration++;
+    $('#syncRows').replaceChildren();
+    $('#syncSummary').textContent = '';
     $('#cutBillRows').replaceChildren();
     $('#cutBillRows').onclick = null;
     cutGeneration++;
@@ -563,7 +599,8 @@
   }
   function watchCutProgress() {
     const generation = cutGeneration;
-    const current = () => generation === cutGeneration && state.tab === 'cutProgress';
+    showDevices($('#aiCalls'));
+    const current = () => generation === cutGeneration && state.tab === 'features' && aiPage === 'calls';
     const status = $('#cutProgressStatus');
     const tasks = new Map();
     const phases = {confirmed:'等待执行',queued:'排队中',running:'执行中',step_started:'步骤执行中',
@@ -586,10 +623,10 @@
         if (page.events.length) {
           const priority = e => ['queued','running'].includes(e.state) ? 1 : 0;
           $('#cutProgressRows').innerHTML = [...tasks.values()].sort((a,b) => priority(b)-priority(a) || b.seq-a.seq)
-            .map(e => `<tr><td>${esc(e.taskId)}<br>${esc(e.featureId)}</td>
-              <td>${esc(phases[e.state] && ['released','settled'].includes(e.phase) ? phases[e.state] + ' · ' + phases[e.phase] : phases[e.phase] || e.phase)}<br>${esc(e.step || '')}</td>
+            .map(e => `<tr><td>${esc(e.taskId)}<br>${esc(e.featureId || '未记录')}</td>
+              <td>${esc(phases[e.state] && ['released','settled'].includes(e.phase) ? phases[e.state] + ' · ' + phases[e.phase] : phases[e.phase] || e.phase || phases[e.state] || '未记录')}<br>${esc(e.step || '')}</td>
               <td>${e.total ? e.done + ' / ' + e.total : '—'}</td>
-              <td>${(e.elapsedMs / 1000).toFixed(1)} 秒${e.stepMs ? '<br>本步 ' + e.stepMs + ' 毫秒' : ''}</td>
+              <td>${e.elapsedMs == null ? '未记录' : (e.elapsedMs / 1000).toFixed(1)+' 秒'}${e.stepMs ? '<br>本步 ' + e.stepMs + ' 毫秒' : ''}</td>
               <td>${e.retries}</td><td>${esc(e.error || '—')}</td><td>${esc(new Date(e.at).toLocaleString())}</td></tr>`).join('');
         }
       } catch (err) {
@@ -605,6 +642,7 @@
 
   const positions = new Map();
   async function loadConfigRelease() {
+    showDevices($('[data-pane=configRelease]'));
     const path = '/api/v1/webmaster/config-release';
     const box = $('#configRelease');
     box.textContent = '正在读取剪辑配置…';
@@ -623,7 +661,12 @@
       <p>正式范围 · ${live.Legacy ? '沿用旧目录' : esc(current || '全部下线')} ｜ 客户端 ${esc(data.Client.version)} · 协议 ${data.Client.schema}</p>
       <p class="muted">仅影响有权限的剪辑用户。已确认任务保留原快照，发布后未确认报价需要重新获取。</p>
       ${pilot ? '' : `<p><label>测试账号用户 ID <input id="releaseTester" value="${esc(last?.Tester)}"></label></p>
-      <label>完整方案清单，每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。
+      <label>发布范围<select class="input" id="releaseScope">
+        <option value="">完整清单</option>
+        ${data.Client.features.map(id=>'<option value="'+esc(id)+'">'+esc(id)+'</option>').join('')}
+      </select></label>
+      <p class="muted" id="scopeHelp">每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。</p>
+      <label>方案清单
       <textarea id="releasePlans" rows="5" style="width:100%" placeholder="cut.title talk-clear">${esc(draft)}</textarea></label>
       ${button('preview')}`}
       ${preview ? `<h3>兼容检查通过 · 测试账号 ${esc(last.Tester)}</h3>
@@ -637,6 +680,22 @@
       <h3>最近 50 次发布操作</h3>
       ${history.map(e => `<details><summary>#${e.Seq} · ${labels[e.Action]} · ${esc(new Date(e.At).toLocaleString())} · 操作人 ${esc(e.Actor)}</summary>
       <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(e, null, 2))}</pre></details>`).join('') || '暂无记录'}`;
+    const scope = $('#releaseScope');
+    if (scope) {
+      const field = $('#releasePlans');
+      const drafts = new Map();
+      let active = preview ? last?.FeatureID || '' : '';
+      const list = id => draft.split('\n').filter(line=>!id || line.startsWith(id+' ')).join('\n');
+      const sync = () => {
+        scope.value = active;
+        field.value = drafts.get(active) ?? list(active);
+        $('#scopeHelp').textContent = active
+          ? '仅更新 '+active+'，其他功能保持正式快照。清空将下线该功能。'
+          : '每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。';
+      };
+      sync();
+      scope.onchange = () => { drafts.set(active,field.value); active = scope.value; sync(); };
+    }
     $('#releaseRefresh').onclick = () => loadConfigRelease().catch(err => toast(err.message));
     box.oninput = () => {
       const pilotButton = $('[data-release="pilot"]', box);
@@ -647,7 +706,8 @@
       const json = {Action, Revision:live.Revision, Seq:data.Seq};
       if (Action === 'preview') {
         json.Tester = $('#releaseTester').value.trim();
-        json.Plans = $('#releasePlans').value.trim().split(/\n+/).map(line => {
+        json.FeatureID = $('#releaseScope').value;
+        json.Plans = !$('#releasePlans').value.trim() ? [] : $('#releasePlans').value.trim().split(/\n+/).map(line => {
           const [FeatureID, PlanID, extra] = line.trim().split(/\s+/);
           return {FeatureID, PlanID: extra ? '' : PlanID};
         });
@@ -661,7 +721,9 @@
     });
   }
 
-  async function switchTab(tabKey, restore = false) {
+  async function switchTab(tabKey, restore = false, request = {}) {
+    const requested = tabKey;
+    if (tabKey === 'modelConnections' && state.role === 'finance') tabKey = 'cutBilling';
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
     const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
     if ($('#canvasPriceDialog').open) $('#canvasPriceDialog').close();
@@ -672,17 +734,47 @@
     if (changed) positions.set(state.tab, scroll.scrollTop);
     const top = changed ? positions.get(key) || 0 : scroll.scrollTop;
     const url = new URL(location.href);
+    // Consume this navigation request before async loading. Refresh and Back
+    // should restore the list without opening the same editor again.
+    const featureId = tabKey === 'features' && key === 'features' ? url.searchParams.get('featureId') : null;
+    const routeId = url.searchParams.get('routeId');
+    url.searchParams.delete('routeId');
+    url.searchParams.delete('featureId');
     url.searchParams.delete('tab');
-    url.hash = key;
-    history[changed && !restore ? 'pushState' : 'replaceState']({tab: key}, '', url);
+    url.searchParams.delete('skillChannel');
+    const page = !canManageAI() ? 'models'
+      : ['calls','cutProgress'].includes(requested) ? 'calls'
+      : ['skills','prompts'].includes(requested) ? 'prompts'
+      : featureId !== null || requested === 'models' ? 'models' : 'channels';
+    const detail = {...request};
+    if (featureId !== null) Object.assign(detail,{featureId,routeId});
+    if (requested === 'skills') {
+      detail.featureId ||= 'cut.copywrite';
+      detail.legacyChannel = params.get('skillChannel');
+    }
+    const aiChanged = key === 'features' && page !== aiPage;
+    const navKey = key === 'features' ? ({channels:'channels',calls:'cutProgress'}[page] || 'features') :
+      key === 'plans' && ['members','ledger'].includes(requested) ? requested : key;
+    const sectionChanged = key === 'plans' && location.hash.slice(1) !== navKey;
+    url.hash = key === 'features' ? (page === 'channels' ? 'features' : page) : navKey;
+    history[(changed || aiChanged || sectionChanged) && !restore ? 'pushState' : 'replaceState']({tab:key}, '', url);
     stopCutProgress();
     state.tab = key;
-    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === navKey));
     $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
-    $('#pageTitle').textContent = TAB_META[key].title;
+    const activeNav = $('#mainNav .nav-item.active .nav-lbl');
+    $('#pageTitle').textContent = page==='prompts' && key==='features' ? '提示词偏好' : activeNav?.textContent || TAB_META[key].title;
+    if (key === 'plans') {
+      const panel = $('[data-pane=plans]');
+      const members = $('#tierGrid'), ledger = $('#financeForm').closest('section');
+      for (const child of panel.children) {
+        const membership = child === members || child.contains($('#tierMembersBody'));
+        child.classList.toggle('hidden',navKey === 'members' ? !membership : navKey === 'ledger' ? child!==ledger : false);
+      }
+    }
     adminShellUI.selectTab();
     $$('#mainNav [data-tab]').forEach(button => {
-      if (button.dataset.tab === key) button.setAttribute('aria-current', 'page');
+      if (button.dataset.tab === navKey) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
     const loaders = {
@@ -693,12 +785,12 @@
       overview: loadOpsOverview,
       users: () => loadUserBoard().then(renderUsersTable),
       plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
-      features: () => loadFeatures(++registryGeneration), applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
+      features: () => showAI(page, detail, request.refresh), applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
       contact: loadContactAndTickets, payments: loadPaymentsAndOAuth, login: loadPaymentsAndOAuth,
-      media: loadMedia, skills: () => window.editLab(api, params.get('skillChannel'))
+      media: loadMedia
     };
     try { await loaders[key](); } catch (err) { toast(err.message); }
-    if (state.tab === key) scroll.scrollTop = top;
+    if (state.tab === key) scroll.scrollTop = sectionChanged ? 0 : top;
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
@@ -773,7 +865,7 @@
       state.cannedReplies = res.contactProfile.cannedReplies || [];
     }
 
-    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机离线微内核';
+    const modeTxt = d.runtime.mode === 'server' ? '云端生产服务模式' : '本机离线微内核';
     $('#runtimeBadgeText').textContent = `${modeTxt} · v${d.runtime.version}`;
 
     const k = d.kpis;
@@ -996,7 +1088,7 @@
           </div>
           <button type="button" class="btn ${m.severity === 'urgent' ? 'btn-primary' : 'btn-ghost'} btn-sm" data-goto="${esc(m.targetTab)}">${esc(m.actionLabel || '处理')} →</button>
         </div>`).join('')
-      : `<div class="empty-box">✓ 没有需要处理的事</div>`;
+      : `<div class="empty-box">没有需要处理的事</div>`;
     $('#healthySummary').textContent = `运行正常（${ok.length}）`;
     $('#healthyList').innerHTML = ok.map(m => `
       <div class="healthy-row" data-goto="${esc(m.targetTab)}"><span class="ok-dot"></span>${esc(m.title)}</div>
@@ -1013,7 +1105,7 @@
       ['数据存储', w.dbFallbackActive || !w.dbDriver || w.dbDriver === 'local_store' ? '本地存储 · 正常' : w.dbDriver],
       ['开放注册', w.allowFreeRegister ? '开' : '关'],
       ['收款', pays],
-      ['快捷登录', `Google ${w.googleOAuthReady ? '✓' : '✗'}`],
+      ['快捷登录', `Google ${w.googleOAuthReady ? '已配置' : '未配置'}`],
       ['客服微信', w.supportWeChat || '-']
     ];
     $('#websiteSummaryKv').innerHTML = rows.map(([k, v]) =>
@@ -1119,10 +1211,10 @@
 
     $('#previewClientModal').innerHTML = `
       <div class="row-inline" style="justify-content:space-between;margin-bottom:8px">
-        <span class="pill ${popup ? 'ok' : ''}">${popup ? '🖥 下次启动主动弹窗' : '🔔 仅静默收入通知中心'}</span>
+        <span class="pill ${popup ? 'ok' : ''}">${popup ? '下次启动主动弹窗' : '仅静默收入通知中心'}</span>
         <span class="muted">发布人：站长</span>
       </div>
-      <h4>📢 ${esc(title)}</h4>
+      <h4>${esc(title)}</h4>
       <div class="ann-pre-body">${esc(content)}</div>
     `;
   }
@@ -1255,33 +1347,364 @@
   /* ═════════ 5. 网站信息、安装包分发与安全门控 (website) ═════════ */
   const registryPath = '/api/v1/webmaster/applications';
   let registryGeneration = 0;
+  let aiPage = 'channels';
+  const canManageAI = () => !!state.token && ['ai','super'].includes(state.role);
+  function resetAI() {
+    ++registryGeneration;
+    $('#aiChannels').replaceChildren();
+    $('#aiPreferences').replaceChildren();
+    clearCutAdminToken();
+    try {
+      sessionStorage.removeItem('cut.bill.user');
+      sessionStorage.removeItem('cut.orders.owner');
+    } catch (_) {}
+  }
+  function mountChannels(refresh) {
+    const host = $('#aiChannels');
+    if (!canManageAI()) return;
+    if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== location.origin)) {
+      host.textContent = '请在目标服务器的 /admin/ 页面登录后管理渠道。';
+      return;
+    }
+    if (host.querySelector('iframe') && !refresh) return;
+    try {
+      sessionStorage.setItem('cut.admin.token', state.token);
+      const frame = document.createElement('iframe');
+      frame.title = '渠道管理';
+      frame.src = '/api/v1/cut/admin-ui/?embed=1';
+      frame.onload = () => {
+        if (host.contains(frame)) clearCutAdminToken();
+      };
+      host.replaceChildren(frame);
+    } catch (_) {
+      clearCutAdminToken();
+      host.textContent = '请允许同源会话存储后刷新。';
+    }
+  }
+  async function showAI(page, detail, refresh) {
+    aiPage = page;
+    const generation = ++registryGeneration;
+    for (const pane of $$('[data-ai-page]')) pane.hidden = pane.dataset.aiPage !== page;
+    if (page === 'models') return loadFeatures(generation, detail);
+    if (!canManageAI()) return;
+    if (page === 'calls') return watchCutProgress();
+    if (page === 'channels') return mountChannels(refresh);
+    if (detail.legacyChannel) {
+      const plans = await api('/api/v1/cut/admin/edit-skills');
+      if (generation !== registryGeneration || state.tab !== 'features') return;
+      const plan = plans.skills?.find(s => s.channelId === detail.legacyChannel);
+      if (plan) detail = {featureId:plan.featureId || 'cut.copywrite',skillId:plan.id};
+    }
+    if (refresh || detail.featureId || !$('#aiPreferences').childElementCount)
+      window.dispatchEvent(new CustomEvent('hh:preferences',{detail}));
+  }
+  function navigateAI(page, data) {
+    if (!canManageAI() || !['features','applications'].includes(state.tab)) return;
+    const detail = {};
+    for (const key of ['featureId','routeId','skillId']) {
+      const value = data?.[key] ?? '';
+      if (typeof value !== 'string' || value.length > 256) return;
+      detail[key] = value;
+    }
+    switchTab(page,false,detail);
+  }
+  window.addEventListener('message', e => {
+    const frame = $('#aiChannels iframe');
+    if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow ||
+        state.tab !== 'features' || aiPage !== 'channels' || e.data?.type !== 'hh:configure') return;
+    navigateAI('models',e.data);
+  });
+  window.addEventListener('hh:prompts', e => navigateAI('prompts',e.detail));
+  window.addEventListener('hh:models', e => navigateAI('models',e.detail));
+  $('#providerBills').onclick = () => openModelConnections(null,false,true);
+  $('#featureLibrary').onclick = () => switchTab('channels');
+
   let cutFeatures = [];
+  let featureUsage = new Map(), skillTerms = new Map(), usageMessage = '';
+  let modelOptions = new Map(), modelStatus = '';
+  const unavailableModels = new Map(), routeProblems = new Map();
+  const modelFeatures = new Set(['cut.copywrite','cut.agent','cut.title','cut.translate','cut.vision','cut.tts','cut.asr','cut.sfx.text','cut.sfx.video']);
+  // Match the channel picker's saved-route checks. These are candidates only.
+  function listCandidates(routes, health, channels) {
+    const result = new Map();
+    const checks = new Map(health.map(h => [h.id,h]));
+    const byChannel = new Map(channels.map(ch => [ch.id,ch]));
+    for (const r of routes) {
+      const h = checks.get(r.id), ch = byChannel.get(r.channelId);
+      const model = ch?.models?.find(m => m.id === r.model);
+      const protocol = model?.protocol || r.protocol || r.kind;
+      const expected = {'cut.asr':'transcription','cut.tts':'speech','cut.sfx.text':'sfx','cut.sfx.video':'sfx'}[r.featureId] || 'chat';
+      const compatible = protocol === expected || expected === 'chat' && protocol === 'json' ||
+        expected === 'transcription' && protocol === 'transcriptions';
+      const problem = !modelFeatures.has(r.featureId) ? '尚未适配' :
+        !r.enabled || ch?.disabled ? '渠道或服务已停用' :
+        !r.hasKey || r.credentialBlocked || r.useChannelKey && !ch?.hasKey ? '缺少可用凭据' :
+        !r.model || !r.accountId || !r.baseUrl ? '模型、账户或地址缺失' :
+        r.channelId && (!ch || ch.baseUrl !== r.baseUrl) ? '渠道不存在或地址已更新' :
+        ch && (ch.managedModels || ch.models?.length) && !model ? '渠道未登记模型' :
+        model && !model.protocol ? '未配置模型协议' :
+        !compatible || r.kind !== expected || expected === 'sfx' && r.mode !== r.featureId.split('.')[2] ? '模型协议不匹配' :
+        model && (model.disabled || ['missing','disabled'].includes(model.status) ||
+          (model.source === 'directory' && model.status !== 'listed') || model.product === 'canvas' ||
+          model.unit !== r.unit || model.capability !== (r.capability || r.featureId.split('.')[1])) ? '模型状态、能力或单位不匹配' :
+        !h || h.model !== r.model || h.enabled === false ? '缺少匹配的服务检查结果' :
+        ['拒绝','缺少可用凭据'].includes(h.auth) ? '凭据验证失败' :
+        h.permission === '模型不匹配' || ['配置不匹配','模型不匹配','响应不匹配'].includes(h.protocol) ? '模型权限或协议异常' :
+        h.issues?.join('、');
+      if (problem) {
+        routeProblems.set(r.id,problem);
+        if (!unavailableModels.has(r.featureId)) unavailableModels.set(r.featureId,new Set());
+        unavailableModels.get(r.featureId).add(problem);
+        continue;
+      }
+      if (!result.has(r.featureId)) result.set(r.featureId,[]);
+      result.get(r.featureId).push({id:r.id, model:r.model, label: (ch?.name || r.name || '独立接口')+' · '+r.model});
+    }
+    return result;
+  }
+  const quickFeatures = [
+    ['cut.agent','对话改片'], ['cut.copywrite','剧本粗剪'], ['cut.vision','视频分析'],
+    ['cut.sfx.text','文字音效'], ['cut.music.plan','音乐生成']
+  ];
+  function selectFeatureApp(canvas) {
+    $('#cutFeatureList').hidden = canvas;
+    $('#canvasReserve').hidden = !canvas;
+    $('#localSkillPreview').hidden = canvas || !canManageAI();
+    for (const [id,active] of [['featureCanvas',canvas],['featureCut',!canvas]]) {
+      $('#'+id).setAttribute('aria-pressed',String(active));
+      $('#'+id).classList.toggle('active',active);
+    }
+  }
+  $('#featureCanvas').onclick = () => selectFeatureApp(true);
+  $('#featureCut').onclick = () => selectFeatureApp(false);
+  $('#canvasRegistry').onclick = async () => {
+    await switchTab('applications');
+    if (state.tab==='applications' && !$('#canvasPlan').hidden) $('#canvasPlan').scrollIntoView({block:'start'});
+  };
+  const rankUsage = (a,b) => b.users-a.users || b.calls-a.calls || a.featureId.localeCompare(b.featureId) || a.skillId.localeCompare(b.skillId);
+  const usageLabel = s => esc(s.name || s.skillId)+' · '+esc(s.users)+' 人 / '+esc(s.calls)+' 次';
+  const readiness = new Map();
+  let skillRecords = [], checking = false, plansLoaded = false, releaseView;
+  const selectedPlans = id => skillRecords.filter(s => (s.featureId || 'cut.copywrite') === id && s.enabled !== false && s.selected !== false);
+  function draftPrice(f) {
+    if (f.billing === 'free') return '免费';
+    if (f.billing === 'account') return '查询不扣费';
+    if (!plansLoaded || f.category !== 'ai') return '待核验';
+    const labels = selectedPlans(f.featureId).map(({pricing:p}) => {
+      if (!p) return '原价待核验';
+      const unit = {call:'次', minute:'分钟'}[p.unit];
+      const base = p.unit==='free' ? '免费' : unit && Number.isInteger(p.points) && p.points>0 ? p.points+' 积分/'+unit : '待核验';
+      return [base,p.ttsExtraPoints?'配音 +'+p.ttsExtraPoints:'',p.sfxExtraPoints?'音效 +'+p.sfxExtraPoints:''].filter(Boolean).join(' · ');
+    });
+    return [...new Set(labels)].join('、') || '未设置';
+  }
+  function publication(f) {
+    if (f.category !== 'ai' || !modelFeatures.has(f.featureId)) return '不适用';
+    if (!releaseView?.Live || !Array.isArray(releaseView.Current)) return '待核验';
+    const live = releaseView.Current.some(p => p.FeatureID === f.featureId);
+    const stable = releaseView.Live.Legacy ? '旧版待核验' : live ? '已发布' : '未发布';
+    const last = releaseView.History?.[0];
+    const testing = ['pilot','pass'].includes(releaseView.Live.Action) && last?.FeatureID === f.featureId;
+    return stable + (testing ? ' · 灰度中' : '');
+  }
+  const canCheck = () => state.tab === 'features' && aiPage === 'models' && canManageAI();
+  function checkedTargets() {
+    return cutFeatures.filter(f => f.hidden && readiness.get(f.featureId)?.compiled &&
+      $('#featureRows').querySelector('[data-feature-id="'+CSS.escape(f.featureId)+'"]'));
+  }
+  function updateBatch() {
+    const count = checkedTargets().length;
+    $('#checkReady').disabled = checking;
+    $('#enableReady').disabled = checking || !count;
+    $('#enableReady').textContent = count ? '启用已就绪项（'+count+'）' : '启用已就绪项';
+  }
+  // Workflow checks resolve saved pins, not just a matching model name.
+  async function inspectFeature(f, client) {
+    if (!modelFeatures.has(f.featureId)) return {reason:'当前客户端不支持云端执行'};
+    if (!plansLoaded) return {reason:'配置待核验'};
+    const rough = f.featureId === 'cut.copywrite';
+    const selected = selectedPlans(f.featureId);
+    if (!selected.length) return {reason:rough ? '尚未选用 Skill' :
+      skillRecords.some(s=>s.featureId===f.featureId) ? '模型配置未启用' : '模型未设置'};
+    const flows = await api('/api/v1/cut/admin/workflows?featureId='+encodeURIComponent(f.featureId));
+    const issues = [], bindings = [], internals = new Set();
+    for (const skill of selected) {
+      const flow = flows.items.find(x=>x.planId === skill.id);
+      const prefix = rough ? skill.name+' · ' : '';
+      if (!flow?.steps?.length) { issues.push(rough ? prefix+'未配置步骤' : '模型未配置'); continue; }
+      const steps = flow.steps.filter(s=>s.enabled!==false);
+      for (const step of steps) {
+        if (step.featureId!==f.featureId) internals.add(step.featureId);
+        for (const pin of [step.primary,step.backup].filter(Boolean)) {
+          if (!modelOptions.get(step.featureId)?.some(r=>r.id===pin.routeId && r.model===pin.model)) {
+            issues.push(prefix+step.id+' · '+(routeProblems.get(pin.routeId)||'模型已变更或不可用'));
+          }
+        }
+      }
+      if (flows.issues?.[skill.id]) { issues.push(prefix+flows.issues[skill.id]); continue; }
+      const pin = steps.find(s=>s.featureId === f.featureId)?.primary;
+      if (pin) bindings.push(pin.model);
+      else issues.push(prefix+'未选择主模型');
+      if (client) {
+        try {
+          await api('/api/v1/webmaster/config-drafts/compile',{json:{appId:f.appId,featureId:f.featureId,planId:skill.id,client}});
+        } catch(err) { issues.push(prefix+err.message); }
+      }
+    }
+    return {reason:issues.join('；'),compiled:!!client && !issues.length, bindings:[...new Set(bindings)],internals:[...internals]};
+  }
+  async function inspectList(generation, items, client) {
+    for (const f of items) {
+      if (generation !== registryGeneration || !canCheck()) return;
+      let result;
+      try {result = await inspectFeature(f,client);}
+      catch(err) {result = {reason:'检查失败 · '+err.message};}
+      if (generation !== registryGeneration || !canCheck()) return;
+      readiness.set(f.featureId,result);
+    }
+    renderFeatures();
+  }
+  async function checkFeatures(enable) {
+    if (checking || !canCheck()) return;
+    const targets = enable ? checkedTargets() : cutFeatures.filter(f=>f.category==='ai' &&
+      $('#featureRows').querySelector('[data-feature-id="'+CSS.escape(f.featureId)+'"]'));
+    if (!targets.length) return toast('当前筛选没有可检查的 AI 功能');
+    if (enable && !confirm('仅启用以下功能草稿，正式配置不变。\n'+targets.map(f=>f.name).join('、'))) return;
+    const generation = ++registryGeneration;
+    const current = () => generation === registryGeneration && canCheck();
+    const status = $('#readyState');
+    checking = true;
+    updateBatch();
+    $('#cutFeatureList').classList.add('checking');
+    status.textContent = '正在核对已保存方案…';
+    let saved = 0;
+    try {
+      const {client} = await api('/api/v1/webmaster/sync-devices?profile=1');
+      if (!client?.features?.length) throw Error('未读取到客户端能力');
+      if (!current()) return;
+      readiness.clear();
+      await loadUsage(generation);
+      if (!current()) return;
+      await inspectList(generation, targets, client);
+      if (!current()) return;
+      const ready = targets.filter(f=>readiness.get(f.featureId)?.compiled);
+      if (enable) {
+        for (const f of ready) {
+          if (!current()) return;
+          const {appId,featureId,name,sort,revision} = f;
+          try {
+            const updated = await api('/api/v1/webmaster/features',{method:'PUT',json:{appId,featureId,name,sort,revision,hidden:false}});
+            f.hidden = false;
+            f.revision = updated.revision;
+            saved++;
+          } catch(err) { readiness.set(featureId,{reason:err.message}); }
+        }
+      }
+      if (!current()) return;
+      status.textContent = enable ? '已启用草稿 '+saved+' / '+targets.length : '配置就绪 '+ready.length+' / '+targets.length;
+      renderFeatures();
+    } catch(err) { if (current()) status.textContent = err.message; }
+    finally {
+      if (current()) { checking=false; $('#cutFeatureList').classList.remove('checking'); updateBatch(); }
+    }
+  }
+  $('#checkReady').onclick = ()=>checkFeatures(false);
+  $('#enableReady').onclick = ()=>checkFeatures(true);
+  async function loadUsage(generation) {
+    const [skills, usage, routes, health, channels, release] = await Promise.allSettled([
+      ...['edit-skills','skill-usage','routes','route-health','channels'].map(k=>api('/api/v1/cut/admin/'+k)),
+      state.allowed.includes('configRelease') ? api('/api/v1/webmaster/config-release') : null
+    ]);
+    if (generation !== registryGeneration || !canManageAI()) return;
+    modelOptions = new Map();
+    unavailableModels.clear();
+    routeProblems.clear();
+    modelStatus = '模型信息暂不可用';
+    if (routes.value?.routes && health.value?.items && channels.value?.items) {
+      modelOptions = listCandidates(routes.value.routes,health.value.items,channels.value.items);
+      modelStatus = '暂无可选模型';
+    }
+    const plans = skills.value?.skills || [];
+    skillRecords = plans;
+    plansLoaded = Array.isArray(skills.value?.skills);
+    releaseView = release.value;
+    skillTerms = new Map();
+    for (const s of plans) {
+      const id = s.featureId || 'cut.copywrite';
+      if (!skillTerms.has(id)) skillTerms.set(id,[]);
+      skillTerms.get(id).push(s.name,s.id,s.channelId);
+    }
+    const names = new Map(plans.map(s=>[(s.featureId||'cut.copywrite')+'\n'+s.id,s.name]));
+    const records = (usage.value?.items || []).map(s=>({...s,featureId:s.featureId||'cut.copywrite',
+      name:names.get((s.featureId||'cut.copywrite')+'\n'+s.skillId)})).sort(rankUsage);
+    featureUsage = new Map();
+    for (const r of records) {
+      if (!featureUsage.has(r.featureId)) featureUsage.set(r.featureId,[]);
+      featureUsage.get(r.featureId).push(r);
+    }
+    usageMessage = usage.status==='rejected'?'统计暂不可用':'暂无成功调用';
+    $('#usageList').innerHTML = records.length ? '<p class="muted">按各功能内 Skill 的累计去重用户数排列，仅统计成功调用，排除模拟数据。</p>'+
+      records.map(r=>{
+        const f = cutFeatures.find(f=>f.featureId===r.featureId);
+        const title = esc(f?.name||r.featureId)+' · '+usageLabel(r);
+        return f?'<button class="link-btn" data-skill-id="'+esc(r.skillId)+'" data-skill-feature="'+esc(f.featureId)+'">'+title+'</button>':'<span>'+title+'</span>';
+      }).join('') : usageMessage;
+    renderFeatures();
+  }
+  $('#usageList').onclick = e => {
+    const b=e.target.closest('[data-skill-feature]');
+    if (b) navigateAI('prompts',{featureId:b.dataset.skillFeature,skillId:b.dataset.skillId});
+  };
   function renderFeatures() {
     const areas = { left: '左栏', right: '右栏', timeline: '时间线', top: '顶部工具栏' };
     const kinds = { local: '本地', resource: '在线资源', member: '会员', ai: 'AI' };
-    const billing = { free: '免费', account: '查询不扣费', gateway: '按所选服务' };
+
     const query = $('#featureSearch').value.trim().toLowerCase();
     const area = $('#featureArea').value;
     const kind = $('#featureKind').value;
     const rows = [];
-    for (const f of cutFeatures) {
-      if (kind && f.category !== kind) continue;
+    const priority = new Map(quickFeatures.map(([id],index) => [id,index]));
+    const ordered = kind === 'models' ? cutFeatures.slice().sort((a,b) =>
+      (priority.get(a.featureId) ?? 99) - (priority.get(b.featureId) ?? 99)) : cutFeatures;
+    for (const f of ordered) {
+      if (kind === 'models' ? f.category !== 'ai' && f.featureId !== 'cut.music.plan' : kind && f.category !== kind) continue;
       const entries = f.entries.filter(e => !area || area === e.area);
       if (!entries.length) continue;
       const route = [f.capability, f.mode].filter(Boolean).join(' / ');
-      const terms = [f.name, f.featureId, route, ...entries.flatMap(e => [e.entryId, e.label, e.source])];
+      const stats = featureUsage.get(f.featureId)||[];
+      const alias = quickFeatures.find(([id])=>id===f.featureId)?.[1];
+      const choices = [...(modelOptions.get(f.featureId) || [])];
+      const terms = [f.name, f.featureId, alias, route, ...choices.map(r=>r.label), ...(skillTerms.get(f.featureId)||[]), ...stats.flatMap(s=>[s.name,s.skillId]), ...entries.flatMap(e => [e.entryId, e.label, e.source])];
       if (!terms.join(' ').toLowerCase().includes(query)) continue;
       const links = entries.map(e => `<div title="${esc(e.source)}">${esc(areas[e.area])} · ${esc(e.label)}
         <br><code>${esc(e.entryId)}</code> · ${esc(e.source.split('/').pop())}</div>`);
-      rows.push(`<tr data-feature-id="${esc(f.featureId)}"><td>${f.sort}</td><td>${esc(f.name)}<br><code>${esc(f.featureId)}</code>
-        <br>${f.hidden ? '已隐藏' : '显示'} · ${f.revision ? '草稿 v' + f.revision : '初始配置'}</td>
-        <td>${esc(kinds[f.category])}<br>${esc(billing[f.billing])}</td>
-        <td>${esc(route || '—')}</td><td>${links[0]}${links.length > 1 ?
-          `<details><summary>另有 ${links.length-1} 个入口</summary>${links.slice(1).join('')}</details>` : ''}</td>
-        <td><button class="btn btn-ghost btn-sm" data-edit-feature="${esc(f.featureId)}">编辑</button></td></tr>`);
+      const title = alias && !f.name.includes(alias) && ['cut.vision','cut.music.plan','cut.sfx.text'].includes(f.featureId)
+        ? alias+' · '+f.name : f.name;
+      const models = !canManageAI() ? '' : f.featureId === 'cut.music.plan' ? '本机作曲' :
+        f.category !== 'ai' ? '—' : !modelFeatures.has(f.featureId) ? '暂未适配' :
+        !choices.length ? esc([...unavailableModels.get(f.featureId)||[]].join('、') || modelStatus) :
+        `<select class="input route-picker" title="${esc(choices.map(r=>r.label).join('、'))}" data-pick="${esc(f.featureId)}" aria-label="选择模型 · ${esc(f.name)}">
+          <option value="">可选 ${choices.length} · ${esc(choices[0].model)}</option>
+          ${choices.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')}</select>`;
+      const usage = stats.length && canManageAI() ? (f.featureId==='cut.copywrite' ? usageLabel(stats[0]) : esc(stats.reduce((sum,r)=>sum+r.calls,0))+' 次调用') : '';
+      const action = state.role === 'finance' ? '定价' : '编辑';
+      const check = readiness.get(f.featureId);
+      const readinessText = check?.reason || (check?.compiled ? '配置就绪' : check?.bindings?.length ? '已选模型' :
+        f.category==='ai' ? '待核验' : f.featureId==='cut.music.plan' ? '仅本机' : '—');
+      rows.push(`<tr data-feature-id="${esc(f.featureId)}">
+        <td><button type="button" class="feature-name" data-open-feature="${esc(f.featureId)}" title="${action} · ${esc(title)}">${esc(title)}</button>${f.hidden ? '<small>草稿已停用</small>' : ''}
+          <details><summary>位置 · ${links.length}</summary>${esc(kinds[f.category])} ·
+          <code>${esc(f.featureId)}</code><small>排序 ${f.sort} · ${f.revision ? '草稿 v'+f.revision : '初始配置'} · ${esc(route)}</small>
+          ${links.join('')}${check?.internals?.length ? '<small>内部处理 · '+esc(check.internals.join('、'))+'</small>' : ''}</details></td>
+        <td>${models}${check?.bindings?.length ? '<small>草稿主模型 · '+esc(check.bindings.join('、'))+'</small>' : ''}</td>
+        <td><span class="${check?.reason?'check-issue':''}">${esc(readinessText)}</span>${usage ? '<small>'+usage+'</small>' : ''}</td>
+        <td data-label="收费（草稿）">${esc(draftPrice(f))}</td>
+        <td data-label="发布状态">${esc(publication(f))}</td>
+        <td><button class="btn btn-soft btn-sm" aria-label="${action} · ${esc(title)}" data-edit-feature="${esc(f.featureId)}">${action}</button></td></tr>`);
     }
     $('#featureCount').textContent = rows.length + ' / ' + cutFeatures.length + ' 项';
     $('#featureRows').innerHTML = rows.join('') || '<tr><td colspan="6">没有匹配的功能</td></tr>';
+    updateBatch();
   }
   $('#featureSearch').oninput = renderFeatures;
   $('#featureArea').onchange = $('#featureKind').onchange = renderFeatures;
@@ -1290,26 +1713,76 @@
     api, esc, state, switchTab, openModelConnections,
     saved(items) {
       cutFeatures = items;
+      readiness.clear();
+      $('#readyState').textContent = '';
       renderFeatures();
     },
     jump: async (tab, id) => {
-      await switchTab(tab);
+      await switchTab(tab === 'features' ? 'models' : tab);
       if (state.tab === tab) editFeature(id);
     }
   });
-  function editFeature(id) {
+  function editFeature(id, detail = {}) {
     const item = cutFeatures.find(f => f.featureId === id);
-    if (item) featureEditor(item);
+    if (item) {
+      const dialog = $('#featureDialog');
+      dialog.dataset.routeId = detail.routeId || '';
+      dialog.dataset.skillId = detail.skillId || '';
+      featureEditor(item);
+
+    }
     else toast('未找到功能，请刷新草稿');
   }
-  $('#featureRows').onclick = e => {
-    const button = e.target.closest('[data-edit-feature]');
-    if (button) editFeature(button.dataset.editFeature);
+  $('#featureRows').onchange = e => {
+    const select = e.target.closest('[data-pick]');
+    if (!select || !canManageAI()) return;
+    const routeId = select.value, id = select.dataset.pick;
+    select.value = '';
+    if (modelOptions.get(id)?.some(r=>r.id===routeId)) editFeature(id,{routeId});
   };
+  $('#featureRows').onclick = e => {
+    const button = e.target.closest('[data-edit-feature],[data-open-feature]');
+    if (button) editFeature(button.dataset.editFeature || button.dataset.openFeature);
+  };
+  $('#featureDialog').addEventListener('close', () => {
+    if (!checking && canCheck()) loadFeatures(++registryGeneration);
+  });
   $('#reloadFeatures').onclick = () => loadFeatures(++registryGeneration);
 
-  async function loadFeatures(generation) {
-    document.querySelector(`[data-pane="${state.tab}"]`).prepend($('#featurePanel'));
+  async function loadFeatures(generation, detail = {}) {
+    const target = state.tab;
+    const canConfigure = canManageAI();
+    (target === 'features' ? $('#aiModels') : $('[data-pane=applications]')).prepend($('#featurePanel'));
+    const modelView = target === 'features' && canConfigure;
+    const kind = $('#featureKind');
+    if (kind.dataset.view !== target) {
+      kind.dataset.view = target;
+      kind.value = modelView ? 'models' : '';
+    }
+    $('#featurePanel').classList.toggle('hide-models', !canConfigure);
+    $('#featureBatch').hidden = !modelView;
+    checking = false;
+    $('#cutFeatureList').classList.remove('checking');
+    $('#readyState').textContent = '';
+    readiness.clear();
+    skillRecords = [];
+    plansLoaded = false;
+    releaseView = null;
+    $('#featureLibrary').hidden = !canConfigure || target === 'features';
+    $('#featurePopularity').hidden = !canConfigure;
+    $('#featureApps').hidden = target !== 'features';
+    $('#canvasRegistry').hidden = !state.allowed.includes('applications');
+    $('#featureGuide').textContent = state.role === 'finance' ? '按功能设置价格。' :
+      state.allowed.includes('configRelease') ? '点击功能名称 → 保存配置 → 发布更新 → 仅发布本功能。' : '保存后由发布岗审核发布。';
+    selectFeatureApp(false);
+
+    modelOptions = new Map();
+    modelStatus = '读取中…';
+    unavailableModels.clear();
+    routeProblems.clear();
+    $('#usageList').textContent = usageMessage = '读取中…';
+    featureUsage = new Map();
+    skillTerms = new Map();
     cutFeatures = [];
     $('#featureCount').textContent = '读取中…';
     $('#featureRows').replaceChildren();
@@ -1318,9 +1791,18 @@
       if (generation !== registryGeneration) return;
       cutFeatures = data.items;
       renderFeatures();
+      if (canConfigure && state.tab === target) {
+        if (detail.featureId && !$('#featureDialog').open) {
+          editFeature(detail.featureId,detail);
+        }
+        await loadUsage(generation);
+        if (generation === registryGeneration && canCheck()) {
+          await inspectList(generation,cutFeatures.filter(f=>f.category==='ai'),null);
+        }
+      }
     } catch (err) {
       if (generation !== registryGeneration) return;
-      $('#featureCount').textContent = '读取失败，请刷新草稿';
+      $('#featureCount').textContent = '读取失败，请刷新功能';
       toast(err.message);
     }
   }
@@ -1415,7 +1897,7 @@
     box.textContent = '正在核对正式安装包和配置快照…';
     try {
       const v = await api('/api/v1/webmaster/version-status');
-      const issues = v.Issues.map(i => `<p role="alert">⚠ ${esc(i)}</p>`).join('');
+      const issues = v.Issues.map(i => `<p role="alert">${esc(i)}</p>`).join('');
       box.innerHTML = `<p>服务端构建 ${esc(v.Server)}　客户端正式版 ${esc(v.Client || '未发布')}　剪辑配置 #${v.Config} · ${v.Legacy ? '旧目录' : v.Plans + ' 个方案'}${v.Pilot ? ' · 灰度中' : ''}</p>
         <p>官网 ${esc(v.Website || '不可用')}　更新检查 ${esc(v.Update || '不可用')}　${esc(v.File)} · ${v.Bytes} 字节</p>
         <code>SHA-256　${esc(v.SHA256 || '未知')}</code>
@@ -1736,10 +2218,10 @@
       $('#supChatActions').classList.add('hidden');
       return;
     }
-    $('#supActiveTitle').textContent = `${sess.displayName} ${sess.userOnline ? '🟢 在线' : ''}`;
+    $('#supActiveTitle').textContent = `${sess.displayName} ${sess.userOnline ? '在线' : ''}`;
     $('#supActiveSub').textContent = `${surfaceLabel(sess.clientSurface)} · 会员：${sess.membershipTier || '免费版'} · 会话ID：${sess.id}`;
     $('#supChatActions').classList.remove('hidden');
-    $('#supResolveBtn').textContent = sess.status === 'resolved' ? '↺ 重新开启会话' : '✓ 标记已完结';
+    $('#supResolveBtn').textContent = sess.status === 'resolved' ? '重新开启会话' : '标记已完结';
 
     if (!state.activeMessages.length) {
       stream.innerHTML = `<div class="empty-box">暂无消息</div>`;
@@ -1770,7 +2252,7 @@
     box.innerHTML = `
       <div class="kv-list">
         <div class="kv-row"><span>昵称</span><b>${esc(s.displayName)}</b></div>
-        <div class="kv-row"><span>状态</span><b>${s.userOnline ? '🟢 在线' : '⚪ 离线'}</b></div>
+        <div class="kv-row"><span>状态</span><b>${s.userOnline ? '在线' : '离线'}</b></div>
         <div class="kv-row"><span>账号</span><b>${esc(s.username || s.userId || '访客')}</b></div>
         <div class="kv-row"><span>档位</span><b>${esc(s.membershipTier || '-')}</b></div>
         <div class="kv-row"><span>来源</span><b>${esc(surfaceLabel(s.clientSurface))}</b></div>
@@ -2131,7 +2613,7 @@
         <td>${o.reportedAt ? esc(fmtShort(o.reportedAt)) : '主动代充'}</td>
         <td>${r ? `${r.action === 'reject' ? '驳回 · ' + esc(r.reason) :
           esc(receiptNames[r.channel]) + ' 实收 ¥' + (r.receivedFen/100).toFixed(2) + ' · ' + esc(r.tradeNo) + ' · ' + esc(fmtShort(r.receivedAt))}
-          <br>经办人 ${esc(reviewUser(r.actorId))} · ${esc(fmtShort(r.reviewedAt))}` :
+          <br>经办人 ${esc(reviewUser(r.actorId))}${r.action !== 'reject' && r.reason ? ' · 备注 ' + esc(r.reason) : ''} · ${esc(fmtShort(r.reviewedAt))}` :
           `<button type="button" class="btn btn-primary btn-sm" data-review="${esc(o.id)}">核实订单</button>`}</td></tr>`).join('')}</tbody></table></div>`;
     $('#reviewQueue').innerHTML = table(data.items.filter(x => !x.review), false);
     $('#recentReviews').innerHTML = table(data.items.filter(x => x.review).slice(0, 20), true);
@@ -2152,6 +2634,7 @@
         ${products.map(p => option(p.id, p.name + ' · ¥' + (p.amountFen / 100).toFixed(2) + ' · ' + p.points + ' + ' + p.bonusPoints + ' 积分')).join('')}</select></label>`) +
       `<div id="receiptFields">
         <label class="field">实际收款方式<select class="input" id="receiptChannel"><option value="">请选择</option>${Object.entries(receiptNames).map(([k,v]) => option(k,v)).join('')}</select></label>
+        <label class="field">内部备注（选填，仅财务可见）<input id="receiptNote" class="input" maxlength="200" autocomplete="off"></label>
         <label class="field">外部流水号<input id="receiptTrade" class="input" maxlength="128" autocomplete="off"></label>
         <label class="field">实收金额（元）<input id="receiptAmount" class="input" inputmode="decimal" placeholder="按收款记录填写"></label>
         <label class="field">实际到账时间（本地时间）<input class="input" type="datetime-local" id="receiptTime" step="1"></label>
@@ -2185,6 +2668,7 @@
         if (json.receivedFen !== expected) return toast('实收与订单金额不一致');
         json.channel = $('#receiptChannel').value;
         json.tradeNo = $('#receiptTrade').value.trim();
+        json.reason = $('#receiptNote').value.trim();
         if (!json.channel || !json.tradeNo || !Number.isFinite(date.getTime()) || !$('#receiptChecked').checked) return toast('请核对收款方式、流水号、时间并确认到账');
         json.receivedAt = date.toISOString();
       }
@@ -2396,7 +2880,7 @@
   }
 
   /* ═════════ 10. 支付与登录 (payments) ═════════ */
-  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵' };
+
   const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝' };
 
   async function loadPaymentsAndOAuth() {
@@ -2438,13 +2922,13 @@
   function renderPaymentProviders() {
     $('#paymentProvidersCards').innerHTML = state.payProviders.map(p => {
       const st = p.configured ? (p.enabled ? 'on' : 'off') : 'none';
-      return cfgCard('pay:' + p.id, PAY_ICONS[p.id] || '💳', PAY_NAMES[p.id] || p.name, st);
+      return cfgCard('pay:' + p.id, adminShellUI.icon('payments'), PAY_NAMES[p.id] || p.name, st);
     }).join('') || '<div class="empty-box">没有可用的收款渠道</div>';
   }
 
   function renderOauthCards() {
     const g=state.oauth.google||{};
-    $('#oauthCards').innerHTML=cfgCard('mail','✉','邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google','G','Google 登录',g.configured?(g.enabled?'on':'off'):'none');
+    $('#oauthCards').innerHTML=cfgCard('mail',adminShellUI.icon('contact'),'邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google',adminShellUI.icon('login'),'Google 登录',g.configured?(g.enabled?'on':'off'):'none');
   }
 
   function modalField(id, label, value, opts = {}) {
@@ -2761,14 +3245,14 @@
     try { sessionStorage.removeItem('cut.admin.token'); } catch (_) {}
   }
 
-  function openModelConnections(user,cutOnly=false) {
+  function openModelConnections(user,cutOnly=false,bills=false) {
     if (!state.token || state.role !== 'super' && !(state.role === 'ai' && cutOnly)) {
       toast('请先使用站长管理员账号登录');
       return;
     }
     const origin = location.origin;
     if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== origin)) {
-      toast('请在目标服务器的 /admin/ 页面使用同源登录打开模型与账单');
+      toast('请在目标服务器的 /admin/ 页面使用同源登录打开接口管理');
       return;
     }
     try {
@@ -2784,34 +3268,50 @@
       }
       sessionStorage.setItem('cut.admin.token', state.token);
       if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
-      location.assign('/api/v1/cut/admin-ui/'+(cutOnly?'#cut':''));
+      location.assign('/api/v1/cut/admin-ui/'+(bills?'?view=bills#bills':''));
     } catch (_) {
       clearCutAdminToken();
-      toast('无法打开模型与账单，请检查浏览器的会话存储权限');
+      toast('无法打开接口管理，请检查浏览器的会话存储权限');
     }
   }
 
   function bindEvents() {
-    window.addEventListener('pageshow', clearCutAdminToken);
-    $('#cutServices')?.addEventListener('click',()=>openModelConnections(null,true));
-    $('#modelConnections')?.addEventListener('click', openModelConnections);
+    clearCutAdminToken();
+    function checkSession() {
+      if (!state.token) return;
+      try {
+        if (localStorage.getItem('hh-webmaster-admin-token') === state.token) return;
+      } catch (_) { return; }
+      state.token = '';
+      resetAI();
+      if (state.ws) state.ws.close();
+      location.replace(location.pathname);
+    }
+    window.addEventListener('storage', e => {
+      if (e.key === 'hh-webmaster-admin-token' || e.key === null) checkSession();
+    });
+    window.addEventListener('pageshow', e => {
+      if (e.persisted) { clearCutAdminToken(); checkSession(); }
+    });
     $('#gateLoginBtn').addEventListener('click', doGateLogin);
     $('#gatePassword').addEventListener('keydown', e => { if (e.key === 'Enter') doGateLogin(); });
 
     $('#mainNav').addEventListener('click', e => {
       const btn = e.target.closest('.nav-item');
-      if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
+      if (btn && btn.dataset.tab) switchTab(btn.dataset.ai || btn.dataset.tab);
     });
 
     window.addEventListener('popstate', () => {
       if (!state.adminUser) return;
       if ($('#cfgModal').open) { closeCfgModal(false); return; }
-      if (location.hash.slice(1) === state.tab) return;
+      if (!['features','plans'].includes(state.tab) && location.hash.slice(1) === state.tab) return;
       switchTab(location.hash.slice(1), true);
     });
-    $('#themeToggleBtn').addEventListener('click', () => applyTheme(state.theme === 'night' ? 'day' : 'night'));
+
     $('#refreshAllBtn').addEventListener('click', () => {
-      if (['applications', 'features'].includes(state.tab)) return switchTab(state.tab, true);
+      if (state.tab === 'features') return switchTab(aiPage,true,{refresh:true});
+      if (state.tab === 'plans') return switchTab(location.hash.slice(1),true);
+      if (state.tab === 'applications') return switchTab(state.tab, true);
       loadDashboard().then(() => toast('实时数据已刷新')).catch(e => toast(e.message));
       switchTab(state.tab);
     });
@@ -3293,7 +3793,7 @@
     }
   }
 
-  applyTheme(state.theme);
+  window.hhAI = {api,esc,state};
   bindEvents();
   bootstrapAdmin();
 })();

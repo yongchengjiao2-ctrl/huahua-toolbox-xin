@@ -15,7 +15,7 @@ namespace TikTokDramaDownloader
     }
 
     /// <summary>
-    /// Automatically detects active local proxy (Clash Verge 7897, Clash 7890, v2rayN 10809/10808, etc.)
+    /// Automatically detects active local proxy (Clash 7890, v2rayN 10809/10808, etc.)
     /// even when Windows System Proxy (ProxyEnable) is turned OFF (e.g. TUN mode or browser-only proxy),
     /// eliminating 30-second direct TCP connection timeouts!
     /// </summary>
@@ -88,7 +88,7 @@ namespace TikTokDramaDownloader
                 };
             }
 
-            // 2. Even when ProxyEnable == 0 (Clash Verge / TUN / SwitchyOmega users!), check if Registry's remembered ProxyServer port is listening!
+            // 2. Even when ProxyEnable == 0 (TUN / SwitchyOmega users!), check if Registry's remembered ProxyServer port is listening!
             if (!string.IsNullOrEmpty(parsedRegProxy))
             {
                 string norm = NormalizeProxyUrl(parsedRegProxy);

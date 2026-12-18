@@ -1,3 +1,4 @@
+import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
 import { ArrowUp, BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { CURSOR_COLORS, tc } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
+import { SfxStudio } from "./SfxStudio";
 import { RoughCutTab } from "./RoughCut";
 import { AutoText } from "@/ui/AutoText";
 
@@ -237,7 +239,7 @@ export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean 
     <div className={`plan ${plan.status}${plan.undone ? " undone" : ""}`} onMouseEnter={() => setHoverPlan(plan.id)} onMouseLeave={() => setHoverPlan(undefined)}>
       {live && <div className="progress"><i style={{ width: `${(done / plan.steps.length) * 100}%` }} /></div>}
       <div className="hd">
-        <Bot size={15} color="#ff8fc0" />
+
         <b>{plan.title}</b>
         <span className={`chip ${tone}`}>{live ? `${plan.status === "paused" ? "暂停 " : ""}${done}/${plan.steps.length}` : label}</span>
       </div>
@@ -352,7 +354,15 @@ export function AgentPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
   const chatPlan = catalog?.release?.plans.find(p => p.featureId === "cut.agent");
-  const tab = catalog?.release && !chatPlan ? "rough" : requestedTab;
+  // An unpublished chat service must not hide a local MCP approval or
+  // expose a chat composer. Keep local plan controls available separately.
+  const localPlans = plans.filter(p => p.projectId === projectId && !p.manual && p.status !== "discarded");
+  const planOnly = !!catalog?.release && !chatPlan;
+  const [sound,setSound]=useState(false);
+  const pendingPlan=localPlans.find(p=>p.status==="pending")?.id;
+  useEffect(()=>setSound(false),[requestedTab,projectId,pendingPlan]);
+  const activeTasks=Object.values(tasks).filter(t=>t.projectId===projectId&&["queued","running"].includes(t.status));
+  const tab = sound?"sound":planOnly ? (requestedTab === "chat" && localPlans.length ? "plans" : "rough") : requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
   const job=useFlow(s=>s.job?.pid===projectId?s.job:undefined);
@@ -381,29 +391,39 @@ export function AgentPanel() {
 
   const send = async (t = text) => {
     const v = t.trim();
-    if (!v || busy) return;
+    if (!v || busy || useCut.getState().catalog?.release) return;
     const limit = settings.confirmCost || 0;
     if (svc && (job || (limit > 0 && svc.price > limit)) && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: job ? "这次改片使用独立的云端对话服务，按上方价格结算，确认发送？" : `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
     if (await sendChat(v)) setText("");
   };
 
   return (
-    <div className="agent">
+    <div className="agent r17-agent">
+      <div className="r17-meter">
+        <span>积分 {cloud.loggedIn&&cloud.balance!=null?fmtPts(cloud.balance):"—"}</span>
+        <span>Codex · {live?live+" 个 MCP 连接":"未连接"}</span>
+        <span role="status">{busy?"对话处理中":activeTasks.length?activeTasks.length+" 项执行中":"本机空闲"}</span>
+      </div>
       <div className="panel-head">
-        <Bot size={15} color="#ff8fc0" />
         <div className="seg agent-tabs">
-          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => setAgentTab("rough")}>粗剪</button>
-          {(!catalog?.release || chatPlan) && <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={svc?.featureId} onClick={() => setAgentTab("chat")}>{chatPlan?.name || "对话"}</button>}
+          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => {setSound(false);setAgentTab("rough")}}>智能粗剪</button>
+          {planOnly && localPlans.length > 0 && <button className={tab === "plans" ? "on" : ""} onClick={() => {setSound(false);setAgentTab("chat")}}>剪辑计划</button>}
+          {(!catalog?.release || chatPlan) && <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={chatPlan?.featureId || svc?.featureId} onClick={() => {setSound(false);setAgentTab("chat")}}>{chatPlan?.name || "对话改片"}</button>}
+          <button data-cut-entry="right.sound" className={tab==="sound"?"on":""} onClick={()=>setSound(true)}>AI 声音设计</button>
         </div>
-        {tab === "chat" && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
+        {tab === "chat" && !chatPlan && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />
-        {tab === "chat" && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
+        {tab === "chat" && !chatPlan && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
         <button className={`btn ghost icon ${live ? "on" : ""}`} title={live ? `${live} 个编程工具在线（MCP）` : "连接 AI 编程工具（MCP）"} onClick={() => useCut.getState().openSettings("mcp")}><Plug /></button>
         <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>
       </div>
-      {tab === "rough" ? <RoughCutTab /> : (<>
+      {tab==="sound"?<div className="panel-body"><SfxStudio design local={false} library={null}/></div>:tab === "rough" ? <RoughCutTab /> : tab === "plans" ? (
+        <div className="panel-body chat-body">
+          {localPlans.map(plan => <PlanCard key={plan.id} plan={plan} />)}
+        </div>
+      ) : (<>
       <div className="panel-body chat-body" ref={scroller}>
-        {!job && items.length === 0 && !busy && (
+        {!chatPlan && !job && items.length === 0 && !busy && (
           <div className="chat-hello">
             <img src="./brand/huahua-logo-64.png" alt="" />
             <b>用一句话改片</b>
@@ -425,7 +445,9 @@ export function AgentPanel() {
           </div>
         )}
       </div>
-      <div className="chat-foot">
+      {chatPlan && catalog?.release ? (
+        <PublishedAgent key={JSON.stringify([projectId,cloud.user?.id,cloud.url])} catalog={catalog} />
+      ) : <div className="chat-foot">
         <div className="chat-ctx">
           {selection.length ? <span className="chip hot">已选 {selection.length} 个片段</span> : <span className="chip">播放头 {tc(playheadUs, fps)}</span>}
           {chat && chat.cost > 0 && <span className="spent">本草稿已用 {fmtPts(chat.cost)} 积分</span>}
@@ -459,7 +481,7 @@ export function AgentPanel() {
             )}
           </div>
         )}
-      </div>
+      </div>}
       </>)}
     </div>
   );

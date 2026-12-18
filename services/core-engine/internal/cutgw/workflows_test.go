@@ -26,9 +26,11 @@ func TestHH22Workflow(t *testing.T) {
 	asr := mk("listen", "asr", KindTranscription, UnitMinute)
 	vision := mk("frames", "vision", KindChat, UnitImage)
 	const feature = "cut.copywrite"
+	e.scopedSkill(0, "listen-rule", "cut.asr", layerSoftware)
+	e.scopedSkill(1, "frames-rule", "cut.vision", layerSoftware)
 	flow := Workflow{FeatureID: feature, PlanID: "talk-clear", Steps: []WorkflowStep{
-		{ID: "audio", FeatureID: "cut.asr", SkillID: "rule.subtitle", Primary: asr, OnFailure: "stop"},
-		{ID: "image", FeatureID: "cut.vision", SkillID: "rule.cut", Primary: vision, OnFailure: "stop"},
+		{ID: "audio", FeatureID: "cut.asr", SkillID: "listen-rule", Primary: asr, OnFailure: "stop"},
+		{ID: "image", FeatureID: "cut.vision", SkillID: "frames-rule", Primary: vision, OnFailure: "stop"},
 		{ID: "script", FeatureID: feature, SkillID: "talk-clear", Primary: a, Backup: &b, Parameters: map[string]float64{"temperature": 0.4}, OnFailure: "fallback"},
 	}}
 	e.admin("PUT", path, flow, 200)
@@ -109,7 +111,8 @@ func TestHH22Locked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flow := Workflow{FeatureID: "cut.tts", PlanID: "talk-clear", Steps: []WorkflowStep{{ID: "voice", FeatureID: "cut.tts", SkillID: "talk-clear", Primary: StepTarget{r.ID, saved.AccountID, r.Model, r.BaseURL}, OnFailure: "stop"}}}
+	e.scopedSkill(0, "voice-plan", "cut.tts", layerPlan)
+	flow := Workflow{FeatureID: "cut.tts", PlanID: "voice-plan", Steps: []WorkflowStep{{ID: "voice", FeatureID: "cut.tts", SkillID: "voice-plan", Primary: StepTarget{r.ID, saved.AccountID, r.Model, r.BaseURL}, OnFailure: "stop"}}}
 	e.admin("PUT", "/admin/workflows", flow, 200)
 	if _, k, err := e.gw.ResolveWorkflowStep(flow.FeatureID, flow.PlanID, "voice", ""); err == nil || k != "" {
 		t.Fatal("locked resolution")

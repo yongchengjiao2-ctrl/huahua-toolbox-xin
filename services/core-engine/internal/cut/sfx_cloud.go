@@ -25,6 +25,8 @@ type sfxParams struct {
 	Tracks     int    `json:"tracks"`
 }
 type sfxInput struct {
+	BatchSize     int    `json:"soundBatchSize,omitempty"`
+	DesignVersion string `json:"designVersion,omitempty"`
 	sfxParams
 	ProjectID string `json:"projectId"`
 	Rev       int64  `json:"rev"`
@@ -64,6 +66,7 @@ type sfxRemote struct {
 
 // 仅保存摘要、报价和本地引用。客户端重发同一请求时优先查原单。
 type sfxRecord struct {
+	Published                    *designBinding `json:",omitempty"`
 	Digest, RequestID, MediaHash string
 	Tracks                       int
 	Quote                        sfxQuote
@@ -130,6 +133,9 @@ func (ss *sfxSession) matches(h *AIHub) bool {
 	return ss.token == now.token && ss.owner == now.owner
 }
 func (ss *sfxSession) call(ctx context.Context, method, path string, in, out any) error {
+	return ss.postPath(ctx, method, "/v1/sfx/"+path, in, out)
+}
+func (ss *sfxSession) postPath(ctx context.Context, method, path string, in, out any) error {
 	var body []byte
 	if in != nil {
 		var err error
@@ -138,7 +144,7 @@ func (ss *sfxSession) call(ctx context.Context, method, path string, in, out any
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, ss.base+gwPrefix+"/v1/sfx/"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, ss.base+gwPrefix+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -149,7 +155,7 @@ func (ss *sfxSession) call(ctx context.Context, method, path string, in, out any
 		return fmt.Errorf("云端音效请求未完成，请核对原请求：%w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 404 && method == "GET" && strings.HasPrefix(path, "requests/") {
+	if resp.StatusCode == 404 && method == "GET" && strings.HasPrefix(path, "/v1/sfx/requests/") {
 		return errSFXUnknown
 	}
 	if resp.StatusCode == 401 {
@@ -184,6 +190,7 @@ func (ss *sfxSession) call(ctx context.Context, method, path string, in, out any
 	return nil
 }
 func (s *Server) registerSFXCloud(api func(string, http.HandlerFunc)) {
+	s.registerSFXDesign(api)
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		var a sfxInput
 		if r.Method == http.MethodGet {
@@ -268,6 +275,13 @@ func (e *Engine) sfxDispatch(ctx context.Context, a sfxInput, id string, quote b
 		if err = a.validate(p); err != nil {
 			return nil, err
 		}
+		cat := e.AI.Catalog(false)
+		if err = a.checkDesign(cat); err != nil {
+			return nil, err
+		}
+		if plan, ok := a.soundPlan(cat); ok {
+			return e.publishedSoundQuote(ctx, ss, p, a, plan, dir)
+		}
 		var q sfxQuote
 		if err = ss.call(ctx, "POST", "quotes", a.sfxParams, &q); err != nil {
 			return nil, err
@@ -342,6 +356,12 @@ func (e *Engine) sfxDispatch(ctx context.Context, a sfxInput, id string, quote b
 		id = rec.Result.ID
 	}
 	created := id == "" && lookup == ""
+	if rec.Published != nil {
+		if !created && lookup == "" && a.ServiceID != "" && rec.Result.ID != "" {
+			return rec.Result, nil
+		}
+		return e.publishedSoundRun(ctx, ss, p, a, &rec, created, dir, path, requestPath(rec.RequestID), jobPath)
+	}
 	var remote sfxRemote
 	if created {
 		p, err = e.GetProject(a.ProjectID)
@@ -379,6 +399,9 @@ func (e *Engine) sfxDispatch(ctx context.Context, a sfxInput, id string, quote b
 			return nil, err
 		}
 		if err = rec.save(path); err != nil {
+			return nil, err
+		}
+		if err = a.checkDesign(e.AI.Catalog(false)); err != nil {
 			return nil, err
 		}
 		if err = ss.call(ctx, "POST", "jobs", in, &remote); err != nil {

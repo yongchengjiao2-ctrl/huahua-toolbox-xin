@@ -1,0 +1,37 @@
+=== RUN   TestHH49BatchLifecycle
+=== RUN   TestHH49BatchLifecycle/commit
+=== RUN   TestHH49BatchLifecycle/cancel
+=== RUN   TestHH49BatchLifecycle/invalid
+=== RUN   TestHH49BatchLifecycle/conflict
+--- PASS: TestHH49BatchLifecycle (2.48s)
+    --- PASS: TestHH49BatchLifecycle/commit (2.10s)
+    --- PASS: TestHH49BatchLifecycle/cancel (0.01s)
+    --- PASS: TestHH49BatchLifecycle/invalid (0.19s)
+    --- PASS: TestHH49BatchLifecycle/conflict (0.18s)
+=== RUN   TestHH50Browser
+=== RUN   TestHH50Browser/published
+batch_edit [[22, 'paint', 'Z0', '1'], [197, 'paint', 'Z1', '2'], [377, 'paint', 'Z2', '3']] [558]
+before approval [[12, 'plan', 'pending', True, None, None], [15, 'return', 'submit_edit_plan'], [65, 'paint', 'Z0', None], [65, 'paint', 'Z1', None], [65, 'paint', 'Z2', None]] 智能粗剪
+对话
+AI 声音设计 1
+submit_edit_plan [[1375, 'paint', 'Z3', None], [1488, 'paint', 'Z4', None], [1708, 'paint', 'Z5', None]] [1270, 1453, 1635]
+single [[75, 'paint', 'Z6', None], [295, 'paint', 'Z7', None], [530, 'paint', 'Z8', None]] [17, 220, 423]
+=== RUN   TestHH50Browser/hidden
+batch_edit [[27, 'paint', 'Z0', '1'], [203, 'paint', 'Z1', '2'], [382, 'paint', 'Z2', '3']] [562]
+before approval [[16, 'plan', 'pending', True, None, None], [18, 'return', 'submit_edit_plan'], [116, 'paint', 'Z0', None], [116, 'paint', 'Z1', None], [116, 'paint', 'Z2', None]] 智能粗剪
+剪辑计划
+AI 声音设计 1
+submit_edit_plan [[1313, 'paint', 'Z3', None], [1423, 'paint', 'Z4', None], [1654, 'paint', 'Z5', None]] [1210, 1389, 1572]
+single [[108, 'paint', 'Z6', None], [320, 'paint', 'Z7', None], [428, 'paint', 'Z8', None]] [15, 216, 418]
+--- PASS: TestHH50Browser (23.52s)
+    --- PASS: TestHH50Browser/published (11.74s)
+    --- PASS: TestHH50Browser/hidden (11.78s)
+=== RUN   TestR185StreamBrowser
+HH55 ['open', 'task-quotes', 'task-quotes', 'task-confirmations', 'task-run', 'task-apply', 'undo?rev=2']
+--- PASS: TestR185StreamBrowser (5.14s)
+=== RUN   TestR1707Wizard
+--- PASS: TestR1707Wizard (6.75s)
+=== RUN   TestR17SoundDesign
+--- PASS: TestR17SoundDesign (31.60s)
+PASS
+ok  	huahua-toolbox/core-engine/internal/cut	69.718s

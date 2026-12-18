@@ -308,6 +308,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
   const fetchStatus = useUpdaterStore((st) => st.fetchStatus);
   const checkNow = useUpdaterStore((st) => st.checkNow);
   const downloadAndInstallNow = useUpdaterStore((st) => st.downloadAndInstallNow);
+  const pauseDownload = useUpdaterStore((st) => st.pauseDownload);
   const cancelDownload = useUpdaterStore((st) => st.cancelDownload);
   const snoozeVersion = useUpdaterStore((st) => st.snoozeVersion);
 
@@ -355,6 +356,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
     else if (state === "error") headline = "暂时无法检查更新";
     else headline = "已是最新版本";
   }
+  if (state === "paused") headline = "下载已暂停";
   if (isDownloading) headline = `正在下载 v${release?.version}`;
   if (isInstalling) headline = "下载完成，正在打开新版本…";
 
@@ -368,12 +370,16 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
       footer={
         hasUpdate && !isInstalling ? (
           isDownloading ? (
-            <Button onClick={() => void cancelDownload()}>取消下载</Button>
+            <>
+              {state === "downloading" && release?.sha256 && release.fileSizeBytes > 0 && <Button onClick={() => void pauseDownload()}>暂停</Button>}
+              <Button onClick={() => void cancelDownload()}>取消下载</Button>
+            </>
           ) : (
             <>
+              {state === "paused" && <Button onClick={() => void cancelDownload()}>取消下载</Button>}
               {!release?.mandatory && <Button onClick={() => void handleLater()}>暂不更新</Button>}
               <Button variant="primary" icon={<Download />} onClick={() => void downloadAndInstallNow()}>
-                立即更新
+                {state === "paused" ? "继续下载" : "立即更新"}
               </Button>
             </>
           )
@@ -405,8 +411,9 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {isDownloading && (
+      {(isDownloading || state === "paused") && (
         <div className={s.updProgress}>
+          {status?.transfer?.source && <span>{status.transfer.source === "mirror" ? "GitHub 镜像" : "更新服务器"} · 切换 {status.transfer.switches} 次</span>}
           <Progress value={status?.percent || 0} />
           <div className={s.updProgressMeta}>
             <span>{Math.round(status?.percent || 0)}%</span>

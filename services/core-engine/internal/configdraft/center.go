@@ -10,6 +10,7 @@ import (
 
 type PlanKey struct{ FeatureID, PlanID string }
 type ReleaseRequest struct {
+	FeatureID      string
 	Action, Tester string
 	Revision, Seq  int64
 	Plans          []PlanKey
@@ -136,6 +137,7 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 	e.Seq = q.Seq
 	e.Action = q.Action
 	e.Actor = actor
+	e.FeatureID = ""
 	switch q.Action {
 	case "rollback":
 		if !live.Pilot() && live.CanRestore {
@@ -151,7 +153,11 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 		e.Candidate = nil
 		return reg.AppendRelease(e)
 	case "preview":
-		if live.Pilot() || len(q.Plans) == 0 || len(q.Plans) > 100 || q.Tester == "" {
+		e.FeatureID = q.FeatureID
+		if e.FeatureID != "" && (q.Plans == nil || !slices.Contains(c.Features, e.FeatureID)) {
+			return ErrRelease
+		}
+		if live.Pilot() || len(q.Plans) == 0 && e.FeatureID == "" || len(q.Plans) > 100 || q.Tester == "" {
 			return ErrRelease
 		}
 		e.Tester = q.Tester
@@ -160,6 +166,7 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 		if last.Revision != live.Revision || last.Action != map[string]string{"pilot": "preview", "pass": "pilot", "full": "pass"}[q.Action] {
 			return errors.New("请依次完成兼容预览、测试账号灰度和测试验收")
 		}
+		e.FeatureID = last.FeatureID
 		e.Tester = last.Tester
 		q.Plans, _, err = s.manifest(last.Candidate)
 		if err != nil {
@@ -169,7 +176,32 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 	default:
 		return ErrRelease
 	}
+	if e.FeatureID != "" {
+		// Only the selected feature is recompiled. Keep even hidden and legacy
+		// snapshots byte-for-byte across every subsequent review transition.
+		keys, _, err := s.manifest(live.Stable)
+		if err != nil {
+			return err
+		}
+		removed := false
+		for i, k := range keys {
+			if k.FeatureID == e.FeatureID {
+				removed = true
+				continue
+			}
+			e.Candidate = append(e.Candidate, live.Stable[i])
+		}
+		if !removed && len(q.Plans) == 0 {
+			return ErrRelease
+		}
+	}
 	for _, k := range q.Plans {
+		if e.FeatureID != "" && k.FeatureID != e.FeatureID {
+			if q.Action == "preview" {
+				return ErrRelease
+			}
+			continue
+		}
 		if !slices.Contains(c.Features, k.FeatureID) {
 			return errors.New("当前剪辑端不支持入口")
 		}

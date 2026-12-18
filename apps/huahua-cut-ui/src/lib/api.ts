@@ -36,28 +36,68 @@ export type CutProgress = {
   retries: number; elapsedMs: number; stepMs?: number; error?: string;
   at: number; digest?: string; appliedRevision?: number;
 };
+export type FrameRange={mediaId:string;startUs:number;endUs:number;count:number};
+export type EditAction={
+  kind:"trim"|"split"|"delete"|"move"|"subtitle"|"caption"|"volume"|"music"|"sfx"|"transition";
+  clipId?:string;atUs?:number;durationUs?:number;text?:string;volume?:number;mediaId?:string;transition?:string;
+};
 export type ExecutionPreview = {
   digest: string; text: string; audioUs: number;
-  edit?: { cuts?: { mediaId: string; inUs: number; durationUs: number }[]; clipId?: string; toUs?: number };
+  audioTracks?:{featureId:string;startUs:number;durationUs:number;audio:string}[];
+  edit?: { actions?: EditAction[]; frameRanges?: FrameRange[]; cuts?: { mediaId: string; inUs: number; durationUs: number }[]; clipId?: string; toUs?: number };
 };
+export type AgentTurn = { selected?:string[];frameRanges?:FrameRange[]; instruction: string; hash: string; projectId: string; revision: number; owner: string };
 export type PlanQuote = {
   quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
-  lines: { featureId: string; unit: string; units: number; finalMicros: number }[];
+  lines: { kind?:"plan"|"included"|"extra";durationUs?:number; featureId: string; unit: string; units: number; finalMicros: number }[];
 };
+async function runPublished(projectId:string,taskId:string,agent?:AgentTurn,onAction?:(steps:EditAction[])=>void):Promise<ExecutionPreview>{
+  const path="/api/cut/task-run", body={projectId,taskId,agent};
+  if(!agent||!onAction)return req<ExecutionPreview>("POST",path,body);
+  const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Cut-Token":token,Accept:"application/x-ndjson"},body:JSON.stringify(body)});
+  if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||"任务请求失败");
+  if(!response.headers.get("Content-Type")?.startsWith("application/x-ndjson"))return response.json();
+  const reader=response.body?.getReader();
+  const invalid=()=>new Error("动作预览中断，请查看任务进度并重新获取结果");
+  if(!reader)throw invalid();
+  let buffer="";
+  const actions:EditAction[]=[];
+  const decoder=new TextDecoder();
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)throw invalid();
+      buffer+=decoder.decode(value,{stream:true});
+      if(buffer.length>1048576)throw invalid();
+      let pos;
+      while((pos=buffer.indexOf("\n"))>=0){
+        const item=JSON.parse(buffer.slice(0,pos));
+        buffer=buffer.slice(pos+1);
+        if(item.taskId!==taskId||item.seq!==actions.length+1||item.error)throw invalid();
+        if(item.action&&!item.final&&actions.length<64){
+          actions.push(item.action);
+          onAction([...actions]);
+        }else if(!item.action&&item.final?.digest&&actions.length&&JSON.stringify(item.final.edit?.actions)===JSON.stringify(actions)){
+          return item.final;
+        }else throw invalid();
+      }
+    }
+  }finally{await reader.cancel().catch(()=>undefined)}
+}
+
 export const api = {
   taskProgress: (projectId: string, after: number) =>
     req<{ events: CutProgress[]; cursor: number; more: boolean }>("GET", "/api/cut/task-progress?" + new URLSearchParams({projectId, after: String(after)})),
   cancelPublished: (taskId: string) => req<{cancelled: boolean}>("POST", "/api/cut/task-cancel", {taskId}),
-  previewPublished: (projectId: string, taskId: string, digest: string) =>
-    req<ExecutionPreview>("POST", "/api/cut/task-preview", {projectId, taskId, digest}),
-  runPublished: (projectId: string, taskId: string) =>
-    req<ExecutionPreview>("POST", "/api/cut/task-run", { projectId, taskId }),
-  applyPublished: (projectId: string, taskId: string, digest: string) =>
-    req<{revision: number}>("POST", "/api/cut/task-apply", { projectId, taskId, digest }),
-  taskQuote: (projectId: string, hash: string) => req<PlanQuote>("POST", "/api/cut/task-quotes", { projectId, hash }),
-  taskConfirm: (q: PlanQuote, requestId: string) =>
+  previewPublished: (projectId: string, taskId: string, digest: string, agent?: AgentTurn) =>
+    req<ExecutionPreview>("POST", "/api/cut/task-preview", {projectId, taskId, digest, agent}),
+  runPublished,
+  applyPublished: (projectId: string, taskId: string, digest: string, agent?: AgentTurn) =>
+    req<{revision: number}>("POST", "/api/cut/task-apply", { projectId, taskId, digest, agent }),
+  taskQuote: (projectId: string, hash: string, agent?: AgentTurn,selectedExtras?:string[]) => req<PlanQuote>("POST", "/api/cut/task-quotes", { projectId, hash, agent, selectedExtras }),
+  taskConfirm: (q: PlanQuote, requestId: string, agent?: AgentTurn) =>
     req<{taskId: string; reservationId: string; confirmedMicros: number}>("POST", "/api/cut/task-confirmations", {
-      quoteId: q.quoteId, requestId, requestDigest: q.requestDigest, acceptedMicros: q.finalMicros,
+      agent, quoteId: q.quoteId, requestId, requestDigest: q.requestDigest, acceptedMicros: q.finalMicros,
     }),
   receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
   info: () => req<EngineInfo>("GET", "/api/cut/info"),

@@ -25,6 +25,8 @@ type sfxOutput struct {
 	Data string `json:"dataBase64"`
 }
 type sfxJob struct {
+	Usage     sfxUsageSnapshot
+	ReceiptID string
 	sfxQuote
 	Mock                                                 bool
 	Reviewer, Evidence                                   string
@@ -60,7 +62,8 @@ func (g *Gateway) initQueue() error {
 		}
 		q.db.SetMaxOpenConns(1)
 		_, q.err = q.db.Exec(`CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, quote TEXT UNIQUE NOT NULL, phase TEXT NOT NULL, payload TEXT NOT NULL);
- CREATE INDEX IF NOT EXISTS jobs_phase ON jobs(phase)`)
+ CREATE INDEX IF NOT EXISTS jobs_phase ON jobs(phase);
+ CREATE TABLE IF NOT EXISTS sfx_usage(job TEXT PRIMARY KEY, payload TEXT NOT NULL)`)
 	})
 	return q.err
 }
@@ -96,6 +99,13 @@ func (g *Gateway) insertJob(j *sfxJob) error {
 func (g *Gateway) move(j *sfxJob, phase string) error {
 	old := j.Phase
 	j.Phase = phase
+	terminal := phase == "ready" || phase == "failed"
+	if terminal {
+		j.ReceiptID = "sfx:" + j.ID
+	}
+	if phase == "unknown" {
+		j.Usage.Attempted = true
+	}
 	if phase != "frozen" {
 		j.Input.MediaBase64 = ""
 		j.Input.Prompt = ""
@@ -104,14 +114,28 @@ func (g *Gateway) move(j *sfxJob, phase string) error {
 	if e != nil {
 		return e
 	}
-	res, e := g.sfx.db.Exec("UPDATE jobs SET phase=?,payload=? WHERE id=? AND phase=?", phase, g.store.seal(string(b)), j.ID, old)
+	tx, e := g.sfx.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	res, e := tx.Exec("UPDATE jobs SET phase=?,payload=? WHERE id=? AND phase=?", phase, g.store.seal(string(b)), j.ID, old)
 	if e != nil {
 		return e
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return errors.New("SFX state changed")
 	}
-	return nil
+	if terminal {
+		raw, err := j.usageRecord()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec("INSERT INTO sfx_usage(job,payload) VALUES(?,?)", j.ID, g.store.seal(string(raw))); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 func (g *Gateway) freeze(j *sfxJob) error {
 	b, ok := g.opt.Billing.(stableBilling)
@@ -137,6 +161,10 @@ func (g *Gateway) replyJob(w http.ResponseWriter, j *sfxJob) {
 		return
 	}
 	out := map[string]any{"jobId": j.ID, "status": "pending", "billingStatus": j.Phase, "settledMicros": 0, "outputs": []sfxOutput{}}
+	if j.ReceiptID != "" {
+		out["receiptId"] = j.ReceiptID
+		w.Header().Set("X-Huahua-Receipt", j.ReceiptID)
+	}
 	switch j.Phase {
 	case "ready":
 		out["status"] = "ready"

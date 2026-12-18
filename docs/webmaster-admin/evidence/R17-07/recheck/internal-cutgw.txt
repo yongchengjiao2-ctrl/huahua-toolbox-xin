@@ -1,0 +1,16 @@
+=== RUN   TestR17Channel
+--- PASS: TestR17Channel (0.30s)
+=== RUN   TestR17ChannelBrowser
+--- PASS: TestR17ChannelBrowser (11.21s)
+=== RUN   TestR17RoughSoundWorkflow
+--- PASS: TestR17RoughSoundWorkflow (0.11s)
+=== RUN   TestR17RoughContracts
+--- PASS: TestR17RoughContracts (0.00s)
+=== RUN   TestSFXTeamTracks
+--- PASS: TestSFXTeamTracks (0.26s)
+=== RUN   TestSFXVideo
+--- PASS: TestSFXVideo (0.74s)
+=== RUN   TestSFXMissingStemAndCap
+--- PASS: TestSFXMissingStemAndCap (0.25s)
+PASS
+ok  	huahua-toolbox/core-engine/internal/cutgw	13.365s

@@ -20,6 +20,7 @@ import (
 
 // Channel drafts are never registered in the inference route store.
 type Channel struct {
+	HasSecret     bool `json:"hasSecret,omitempty"`
 	ManagedModels bool `json:"managedModels,omitempty"`
 	Account
 	Disabled  bool              `json:"disabled,omitempty"`
@@ -35,6 +36,9 @@ type Channel struct {
 }
 
 type ChannelModel struct {
+	Reusable   bool   `json:"reusable,omitempty"`
+	CostMicros *int64 `json:"costMicros,omitempty"` // Optional supplier estimate in millionths of CNY per configured unit. Never a wallet price.
+
 	ModelSpec
 	Product     string             `json:"product,omitempty"`
 	DisplayName string             `json:"displayName,omitempty"`
@@ -71,14 +75,14 @@ func (c *Channel) validate() error {
 	if !routeID.MatchString(c.ID) || c.ID == "." || c.ID == ".." || c.Name == "" || len(c.Name) > 160 {
 		return errors.New("请检查渠道 ID 和名称")
 	}
+	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 	if c.Directory == "manual" {
 		u, err := url.Parse(c.BaseURL)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(c.BaseURL) > 300 || sensitiveHeader.MatchString(u.Path) {
 			return errors.New("手动渠道仅接受不含凭证和参数的 HTTPS 服务地址")
 		}
-		c.BaseURL = strings.TrimRight(c.BaseURL, "/")
-	} else if (c.BaseURL != "https://a6api.vip/v1" && c.BaseURL != "https://api.a6api.vip/v1") || (c.Directory != "openai" && c.Directory != "gemini") {
-		return errors.New("渠道地址或模型目录不受支持")
+	} else if providerDirectory(*c) == "" && (c.BaseURL != "https://a6api.vip/v1" && c.BaseURL != "https://api.a6api.vip/v1") || (c.Directory != "openai" && c.Directory != "gemini") {
+		return errors.New("在线目录仅限登记地址，自定义 HTTPS 地址请选择手动目录")
 	}
 	if c.Headers == nil {
 		c.Headers = map[string]string{}
@@ -98,12 +102,19 @@ func (c *Channel) validate() error {
 			return errors.New("模型 ID 无效或重复")
 		}
 		seen[m.ID] = true
+		m.suggestProtocol()
+		if m.Protocol == "" {
+			return errors.New("无法从模型 ID 判断协议，请在高级设置确认模型协议")
+		}
 		m.DisplayName = strings.TrimSpace(m.DisplayName)
 		if len(m.DisplayName) > 160 || strings.ContainsAny(m.DisplayName, "\r\n") || (m.Product != "" && m.Product != "cut" && m.Product != "canvas") {
 			return errors.New("请核对软件和前端显示名")
 		}
 		if m.Mode != "" && (m.Protocol != "sfx" || !slices.Contains([]string{"text", "video", "separate"}, m.Mode)) {
 			return errors.New("音效模式无效")
+		}
+		if m.CostMicros != nil && (*m.CostMicros < 0 || *m.CostMicros > 1000000000000) {
+			return errors.New("请核对上游参考成本")
 		}
 		if !m.compatible() {
 			return errors.New("请检查模型类别、协议和能力的对应关系")
@@ -138,13 +149,15 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
-	Health    map[string]healthRecord `json:"routeHealth,omitempty"`
-	Workflows []Workflow              `json:"workflows,omitempty"`
-	Keys      map[string]string       `json:"sealedKeys,omitempty"`
-	SkillSet  *editSkillSet           `json:"skillSet,omitempty"`
-	Checks    map[string]channelCheck `json:"checks,omitempty"`
-	Items     []Channel               `json:"items"`
-	Deleted   map[string]int64        `json:"deleted,omitempty"`
+	Secrets    map[string]string       `json:"sealedSecrets,omitempty"`
+	Health     map[string]healthRecord `json:"routeHealth,omitempty"`
+	Workflows  []Workflow              `json:"workflows,omitempty"`
+	Keys       map[string]string       `json:"sealedKeys,omitempty"`
+	SkillDraft *editSkillSet           `json:"skillDraft,omitempty"`
+	SkillSet   *editSkillSet           `json:"skillSet,omitempty"`
+	Checks     map[string]channelCheck `json:"checks,omitempty"`
+	Items      []Channel               `json:"items"`
+	Deleted    map[string]int64        `json:"deleted,omitempty"`
 }
 
 var channelMu sync.Mutex
@@ -203,8 +216,10 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input struct {
 		Channel
-		Credential string `json:"credential,omitempty"`
-		ClearKey   bool   `json:"clearKey,omitempty"`
+		Credential  string `json:"credential,omitempty"`
+		Secret      string `json:"secretKey,omitempty"`
+		ClearSecret bool   `json:"clearSecret,omitempty"`
+		ClearKey    bool   `json:"clearKey,omitempty"`
 	}
 	switch {
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/channels/") && strings.HasSuffix(p, "/test"):
@@ -224,9 +239,19 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 			apiError(w, 400, "invalid_key", "请填写不含空格的 API Key，不需要 Bearer 前缀")
 			return
 		}
+		input.Secret = strings.TrimSpace(input.Secret)
+		if input.Secret != "" && (input.ClearSecret || input.ClearKey || input.Directory != "manual" || len(input.Secret) > 4096 || strings.IndexFunc(input.Secret, func(r rune) bool { return r < 33 || r > 126 }) >= 0) {
+			apiError(w, 400, "invalid_secret", "请核对独立签名密钥和渠道类型")
+			return
+		}
+		input.HasSecret = false
 		input.HasKey = false
 		if err := input.validate(); err != nil {
 			apiError(w, 400, "invalid_channel", err.Error())
+			return
+		}
+		if !externalChannel(input.BaseURL) {
+			apiError(w, 400, "invalid_channel", "请填写外部 HTTPS 地址，不允许本机、内网或保留地址")
 			return
 		}
 	case strings.HasPrefix(p, "/channels/") && r.Method == http.MethodDelete:
@@ -247,7 +272,7 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 405, "method_not_allowed", "不支持此操作")
 		return
 	}
-	status, result := g.channelTransaction(r.Method, input.Channel, input.Credential, input.ClearKey)
+	status, result := g.channelSave(r.Method, input.Channel, input.Credential, input.ClearKey, input.Secret, input.ClearSecret)
 	if status != 200 {
 		apiError(w, status, "channel_error", result.(string))
 		return
@@ -260,6 +285,9 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 
 // Serialize read/compare/replace, without holding the lock during network I/O.
 func (g *Gateway) channelTransaction(method string, input Channel, credential string, clearKey bool) (int, any) {
+	return g.channelSave(method, input, credential, clearKey, "", false)
+}
+func (g *Gateway) channelSave(method string, input Channel, credential string, clearKey bool, secret string, clearSecret bool) (int, any) {
 	channelMu.Lock()
 	defer channelMu.Unlock()
 	path := filepath.Join(filepath.Dir(g.store.path), "channels.json")
@@ -272,6 +300,7 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		for i, c := range data.Items {
 			data.Items[i].Impact = refs[c.ID]
 			data.Items[i].HasKey = data.Keys[c.ID] != ""
+			data.Items[i].HasSecret = data.Secrets[c.ID] != ""
 		}
 		if data.Checks == nil {
 			data.Checks = map[string]channelCheck{}
@@ -293,14 +322,18 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		if data.Deleted == nil {
 			data.Deleted = map[string]int64{}
 		}
-		if data.SkillSet != nil {
-			for _, item := range data.SkillSet.Skills {
+		for _, set := range []*editSkillSet{data.SkillSet, data.SkillDraft} {
+			if set == nil {
+				continue
+			}
+			for _, item := range set.Skills {
 				if item.ChannelID == input.ID {
 					return 409, "请先将此渠道的剪辑 Skill 转移或删除"
 				}
 			}
 		}
 		delete(data.Keys, input.ID)
+		delete(data.Secrets, input.ID)
 		delete(data.Checks, input.ID)
 		data.Deleted[input.ID] = data.Items[i].Rev
 		data.Items = slices.Delete(data.Items, i, i+1)
@@ -323,6 +356,7 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		switch {
 		case clearKey:
 			delete(data.Keys, input.ID)
+			delete(data.Secrets, input.ID)
 		case credential != "":
 			if data.Keys == nil {
 				data.Keys = map[string]string{}
@@ -331,7 +365,21 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		case i >= 0 && data.Keys[input.ID] != "" && data.Items[i].BaseURL != input.BaseURL:
 			return 400, "更换服务地址时请重新输入 API Key 或清除原密钥"
 		}
-		if credential != "" || clearKey {
+		switch {
+		case clearSecret:
+			delete(data.Secrets, input.ID)
+		case secret != "":
+			if data.Keys[input.ID] == "" {
+				return 400, "保存签名密钥前请先配置 API Key"
+			}
+			if data.Secrets == nil {
+				data.Secrets = map[string]string{}
+			}
+			data.Secrets[input.ID] = g.store.seal(secret)
+		case i >= 0 && data.Secrets[input.ID] != "" && (input.BaseURL != data.Items[i].BaseURL || input.Directory != data.Items[i].Directory):
+			return 400, "更换地址或目录类型前请更换或清除签名密钥"
+		}
+		if credential != "" || clearKey || clearSecret || secret != "" {
 			version++
 		}
 		input.ManagedModels = len(input.Models) > 0
@@ -375,6 +423,7 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 			data.Items[i] = input
 		}
 		input.HasKey = data.Keys[input.ID] != ""
+		input.HasSecret = data.Secrets[input.ID] != ""
 		input.Impact = refs[input.ID]
 		result = input
 	}

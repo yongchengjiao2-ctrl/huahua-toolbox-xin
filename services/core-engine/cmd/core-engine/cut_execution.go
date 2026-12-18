@@ -60,7 +60,17 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 					err = configdraft.ErrTask
 					break
 				}
-				result, err = s.Execute(context.WithoutCancel(r.Context()), u.ID, req)
+				ctx := context.WithoutCancel(r.Context())
+				var stream *cutjob.Stream
+				if cutjob.IsStream(r.Header.Get("Accept")) {
+					if t, ok := s.Prices.Members.CutTask(u.ID, req.Task); ok && t.FeatureID == "cut.agent" {
+						ctx, stream = cutjob.NewStream(ctx, w, req.Task)
+					}
+				}
+				result, err = s.Execute(ctx, u.ID, req)
+				if stream.End(result, err) {
+					return
+				}
 			case "task-result":
 				var id struct {
 					Task string `json:"taskId"`

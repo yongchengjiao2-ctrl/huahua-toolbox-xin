@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +26,13 @@ type healthRecord struct {
 	Row         healthRow `json:"row"`
 }
 type healthRow struct {
+	Configuration string   `json:"configuration"`
+	Issues        []string `json:"issues"`
+	References    []string `json:"references"`
+	Enabled       bool     `json:"enabled"`
+	Locked        bool     `json:"locked"`
+	Credential    string   `json:"credential"`
+
 	ID          string    `json:"id"`
 	FeatureID   string    `json:"featureId"`
 	Model       string    `json:"model"`
@@ -69,7 +77,8 @@ func (g *Gateway) healthState(d channelFile, r Route, uid string) (healthRecord,
 			sealed = d.Keys[c.ID]
 		}
 	}
-	valid := d.validatePublication(r) == nil
+	validation := d.validatePublication(r)
+	valid := validation == nil
 	// A plain chat reply does not prove structured JSON or vision support.
 	textTrial := r.Kind == KindChat && r.Capability != "vision" && r.Unit == UnitCall
 	var configured *ChannelModel
@@ -100,36 +109,84 @@ func (g *Gateway) healthState(d channelFile, r Route, uid string) (healthRecord,
 	row := &record.Row
 	row.Supported = probeHost(r.BaseURL)
 	row.CanAuth = row.Supported && sealed != "" && !g.opt.Locked && !g.opt.Preview
-	if !row.CanAuth && row.Auth == "未检测" {
-		if sealed == "" {
-			row.Auth = "缺少可用凭据"
-		} else {
-			row.Auth = "锁定，未检测"
-		}
-	} else if row.CanAuth && row.Auth == "锁定，未检测" {
+	// Older snapshots conflated anonymous probe support with provider capability.
+	if row.Auth == "锁定，未检测" || row.Auth == "缺少可用凭据" {
 		row.Auth = "未检测"
 	}
-	if !valid {
-		row.Protocol = "配置不匹配"
+	row.Enabled = r.Enabled
+	row.Locked = g.opt.Locked || g.opt.Preview
+	row.References = []string{}
+	for _, wf := range d.Workflows {
+		for _, step := range wf.Steps {
+			role := ""
+			if step.Primary.RouteID == r.ID {
+				role = "主用"
+			} else if step.Backup != nil && step.Backup.RouteID == r.ID {
+				role = "备用"
+			}
+			if role != "" {
+				row.References = append(row.References, wf.FeatureID+" / "+wf.PlanID+" · "+step.ID+" "+role)
+			}
+		}
+	}
+	row.Issues = []string{}
+	u, err := url.Parse(r.BaseURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || sensitiveHeader.MatchString(u.Path) {
+		row.Issues = append(row.Issues, "请使用不含凭据、参数的 HTTPS 地址")
+	}
+	if strings.TrimSpace(r.Model) == "" {
+		row.Issues = append(row.Issues, "未填写模型 ID")
+	}
+	if !validKind(r.Kind) || r.Kind == KindSFX && !validSFXRoute(r) {
+		row.Issues = append(row.Issues, "请核对服务协议与模型地址")
+	}
+	if r.Kind == KindSFX && r.Mode == "video" && r.BaseURL == seedURL && !g.SoundVideoReady(r) {
+		row.Issues = append(row.Issues, "视频配声需启用私有暂存，请核对地址、授权与存储桶")
+	}
+	if validation != nil {
+		row.Issues = append(row.Issues, validation.Error())
+	}
+	if row.PriceMicros <= 0 {
+		row.Issues = append(row.Issues, "请配置正数单价")
+	}
+	row.Credential = "已配置，未经本地验证"
+	if sealed == "" {
+		row.Credential = "未配置密钥"
+		if r.UseChannelKey {
+			c, _ := d.shared(r)
+			switch {
+			case c.ID == "":
+				row.Credential = "引用渠道不存在或地址不匹配"
+			case c.Disabled:
+				row.Credential = "引用渠道已停用"
+			default:
+				row.Credential = "引用渠道未配置有效密钥"
+			}
+		}
+		row.Issues = append(row.Issues, row.Credential)
+	}
+	row.Configuration = "本地配置检查通过，未验证调用"
+	if len(row.Issues) > 0 {
+		row.Configuration = "本地配置待完善"
 	}
 	if !row.Supported {
-		row.Directory = "地址不支持"
-		row.Auth = "不支持"
-		row.Permission = "不支持"
-		row.Protocol = "不支持在线检测"
+		row.Directory = "仅本地校验，未开放在线探测"
+		row.Auth, row.Permission, row.Protocol = "未检测", "未检测", "未实测"
 	}
 	if record.Operator != uid || time.Since(row.CheckedAt) > 5*time.Minute {
 		row.Ticket = ""
 	}
 	switch {
-	case !row.Supported || !textTrial:
+	case !r.Enabled:
+		row.TrialBlock = "服务已停用，请核对配置后手动启用"
+	case !row.Supported:
+		row.TrialBlock = "该地址仅允许本地校验，未验证上游"
+	case !textTrial:
 		row.TrialBlock = "暂不支持此协议试运行"
 	case g.opt.Locked || g.opt.Preview:
 		row.TrialBlock = "计费锁定或预览模式"
-	case !r.Enabled || !valid:
-		row.TrialBlock = "服务停用或模型失效"
-	case sealed == "":
-		row.TrialBlock = "凭据不可用"
+	case len(row.Issues) > 0:
+		row.TrialBlock = "请先完善本地配置"
 	case g.opt.Billing == nil || row.PriceMicros <= 0:
 		row.TrialBlock = "计费不可用"
 	case row.Ticket == "":
@@ -190,8 +247,13 @@ func (g *Gateway) healthAccess(w http.ResponseWriter, uid string, in probeInput,
 		writeJSON(w, 200, final.Row)
 		return Route{}, healthRecord{}, "", false
 	}
+	if in.Level == "local" {
+		// Read-only validation must never decrypt credentials, mutate trial tickets or call a provider.
+		writeJSON(w, 200, record.Row)
+		return Route{}, healthRecord{}, "", false
+	}
 	if !record.Row.Supported {
-		return fail(400, "该服务地址不支持在线检测")
+		return fail(400, "该地址未开放在线探测，请使用本地校验")
 	}
 	var key string
 	if in.Level != "directory" {
@@ -235,7 +297,7 @@ func (g *Gateway) routeHealth(w http.ResponseWriter, r *http.Request, uid string
 	if in.Level == "" {
 		in.Level = "directory"
 	}
-	if !slices.Contains([]string{"directory", "permission", "trial"}, in.Level) {
+	if !slices.Contains([]string{"local", "directory", "permission", "trial"}, in.Level) {
 		apiError(w, 400, "level", "检测级别无效")
 		return
 	}
@@ -323,11 +385,19 @@ func (g *Gateway) probe(ctx context.Context, r Route, key, level string, row *he
 		case 401, 403:
 			if key == "" {
 				row.Auth = "需鉴权"
-				return status + " · 目录需要凭据"
+				if res.StatusCode == 403 {
+					return status + " · 匿名访问受限，未验证模型权限"
+				}
+				return status + " · 目录需要鉴权，本次未发送密钥"
+			}
+			if res.StatusCode == 403 {
+				row.Auth = "未确认"
+				row.Permission = "访问被拒绝"
+				return status + " · 请核对账号与接口权限"
 			}
 			row.Auth = "拒绝"
 			row.Permission = "未确认"
-			return status + " · 鉴权或权限不足"
+			return status + " · 凭据未被接受，请核对密钥及有效期"
 		case 404:
 			return status + " · 接口或模型不存在"
 		default:

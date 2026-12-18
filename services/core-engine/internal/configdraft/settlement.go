@@ -16,6 +16,7 @@ func (s Service) flag(t membership.CutTaskBinding, reason string) {
 // Only skip a verified ledger after both durable writes have succeeded.
 // This cache belongs to one sweep loop and is discarded on restart.
 func (s Service) StartCutRecovery() {
+	s.Prices.Gateway.BindSkillUsage(s.Prices.Registry, s.Prices.Members)
 	verified := map[string]string{}
 	s.Prices.Registry.RunCutRecovery(func(now time.Time, boot bool) {
 		s.recoverCuts(now, boot, verified)
@@ -92,7 +93,7 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 		}
 		stop = "expired"
 	case "applied":
-		if e.Feature != t.FeatureID || e.Applied != t.ProjectRev+1 || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
+		if e.Feature != t.FeatureID || !validAppliedRevision(t, e.Applied) || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
 			return ErrTask
 		}
 	case "failed", "cancelled", "expired", "timed_out", "interrupted":

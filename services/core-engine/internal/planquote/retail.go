@@ -1,0 +1,111 @@
+// Package planquote shares immutable retail math between server and desktop.
+package planquote
+
+import (
+	"errors"
+	"math/bits"
+	"regexp"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/membership"
+)
+
+var ErrQuoteInput = errors.New("项目、方案或计量范围无效")
+var hashKey = regexp.MustCompile("^[0-9a-f]{64}$")
+
+type Dimensions struct {
+	SourceDurationUs, TimelineDurationUs int64
+	SelectedExtras                       []string
+}
+
+type TaskLine struct {
+	Kind       string               `json:"kind"`
+	SkillID    string               `json:"skillId,omitempty"`
+	Pricing    *catalog.PlanPricing `json:"pricing,omitempty"`
+	DurationUs int64                `json:"durationUs,omitempty"`
+	FeatureID  string               `json:"featureId"`
+	Unit       string               `json:"unit"`
+	Units      int64                `json:"units"`
+	Final      int64                `json:"finalMicros"`
+}
+
+type TaskQuote struct {
+	QuoteID       string     `json:"quoteId"`
+	RequestDigest string     `json:"requestDigest"`
+	ExpiresAt     time.Time  `json:"expiresAt"`
+	Lines         []TaskLine `json:"lines"`
+	Final         int64      `json:"finalMicros"`
+}
+
+func Base(rate catalog.PlanPricing, in Dimensions) (TaskLine, error) {
+	line := TaskLine{Kind: "plan", Pricing: &rate, Unit: rate.Unit, Units: 1}
+	const limit = 9007199254740991
+	if rate.Validate() != nil {
+		return TaskLine{}, ErrQuoteInput
+	}
+	line.Final = rate.Points * membership.MicrocreditScale
+	switch rate.Unit {
+	case "free", "call":
+	case "minute":
+		us := in.SourceDurationUs
+		if rate.Basis == "output" {
+			us = in.TimelineDurationUs
+		}
+		if us <= 0 || us > 86400000000000 {
+			return TaskLine{}, ErrQuoteInput
+		}
+		const minute = 60000000
+		line.DurationUs = us
+		line.Units = 1 + (us-1)/minute
+		if rate.Rounding == "ceil" {
+			us = line.Units * minute
+		}
+		hi, lo := bits.Mul64(uint64(line.Final), uint64(us))
+		if hi >= minute {
+			return TaskLine{}, ErrQuoteInput
+		}
+		v, r := bits.Div64(hi, lo, minute)
+		if r >= minute/2 {
+			v++
+		}
+		if v > limit || v == 0 {
+			return TaskLine{}, ErrQuoteInput
+		}
+		line.Final = int64(v)
+	default:
+		return TaskLine{}, ErrQuoteInput
+	}
+	return line, nil
+}
+
+// Validate checks the desktop's published plan, dimensions and
+// explicit selection against the exact lines returned before confirmation.
+func Validate(plan catalog.ClientPlan, in Dimensions, q TaskQuote) error {
+	ids := make([]string, len(plan.Rates))
+	for i, r := range plan.Rates {
+		ids[i] = r.FeatureID
+	}
+	active, err := plan.Pricing.SelectSteps(plan.FeatureID, ids, in.SelectedExtras)
+	if err != nil || plan.Pricing == nil || len(q.Lines) != len(active)+1 || q.QuoteID == "" || !hashKey.MatchString(q.RequestDigest) {
+		return ErrQuoteInput
+	}
+	base, err := Base(*plan.Pricing, in)
+	v := q.Lines[0]
+	if err != nil || v.Kind != "plan" || v.FeatureID != plan.FeatureID || v.SkillID != plan.PlanID || v.Pricing == nil || *v.Pricing != *plan.Pricing || base.Final != v.Final || base.Unit != v.Unit || base.Units != v.Units || base.DurationUs != v.DurationUs {
+		return ErrQuoteInput
+	}
+	total := base.Final
+	for i, id := range active {
+		l := q.Lines[i+1]
+		fee := plan.Pricing.ExtraPoints(id) * membership.MicrocreditScale
+		if l.FeatureID != id || l.Final != fee || (fee == 0 && l.Kind != "included") || (fee > 0 && (l.Kind != "extra" || l.Unit != "call" || l.Units != 1)) {
+			return ErrQuoteInput
+		}
+		total += fee
+	}
+	if total != q.Final || total > 9007199254740991 {
+		return ErrQuoteInput
+	}
+	return nil
+}

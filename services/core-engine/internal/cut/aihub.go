@@ -45,6 +45,7 @@ type AICapability struct {
 }
 
 type AICatalog struct {
+	ConfigOwner   string                 `json:"configOwner,omitempty"`
 	Release       *catalog.ClientRelease `json:"release,omitempty"`
 	Offline       bool                   `json:"configOffline,omitempty"`
 	BillingLocked bool                   `json:"billingLocked,omitempty"`
@@ -96,30 +97,34 @@ type cloudRun struct {
 type CloudRunner func(r *cloudRun) (result any, applied []string, err error)
 
 type AIHub struct {
-	release     *releaseCache
-	e           *Engine
-	mu          sync.Mutex
-	catalog     *AICatalog
-	tasks       map[string]*AITask
-	cancels     map[string]context.CancelFunc
-	local       map[string]LocalRunner // key: serviceId
-	cloudRun    map[string]CloudRunner // key: capability
-	CloudURL    string                 // 云端网关地址
-	CloudTok    string                 // 花花账号令牌
-	cloudUser   *CloudUser
-	toolboxUser *CloudUser // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
-	synced      bool       // 本次运行收到过工具箱同步
-	syncErr     string
-	balance     *float64
-	fetching    bool
-	seq         int64
-	client      *http.Client
-	cloudClient *http.Client
+	release        *releaseCache
+	deviceNonce    string
+	requireRelease bool // explicit desktop sync, unlike standalone gateway consumers
+	e              *Engine
+	mu             sync.Mutex
+	catalog        *AICatalog
+	tasks          map[string]*AITask
+	cancels        map[string]context.CancelFunc
+	local          map[string]LocalRunner // key: serviceId
+	cloudRun       map[string]CloudRunner // key: capability
+	CloudURL       string                 // 云端网关地址
+	CloudTok       string                 // 花花账号令牌
+	cloudUser      *CloudUser
+	toolboxUser    *CloudUser // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
+	synced         bool       // 本次运行收到过工具箱同步
+	syncErr        string
+	balance        *float64
+	fetching       bool
+	seq            int64
+	client         *http.Client
+	cloudClient    *http.Client
 }
 
 func NewAIHub(e *Engine) *AIHub {
 	h := &AIHub{e: e, tasks: map[string]*AITask{}, cancels: map[string]context.CancelFunc{}, local: map[string]LocalRunner{},
 		cloudRun: map[string]CloudRunner{}, client: &http.Client{Timeout: 6 * time.Second}, cloudClient: &http.Client{Timeout: 15 * time.Minute}}
+	// The packaged desktop can receive MCP reads before the WebView subscribes.
+	h.requireRelease = e.Version == cutClientVersion
 	h.loadSession()
 	registerCloudRunners(h)
 	return h
@@ -136,12 +141,13 @@ func (h *AIHub) cachePath() string { return filepath.Join(h.e.DataDir, "ai-catal
 // Catalog：内置目录 + 云端开通的服务（云端目录在后台刷新并缓存，不阻塞界面）。
 // 本机服务按是否已实现标注可用；云端服务未登录时置灰。
 func (h *AIHub) Catalog(refresh bool) *AICatalog {
-	if refresh {
+	h.mu.Lock()
+	h.requireRelease = h.requireRelease || refresh
+	cur, managed := h.catalog, h.requireRelease
+	h.mu.Unlock()
+	if managed && (refresh || cur == nil) {
 		h.refreshRelease()
 	}
-	h.mu.Lock()
-	cur := h.catalog
-	h.mu.Unlock()
 	if cur == nil {
 		cur = BuiltinCatalog()
 		if b, err := os.ReadFile(h.cachePath()); err == nil {
@@ -154,6 +160,8 @@ func (h *AIHub) Catalog(refresh bool) *AICatalog {
 		h.mu.Lock()
 		if h.catalog == nil {
 			h.catalog = cur
+		} else {
+			cur = h.catalog
 		}
 		h.mu.Unlock()
 		refresh = true
@@ -169,18 +177,24 @@ func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
 		return
 	}
 	h.refreshRelease()
+	go h.watchRevisions(ctx)
+	// Conditional reads of the small manifest are cheaper than fetching
+	// the entire gateway catalog. Keep its lock check on the existing cadence.
+	plans := time.NewTicker(3 * time.Second)
+	defer plans.Stop()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-plans.C:
+			h.refreshRelease()
 		case <-ticker.C:
 			h.mu.Lock()
 			signedIn := h.CloudTok != ""
 			h.mu.Unlock()
 			if signedIn {
-				h.refreshRelease()
 				h.refreshAsync(true)
 			}
 		}
@@ -193,14 +207,29 @@ func (h *AIHub) refreshAsync(background bool) {
 		h.mu.Unlock()
 		return
 	}
-	url, token := h.CloudURL, h.CloudTok
+	url, token, session := h.CloudURL, h.CloudTok, h.releaseLocked()
 	h.fetching = true
 	h.mu.Unlock()
 	go func() {
 		c, err := h.fetchCloud()
 		h.mu.Lock()
 		h.fetching = false
-		if h.CloudURL != url || h.CloudTok != token || err != nil {
+		if h.CloudURL != url || h.CloudTok != token || session != h.releaseLocked() {
+			h.mu.Unlock()
+			h.refreshAsync(true)
+			return
+		}
+		if session != nil {
+			changed := session.gatewayReady != (err == nil)
+			session.gatewayReady = err == nil
+			if changed && h.requireRelease {
+				background = false
+				if err != nil && h.e.Hub != nil {
+					h.e.Hub.Publish(Event{Type: "ai.catalog"})
+				}
+			}
+		}
+		if err != nil {
 			h.mu.Unlock()
 			return
 		}

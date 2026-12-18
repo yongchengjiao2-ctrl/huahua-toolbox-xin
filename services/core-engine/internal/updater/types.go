@@ -7,6 +7,7 @@ import (
 
 // Lifecycle states of the real self-update state machine.
 const (
+	StatePaused         = "paused"
 	StateIdle           = "idle"
 	StateChecking       = "checking"
 	StateUnconfigured   = "unconfigured"
@@ -62,6 +63,7 @@ type LatestReleaseInfo struct {
 
 // UpdateStatus represents the full real-time state snapshot returned by /api/v1/updater/status.
 type UpdateStatus struct {
+	Transfer           TransferStats      `json:"transfer"`
 	CurrentVersion     string             `json:"currentVersion"`
 	Mode               string             `json:"mode"` // "local" | "server"
 	State              string             `json:"state"`

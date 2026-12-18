@@ -12,16 +12,18 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/entitlement"
 	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/planquote"
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
 var (
 	ErrBillingLocked = errors.New("计费已锁定，不能报价或冻结")
 	ErrRequote       = errors.New("报价已失效或价格、权限发生变化，请重新报价并确认")
-	ErrQuoteInput    = errors.New("项目、方案或计量范围无效")
+	ErrQuoteInput    = planquote.ErrQuoteInput
 	ErrQuoteBusy     = errors.New("待确认报价过多，请稍后再试")
 	requestKey       = regexp.MustCompile("^[a-zA-Z0-9_-]{12,80}$")
 	hashKey          = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -30,30 +32,24 @@ var (
 // These are bounded input dimensions, not a caller-selected price or quantity.
 // Execution must match InputHash and never exceed these quoted limits.
 type TaskInput struct {
-	Hash       string `json:"hash"`
-	ProjectID  string `json:"projectId"`
-	ProjectRev int64  `json:"projectRev"`
-	InputHash  string `json:"inputHash"`
-	DurationUs int64  `json:"durationUs"`
-	Images     int64  `json:"images"`
-	Characters int64  `json:"characters"`
-	Client     Client `json:"client"`
+	BatchSize           int64    `json:"soundBatchSize,omitempty"`
+	SoundDesign         bool     `json:"soundDesign,omitempty"`
+	SelectedExtras      []string `json:"selectedExtras,omitempty"`
+	NarrationCharacters *int64   `json:"narrationCharacters,omitempty"`
+	SourceDurationUs    int64    `json:"sourceDurationUs,omitempty"`
+	TimelineDurationUs  int64    `json:"timelineDurationUs,omitempty"`
+	Hash                string   `json:"hash"`
+	ProjectID           string   `json:"projectId"`
+	ProjectRev          int64    `json:"projectRev"`
+	InputHash           string   `json:"inputHash"`
+	DurationUs          int64    `json:"durationUs"`
+	Images              int64    `json:"images"`
+	Characters          int64    `json:"characters"`
+	Client              Client   `json:"client"`
 }
 
-type TaskLine struct {
-	FeatureID string `json:"featureId"`
-	Unit      string `json:"unit"`
-	Units     int64  `json:"units"`
-	Final     int64  `json:"finalMicros"`
-}
-
-type TaskQuote struct {
-	QuoteID       string     `json:"quoteId"`
-	RequestDigest string     `json:"requestDigest"`
-	ExpiresAt     time.Time  `json:"expiresAt"`
-	Lines         []TaskLine `json:"lines"`
-	Final         int64      `json:"finalMicros"`
-}
+type TaskLine = planquote.TaskLine
+type TaskQuote planquote.TaskQuote
 
 type TaskConfirmation struct {
 	QuoteID       string `json:"quoteId"`
@@ -115,9 +111,17 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 	if err != nil || len(d.Workflow.Steps) == 0 {
 		return zero, ErrRequote
 	}
+	if in.SoundDesign && (in.BatchSize < 1 || in.BatchSize > 5 || len(d.Workflow.Steps) != 1 || (view.FeatureID != "cut.sfx.video" && view.FeatureID != "cut.sfx.text") || in.SourceDurationUs != in.DurationUs || in.TimelineDurationUs != in.DurationUs) {
+		return zero, ErrQuoteInput
+	}
 	var q TaskQuote
+	rate := d.Workflow.Pricing
+	if !selectQuotedSteps(&d, in.SelectedExtras) {
+		return zero, ErrQuoteInput
+	}
 	var steps []pricing.Quote
 	for _, step := range d.Workflow.Steps {
+		duration, chars := in.stepDimensions(view.FeatureID, step.FeatureID)
 		// Do not create new holds for an unsupported provider operation.
 		switch step.FeatureID {
 		case "cut.vision":
@@ -128,12 +132,16 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 			if in.DurationUs <= 0 || in.DurationUs > 600000000 {
 				return zero, ErrQuoteInput
 			}
+		case "cut.sfx.video":
+			if !in.SoundDesign || chars == 0 || duration < 4000000 || duration > 60000000 || step.Primary.Route.Mode != "video" || !t.Prices.Gateway.SoundVideoReady(step.Primary.Route) {
+				return zero, ErrQuoteInput
+			}
 		case "cut.sfx.text":
-			if in.Characters == 0 || in.DurationUs < 100000 || in.DurationUs > 60000000 {
+			if (view.FeatureID != "cut.copywrite" && chars == 0) || duration < 100000 || duration > 60000000 {
 				return zero, ErrQuoteInput
 			}
 		case "cut.tts":
-			if in.Characters == 0 {
+			if chars <= 0 || chars > in.Characters {
 				return zero, ErrQuoteInput
 			}
 		case "cut.copywrite", "cut.agent", "cut.title", "cut.translate":
@@ -147,12 +155,12 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 		case cutgw.UnitCall:
 			units = 1
 		case cutgw.UnitKChars:
-			if in.Characters > 0 {
-				units = 1 + (in.Characters-1)/1000
+			if chars > 0 {
+				units = 1 + (chars-1)/1000
 			}
 		case cutgw.UnitMinute:
-			if in.DurationUs > 0 {
-				units = 1 + (in.DurationUs-1)/60000000
+			if duration > 0 {
+				units = 1 + (duration-1)/60000000
 			}
 		case cutgw.UnitImage:
 			units = in.Images
@@ -160,16 +168,29 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 		if units < 1 || units > 1000 {
 			return zero, ErrQuoteInput
 		}
-		sel := pricing.Selection{AppID: "cut", FeatureID: step.FeatureID, ServiceID: id, SchemeID: view.PlanID, Quantity: units * membership.MicrocreditScale}
+		sel := pricing.Selection{AppID: "cut", FeatureID: step.FeatureID, ServiceID: id, SchemeID: step.PriceScheme(d.Workflow.Plan), Quantity: units * membership.MicrocreditScale}
 		item, err := pricing.Calculate(cfg, sel, a, access, uid, now)
-		if err != nil || item.Final < 0 || item.Final > 9007199254740991-q.Final {
+		if err != nil || item.Final < 0 || (rate == nil && item.Final > 9007199254740991-q.Final) {
 			return zero, ErrQuoteInput
 		}
 		steps = append(steps, item)
-		q.Final += item.Final
-		q.Lines = append(q.Lines, TaskLine{step.FeatureID, item.Unit, units, item.Final})
+		if rate == nil {
+			q.Final += item.Final
+		}
+		q.Lines = append(q.Lines, TaskLine{Kind: "extra", SkillID: sel.SchemeID, FeatureID: step.FeatureID, Unit: item.Unit, Units: units, Final: item.Final})
 	}
-	raw, err := json.Marshal(TaskPrice{rev, in, steps})
+	if rate != nil {
+		if err := q.bundle(view.FeatureID, view.PlanID, *rate, in, steps); err != nil {
+			return zero, err
+		}
+	} else {
+		main := slices.IndexFunc(q.Lines, func(l TaskLine) bool { return l.FeatureID == view.FeatureID })
+		if main < 0 {
+			return zero, ErrQuoteInput
+		}
+		q.Lines[main].Kind = "plan"
+	}
+	raw, err := json.Marshal(TaskPrice{Revision: rev, Input: in, Steps: steps, Retail: rate, Lines: q.Lines})
 	if err != nil {
 		return zero, ErrQuoteInput
 	}
@@ -185,6 +206,11 @@ func (t *TaskQuotes) Quote(uid string, in TaskInput) (TaskQuote, error) {
 		return TaskQuote{}, err
 	}
 	p.input.Client.Features = slices.Clone(in.Client.Features)
+	p.input.SelectedExtras = slices.Clone(in.SelectedExtras)
+	if in.NarrationCharacters != nil {
+		n := *in.NarrationCharacters
+		p.input.NarrationCharacters = &n
+	}
 	var nonce [20]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
 		return TaskQuote{}, err
@@ -255,6 +281,8 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 }
 
 type TaskPrice struct {
+	Retail   *catalog.PlanPricing `json:"retail,omitempty"`
+	Lines    []TaskLine           `json:"lines,omitempty"`
 	Revision int64
 	Input    TaskInput
 	Steps    []pricing.Quote

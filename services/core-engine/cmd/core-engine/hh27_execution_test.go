@@ -109,6 +109,11 @@ func TestHH27Execution(t *testing.T) {
 	var rev int64
 	publish := func(steps ...cutgw.FrozenStep) string {
 		id := steps[len(steps)-1].FeatureID
+		for _, st := range steps {
+			if st.FeatureID == "cut.copywrite" {
+				id = st.FeatureID
+			}
+		}
 		f := catalog.Features(catalog.FeatureQuery{AppID: "cut", FeatureID: id}, false)[0]
 		d := configdraft.Document{Feature: catalog.FeatureDraft{Feature: f}, Requires: configdraft.Requirement{Schema: 1, MinVersion: "0.1.0"}, Workflow: cutgw.FrozenWorkflow{Plan: cutgw.SkillRef{ID: "talk-clear", Version: 7}, Steps: steps}, Prices: map[string]configdraft.Price{}}
 		for _, st := range steps {
@@ -429,6 +434,47 @@ func TestHH27Execution(t *testing.T) {
 		}
 		t.Logf("%v: one attempt, balance and frozen deltas zero", fault)
 	}
+	// A combined rough-cut quote must cover the two frozen audio calls.
+	t.Run("R17RoughAudio", func(t *testing.T) {
+		stub.fault = nil
+		if _, err := wallet.AdminGrantUserCredits(uid, 5, 0, "fixture", "fixture"); err != nil {
+			t.Fatal(err)
+		}
+		speech = step("tts", "speech", "speech", "speech", "千字")
+		hash := publish(rough, speech, sound)
+		in := input
+		in.Project = "combined"
+		in.Script = `{"已保存剧本":"对白","本轮粗剪建议":"` + strings.Repeat("慢", 1024) + `"}`
+		count := int64(2)
+		calls := len(stub.calls)
+		q, err := svc.Quote(uid, configdraft.TaskInput{ProjectID: in.Project, InputHash: cutjob.Hash(in), Hash: hash, Images: 1, DurationUs: in.Duration(), Characters: int64(len([]rune(in.Script))), NarrationCharacters: &count, Client: configdraft.Client{Schema: 1, Version: "6.9.17", Features: []string{"cut.copywrite", "cut.tts", "cut.sfx.text"}}})
+		if err != nil || q.Final != 3000000 || len(q.Lines) != 3 || len(stub.calls) != calls {
+			t.Fatal("quote", err, q.Final, q.Lines)
+		}
+		conf := configdraft.TaskConfirmation{QuoteID: q.QuoteID, RequestID: "combo_" + q.QuoteID, RequestDigest: q.RequestDigest, Accepted: &q.Final}
+		hold, err := svc.Confirm(uid, conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := cutjob.Request{Task: hold.TaskID, Input: in}
+		want(call(app.Handler, root, "/api/v1/cut/task-run", request), 423)
+		if len(stub.calls) != calls {
+			t.Fatal("locked call")
+		}
+		for i := 0; i < 2; i++ {
+			result, err := svc.Execute(context.Background(), uid, request)
+			if err != nil || len(result.Result.AudioTracks) != 2 || result.Result.Edit == nil || len(stub.calls) != calls+2 {
+				t.Fatal("combined execution", err)
+			}
+			if !strings.Contains(stub.calls[calls+1], "对白") || strings.Contains(stub.calls[calls+1], "慢") {
+				t.Fatal("narrated instructions")
+			}
+		}
+		attempts, err := reg.CutAttempts(hold.TaskID)
+		if err != nil || len(attempts) != 3 {
+			t.Fatal("replayed audio", err)
+		}
+	})
 }
 
 type hh27Transport struct {

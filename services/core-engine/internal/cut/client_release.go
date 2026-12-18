@@ -15,7 +15,7 @@ import (
 	"huahua-toolbox/core-engine/internal/catalog"
 )
 
-const cutClientVersion = "0.1.0"
+const cutClientVersion = "6.9.17"
 
 var clientQuery = func() string {
 	q := url.Values{"appId": {"cut"}, "schema": {"1"}, "version": {cutClientVersion}}
@@ -34,18 +34,43 @@ func ClientProfile() (string, []string) {
 }
 
 type releaseCache struct {
-	path     string
-	data     *catalog.ClientRelease
-	offline  bool
-	fetching bool
+	path              string
+	data              *catalog.ClientRelease
+	offline           bool
+	fetching          bool
+	protocol, sending bool
+	acked             string
+	lastAck           time.Time
+	cacheError        bool
+	gatewayReady      bool // current session has fetched the live billing lock
 }
 
 func (c *releaseCache) managed() bool {
-	return c != nil && c.data != nil && (c.data.Revision > 0 || c.data.Restricted)
+	return c != nil && c.data != nil
 }
 
 func validRelease(v *catalog.ClientRelease) bool {
-	return v != nil && v.Schema == 1 && v.AppID == "cut" && v.Revision >= 0 && v.Plans != nil && v.Version == v.Digest()
+	if v == nil || v.Schema != 1 || v.AppID != "cut" || v.Revision < 0 || v.Plans == nil ||
+		(len(v.Plans) > 0 && (v.Restricted || v.Revision == 0)) || v.Version != v.Digest() {
+		return false
+	}
+	seen := make(map[[2]string]bool)
+	for _, p := range v.Plans {
+		if p.Selected != nil && !*p.Selected || p.Inputs.Validate() != nil || p.Pricing.Validate() != nil {
+			return false
+		}
+		if p.SkillID != "" && p.SkillID != p.PlanID {
+			return false
+		}
+		if p.PlanID != "" {
+			key := [2]string{p.FeatureID, p.PlanID}
+			if seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+	}
+	return true
 }
 
 // Called under h.mu. Session and capability changes cannot reuse another view.
@@ -79,25 +104,38 @@ func (h *AIHub) refreshRelease() {
 	base, token, prev := h.CloudURL, h.CloudTok, c.data
 	h.mu.Unlock()
 	go func() {
-		next := fetchRelease(base, token, prev)
+		next, protocol, failure := fetchRelease(base, token, prev)
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		c.fetching = false
 		if h.release != c || h.CloudURL != base || h.CloudTok != token {
 			return
 		}
+		c.protocol = protocol || (c.protocol && failure != "")
 		offline := next == nil
-		changed := prev != nil && offline != c.offline
+		changed := (prev != nil || h.requireRelease) && offline != c.offline
 		c.offline = offline
 		if next != nil && (prev == nil || next.Version != prev.Version) {
 			c.data = next
 			changed = true
+		}
+		if next != nil && (changed || c.cacheError) {
+			c.cacheError = true
 			if b, err := json.Marshal(next); err == nil {
 				temp := c.path + ".tmp"
 				if os.WriteFile(temp, b, 0600) == nil {
-					_ = os.Rename(temp, c.path)
+					c.cacheError = os.Rename(temp, c.path) != nil
 				}
 			}
+		}
+		if failure == "" && c.cacheError {
+			failure = "cache"
+		}
+		h.receiptLocked(c, failure)
+		// Do not wait for the slower gateway poll after publishing or
+		// reconnecting. Recheck service availability and the billing lock.
+		if changed && next != nil && prev != nil && h.requireRelease {
+			go h.refreshAsync(true)
 		}
 		if changed && h.e.Hub != nil {
 			h.e.Hub.Publish(Event{Type: "ai.catalog"})
@@ -105,10 +143,10 @@ func (h *AIHub) refreshRelease() {
 	}()
 }
 
-func fetchRelease(base, token string, prev *catalog.ClientRelease) *catalog.ClientRelease {
+func fetchRelease(base, token string, prev *catalog.ClientRelease) (*catalog.ClientRelease, bool, string) {
 	req, err := http.NewRequest("GET", base+gwPrefix+"/client-config?"+clientQuery, nil)
 	if err != nil {
-		return nil
+		return nil, false, "network"
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if prev != nil {
@@ -117,38 +155,55 @@ func fetchRelease(base, token string, prev *catalog.ClientRelease) *catalog.Clie
 	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil
+		return nil, false, "network"
 	}
 	defer res.Body.Close()
+	supported := res.Header.Get("X-HH-Config-Sync") == "1"
 	switch res.StatusCode {
 	case 304:
-		return prev
+		if prev == nil {
+			return nil, supported, "invalid"
+		}
+		return prev, supported, ""
 	case 401, 403:
 		v := &catalog.ClientRelease{AppID: "cut", Schema: 1, Restricted: true, Plans: []catalog.ClientPlan{}}
 		v.Version = v.Digest()
-		return v
+		return v, supported, "auth"
 	case 200:
-		b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+		b, err := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
 		var v catalog.ClientRelease
-		if err == nil && json.Unmarshal(b, &v) == nil && validRelease(&v) {
-			return &v
+		if err == nil && len(b) <= 4<<20 && json.Unmarshal(b, &v) == nil && validRelease(&v) {
+			return &v, supported, ""
 		}
+		return nil, supported, "invalid"
 	}
-	return nil
+	return nil, supported, "server"
 }
 
 // Apply only to the detached local view, never to the shared legacy disk catalog.
 func (h *AIHub) applyRelease(out *AICatalog) {
 	c := h.releaseLocked()
-	if !c.managed() {
+	// A valid empty manifest (including revision zero) is authoritative. Once
+	// the desktop subscribes, never use the public catalog as a fallback.
+	if !c.managed() && !h.requireRelease {
 		return
 	}
-	out.Release = c.data
-	out.Offline = c.offline
-	out.Version += ":" + c.data.Version
+	if c != nil && h.cloudUser != nil {
+		out.ConfigOwner = h.cloudUser.ID
+	}
+	if c.managed() {
+		out.Release = c.data
+		out.Offline = c.offline
+	} else {
+		out.Release = &catalog.ClientRelease{AppID: "cut", Schema: 1, Restricted: c == nil, Plans: []catalog.ClientPlan{}}
+		out.Offline = c != nil && c.offline
+	}
+	out.BillingLocked = out.BillingLocked || out.Offline || out.Release.Restricted ||
+		(h.requireRelease && (!c.managed() || !c.gatewayReady))
+	out.Version += ":" + out.Release.Version
 	allowed := map[string]string{}
 	rank := map[string]int{}
-	for i, p := range c.data.Plans {
+	for i, p := range out.Release.Plans {
 		if _, ok := rank[p.FeatureID]; !ok {
 			rank[p.FeatureID] = i
 		}
@@ -158,10 +213,13 @@ func (h *AIHub) applyRelease(out *AICatalog) {
 	for _, cap := range out.Capabilities {
 		services := cap.Services[:0]
 		for _, s := range cap.Services {
-			if !s.Local && s.Skill == "" && hasRunner(cap.ID) {
+			if !s.Local && s.Skill == "" {
 				name, ok := allowed[s.FeatureID]
-				if !ok {
+				if !ok || !hasRunner(cap.ID) || (h.requireRelease && (c == nil || !c.gatewayReady)) {
 					continue
+				}
+				if out.BillingLocked {
+					s.Available, s.Reason = false, "离线或计费锁定"
 				}
 				if cap.ID != "sfx" {
 					cap.Name = name
@@ -180,7 +238,7 @@ func (h *AIHub) applyRelease(out *AICatalog) {
 				return i
 			}
 		}
-		return len(c.data.Plans)
+		return len(out.Release.Plans)
 	}
 	sort.SliceStable(caps, func(i, j int) bool { return position(caps[i]) < position(caps[j]) })
 	out.Capabilities = caps

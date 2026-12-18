@@ -1,7 +1,7 @@
 """Headless integration against the local Go fixture only."""
 import sys
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 base = sys.argv[1]
 assert base.startswith('http://127.0.0.1:')
@@ -43,7 +43,15 @@ with sync_playwright() as pw:
         browser.close()
         sys.exit(0)
 
-    assert page.locator('.nav-section:visible').count() == 8
+    def channels():
+        page.click('#aiNav [data-ai="channels"]')
+        frame = page.locator('#aiChannels iframe')
+        expect(frame).to_have_attribute('src', '/api/v1/cut/admin-ui/?embed=1')
+        expect(frame.content_frame.locator('#new')).to_be_visible()
+
+    expect(page.locator('.nav-section:visible .nav-caption')).to_have_text([
+        '运营总览','用户与会员','财务与积分','应用与工具','内容与资源','网站与发布','客服与系统'])
+    expect(page.locator('[data-tab="features"]')).to_contain_text('AI 设置')
     page.fill('#userSearchInput', 'sample_')
     page.click('#nextUsers')
     assert page.inner_text('#userPage') == '2 / 3'
@@ -84,21 +92,24 @@ with sync_playwright() as pw:
     page.wait_for_selector('#cfgModal[open]')
     page.keyboard.press('Escape')
     page.wait_for_selector('#cfgModal',state='hidden')
-    for key in ['overview','plans','entitlements','media','contact','bugs','support','website','skills']:
+    for key in ['overview','plans','entitlements','media','contact','bugs','support','website','features']:
         tab(key)
+    page.click('#aiNav [data-ai="models"]')
+    page.click('#localSkillPreview summary')
     page.click('#skillRun')
     page.wait_for_selector('#cfgModal[open]')
     assert page.inner_text('#cfgModalHint')
     page.click('#cfgModalCancel')
-    for control in ['cutServices','modelConnections']:
-        page.click('#'+control)
-        page.wait_for_url('**/cut/admin-ui/**')
-        page.go_back()
-        page.wait_for_selector('#adminShell:visible')
+    channels()
+    tab('cutBilling')
+    page.click('#providerBills')
+    page.wait_for_url('**/cut/admin-ui/?view=bills#bills')
+    page.go_back()
+    page.wait_for_selector('#adminShell:visible')
     assert not errors, errors
     logout()
     page.set_viewport_size({"width": 390,"height":844})
-    for role,initial in [('support','support'),('finance','plans'),('content','announcements'),('ai','skills'),('release','website')]:
+    for role,initial in [('support','support'),('finance','plans'),('content','announcements'),('ai','features'),('release','website')]:
         login('nav_'+role,'#payments')
         page.wait_for_selector(f'[data-pane="{initial}"].active')
         assert page.locator('[data-tab="payments"].hidden').count()==1
@@ -120,12 +131,12 @@ with sync_playwright() as pw:
             assert '仅在浏览器预览' in page.inner_text('#cfgModalBody')
             page.click('#cfgModalCancel')
         if role=='ai':
-            page.wait_for_selector('#esRows button')
-            page.click('#mobileMenuBtn')
-            page.click('#cutServices')
-            page.wait_for_selector('.cutLine')
-            page.go_back()
-            page.wait_for_selector('#adminShell:visible')
+            channels()
+            page.click('#aiNav [data-ai="prompts"]')
+            expect(page.locator('#aiPreferences [data-el="feature"]')).to_be_visible()
+            page.click('#aiNav [data-ai="models"]')
+            expect(page.locator('#featureRows [data-edit-feature]').first).to_be_visible()
+            expect(page.locator('[data-tab="cutBilling"].hidden')).to_have_count(1)
         if role=='release':
             page.fill('#relVersion','7.0.1')
             page.set_input_files('#relFile',{'name':'example.zip','mimeType':'application/zip','buffer':b'test-only'})

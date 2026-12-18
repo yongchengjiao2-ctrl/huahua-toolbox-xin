@@ -67,6 +67,7 @@ type Engine struct {
 	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
 	mu               sync.Mutex
 	projects         map[string]*Project
+	mcpNext          map[string]time.Time // next visible single-step commit, guarded by mu
 	hist             map[string]*history
 	plans            map[string]*EditPlan
 	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
@@ -325,6 +326,7 @@ func (e *Engine) DeleteProject(id string) error {
 		return errors.New("草稿不存在")
 	}
 	delete(e.projects, id)
+	delete(e.mcpNext, id)
 	delete(e.hist, id)
 	if e.active == id {
 		e.active = ""
@@ -435,28 +437,167 @@ func applyOperations(work *Project, ops []Op, progress func(int, Op, *OpResult) 
 	return results, nil
 }
 
+// Separate successive direct MCP edits so the client's coalesced reload
+// can paint each revision. Never sleep under the project lock. Pin the draft
+// before waiting, even if the active project changes during that wait.
+func (e *Engine) doMCPSingle(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
+	e.mu.Lock()
+	pid = e.resolveID(pid)
+	if e.projects[pid] == nil {
+		e.mu.Unlock()
+		return nil, nil, errors.New("草稿不存在")
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			e.mu.Unlock()
+			return nil, nil, err
+		}
+		wait := time.Until(e.mcpNext[pid])
+		if wait <= 0 || e.Hub.Count() == 0 {
+			break
+		}
+		e.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		e.mu.Lock()
+	}
+	defer e.mu.Unlock()
+	prev := e.projects[pid]
+	p, res, err := e.doLocked(pid, actor, label, ops, true)
+	if err == nil && e.Hub.Count() > 0 {
+		// Send track-only changes immediately instead of waiting on the full reload.
+		if patch := trackPatch(prev, e.projects[pid]); patch != nil {
+			e.Hub.Publish(Event{Type: "plan.patch", ProjectID: pid, Rev: p.Rev, Data: patch, Actor: &actor, Label: label, Results: res})
+		}
+		if e.mcpNext == nil {
+			e.mcpNext = make(map[string]time.Time)
+		}
+		e.mcpNext[pid] = time.Now().Add(max(140*time.Millisecond, time.Duration(float64(200*time.Millisecond)/max(1, e.Settings.Pace))))
+	}
+	return p, res, err
+}
+
 // Stream tentative MCP targets without holding the project mutex. Only the final
 // revision is saved, so cancellation or a conflicting edit cannot leave half a batch.
 func (e *Engine) doMCPBatch(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
-	if len(ops) < 2 || e.Hub.Count() == 0 {
+	if len(ops) == 1 {
+		return e.doMCPSingle(ctx, pid, actor, label, ops)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if len(ops) == 0 {
 		return e.Do(pid, actor, label, ops)
 	}
 	p, err := e.GetProject(pid)
 	if err != nil {
 		return nil, nil, err
 	}
+	return e.streamEdits(ctx, p, actor, label, ops, "", "")
+}
+
+func (e *Engine) awaitBatch(ctx context.Context, plan *EditPlan) error {
+	for {
+		e.mu.Lock()
+		stopped, paused, wake := plan.stopped, plan.paused, plan.wake
+		e.mu.Unlock()
+		if stopped {
+			return context.Canceled
+		}
+		if !paused {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wake:
+		}
+	}
+}
+
+func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label string, ops []Op, task, digest string) (*Project, []*OpResult, error) {
 	before := snapshot(p)
 	work := restore(before)
+	if task != "" {
+		if work.AppliedTasks == nil {
+			work.AppliedTasks = map[string]string{}
+		}
+		work.AppliedTasks[task] = digest
+	}
 	settings := e.GetSettings()
-	delay := time.Duration(float64(140*time.Millisecond) / max(1, settings.Pace))
+	delay := max(120*time.Millisecond, time.Duration(float64(180*time.Millisecond)/max(1, settings.Pace)))
+	visible := e.Hub.Count() > 0
+	batch := newID("batch")
+	var control *EditPlan
+	if visible {
+		control = &EditPlan{ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
+		if control.Title == "" {
+			control.Title = "批量剪辑"
+		}
+		for _, op := range ops {
+			control.Steps = append(control.Steps, &PlanStep{Op: op, Label: op.Type, Status: "waiting"})
+		}
+		e.mu.Lock()
+		e.plans[batch] = control
+		e.mu.Unlock()
+	}
+	// A successful commit sends project.changed. Every other exit must
+	// explicitly withdraw the tentative overlay, including revision conflicts.
+	committed := false
+	defer func() {
+		if visible {
+			e.mu.Lock()
+			now := time.Now()
+			control.DoneAt = &now
+			if committed {
+				control.Status = "done"
+			} else {
+				control.Status = "stopped"
+				control.Error = "未写入，已撤回临时预览"
+			}
+			e.mu.Unlock()
+		}
+		if visible && !committed {
+			e.Hub.Publish(Event{Type: "mcp.cancel", ProjectID: p.ID, Data: batch})
+		}
+		if visible {
+			e.publishPlan(batch, p.ID)
+		}
+	}()
 	results, err := applyOperations(work, ops, func(i int, op Op, r *OpResult) error {
+		if !visible || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		e.mu.Lock()
+		current := e.projects[p.ID]
+		if current == nil {
+			e.mu.Unlock()
+			return errors.New("草稿已删除")
+		}
+		rev := current.Rev
+		e.mu.Unlock()
+		if rev != p.Rev {
+			return &RevisionConflict{Rev: rev}
+		}
 		actor.Cursor = i % max(1, settings.Cursors)
-		e.Hub.Publish(Event{Type: "mcp.step", ProjectID: p.ID, Actor: &actor, Label: fmt.Sprintf("%s · %d/%d", op.Type, i+1, len(ops)), Ops: []Op{op}, Results: []*OpResult{r}})
+		if err := e.awaitBatch(ctx, control); err != nil {
+			return err
+		}
+		e.setStep(batch, i, func(s *PlanStep) { s.Status = "done"; s.Cursor = actor.Cursor })
+
+		e.Hub.Publish(Event{
+			Type: "mcp.step", ProjectID: p.ID, Actor: &actor,
+			Data:  map[string]any{"batch": batch, "patch": trackDelta(p, work), "index": i + 1, "total": len(ops)},
+			Label: fmt.Sprintf("%s · %d/%d", op.Type, i+1, len(ops)), Ops: []Op{op}, Results: []*OpResult{r},
+		})
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(delay):
-			return nil
+			return e.awaitBatch(ctx, control)
 		}
 	})
 	if err != nil {
@@ -474,7 +615,16 @@ func (e *Engine) doMCPBatch(ctx context.Context, pid string, actor Actor, label 
 	if current.Rev != p.Rev {
 		return nil, nil, &RevisionConflict{Rev: current.Rev}
 	}
-	return e.commitOperations(current, work, before, actor, label, ops, results, true)
+	if visible && (control.stopped || control.paused) {
+		return nil, nil, context.Canceled
+	}
+	saved, results, err := e.commitOperations(current, work, before, actor, label, ops, results, true)
+	if visible && err == nil {
+		h := e.histFor(p.ID)
+		h.ids[len(h.ids)-1] = batch
+	}
+	committed = err == nil
+	return saved, results, err
 }
 
 func (e *Engine) commitOperations(p, work *Project, before []byte, actor Actor, label string, ops []Op, results []*OpResult, pushHistory bool) (*Project, []*OpResult, error) {

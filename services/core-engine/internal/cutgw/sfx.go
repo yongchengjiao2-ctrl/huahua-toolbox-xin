@@ -202,8 +202,12 @@ func (g *Gateway) serveSFX(w http.ResponseWriter, r *http.Request, p, uid, team 
 			return
 		}
 
-		rt, _, _ := g.store.Resolve(KindSFX, a.ServiceID)
-		j = &sfxJob{Mock: rt.BaseURL == mockURL, ID: id, User: uid, Team: team, Hash: hash, Input: a, Phase: "reserve", sfxQuote: q}
+		rt, _, err := g.store.Resolve(KindSFX, a.ServiceID)
+		if err != nil || digest(rt) != q.Version {
+			fail(409, "路由已变更，请重新报价")
+			return
+		}
+		j = &sfxJob{Usage: sfxUsageSnapshot{Model: rt.Model, Channel: rt.ChannelID, Provider: rt.Provider, Price: rt.Price, Preview: g.opt.Preview}, Mock: rt.BaseURL == mockURL, ID: id, User: uid, Team: team, Hash: hash, Input: a, Phase: "reserve", sfxQuote: q}
 		e = g.insertJob(j)
 		if errors.Is(e, errUsed) {
 			fail(409, "报价已使用")

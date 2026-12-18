@@ -39,6 +39,9 @@ func reportStepCharges(p pricing.Service, t membership.CutTaskBinding, calls []c
 			return nil
 		}
 		q := price.Steps[len(result)]
+		if price.Retail != nil {
+			return nil
+		}
 		if q.AppID != "cut" || q.UserID != t.UserID || q.FeatureID != a.Feature || q.SchemeID != t.PlanID || q.Final < 0 || q.Final > left {
 			return nil
 		}
@@ -275,6 +278,10 @@ func registerBusinessReport(mux *http.ServeMux, p pricing.Service) {
 		calls, err := p.Gateway.ReportCalls()
 		if err != nil {
 			writeErr(w, 503, "调用或核账记录不可用，已停止汇总")
+			return
+		}
+		if q.Get("view") == "ledger" || q.Get("format") == "csv" {
+			serveLedger(w, r, p, f, calls)
 			return
 		}
 		writeJSON(w, 200, businessReport(f, p.Members.ReportEntries(f.user), calls))

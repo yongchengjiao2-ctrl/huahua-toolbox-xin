@@ -1,0 +1,26 @@
+services:
+  stage:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 75s
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 768m
+    cpus: 2.0
+    environment:
+      CUT_SFX_STAGE_BUCKET: ${CUT_SFX_STAGE_BUCKET:?set the private bucket name}
+      STAGE_TOKEN_EXPIRES_UNIX: ${STAGE_TOKEN_EXPIRES_UNIX:?set the expiry}
+      GOMEMLIMIT: 420MiB
+      GOMAXPROCS: "2"
+    volumes:
+      - type: bind
+        source: ${STAGE_SECRET_DIR:?set an absolute directory outside the repository}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:18443:8443"
