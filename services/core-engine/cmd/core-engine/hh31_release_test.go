@@ -53,7 +53,7 @@ func TestHH31Release(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(root, "PUT", "/api/v1/cut/admin/edit-skills?draft=1", `{"rev":0,"rules":[{"id":"title.subtitle","layer":"common","name":"标题规范","featureId":"cut.title","prompt":"字幕按时间去重","enabled":true}],"skills":[{"id":"title-clear","featureId":"cut.title","name":"title-clear","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true},{"id":"title-tutorial","featureId":"cut.title","name":"title-tutorial","category":"自由","prompt":"撰写标题","refs":["title.subtitle"],"enabled":true}]}`, 200)
-	const flow = `{"featureId":"cut.title","planId":"title-clear","minClientVersion":"6.9.21","steps":[{"id":"write","featureId":"cut.title","skillId":"title-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
+	const flow = `{"featureId":"cut.title","planId":"title-clear","minClientVersion":"6.9.22","steps":[{"id":"write","featureId":"cut.title","skillId":"title-clear","primary":{"routeId":"test.title","accountId":"channel:demo","model":"mock","supplierId":"https://mock.invalid/v1"},"parameters":{"temperature":0.5},"onFailure":"stop"}]}`
 	call(root, "PUT", "/api/v1/cut/admin/workflows", flow, 200)
 	const path = adminaccess.ConfigRelease
 	call(staff, "GET", path, "", 403)
@@ -76,7 +76,7 @@ func TestHH31Release(t *testing.T) {
 		call(staff, "POST", path, string(b), status)
 	}
 	act("preview", 400)
-	compatible := strings.Replace(flow, "6.9.21", "6.9.17", 1)
+	compatible := strings.Replace(flow, "6.9.22", "6.9.17", 1)
 	put := func(body string, rev int) {
 		t.Helper()
 		call(root, "PUT", "/api/v1/cut/admin/workflows", fmt.Sprintf(`{"revision":%d,`, rev)+body[1:], 200)

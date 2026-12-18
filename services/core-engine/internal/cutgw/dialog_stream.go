@@ -125,7 +125,7 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 				continue
 			}
 			if i >= 64 {
-				return nil, ErrAgentAction
+				return nil, ErrAgentLimit
 			}
 			// Reuse the final decoder for previews. A later operation must not
 			// rewrite the meaning of an action already shown.
@@ -135,8 +135,8 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 			}
 			a := preview.Actions[0]
 			shown = append(shown, a)
-			if !(cutjob.Edit{Actions: shown}).Valid(in, "cut.agent") {
-				return nil, ErrAgentAction
+			if err := agentActionError(shown, in); err != nil {
+				return nil, err
 			}
 			stream.Push(a)
 		}

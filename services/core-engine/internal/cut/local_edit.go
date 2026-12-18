@@ -2,7 +2,9 @@ package cut
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -10,18 +12,26 @@ import (
 	"unicode/utf8"
 )
 
+type localEditInput struct {
+	LibraryOnly bool     `json:"libraryOnly,omitempty"`
+	Count       *int     `json:"count"`
+	Query       string   `json:"query"`
+	Kind        string   `json:"kind"`
+	Revision    *int64   `json:"revision"`
+	ClipIDs     []string `json:"clipIds"`
+	Text        string   `json:"text"`
+	At          int64    `json:"atUs"`
+	Duration    int64    `json:"durationUs"`
+}
+
 // Only deterministic local operations are accepted here. The client may resolve
 // audio to a matching video, but an invalid selection must never widen the scope.
 func (s *Server) localEdit(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Kind     string   `json:"kind"`
-		Revision *int64   `json:"revision"`
-		ClipIDs  []string `json:"clipIds"`
-		Text     string   `json:"text"`
-		At       int64    `json:"atUs"`
-		Duration int64    `json:"durationUs"`
-	}
-	if !readJSON(w, r, &in) {
+	var in localEditInput
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+		writeJSON(w, 400, map[string]string{"code": "audio_invalid", "error": "本机操作参数无效"})
 		return
 	}
 	p, err := s.E.GetProject(r.PathValue("id"))
@@ -35,6 +45,9 @@ func (s *Server) localEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	var out any
 	switch in.Kind {
+	case "music", "sfx":
+		s.previewDialogAudio(w, r, p, in)
+		return
 	case "scenes":
 		if len(in.ClipIDs) > 4096 || len(in.ClipIDs) > 0 && len(editableVideos(p, in.ClipIDs)) != len(in.ClipIDs) {
 			fail(w, 400, errors.New("请选中可分割的视频并解锁对应轨道"))

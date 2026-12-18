@@ -1,5 +1,7 @@
 """Run against a disposable UI copy with dependencies. No requests outside loopback."""
 import functools
+import io
+import wave
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
@@ -46,14 +48,15 @@ Object.assign(api,{
 window.prepareChat=()=>{
  switchMode('tester',4);
  const clip={startUs:0,durationUs:4000000,mediaId:"m"};
- project.media=[{id:"m",name:"合成片段"}];
+ project.media=[{id:"m",kind:"video",name:"合成片段"}];
  project.tracks=[{main:true,clips:[{...clip,id:"v",kind:"video"}]},{clips:[{...clip,id:"a",kind:"audio"}]}];
+ window.bumpRevision=()=>store.setState({project:{...project,rev:project.rev+1}});
  window.selectOnly=id=>store.setState({selection:id?[id]:[]});
  window.events=[];
  window.calls=[];
  let count=0;
  window.plan=(name,id)=>{
-   const x={id,projectId:"fixture",title:name,summary:name==="添加字幕"?"花花工具箱":"仅切开片段，保留原声、气口与总时长。",status:"pending",manual:true,steps:[{label:name,status:"pending",cursor:0,op:name==="添加字幕"?{type:"add_text",args:{startUs:0,durationUs:3000000}}:{type:"split_clip"}}],createdAt:new Date().toISOString()};
+   const x={id,projectId:"fixture",title:name,summary:id.startsWith("audio")?"本机库":name==="添加字幕"?"花花工具箱":"仅切开片段，保留原声、气口与总时长。",status:"pending",manual:true,steps:[{label:name,status:"pending",cursor:0,op:name==="添加字幕"?{type:"add_text",args:{startUs:0,durationUs:3000000}}:{type:"split_clip"}}],createdAt:new Date().toISOString()};
    store.setState(s=>({plans:[x,...s.plans]}));
  };
  const setPlan=(id,fields)=>store.setState(s=>({plans:s.plans.map(x=>x.id===id?{...x,...fields}:x),history:{undoPlanId:id}}));
@@ -63,6 +66,7 @@ window.prepareChat=()=>{
    taskConfirm:async q=>({taskId:"chat"+(++count),confirmedMicros:q.finalMicros}),
    runPublished:async(pid,id,t,partial)=>{
      calls.push(id);
+     if(window.gatewayFailure)throw Error(window.gatewayFailure);
      if(id==="chat1")throw Error("供应商响应无效 PRIVATE_FIXTURE");
      const actions=[{kind:"volume",clipId:"v",volume:0.35}];
      partial(actions);
@@ -266,6 +270,138 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         assert p.evaluate("calls.length")==6
         p.mouse.move(1,1)
         shot("unmatched")
+        # The only media is a video, even the detached original sound refers to it.
+        p.reload()
+        p.evaluate("prepareChat();switchMode('locked')")
+        p.set_viewport_size({"width":288,"height":680})
+        p.unroute("**/projects/fixture/local-edit",edit)
+        requests=[]
+        streams=[]
+        audio=io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1,2,8000,0,"NONE",""))
+            wav.writeframes(bytes(48000))
+        def stream(route):
+            streams.append(True)
+            route.fulfill(body=audio.getvalue(), content_type="audio/wav")
+        p.route("**/music/*/stream*",stream)
+        def audio_edit(route):
+            body=route.request.post_data_json
+            requests.append(body)
+            if len(requests)==6:
+                route.fulfill(status=400,json={"code":"audio_unavailable","error":"本地音效库中符合条件的可用音效只有 0 条，需要 5 条。","available":0})
+                return
+            if len(requests)==3:
+                route.fulfill(status=400,json={"code":"audio_unavailable","error":"本地音效库中符合条件的可用音效只有 2 条，需要 5 条。PRIVATE_FIXTURE","available":2})
+                return
+            key="audio"+str(len(requests))
+            title="本机音效" if body["kind"]=="sfx" else "本机配乐"
+            items=[{"name":"合成样本"+str(i+1),"libraryId":"local_"+str(i),
+                    "atUs":i*700000,"durationUs":500000} for i in range(body["count"])]
+            if len(requests)==5:
+                for item in items:
+                    item.pop("libraryId")
+                    item["name"]="内置 · "+item["name"]
+            p.evaluate("([name,id])=>plan(name,id)",[title,key])
+            route.fulfill(json={"message":"确认后手动应用","planId":key,"items":items})
+        p.route("**/projects/fixture/local-edit",audio_edit)
+        music="为我增加一个背景音乐"
+        sfx="为我增加 5 条音效 从本地音效库中"
+        p.get_by_role("button",name="本机指令示例").click()
+        shot("examples")
+        p.get_by_role("button",name=music,exact=True).click()
+        expect(field).to_have_value(music)
+        assert not requests
+        for i,text in enumerate([music,sfx]):
+            field.fill(text)
+            expect(send).to_have_text("本机免费 · 发送")
+            shot(["music-price","sfx-price"][i])
+            send.click()
+            candidates=last.locator(".audio-candidates li")
+            count=[1,5][i]
+            expect(candidates).to_have_count(count)
+            assert requests[i]["kind"]==["music","sfx"][i] and requests[i]["count"]==count
+            assert bool(requests[i].get("libraryOnly"))==bool(i)
+            assert requests[i]["revision"]==1 and not requests[i].get("clipIds")
+            assert len(streams)==i
+            expect(candidates.last).to_contain_text("合成样本"+str(count))
+            expect(candidates.last).to_contain_text(["0 – 0.5 秒","2.8 – 3.3 秒"][i])
+            expect(last).not_to_contain_text("已成功应用")
+            assert p.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.chat-body').scrollWidth<=document.querySelector('.chat-body').clientWidth")
+            candidates.first.get_by_role("button",name="试听 合成样本1").click()
+            stop=last.get_by_role("button",name="停止试听 合成样本1")
+            expect(stop).to_be_visible()
+            p.wait_for_timeout(150)
+            assert len(streams)==i+1
+            shot(["music","sfx"][i])
+            stop.click()
+            last.get_by_role("button",name="应用",exact=True).click()
+            expect(last).to_contain_text("已成功应用")
+            last.get_by_role("button",name="撤销这一轮").click()
+            expect(last).to_contain_text("已撤销")
+        field.fill(sfx)
+        send.click()
+        expect(last).to_contain_text("修改失败")
+        assert "PRIVATE_FIXTURE" not in p.inner_text("body")
+        last.get_by_text("返回编辑").click()
+        expect(field).to_have_value(sfx)
+        assert len(requests)==3
+        expect(last.locator("[role=status]")).to_contain_text("2 条")
+        last.get_by_text("查看原因").click()
+        expect(last.locator("details p")).to_contain_text("音乐音效 → 本地库")
+        expect(p.locator(".chat-foot")).to_contain_text("仅用已绑定")
+        shot("audio-failure")
+        send.click()
+        expect(last.locator(".audio-candidates li")).to_have_count(5)
+        last.get_by_role("button",name="应用",exact=True).click()
+        expect(last).to_contain_text("已成功应用")
+        field.fill("为我增加 5 条音效")
+        send.click()
+        expect(last.locator(".audio-candidates li")).to_have_count(5)
+        assert not requests[-1].get("libraryOnly")
+        expect(last.locator(".audio-candidates button")).to_have_count(0)
+        expect(last.locator(".audio-candidates")).to_contain_text("内置")
+        p.mouse.move(1,1)
+        shot("audio-builtin")
+        p.evaluate("bumpRevision()")
+        expect(last).to_contain_text("草稿已变化")
+        expect(last.get_by_role("button",name="应用",exact=True)).to_have_count(0)
+        shot("audio-stale")
+        field.fill(sfx)
+        send.click()
+        expect(last.locator("[role=status]")).to_contain_text("0 条")
+        expect(last.locator(".audio-candidates")).to_have_count(0)
+        expect(last.get_by_role("button",name="应用",exact=True)).to_have_count(0)
+        assert requests[-1]["libraryOnly"] and requests[-1]["revision"]==2
+        shot("audio-empty")
+        assert p.evaluate("calls")==[] and len(requests)==6
+        p.reload()
+        p.evaluate("prepareChat()")
+        gateway_cases=[
+            ("agent_audio_required","当前工程没有独立音频素材","请先导入音频文件"),
+            ("agent_local_audio","本地音效库只能在本机使用","音乐音效 → 本地库"),
+            ("agent_target_required","无法确定要修改的片段或素材","选中目标片段"),
+            ("agent_time_range","操作时间超出片段或素材范围","分割点须落在片段内部"),
+            ("agent_unsupported","当前不支持该操作","裁短、分割"),
+            ("agent_instruction_conflict","返回的动作与本轮指令冲突","拆分指令"),
+            ("agent_action_limit","一次最多处理 64 个动作","分批提交"),
+        ]
+        for code,reason,hint in gateway_cases:
+            for value in (code,reason+"。"):
+                # Both forms must outrank generic action, response and network matches.
+                p.evaluate("v=>window.gatewayFailure=v",value+" 未生成可执行动作，响应超时 PRIVATE_FIXTURE")
+                field.fill("将原声调整到30%")
+                send.click()
+                expect(last.locator("[role=status]")).to_have_text("修改失败 · "+reason)
+                last.get_by_text("查看原因").click()
+                expect(last.locator("details p")).to_contain_text(hint)
+                assert "PRIVATE_FIXTURE" not in p.inner_text("body")
+                if value==code:
+                    p.mouse.move(1,1)
+                    shot(code)
+                last.get_by_role("button",name="返回编辑").click()
+                expect(field).to_have_value("将原声调整到30%")
+        assert p.evaluate("calls.length")==4*len(gateway_cases)
         assert not errors,errors
         b.close()
     srv.shutdown()

@@ -245,7 +245,7 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 		a.ResponseDigest = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
 	if step.FeatureID == "cut.agent" && err != nil {
-		if err == ErrAgentEmpty || err == ErrAgentAction || err == ErrAgentTool {
+		if AgentCode(err) != "" {
 			return out, err
 		}
 		return out, ErrAgentStream

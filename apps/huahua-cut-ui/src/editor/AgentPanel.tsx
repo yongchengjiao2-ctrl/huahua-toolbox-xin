@@ -1,3 +1,4 @@
+import { AudioCandidates, LocalExamples } from "./LocalAudio";
 import { parseLocalEdit } from "@/lib/localEdit";
 import { useLocalRounds, LocalSend } from "./LocalChat";
 import { ChatRound,chatReason } from "./ChatRound";
@@ -220,7 +221,7 @@ const PLAN_STATUS: Record<EditPlan["status"], [string, string]> = {
 };
 
 /** 计划卡：待应用时可调光标数与节奏；执行中可暂停 / 停止；完成后可「撤销这一轮」。悬停时在时间线上高亮改动 */
-export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean }) {
+export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; compact?: boolean; audioPreview?: number }) {
   const settings = useCut((s) => s.settings);
   const onTop = useCut((s) => s.history.undoPlanId === plan.id);
   const { planAction, setHoverPlan, select, seek, project } = useCut.getState();
@@ -251,9 +252,9 @@ export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean 
         <b>{plan.title}</b>
         <span className={`chip ${tone}`}>{live ? `${plan.status === "paused" ? "暂停 " : ""}${done}/${plan.steps.length}` : label}</span>
       </div>
-      <div className="src">
+      {!audioPreview&&<div className="src">
         {(plan.summary||plan.source)?(plan.summary||plan.source)+" · ":""}{plan.steps.length} 步{groups.length ? ` · ${groups.join(" / ")}` : ""}
-      </div>
+      </div>}
       {marks.length > 0 && plan.status === "pending" && (
         <div className="marks-sum">
           {cnt("change") > 0 && <span className="mk change">改 {cnt("change")}</span>}
@@ -277,12 +278,12 @@ export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean 
       )}
       {plan.status === "pending" && (
         <div className="ft">
-          <select className="input" style={{ width: 86, height: 28 }} value={cursors} onChange={(e) => setCursors(Number(e.target.value))} title="光标数">
+          {audioPreview ? <span>共 {audioPreview} 条</span> : <select className="input" style={{ width: 86, height: 28 }} value={cursors} onChange={(e) => setCursors(Number(e.target.value))} title="光标数">
             {[1, 2, 4, 6, 8, 12, 16].map((n) => <option key={n} value={n}>{n} 光标</option>)}
-          </select>
+          </select>}
           {!compact && <div className="seg">{PACES.map((p) => <button key={p} className={pace === p ? "on" : ""} onClick={() => setPace(p)}>{p}x</button>)}</div>}
           <div className="grow" />
-          <button className="btn icon" title="不要了" onClick={() => planAction(plan.id, "discard")}><X /></button>
+          <button className="btn icon" title="不要了" disabled={approving} onClick={() => planAction(plan.id, "discard")}><X /></button>
           {approvalError&&<span role="alert">{approvalError}</span>}
           <button className="btn btn-glow" disabled={approving} onClick={async e=>{
             if(approving)return;
@@ -407,31 +408,37 @@ export function AgentPanel() {
       if(row.scope!==session)continue;
       const plan=row.planId&&byId[row.planId]?.projectId===projectId?byId[row.planId]:undefined;
       const failed=plan?.status==="failed";
-      const error=row.error||(failed?chatReason(plan.error):undefined);
+      const stale=row.audio&&plan?.status==="pending"&&row.revision!==project?.rev;
+      const error=row.error||(stale?"草稿已变化，请重新生成预览":failed?chatReason(plan.error):undefined);
       const done=plan?.status==="done"&&!plan.undone;
-      const status=row.pending?"正在本机分析…":error?"修改失败":plan?.undone?"已撤销":
+      const status=row.pending?(row.audio?"正在本机挑选声音…":"正在本机分析…"):error?"修改失败":plan?.undone?"已撤销":
         done?"已成功应用":plan?.status==="pending"?row.message||"请确认预览":
         plan?PLAN_STATUS[plan.status][0]:row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
       const caption=plan?.status==="pending"&&plan.steps.length===1&&plan.steps[0].op?.type==="add_text"
         ?plan.steps[0].op.args:undefined;
       out.push({at:row.at,key,node:<ChatRound local at={row.at} text={row.instruction} status={status}
         success={done} error={error} onEdit={()=>edit(row.instruction)}>
+        {row.items&&plan?.status==="pending"&&!error&&<AudioCandidates items={row.items}/>}
+        {stale&&plan&&<button type="button" className="btn ghost" onClick={()=>useCut.getState().planAction(plan.id,"discard")}>丢弃旧预览</button>}
         {caption&&typeof caption.startUs==="number"&&typeof caption.durationUs==="number"&&
           <span>字幕 · {caption.startUs/1e6} 秒起，持续 {caption.durationUs/1e6} 秒</span>}
         {done&&plan.id===undoPlanId&&<button className="btn" type="button"
           onClick={()=>useCut.getState().planAction(plan.id,"undo")}><Undo2 size={13}/>撤销这一轮</button>}
-        {plan&&!done&&!plan.undone&&plan.status!=="discarded"&&<PlanCard key={plan.id} plan={{...plan,error:plan.error?chatReason(plan.error):undefined,
+        {plan&&!stale&&!done&&!plan.undone&&plan.status!=="discarded"&&<PlanCard key={plan.id} audioPreview={row.items?.length} plan={{...plan,error:plan.error?chatReason(plan.error):undefined,
           steps:plan.steps.map(step=>step.error?{...step,error:chatReason(step.error)}:step)}} compact/>}
       </ChatRound>});
     }
     msgs.forEach((m) => out.push({ at: Date.parse(m.at), key: m.id, node: <Bubble m={m} plan={m.planId ? byId[m.planId] : undefined} /> }));
     // 正在处理的这一轮提交的计划，等回复到了跟着回复显示
-    plans.filter((p) => p.projectId===projectId && !chatPlans.has(p.id) && p.status !== "discarded" && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
+    // The plan event can precede the local response. Wait for the named candidates
+    // before exposing a separate approval button for the same plan.
+    const awaitingAudio=Object.values(localRounds).some(r=>r.scope===session&&r.audio&&r.pending);
+    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !chatPlans.has(p.id) && p.status !== "discarded" && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
     Object.values(tasks)
       .filter((t) => !t.cloud && t.projectId === projectId)
       .forEach((t) => out.push({ at: Date.parse(t.createdAt), key: t.id, node: <TaskRow t={t} capName={capName} /> }));
     return out.sort((a, b) => a.at - b.at);
-  }, [chat?.messages,chat?.projectId, plans, tasks, projectId, busy,localRounds,session,text,undoPlanId]);
+  }, [chat?.messages,chat?.projectId, plans, tasks, projectId, busy,localRounds,session,text,undoPlanId,project?.rev]);
   const inflight = busy ? plans.find((p) => p.manual && p.status === "pending" && !(chat?.messages || []).some((m) => m.planId === p.id)) : undefined;
 
   useLayoutEffect(() => {
@@ -461,6 +468,7 @@ export function AgentPanel() {
           <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id="cut.agent" onClick={() => setAgentTab("chat")}>对话</button>
         </div>
         <div style={{ flex: 1 }} />
+        {tab==="chat"&&<LocalExamples fill={edit}/>}
         {tab === "chat" && !catalog?.release && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
         <button className={`btn ghost icon ${live ? "on" : ""}`} title={live ? `${live} 个编程工具在线（MCP）` : "连接 AI 编程工具（MCP）"} onClick={() => useCut.getState().openSettings("mcp")}><Plug /></button>
         <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>

@@ -185,8 +185,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	defer func() {
 		if err != nil {
 			msg := "执行失败，请核对任务记录"
-			switch err {
-			case cutgw.ErrFrozenUnavailable, cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, ErrRequote, ErrTask, cutgw.ErrAgentScenes, cutgw.ErrAgentEmpty, cutgw.ErrAgentAction, cutgw.ErrAgentFormat, cutgw.ErrAgentStream, cutgw.ErrAgentBody, cutgw.ErrAgentTool:
+			if cutgw.AgentCode(err) != "" || err == cutgw.ErrFrozenUnavailable || err == cutgw.ErrFrozenRejected || err == cutgw.ErrFrozenResponse || err == ErrRequote || err == ErrTask {
 				msg = err.Error()
 			}
 			state := "failed"

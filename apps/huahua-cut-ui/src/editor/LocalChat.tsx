@@ -1,11 +1,12 @@
 import { useRef } from "react";
 import { create } from "zustand";
-import { parseLocalEdit, previewLocalEdit, localEditError } from "@/lib/localEdit";
+import { type LocalAudioItem, parseLocalEdit, previewLocalEdit, localEditError } from "@/lib/localEdit";
 import { useCut } from "@/lib/store";
 import { ChatSend } from "./ChatSend";
 
 type LocalRound = {
   scope:string; at:number; instruction:string; pending:boolean;
+  revision:number; items?:LocalAudioItem[]; audio?:boolean;
   planId?:string; message?:string; error?:string;
 };
 
@@ -18,11 +19,13 @@ export function LocalSend({scope,text,onDone}:{scope:string;text:string;onDone:(
   const submitting=useRef(false);
   if(!intent)return null;
   const reason=!project?"请先打开草稿":busy?"本机正在生成预览":intent.reason||"";
+  const audio=intent.kind==="music"||intent.kind==="sfx";
+  const libraryOnly=audio&&intent.libraryOnly;
   async function start(){
-    if(reason||submitting.current||project!==useCut.getState().project)return;
+    if(!project||reason||submitting.current||project!==useCut.getState().project)return;
     submitting.current=true;
     const key=crypto.randomUUID();
-    const row={scope,at:Date.now(),instruction:text.trim(),pending:true};
+    const row={scope,audio,revision:project.rev,at:Date.now(),instruction:text.trim(),pending:true};
     useLocalRounds.setState({[key]:row});
     onDone();
     try{
@@ -34,6 +37,7 @@ export function LocalSend({scope,text,onDone}:{scope:string;text:string;onDone:(
   }
   return <>
     {intent.reason&&<small role="alert">{intent.reason}</small>}
+    {audio&&!intent.reason&&<small>{libraryOnly?"仅用已绑定的本地库":"本机选配 · 可用内置声音"}</small>}
     <ChatSend reason={reason} price="本机免费" scope={intent.label+"，仅在本机预览，手动应用后才会修改时间线。"} onSend={start}/>
   </>;
 }

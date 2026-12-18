@@ -36,6 +36,7 @@ type EditPlan struct {
 	CreatedAt time.Time  `json:"createdAt"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
 
+	audio           *dialogAudioPlan
 	expectedRev     *int64 // Local previews are valid only for this project revision.
 	paused, stopped bool
 	wake            chan struct{}
@@ -302,6 +303,10 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		before := snapshot(proj)
 		e.mu.Unlock()
 		e.publishPlan(id, p.ProjectID)
+		if p.audio != nil {
+			e.runDialogAudio(p, before, finished)
+			return
+		}
 		e.runPlan(id, before, finished)
 	}()
 	return nil
@@ -600,14 +605,21 @@ func (e *Engine) UndoPlan(id string, actor Actor) error {
 	if len(h.ids) == len(h.labels) && len(h.ids) > 0 {
 		top = h.ids[len(h.ids)-1]
 	}
+	undone := p.Undone
+	current := e.projects[pid]
+	if current == nil {
+		e.mu.Unlock()
+		return errors.New("草稿不存在")
+	}
+	rev := current.Rev
 	e.mu.Unlock()
 	if top != id {
-		if p.Undone {
+		if undone {
 			return errors.New("这一轮已经撤销了")
 		}
 		return errors.New("这一轮之后还有别的修改，请先撤销它们")
 	}
-	_, _, err := e.Undo(pid, actor)
+	_, _, err := e.stepHistory(pid, actor, true, rev)
 	return err
 }
 

@@ -4,8 +4,25 @@ import "./ChatRound.css";
 
 export type FeedItem = { at:number; key:string; node:ReactNode };
 
+// Task events can contain the gateway code or the desktop's fixed Chinese message.
+const guidance = [
+  ["agent_audio_required", "当前工程没有独立音频素材", "请先导入音频文件，或输入「为我增加一个背景音乐」，确认显示「本机免费」后发送。"],
+  ["agent_local_audio", "本地音效库只能在本机使用", "在「音乐音效 → 本地库」绑定素材，输入「为我增加 1 条音效 从本地音效库中」，确认显示「本机免费」后发送。"],
+  ["agent_target_required", "无法确定要修改的片段或素材", "请选中目标片段，或在指令中写明轨道和片段位置。"],
+  ["agent_time_range", "操作时间超出片段或素材范围", "请检查起止时间和时长。分割点须落在片段内部，不能选在首尾。"],
+  ["agent_unsupported", "当前不支持该操作", "可尝试裁短、分割、移动、删除、字幕、音量或转场。配乐和音效可用本机预览。"],
+  ["agent_instruction_conflict", "返回的动作与本轮指令冲突", "请拆分指令，每次只描述一个目标和操作，逐项预览后再应用。"],
+  ["agent_action_limit", "一次最多处理 64 个动作", "请减少操作数量或分批提交，每批确认后再处理下一批。"],
+] as const;
+
+function guidanceFor(raw: string) {
+  return guidance.find(([code, reason]) => raw.includes(code) || raw.includes(reason));
+}
+
 // Only show known explanations. Errors may contain provider payloads, paths or credentials.
 export function chatReason(raw = "") {
+  const guide = guidanceFor(raw);
+  if (guide) return guide[1];
   const reasons: [RegExp,string][] = [
     [/agent_invalid_stream|响应流不完整/, "对话响应流不完整或格式无效"],
     [/agent_empty_body|返回空正文/, "对话接口返回空正文"],
@@ -43,7 +60,10 @@ export function ChatRound({at,text,status,success,error,onEdit,children,local}:{
     if(bottom>0)body.scrollTop+=bottom;
   },[status,error,at]);
   const explanation=local?error:chatReason(error);
-  const help=/接口|工具调用|响应流|模型|服务未返回/.test(explanation||"")
+  const suggestion=local?undefined:guidanceFor(error||"")?.[2];
+  const help=suggestion ? suggestion : local&&/本地音乐库|本地音效库|本机素材库/.test(explanation||"")
+    ?"打开「音乐音效 → 本地库」，绑定目录或补充素材后重新扫描。也可调整数量或关键词。"
+    :/接口|工具调用|响应流|模型|服务未返回/.test(explanation||"")
     ?"请检查对话服务能否返回完整的剪辑动作。本次不会自动重发。"
     :explanation?.includes("镜头")?"可选中视频后再按镜头分割。":"请检查目标片段、时间范围和操作内容，再编辑指令。不会自动重发。";
   return <article className="chat-round" ref={ref}>
