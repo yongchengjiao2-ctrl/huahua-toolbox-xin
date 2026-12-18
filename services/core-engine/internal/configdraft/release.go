@@ -109,8 +109,9 @@ func (s Service) view(uid string, c Client, rev int64, hashes []string) (catalog
 			if (Requirement{MinVersion: "6.9.17"}).Check(c) != nil {
 				p.SkillID, p.Description, p.Category = "", "", ""
 				p.Selected, p.Pricing, p.Inputs = nil, nil, nil
+				p.VoiceID = ""
 			}
-			out.Plans = append(out.Plans, catalog.ClientPlan{SkillID: p.SkillID, Description: p.Description, Category: p.Category, Selected: p.Selected, Inputs: p.Inputs, Pricing: p.Pricing, Hash: p.Hash, FeatureID: p.FeatureID, Name: p.Name, Sort: p.Sort, PlanID: p.PlanID, PlanName: p.PlanName, Summary: p.Summary, PlanSort: p.PlanSort, Rates: p.Rates})
+			out.Plans = append(out.Plans, catalog.ClientPlan{VoiceID: p.VoiceID, SkillID: p.SkillID, Description: p.Description, Category: p.Category, Selected: p.Selected, Inputs: p.Inputs, Pricing: p.Pricing, Hash: p.Hash, FeatureID: p.FeatureID, Name: p.Name, Sort: p.Sort, PlanID: p.PlanID, PlanName: p.PlanName, Summary: p.Summary, PlanSort: p.PlanSort, Rates: p.Rates})
 		}
 	}
 	sort.Slice(out.Plans, func(i, j int) bool {

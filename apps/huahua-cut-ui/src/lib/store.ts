@@ -151,7 +151,7 @@ function mergeTask(tasks: Record<string, AITask>, t: AITask): Record<string, AIT
 }
 
 /** 积分显示：最多两位小数 */
-export const fmtPts = (v: number) => String(Math.round(v * 100) / 100);
+export const fmtPts = (v: number) => String(Math.round(v * 1e6) / 1e6);
 let toastSeq = 0;
 
 function clipLocation(p: Project | undefined, clipId?: unknown): { trackId?: string; atUs?: number } {
@@ -312,6 +312,8 @@ export const useCut = create<State>((set, get) => ({
     // 云端目录在引擎后台刷新；连上事件流（含断线重连）后再取一次，避免错过刷新事件
     es.onerror = () => {
       disconnected = true;
+      ++cloudRead;
+      set({cloud:{...get().cloud,balance:undefined,balanceStatus:"offline"}});
       ++catalogRead;
       const { catalog, chat } = get();
       set({ catalog: paused(catalog), chat: chat && { ...chat, service: undefined } });
@@ -517,7 +519,18 @@ export const useCut = create<State>((set, get) => ({
 
   async loadCloud() {
     const read = ++cloudRead;
-    const cloud = await api.cloud();
+    const prior = get().cloud;
+    if (prior.balance == null) set({cloud:{...prior,error:undefined,balanceStatus:"loading"}});
+    let cloud: CloudState;
+    try {
+      cloud = await api.cloud();
+    } catch {
+      if (read===cloudRead) set({cloud:{...get().cloud,balance:undefined,balanceStatus:"offline"}});
+      return;
+    }
+    const valid=cloud.loggedIn && !!cloud.user?.id && typeof cloud.balance==="number" && Number.isFinite(cloud.balance) && cloud.balance>=0 && !cloud.error;
+    if(!valid) cloud.balance=undefined;
+    cloud.balanceStatus=cloud.error?"offline":!cloud.loggedIn?"signedOut":valid?"ready":"unknown";
     if (read !== cloudRead) return;
     const previous = get().cloud;
     if (cloud.loggedIn !== previous.loggedIn || cloud.user?.id !== previous.user?.id ||
@@ -629,11 +642,11 @@ export const useCut = create<State>((set, get) => ({
         return;
       }
       case "cloud.balance":
-        set({ cloud: { ...st.cloud, balance: ev.data?.balance } });
+        void st.loadCloud().catch(() => undefined);
         return;
       case "cloud.changed":
         ++catalogRead;
-        set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false },
+        set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false, balanceStatus:"loading" },
           chat: st.chat && { ...st.chat, service: undefined } });
         st.loadCloud().catch(() => undefined);
         return;

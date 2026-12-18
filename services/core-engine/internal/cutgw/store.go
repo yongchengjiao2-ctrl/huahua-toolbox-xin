@@ -41,6 +41,7 @@ const (
 
 // Route 是一条第三方按次付费 API：后台录入，前端只看到 ID、名称、价格。
 type Route struct {
+	ManagedBinding bool `json:"managedBinding,omitempty"`
 	Account
 	CredentialBlocked bool     `json:"credentialBlocked,omitempty"`
 	UseChannelKey     bool     `json:"useChannelKey,omitempty"`
@@ -235,6 +236,18 @@ func validKind(k string) bool {
 
 // Upsert 新增或修改一条；APIKey 留空表示保留原来的 Key。
 func (s *Store) Upsert(in Route) (Route, error) {
+	return s.saveAdminRoute(in, false)
+}
+
+func (s *Store) saveAdminRoute(in Route, requireKey bool) (Route, error) {
+	channelMu.Lock()
+	defer channelMu.Unlock()
+	in.ManagedBinding = false
+	return s.saveRouteLocked(in, requireKey)
+}
+
+// Caller holds channelMu, serializing channel revisions, route selection and save.
+func (s *Store) saveRouteLocked(in Route, requireKey bool) (Route, error) {
 	in.ID = strings.TrimSpace(in.ID)
 	if in.ID == "" || strings.ContainsAny(in.ID, " /\\?#") {
 		return Route{}, errors.New("ID 只能是字母数字和 . - _")
@@ -302,8 +315,6 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	in.Account = Account{}
 	in.CredentialBlocked = false
 	if in.Enabled || in.UseChannelKey {
-		channelMu.Lock()
-		defer channelMu.Unlock()
 		data, err := readChannels(filepath.Join(filepath.Dir(s.path), "channels.json"))
 		if err != nil {
 			return Route{}, errors.New("无法读取模型目录")
@@ -332,6 +343,9 @@ func (s *Store) Upsert(in Route) (Route, error) {
 			idx = i
 		}
 	}
+	if idx >= 0 {
+		in.ManagedBinding = s.routes[idx].ManagedBinding && in.UseChannelKey
+	}
 	if idx >= 0 && s.routes[idx].Provider != in.Provider {
 		return Route{}, errors.New("不能跨供应商改写已有路由，请使用新 ID")
 	}
@@ -355,6 +369,11 @@ func (s *Store) Upsert(in Route) (Route, error) {
 		} else if in.APIKey != "" {
 			version++
 			in.APIKey = s.seal(in.APIKey)
+		}
+		if requireKey && in.Enabled {
+			if key, err := s.open(in.APIKey); err != nil || key == "" {
+				return Route{}, errors.New("请先配置有效的独立密钥或引用渠道账户")
+			}
 		}
 		if in.Kind == KindSFX && in.Enabled && in.APIKey == "" {
 			return Route{}, errors.New("音效缺少密钥")
@@ -386,6 +405,8 @@ func (s *Store) Upsert(in Route) (Route, error) {
 }
 
 func (s *Store) Delete(id string) error {
+	channelMu.Lock()
+	defer channelMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, r := range s.routes {

@@ -1,3 +1,4 @@
+import { ConfirmedTasks } from "./PublishedPlans";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
 import { ArrowUp, BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
@@ -11,7 +12,7 @@ import { CURSOR_COLORS, tc } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
-import { SfxStudio } from "./SfxStudio";
+import { useAccountBalance } from "@/lib/balance";
 import { RoughCutTab } from "./RoughCut";
 import { AutoText } from "@/ui/AutoText";
 
@@ -128,7 +129,7 @@ export function MethodPrompt() {
           <small role="status">{scanning ? "正在读取目录…" : folderError || (folder.path ?
             "共 "+folder.count.toLocaleString()+" 个音频文件，含子文件夹。确认后记住此位置。" :
             "支持本机、共享文件夹和映射盘，只读取所选位置。")}</small>
-        </div> : <small>{sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : sound==="cloud" ? "画面分析需单独确认报价，选择方案不会上传或扣费。" : "请选择本次剪辑的声音来源。"}</small>}
+        </div> : <small>{sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : sound==="cloud" ? "画面分析单独计费，选择方案不会上传或扣费。" : "请选择本次剪辑的声音来源。"}</small>}
         <p>2　选择字幕或本地 Skill</p>
         <div style={buttons}>
           {options.map(m => <button key={m.name} disabled={!sound || saving} aria-pressed={method===m.name}
@@ -346,23 +347,19 @@ export function AgentPanel() {
   const selection = useCut((s) => s.selection);
   const playheadUs = useCut((s) => s.playheadUs);
   const fps = useCut((s) => s.project?.fps || 30);
-  const projectId = useCut((s) => s.project?.id);
+  const project = useCut(s=>s.project);
+  const projectId = project?.id;
   const clients = useCut((s) => s.clients);
   const requestedTab = useCut((s) => s.agentTab);
   const { setAgentOpen, setAgentTab, sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
-  const chatPlan = catalog?.release?.plans.find(p => p.featureId === "cut.agent");
-  // An unpublished chat service must not hide a local MCP approval or
-  // expose a chat composer. Keep local plan controls available separately.
-  const localPlans = plans.filter(p => p.projectId === projectId && !p.manual && p.status !== "discarded");
+  const account = useAccountBalance();
+  const chatPlan = catalog?.release?.plans.find(p => p.featureId === "cut.agent" && p.hash && p.planId && !("selected" in p && p.selected === false));
   const planOnly = !!catalog?.release && !chatPlan;
-  const [sound,setSound]=useState(false);
-  const pendingPlan=localPlans.find(p=>p.status==="pending")?.id;
-  useEffect(()=>setSound(false),[requestedTab,projectId,pendingPlan]);
   const activeTasks=Object.values(tasks).filter(t=>t.projectId===projectId&&["queued","running"].includes(t.status));
-  const tab = sound?"sound":planOnly ? (requestedTab === "chat" && localPlans.length ? "plans" : "rough") : requestedTab;
+  const tab = requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
   const job=useFlow(s=>s.job?.pid===projectId?s.job:undefined);
@@ -391,7 +388,7 @@ export function AgentPanel() {
 
   const send = async (t = text) => {
     const v = t.trim();
-    if (!v || busy || useCut.getState().catalog?.release) return;
+    if (!v || busy || !svc || !cloud.loggedIn || catalog?.billingLocked || catalog?.configOffline || useCut.getState().catalog?.release) return;
     const limit = settings.confirmCost || 0;
     if (svc && (job || (limit > 0 && svc.price > limit)) && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: job ? "这次改片使用独立的云端对话服务，按上方价格结算，确认发送？" : `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
     if (await sendChat(v)) setText("");
@@ -400,40 +397,43 @@ export function AgentPanel() {
   return (
     <div className="agent r17-agent">
       <div className="r17-meter">
-        <span>积分 {cloud.loggedIn&&cloud.balance!=null?fmtPts(cloud.balance):"—"}</span>
+        <span>积分 {account.status==="ready"&&account.owner===cloud.user?.id&&account.balance!=null?fmtPts(account.balance):"—"}</span>
         <span>Codex · {live?live+" 个 MCP 连接":"未连接"}</span>
         <span role="status">{busy?"对话处理中":activeTasks.length?activeTasks.length+" 项执行中":"本机空闲"}</span>
       </div>
       <div className="panel-head">
         <div className="seg agent-tabs">
-          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => {setSound(false);setAgentTab("rough")}}>智能粗剪</button>
-          {planOnly && localPlans.length > 0 && <button className={tab === "plans" ? "on" : ""} onClick={() => {setSound(false);setAgentTab("chat")}}>剪辑计划</button>}
-          {(!catalog?.release || chatPlan) && <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={chatPlan?.featureId || svc?.featureId} onClick={() => {setSound(false);setAgentTab("chat")}}>{chatPlan?.name || "对话改片"}</button>}
-          <button data-cut-entry="right.sound" className={tab==="sound"?"on":""} onClick={()=>setSound(true)}>AI 声音设计</button>
+          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => setAgentTab("rough")}>智能粗剪</button>
+          <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id="cut.agent" onClick={() => setAgentTab("chat")}>对话</button>
         </div>
-        {tab === "chat" && !chatPlan && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
+        {tab === "chat" && !catalog?.release && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />
-        {tab === "chat" && !chatPlan && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
+        {tab === "chat" && !catalog?.release && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
         <button className={`btn ghost icon ${live ? "on" : ""}`} title={live ? `${live} 个编程工具在线（MCP）` : "连接 AI 编程工具（MCP）"} onClick={() => useCut.getState().openSettings("mcp")}><Plug /></button>
         <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>
       </div>
-      {tab==="sound"?<div className="panel-body"><SfxStudio design local={false} library={null}/></div>:tab === "rough" ? <RoughCutTab /> : tab === "plans" ? (
-        <div className="panel-body chat-body">
-          {localPlans.map(plan => <PlanCard key={plan.id} plan={plan} />)}
-        </div>
-      ) : (<>
+      {tab === "rough" ? <RoughCutTab /> : (<>
       <div className="panel-body chat-body" ref={scroller}>
-        {!chatPlan && !job && items.length === 0 && !busy && (
+        {!catalog?.release && !catalog?.billingLocked && !catalog?.configOffline && !job && items.length === 0 && !busy && (
           <div className="chat-hello">
             <img src="./brand/huahua-logo-64.png" alt="" />
             <b>用一句话改片</b>
             <span>说清楚要改哪里，我先出修改计划并在时间线上标出来，你点「应用」才会改，改完也能一键撤销。</span>
             <div className="ex">
-              {EXAMPLES.map((x) => <button key={x} onClick={() => (cloud.loggedIn ? send(x) : setText(x))}>{x}</button>)}
+              {EXAMPLES.map((x) => <button key={x} onClick={() => setText(x)}>{x}</button>)}
             </div>
           </div>
         )}
         {items.map((it) => <div key={it.key}>{it.node}</div>)}
+        {catalog?.release && project && cloud.loggedIn && cloud.user?.id && <ConfirmedTasks
+          api={api} projectId={project.id} project={project} catalog={catalog} owner={cloud.user.id} agentView
+          undo={async revision=>{
+            try{
+              await api.undo(project.id,revision);
+              if(useCut.getState().project?.id===project.id)await useCut.getState().reloadProject();
+              useCut.getState().toast("已撤销本次修改，费用请查看钱包流水","ok");
+            }catch(e){useCut.getState().toast(e instanceof Error?e.message:"撤销失败，请核对草稿版本","err")}
+          }}/>}
         {job&&<TrialCard job={job}/>}
         {busy && (
           <div className="cm bot">
@@ -445,7 +445,7 @@ export function AgentPanel() {
           </div>
         )}
       </div>
-      {chatPlan && catalog?.release ? (
+      {planOnly ? <div className="chat-foot chat-off">对话服务暂未开放，可在这里查看本机剪辑计划。</div> : chatPlan && catalog?.release ? (
         <PublishedAgent key={JSON.stringify([projectId,cloud.user?.id,cloud.url])} catalog={catalog} />
       ) : <div className="chat-foot">
         <div className="chat-ctx">
@@ -454,10 +454,10 @@ export function AgentPanel() {
         </div>
         {!cloud.loggedIn ? (
           <button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 从花花工具箱打开后可用一句话改片</button>
-        ) : catalog?.billingLocked ? (
-          <div className="chat-off">云端计费已锁定，暂不能对话改片。可继续使用本机粗剪和 Codex。</div>
+        ) : catalog?.billingLocked || catalog?.configOffline ? (
+          <div className="chat-off">当前离线或计费已锁定，可继续使用本机粗剪和 Codex。</div>
         ) : !svc ? (
-          <div className="chat-off">缺少对话改片服务，请站长在「软件 API → 花花剪辑」启用支持工具调用的对话模型。</div>
+          <div className="chat-off">对话服务暂未开放，可在这里查看本机剪辑计划。</div>
         ) : (
           <div className="chat-in">
             <AutoText

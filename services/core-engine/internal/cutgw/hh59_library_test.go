@@ -146,37 +146,23 @@ with sync_playwright() as pw:
  def button(name):return p.get_by_role("button",name=name,exact=True)
  for tail in ("","?view=cut","#cut"):
   p.goto(base+"/api/v1/cut/admin-ui/"+tail)
-  expect(p.locator("article")).to_have_count(11)
-  expect(p.locator("h1")).to_have_text("接口库")
-  expect(p.locator("article").first).to_contain_text("401")
+  expect(p.locator("article")).to_have_count(1)
+  expect(p.locator("h1")).to_have_text("渠道管理")
+  expect(p.locator("article").first).to_contain_text("需鉴权 · 密钥未验证")
   expect(p.locator("article").first).to_contain_text("未配置密钥")
-  assert "Skill" not in p.locator("body").inner_text()
+  assert not any(v in p.inner_text("body") for v in ["401","Skill","独立连接","测试接口","新增接口","积分 /"])
   assert not errors,errors
  p.get_by_role("searchbox").fill("model-10")
+ expect(p.locator("article:visible")).to_have_count(0)
+ p.get_by_role("searchbox").fill("a6")
  expect(p.locator("article:visible")).to_have_count(1)
- button("检测").click()
- button("本地校验").click()
- expect(p.locator("article:visible summary")).to_contain_text("未外连")
- expect(button("免费探测")).to_have_count(0)
- button("编辑接口").click()
- p.fill("#routeName","修改后")
- p.fill("#routeSecret","synthetic-only")
- p.check("#routeOn")
- p.click("#routeSave")
- expect(p.locator("article:visible")).to_contain_text("已启用")
- expect(p.locator("article:visible")).to_contain_text("修改后")
- button("编辑接口").click()
- expect(p.locator("#routeSecret")).to_have_value("")
- p.uncheck("#routeOn")
- p.click("#routeSave")
- expect(p.locator("article:visible")).to_contain_text("已停用")
- button("删除").click()
- expect(p.locator("article")).to_have_count(10)
+ button("编辑").click()
+ p.fill("#name","供应商主号")
+ p.click("#save")
+ expect(p.locator("article")).to_contain_text("A6 · 供应商主号")
  p.get_by_role("searchbox").fill("")
- button("新增接口").click()
- for key,value in dict(routeId="new-demo",routeName="新增模拟",routeModel="model-11",routeURL="https://example.invalid/v1",routePrice="1").items():p.fill("#"+key,value)
- p.click("#routeSave")
- expect(p.locator("article")).to_have_count(11)
+ button("删除").click()
+ expect(p.locator("article")).to_have_count(0)
  assert not errors,errors
  for width in [1360,390]:
   p.set_viewport_size({"width":width,"height":910})
@@ -190,4 +176,8 @@ with sync_playwright() as pw:
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
+	if len(e.gw.store.Routes()) != 10 {
+		t.Fatal("independent legacy routes changed")
+	}
+
 }

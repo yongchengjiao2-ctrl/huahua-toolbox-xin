@@ -26,12 +26,12 @@ func TestR17PlanPrice(t *testing.T) {
 	}
 	rate := catalog.PlanPricing{Unit: "minute", Points: 1000000, Basis: "input", Rounding: "exact"}
 	for _, us := range []int64{-1, 0, 86400000000000} {
-		if _, err := planLine(rate, TaskInput{SourceDurationUs: us}); err == nil {
+		if _, err := planLine(rate, TaskInput{SourceDurationUs: us}, "cut.copywrite"); err == nil {
 			t.Fatal(us)
 		}
 	}
 	rate.Points = -1
-	if _, err := planLine(rate, in); err == nil {
+	if _, err := planLine(rate, in, "cut.copywrite"); err == nil {
 		t.Fatal("negative")
 	}
 }

@@ -29,6 +29,9 @@ func (p *PlanPricing) SelectSteps(feature string, steps, selected []string) ([]s
 			return nil, bad
 		}
 	}
+	if p != nil && p.Unit == "second" && (len(steps) != 1 || steps[0] != feature || (feature != "cut.tts" && feature != "cut.sfx.text" && feature != "cut.sfx.video")) {
+		return nil, bad
+	}
 	if p == nil || (p.TTSExtraPoints == 0 && p.SFXExtraPoints == 0) {
 		return steps, nil
 	}

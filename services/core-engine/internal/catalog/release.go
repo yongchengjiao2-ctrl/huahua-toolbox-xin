@@ -25,6 +25,7 @@ type ClientRelease struct {
 }
 
 type ClientPlan struct {
+	VoiceID     string       `json:"voiceId,omitempty"`
 	SkillID     string       `json:"skillId,omitempty"`
 	Category    string       `json:"category,omitempty"`
 	Description string       `json:"description,omitempty"`

@@ -141,3 +141,12 @@
   #featureDialog .modal-foot { padding:9px; gap:6px; }
   #featureDialog .modal-foot .btn { padding-inline:10px; }
 }
+
+#featureDialog .model-price-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; background:#f6f7fc; border-radius:12px; }
+#featureDialog .model-price-bar :is(.field,b) { flex:1 1 240px; min-width:0; }
+#featureDialog .model-price-bar select { width:100%; max-width:100%; text-overflow:ellipsis; }
+#featureDialog .hh-skill-form label:has([name=points]),#featureDialog .hh-skill-form label:has([name=unit]) { color:#3948aa; font-weight:500; }
+#featureDialog .hh-skill-form [hidden] { display:none!important; }
+#featureDialog .hh-selection [data-unbind] { color:#a93445; }
+#featureDialog .hh-config .hh-routes button[aria-pressed=true] { background:#f2f3ff; border-color:#797ad4; }
+#featureDialog .hh-routes button[aria-pressed=true]::after { background:#5855df; }

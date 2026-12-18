@@ -69,7 +69,7 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 		for _, c := range in.Clips {
 			timeline = max(timeline, c.Start+c.Duration)
 		}
-		line, err := planLine(*rate, q)
+		line, err := planLine(*rate, q, task.FeatureID)
 		if err != nil || p.Retail == nil || *p.Retail != *rate || p.Steps[0].Final != line.Final || (rate.Unit == "minute" && (rate.Basis == "input" && sources != q.SourceDurationUs || rate.Basis == "output" && timeline != q.TimelineDurationUs)) {
 			return p, ErrTask
 		}
@@ -261,7 +261,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			now := time.Now()
 			account := prices.Members.PricingAccount(uid, now)
 			backup, calcErr := pricing.Calculate(d.Prices[sel.ServiceID].Config, sel, account, item.Access, uid, now)
-			if calcErr != nil || backup.PlanID != item.PlanID || (price.Retail == nil && backup.Final != item.Final) || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
+			if (step.FeatureID == "cut.tts" && !sameVoice(step.Primary.Route.Voice, step.Backup.Route.Voice)) || calcErr != nil || backup.PlanID != item.PlanID || (price.Retail == nil && backup.Final != item.Final) || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
 				return out, ErrRequote
 			}
 			v, e = call(*step.Backup, "retry")
@@ -279,6 +279,13 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	if out.Result.Feature == "" || ctx.Err() != nil {
 		return out, ErrTask
 	}
+	var audioUs int64
+	if price.Retail != nil && price.Retail.Unit == "second" {
+		audioUs = cutjob.WAVDuration(out.Result.Audio)
+		if audioUs <= 0 || len(price.Lines) == 0 || audioUs > price.Lines[0].DurationUs {
+			return cutjob.Output{}, ErrTask
+		}
+	}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return out, err
@@ -287,7 +294,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 	if err != nil {
 		return out, err
 	}
-	err = reg.FinishCut(req.Task, uid, "ready", "", cutjob.Hash(out), sealed)
+	err = reg.FinishCutMeasured(req.Task, uid, "ready", "", cutjob.Hash(out), sealed, audioUs)
 	return out, err
 }
 

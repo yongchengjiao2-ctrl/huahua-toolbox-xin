@@ -10,14 +10,13 @@ import (
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
-// Apply one retail price to the whole workflow. Provider quantities and
-// service identities remain bound for execution, never for a second charge.
-func planLine(rate catalog.PlanPricing, in TaskInput) (TaskLine, error) {
-	return planquote.Base(rate, planquote.Dimensions{SourceDurationUs: in.SourceDurationUs, TimelineDurationUs: in.TimelineDurationUs})
+// The plan price is independent of provider model rates.
+func planLine(rate catalog.PlanPricing, in TaskInput, id string) (TaskLine, error) {
+	return planquote.Base(rate, planquote.Dimensions{FeatureID: id, Characters: in.Characters, DurationUs: in.DurationUs, SourceDurationUs: in.SourceDurationUs, TimelineDurationUs: in.TimelineDurationUs})
 }
 
 func (q *TaskQuote) bundle(feature, plan string, rate catalog.PlanPricing, in TaskInput, steps []pricing.Quote) error {
-	line, err := planLine(rate, in)
+	line, err := planLine(rate, in, feature)
 	if err != nil {
 		return err
 	}
@@ -76,4 +75,14 @@ func selectQuotedSteps(d *Document, selected []string) bool {
 		d.Workflow.Steps = slices.DeleteFunc(slices.Clone(d.Workflow.Steps), func(s cutgw.FrozenStep) bool { return !slices.Contains(active, s.FeatureID) })
 	}
 	return len(d.Workflow.Steps) > 0
+}
+
+func sameVoice(a, b string) bool {
+	if a == "" {
+		a = "alloy"
+	}
+	if b == "" {
+		b = "alloy"
+	}
+	return a == b
 }

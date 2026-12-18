@@ -136,7 +136,25 @@ func TestHH24Compiler(t *testing.T) {
 	if _, err := snapshot.ClientView(configdraft.Client{Schema: 1, Version: "1.0.0", Features: []string{"cut.title"}}); err == nil {
 		t.Fatal("old client accepted")
 	}
-	conflict := strings.Replace(strings.Replace(channel, `"credential":"fixture-key"`, `"rev":1`, 1), `"capability":"title"`, `"capability":"translate"`, 1)
+	// Changing only the catalog label must preserve the title workflow.
+	reused := strings.Replace(strings.Replace(channel, `"credential":"fixture-key"`, `"rev":1`, 1), `"capability":"title"`, `"capability":"translate"`, 1)
+	call(staff, "PUT", "/api/v1/cut/admin/channels", reused, 200)
+	compiled, err := svc.Load(preview().Public.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := compiled.Internal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := current.Workflow.Steps[0].Primary
+	if target.Protocol != "chat" || target.Route.Capability != "title" || target.Route.Model != rt.Model || target.Parameters["max_tokens"] != 150 {
+		t.Fatal("chat reuse changed the title binding")
+	}
+	// Keep the same channel and model ID but switch to a valid speech entry.
+	const conflict = `{"id":"demo","rev":2,"name":"测试","directory":"manual","baseUrl":"https://mock.invalid/v1","models":[{"source":"manual","id":"mock","kind":"audio","protocol":"speech","capability":"tts","basePrice":2,"multiplier":1}]}`
 	call(staff, "PUT", "/api/v1/cut/admin/channels", conflict, 200)
-	call(staff, "POST", compile, q, 400)
+	if raw := call(staff, "POST", compile, q, 400); !strings.Contains(raw, "协议") {
+		t.Fatal("expected protocol rejection", raw)
+	}
 }

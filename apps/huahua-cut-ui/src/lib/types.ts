@@ -154,6 +154,8 @@ export interface AIService { id: string; featureId?: string; name: string; tags?
 export interface SkillInfo { name: string; description: string; source: "builtin" | "user" }
 export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
 export interface ClientPlan {
+  voiceId?:string; category?:string;
+  pricing?: {unit:string;points:number;basis:string;rounding:string;secondMicros?:number;ttsExtraPoints?:number;sfxExtraPoints?:number};
   hash: string; featureId: string; name: string; sort: number;
   planId: string; planName: string; summary: string; planSort: number;
   rates: { featureId: string; unit: string; micros: number }[];
@@ -171,7 +173,7 @@ export interface AITask {
 /** 一键生成的参数（任务卡里可以改了再重新生成） */
 export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
 export interface CloudUser { id: string; username: string; displayName?: string }
-export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
+export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signedOut"|"unknown"; url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;

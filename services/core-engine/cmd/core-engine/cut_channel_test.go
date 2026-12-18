@@ -12,6 +12,7 @@ import (
 
 func TestCutChannelServerLocked(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "")
+	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	t.Setenv("HUAHUA_MASTER_KEY", "")
 	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
 	if err != nil {
@@ -20,7 +21,7 @@ func TestCutChannelServerLocked(t *testing.T) {
 	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
-	admin, _ := bootstrapAdminHelper(t, app, srv.URL, "cut_admin", "Admin#2026!")
+	admin, uid := bootstrapAdminHelper(t, app, srv.URL, "cut_admin", "Admin#2026!")
 	user, _ := registerHelper(t, srv.URL, "cut_member", "Member#2026!", "剪辑用户")
 	if admin == "" || user == "" || user == admin {
 		t.Fatal("missing distinct admin and member sessions")
@@ -37,7 +38,12 @@ func TestCutChannelServerLocked(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		r := httptest.NewRequest(method, prefix+path, &buf)
+		endpoint := prefix + path
+		if path == "/api/v1/webmaster/config-release" {
+			endpoint = path
+		}
+		r := httptest.NewRequest(method, endpoint, &buf)
+		r.Header.Set("X-Admin-Reason", "publishing")
 		if body != nil {
 			r.Header.Set("Content-Type", "application/json")
 		}
@@ -104,6 +110,20 @@ func TestCutChannelServerLocked(t *testing.T) {
 		if saved["hasKey"] != true || saved["apiKey"] != nil || saved["enabled"] == true {
 			t.Fatal("draft secret leaked or activated")
 		}
+		delete(draft, "apiKey")
+		draft["enabled"] = true
+		if v := request(t, "PUT", "/admin/connectors", admin, draft, 200); v["enabled"] != true || v["hasKey"] != true || v["apiKey"] != nil {
+			t.Fatal("locked connector save")
+		}
+		legacy := object{"id": "custom", "model": "draft-chat", "kind": "chat", "capability": "agent", "name": "legacy", "baseUrl": "https://custom.invalid/v1", "unit": "次", "price": 1, "apiKey": "fixture-only"}
+		request(t, "PUT", "/admin/routes", admin, legacy, 200)
+		delete(legacy, "apiKey")
+		legacy["enabled"] = true
+		if v := request(t, "PUT", "/admin/routes", admin, legacy, 200); v["enabled"] != true || v["hasKey"] != true || v["apiKey"] != nil {
+			t.Fatal("locked legacy enable")
+		}
+		legacy["baseUrl"] = "https://elsewhere.invalid/v1"
+		request(t, "PUT", "/admin/routes", admin, legacy, 400)
 	})
 
 	draft := object{"id": "demo", "name": "测试渠道", "baseUrl": "https://a6api.vip/v1", "directory": "openai", "headers": object{"X-Client-Name": "test"}, "rev": 0,
@@ -213,5 +233,65 @@ func TestCutChannelServerLocked(t *testing.T) {
 		if len(list()) != 0 {
 			t.Fatal("channel survived deletion")
 		}
+	})
+	t.Run("locked publication", func(t *testing.T) {
+		const bind = "/admin/model-binding"
+		const release = "/api/v1/webmaster/config-release"
+		const workflow = "/admin/workflows"
+		const plan = "fix17-agent"
+		const feature = "cut.agent"
+		const query = "/client-config?appId=cut&version=6.9.17&schema=1&feature=cut.agent"
+		get := func(path string) object { return request(t, "GET", path, admin, nil, 200) }
+		put := func(path string, body object) object { return request(t, "PUT", path, admin, body, 200) }
+		post := func(path string, body object, want int) object { return request(t, "POST", path, admin, body, want) }
+		before := get("/v1/balance")["micros"]
+		c := put(channels, object{"id": "locked", "name": "test", "directory": "openai", "baseUrl": "https://a6api.vip/v1", "credential": "fixture-private", "models": []object{{"id": "model-a", "kind": "text", "protocol": "chat", "capability": "copywrite", "basePrice": 1, "multiplier": 1}}})
+		spec := object{"featureId": feature, "channelId": "locked", "modelId": "model-a", "channelRev": c["rev"]}
+		request(t, "PUT", bind, user, spec, 403)
+		bound := put(bind, spec)
+		target := bound["target"].(object)
+		if bound["locked"] != true || bound["route"].(object)["enabled"] != true || target["accountId"] != "channel:locked" {
+			t.Fatal("target")
+		}
+		put("/admin/edit-skills?draft=1", object{"rev": get("/admin/edit-skills")["rev"], "skill": object{"featureId": feature, "id": plan, "name": "对话", "prompt": "private-instruction", "enabled": true, "selected": true, "pricing": object{"unit": "call", "points": 7, "basis": "input", "rounding": "ceil"}}})
+		flow := put(workflow, object{"featureId": feature, "planId": plan, "steps": []object{{"id": "reply", "featureId": feature, "primary": target, "onFailure": "stop"}}})
+		remove := func(want int) { request(t, "DELETE", channels+"/locked?rev=1", admin, nil, want) }
+		remove(409)
+		publish := func(plans []object) {
+			t.Helper()
+			for _, action := range []string{"preview", "pilot", "pass", "full"} {
+				state := get(release)
+				post(release, object{"FeatureID": feature, "Plans": plans, "Action": action, "Tester": uid, "Revision": state["Live"].(object)["Revision"], "Seq": state["Seq"]}, 200)
+				if action == "pilot" {
+					get(query)
+				}
+			}
+		}
+		publish([]object{{"FeatureID": feature, "PlanID": plan}})
+		check := func(n int) {
+			t.Helper()
+			config := get(query)
+			body, _ := json.Marshal(config)
+			plans := config["plans"].([]any)
+			if len(plans) != n || bytes.Contains(body, []byte("private")) || bytes.Contains(body, []byte("model-a")) {
+				t.Fatal("unsafe client config")
+			}
+			if n > 0 && plans[0].(object)["pricing"].(object)["points"] != float64(7) {
+				t.Fatal("price")
+			}
+		}
+		check(1)
+		for _, path := range []string{"/task-quotes", "/task-confirmations", "/task-run"} {
+			post(path, object{}, 423)
+		}
+		if get("/v1/balance")["micros"] != before {
+			t.Fatal("locked charge")
+		}
+		put(workflow, object{"featureId": feature, "planId": plan, "revision": flow["revision"], "steps": []any{}, "unbind": true})
+		check(1)
+		remove(409)
+		publish([]object{})
+		check(0)
+		remove(200)
 	})
 }

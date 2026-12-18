@@ -87,7 +87,14 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 					break
 				}
 				err = s.Acknowledge(u.ID, ack)
-				result = map[string]bool{"applied": true}
+				if err == nil {
+					task, ok := s.Prices.Members.CutTask(u.ID, ack.Task)
+					if !ok || task.Settlement.Outcome != "applied" {
+						err = configdraft.ErrTask
+						break
+					}
+					result = map[string]any{"applied": true, "chargedMicros": task.Settlement.Charged, "releasedMicros": task.Settlement.Released, "audioUs": task.Settlement.AudioUs}
+				}
 			}
 			switch err {
 			case nil:

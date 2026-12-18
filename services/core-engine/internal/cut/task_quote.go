@@ -85,7 +85,7 @@ func (s *Server) taskQuote(w http.ResponseWriter, r *http.Request) {
 	err = s.E.AI.cloudJSON(r.Context(), "POST", gwPrefix+"/task-quotes", payload, &out, nil)
 	if err == nil && published.Pricing != nil {
 		var quote planquote.TaskQuote
-		dims := planquote.Dimensions{SourceDurationUs: sources, TimelineDurationUs: timeline, SelectedExtras: in.SelectedExtras}
+		dims := planquote.Dimensions{Characters: int64(utf8.RuneCountInString(input.Script)), DurationUs: input.Duration(), SourceDurationUs: sources, TimelineDurationUs: timeline, SelectedExtras: in.SelectedExtras}
 		if json.Unmarshal(out, &quote) != nil || planquote.Validate(published, dims, quote) != nil {
 			fail(w, 409, errors.New("报价与已选套餐或加价项不一致，请刷新后重试"))
 			return

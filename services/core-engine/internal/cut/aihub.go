@@ -113,7 +113,6 @@ type AIHub struct {
 	toolboxUser    *CloudUser // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
 	synced         bool       // 本次运行收到过工具箱同步
 	syncErr        string
-	balance        *float64
 	fetching       bool
 	seq            int64
 	client         *http.Client

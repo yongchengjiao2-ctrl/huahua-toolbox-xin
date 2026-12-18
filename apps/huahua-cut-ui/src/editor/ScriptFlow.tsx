@@ -1,4 +1,5 @@
-import { ConfirmedTasks, PlanConfirmation } from "./PublishedPlans";
+import { planPrice } from "./releasePrice";
+import { ConfirmedTasks, ProjectGenerate } from "./PublishedPlans";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -465,7 +466,7 @@ export function ScriptFlow() {
   const release = activeCatalog?.release;
   // An empty, unavailable or not-yet-loaded manifest must not fall back
   // to editor drafts from the public legacy skill endpoint.
-  const published = mode === "cloud" && (release?.plans || []).filter(p => p.featureId === "cut.copywrite");
+  const published = mode === "cloud" && (release?.plans || []).filter(p => p.featureId === "cut.copywrite" && !("selected" in p&&p.selected===false));
   const blocked = !owner || !!release?.restricted || !!activeCatalog?.billingLocked || !!activeCatalog?.configOffline;
   useEffect(() => {
     if (mode === "cloud") choose("");
@@ -571,7 +572,7 @@ export function ScriptFlow() {
                   [
                     ["local", "本机音效库", "免费 · 支持共享盘", FolderOpen],
                     ["lx", "洛雪音乐", "免费 · 使用已下载歌曲", Radio],
-                    ["cloud", "画面分析", "按报价确认 · 收费", ScanLine],
+                    ["cloud", "画面分析", "按用量计费", ScanLine],
                   ] as const
                 ).map(([id, name, hint, Icon]) => (
                   <button
@@ -647,8 +648,8 @@ export function ScriptFlow() {
             </>
           ) : published ? (
             <>
-              <ConfirmedTasks owner={owner} api={api} projectId={p.id} />
-              <p aria-live="polite">已发布的 Skill · {activeCatalog?.configOffline ? "离线缓存" : "按当前已保存项目报价"}
+              <ConfirmedTasks owner={owner} api={api} projectId={p.id} catalog={activeCatalog} project={p} />
+              <p aria-live="polite">已发布方案 · {activeCatalog?.configOffline ? "离线缓存" : "使用已保存的项目"}
                 <button type="button" className="btn ghost" onClick={() => useCut.getState().refreshCatalog(true)}>刷新方案</button>
               </p>
               <div className="sf-grid">
@@ -657,13 +658,13 @@ export function ScriptFlow() {
                     aria-pressed={chosen === plan.hash} onClick={() => choose(plan.hash)}>
                     <b>{plan.name} · {plan.planName}</b>
                     <span>{plan.summary}</span>
-                    {plan.rates.map((rate, i) => <small key={i}>步骤 {i+1} · {price(rate.micros / 1e6, rate.unit)}</small>)}
+                    <small>{planPrice(plan)}</small>
                   </button>
                 ))}
               </div>
               {published.some(plan => plan.hash === chosen) && (script !== (p.script || "")
-                ? <p>请先将剧本保存到项目，再按项目报价。</p>
-                : <PlanConfirmation owner={owner} api={api} key={[owner, release?.version, chosen, p.id, p.rev, blocked].join(":")} projectId={p.id} hash={chosen}
+                ? <p>请先将剧本保存到项目。</p>
+                : <ProjectGenerate owner={owner} api={api} project={p} plan={published.find(plan=>plan.hash===chosen)!}
                     disabled={blocked} />)}
               {!published.length && <p>{!owner ? "请从花花工具箱登录后同步" : release?.restricted ? "当前账号或应用暂不可用" : activeCatalog?.configOffline ? "暂时无法同步，重连后自动更新" : !release?.version ? "正在同步发布清单…" : "暂无兼容的剧本剪辑方案"}</p>}
             </>
@@ -708,7 +709,7 @@ export function ScriptFlow() {
               {selected ? (
                 <>
                   {mode === "cloud" && <div className="sf-info">
-                    {unavailable(data,selected) || "渠道就绪，开始后分步确认报价"}
+                    {unavailable(data,selected) || "渠道就绪，开始前请核对费用"}
                     {selected.reason && selected.reason!==unavailable(data,selected) && " · "+selected.reason}
                   </div>}
                   <div className="sf-line sf-rule">
@@ -774,7 +775,7 @@ export function ScriptFlow() {
         <footer>
           <span>
             {copy ? "另建草稿" : "当前草稿"} ·{" "}
-            {published ? "报价仅发送项目摘要和用量，确认后冻结" : mode === "cloud" ? "预检不上传、不扣费" : "本机规则 · 不调用 AI"}
+            {published ? "试算仅发送摘要和用量，点击生成才冻结积分" : mode === "cloud" ? "预检不上传、不扣费" : "本机规则 · 不调用 AI"}
           </span>
           {step > 0 && (
             <button
@@ -818,7 +819,7 @@ export function ScriptFlow() {
                 ? "下一步"
                 : published ? "请在方案中确认"
                 : mode === "cloud"
-                  ? unavailable(data,selected) ? "重新预检" : "开始并查看报价"
+                  ? unavailable(data,selected) ? "重新预检" : "开始并查看费用"
                   : running
                     ? "试剪进行中"
                     : "本机试剪 · 0 积分"}

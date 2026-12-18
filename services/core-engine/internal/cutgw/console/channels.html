@@ -52,7 +52,7 @@ summary{cursor:pointer;color:#50525b;font-size:12px}
 dialog{border:none;border-radius:20px;width:min(1120px,96vw);max-width:96vw;height:min(880px,85vh);max-height:85vh;box-shadow:0 8px 34px #17172230;padding:0;background:var(--card);color:inherit}
 dialog[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:rgba(0,0,0,.46);backdrop-filter:blur(4px)}
-#picker,#moneyDialog,#routeEditor{height:auto}#picker{width:min(800px,96vw)}#moneyDialog{width:min(480px,96vw);padding:22px;gap:10px}
+#picker,#moneyDialog{height:auto}#picker{width:min(800px,96vw)}#moneyDialog{width:min(480px,96vw);padding:22px;gap:10px}
 .head{padding:18px 22px 12px 24px;align-items:flex-start}.head small{display:block;margin-top:4px}
 .scroll{overflow:auto;overscroll-behavior:contain;min-height:0;padding:20px 24px;flex:1}
 footer{border-top:1px solid var(--edge);padding:16px 24px;flex:none}
@@ -85,7 +85,6 @@ hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
 #detail{padding:16px;border:0;border-left:1px solid var(--edge);border-radius:0;overflow-wrap:anywhere}
 #detail>*{margin-bottom:10px}
 #manual{margin-top:8px}
-#price{display:block;font-size:16px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--edge)}.stats{display:flex;gap:16px;flex-wrap:wrap;margin:18px 0}.stats strong{display:block}
 @media(max-width:700px){
  main,.embed main,.scroll,.head,footer{padding:14px}
@@ -118,45 +117,44 @@ button.iconOnly:disabled{cursor:not-allowed}
  button.iconOnly,.providerActions button.iconOnly,.btn.iconOnly{width:42px;height:42px}
  button,.btn,.providerActions button,.chips button{min-height:40px}
 }
+.conflict{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#f1f2ff;color:#383f97;border-radius:12px;padding:10px 14px}
+.conflict button{color:inherit;font-weight:600;white-space:normal}
+#intro .search input{padding-left:35px;margin:0}
+#intro .search{width:min(340px,100%)}
+#intro .search svg{top:11px}
+.provider{align-items:center;padding:16px 18px}
+.provider .row{background:#f6f6f8;border-radius:10px;padding:10px 14px}
+.provider .row small{margin-bottom:0}
+.provider .providerMeta{gap:6px 14px}
+.provider .channelName{min-height:30px;text-align:left}
+.provider .providerMeta>span:first-child{overflow-wrap:anywhere}
+#impact:empty{display:none}
+#intro #functions{margin-left:0;color:var(--accent)}
+@media(max-width:700px){#intro{flex-basis:100%}.toolbar{gap:6px}.provider{padding:12px}.providerActions{width:100%}.provider .row>.rowMain{flex-basis:140px}}
 </style>
-<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">接口库</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
+<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">渠道管理</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
 <div class="shell"><main>
-<div id="channelHead"><h1 id="title">接口库</h1>
-<div class="bar toolbar"><p id="intro">点击渠道名，查看模型和连接。<button class="link" id="functions">打开模型选择</button></p>
+<div id="channelHead"><h1 id="title">渠道管理</h1>
+<div class="bar toolbar"><p id="intro" class="line"><button class="link" id="functions">功能管理</button></p>
 <button id="all">拉取全部</button><button class="primary" id="new">新增渠道</button></div></div>
 <div id="statusLine"></div><div role="status" id="notice"></div><div id="list"></div>
-<button id="newRoute" hidden>新增接口</button></main></div>
+</main></div>
 <dialog id="moneyDialog"><h2>核对人民币账单</h2><small id="billTitle"></small><label>用户净实收（元，已减退款）<input id="income" inputmode="decimal"></label><label>上游实际成本（元）<input id="expense" inputmode="decimal"></label><label>对账凭据编号<input id="ref" maxlength="50"></label><p id="billMsg"></p><div class="bar"><button data-close>取消</button><button id="book" class="primary push">确认入账</button></div></dialog><dialog id="edit"><div class="bar head"><div><h2 id="editTitle">新增渠道</h2><small id="subtitle"></small></div><button class="push" data-close aria-label="关闭渠道">✕</button></div>
 <div class="scroll"><h3>连接信息</h3><p>A6、OpenAI、Gemini 可匿名拉取目录。需要鉴权时请手动添加模型。</p>
-<div class="grid"><label>渠道名称<input id="name" maxlength="50" placeholder="例如，剪辑视觉"></label><div>目录连接类型<div class="segment" id="directories"></div><select hidden id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select><small>仅影响模型目录拉取。</small></div>
+<div class="grid"><label>渠道名称<input id="name" autocomplete="off" maxlength="50" placeholder="例如，A6"></label><div>目录连接类型<div class="segment" id="directories"></div><select hidden id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select><small>仅影响模型目录拉取。</small></div>
 <label>Base URL<select id="baseUrl"><option>https://a6api.vip/v1</option><option>https://api.a6api.vip/v1</option><option data-type="openai">https://api.openai.com/v1</option><option data-type="gemini">https://generativelanguage.googleapis.com/v1beta</option></select></label><label hidden>其他网站 Base URL<input type="url" id="customURL" placeholder="https://…/v1"></label><label>API Key<input id="channelKey" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="输入供应商 API Key"></label><label hidden id="signatureField">Secret Key（可选）<input type="password" autocomplete="new-password" id="signature" maxlength="4096" placeholder="仅签名协议需要，当前仅加密托管"><small>现有 Bearer 接口不会发送此密钥。</small></label><label class="toggle" id="removeSignature" hidden><input type="checkbox" id="clearSignature">清除 Secret Key</label><label class="toggle" id="removeKey"><input type="checkbox" id="clearKey">清除渠道密钥</label><label class="toggle"><input type="checkbox" id="disableAccount">停用渠道账户</label><div id="impact"></div><div><small>密钥加密保存，变更立即影响共享账户。</small></div></div>
 <div class="info"><div class="bar"><h3>自定义请求头</h3><button id="addHeader" class="push">添加请求头</button></div><small>仅支持非敏感标识。请勿填写凭证或个人信息。</small><div id="headers"></div></div>
-<hr><h3>模型与能力</h3><p>选择模型后逐项配置协议和定价。</p><div class="bar"><label>模型列表</label><span class="hint" id="fetched"></span></div><div class="chips"><div class="line" id="chips"></div><button id="pick">选择模型</button></div>
-<div class="bar"><b>模型能力与请求协议</b><small class="push" id="modelCount"></small></div><div id="models"></div></div>
+<hr><h3>渠道模型</h3><p>从目录多选，或输入完整模型 ID。</p><div class="bar"><label>模型列表</label><span class="hint" id="fetched"></span></div><div class="chips"><div class="line" id="chips"></div><button id="pick">添加模型</button></div>
+<div class="bar"><b>已选模型</b><small class="push" id="modelCount"></small></div><div id="models"></div></div>
 <footer><span id="feedback" role="status" class="hint"></span><button class="push" id="pull">拉取模型</button><button class="primary" id="save">保存渠道</button></footer></dialog>
 <dialog id="picker"><div class="bar head"><h2>选择模型</h2><button class="push" data-close>取消</button></div><div class="scroll"><input id="search" placeholder="搜索模型名称或输入完整模型 ID"><button id="manual">添加模型 ID</button><div class="catalog" id="catalog"></div></div><footer><span id="count"></span><button id="choose" class="primary push">完成选择</button></footer></dialog>
-<dialog id="config"><div class="head bar"><div><h2>编辑模型使用配置</h2><small id="modelName"></small></div><button class="push" data-close>✕</button></div>
-<div class="line tabs"><button id="basic" class="sel">基本信息</button><button id="advanced">能力与参数</button></div>
-<div class="scroll"><section id="basicForm"><h3>模型能力</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="protocolGrid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
-<section id="params" hidden><div class="grid"><label>使用软件<select id="product"><option value="">未分配</option><option value="cut">花花剪辑</option><option value="canvas">花花画布（规划）</option></select></label><label>前端显示名<input id="displayName" maxlength="50" placeholder="默认使用模型 ID"></label><label>音效模式<select id="mode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label><label>业务用途<select id="cap"></select></label><label>基础积分<input type="number" step="any" id="base" min="0.000001"></label><label>收费倍率<input id="factor" type="number" step="any" min="0.000001"></label><label>上游参考成本（元 / 计价单位）<input type="number" min="0" max="1000000" step="0.000001" id="supplierCost" placeholder="可选，不参与扣费"></label><div class="info"><small>前台积分预览</small><span id="price" class="summary"></span></div><label>Temperature 下限<input id="tempMin" type="number" min="0" max="2" step="any"></label><label>Temperature 上限<input id="tempMax" type="number" min="0" max="2" step="any"></label>
+<dialog id="config"><div class="head bar"><div><h2>模型高级设置</h2><small id="modelName"></small></div><button class="push" data-close>✕</button></div>
+<div class="line tabs"><button id="basic" class="sel">请求协议</button><button id="advanced">参数</button></div>
+<div class="scroll"><section id="basicForm"><h3>模型类型</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="protocolGrid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
+<section id="params" hidden><p id="paramsNote">此协议使用默认请求参数。</p><div class="grid"><label>音效模式<select id="mode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label><label>Temperature 下限<input id="tempMin" type="number" min="0" max="2" step="any"></label><label>Temperature 上限<input id="tempMax" type="number" min="0" max="2" step="any"></label>
 <label>输出 token 下限<input id="tokenMin" type="number" min="1" max="4096"></label><label>输出 token 上限<input id="tokenMax" type="number" min="1" max="4096"></label>
-<label>Temperature<input type="number" id="temperature" min="0" max="2" step="any"></label><label>最大输出 token<input id="tokens" type="number" min="1" max="4096"></label></div><label class="toggle"><input type="checkbox" id="reuseModel">允许同协议模型按功能创建服务，输入能力需单独验证</label><label class="toggle"><input type="checkbox" id="modelDisabled">停用模型，禁止新发布（已上线服务继续运行）</label><label class="toggle"><input type="checkbox" id="default">设为此渠道该用途的默认模型</label></section></div>
+<label>Temperature<input type="number" id="temperature" min="0" max="2" step="any"></label><label>最大输出 token<input id="tokens" type="number" min="1" max="4096"></label></div><label class="toggle"><input type="checkbox" id="modelDisabled">停用模型，禁止新发布（已上线服务继续运行）</label></section></div>
 <footer><span id="tip" role="status" class="hint">不发送真实推理请求</span><button id="validate" class="push">本地测试</button><button class="primary" id="finish">保存配置</button></footer></dialog>
-<dialog id="routeEditor"><div class="head bar"><h2>接口配置</h2><button class="push" data-close>关闭</button></div>
-<div class="scroll"><div class="grid">
-<label>服务 ID<input id="routeId" placeholder="例如 cut.sfx.text"></label>
-<label>前端名称<input id="routeName"></label>
-<label>接口用途<select id="routeType"></select></label>
-<label>音效模式<select id="routeMode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label>
-<label>上游 Base URL<input id="routeURL" placeholder="https://…/v1"></label>
-<label>关联渠道<select id="routeChannel"></select></label><label>模型 ID<input id="routeModel"></label>
-<label><span id="routeUnit"></span><input type="number" min="0.000001" step="any" id="routePrice"></label>
-<label>倍率<input type="number" min="0.000001" step="any" id="routeFactor"></label>
-<label>独立 API Key<input type="password" id="routeSecret" autocomplete="new-password"></label>
-<label class="toggle"><input id="importKey" type="checkbox">引用同地址渠道账户（跟随轮换），取消勾选使用独立密钥</label>
-<label class="toggle"><input type="checkbox" id="routeDefault">设为该用途默认服务</label><label class="toggle"><input type="checkbox" id="routeOn">启用服务</label>
-</div><p>音效使用火山方舟音效协议。其他服务使用兼容的接口地址。更换网站请新建独立服务 ID。</p></div>
-<footer><span id="routeHint" role="status"></span><button id="routeSave" class="primary push">保存接口</button></footer></dialog>
 <script>
 'use strict'
 const embedded=new URLSearchParams(location.search).get('embed')==='1'&&parent!==window
@@ -220,8 +218,8 @@ function searchBox(placeholder){
  wrap.append(icon('search'),input);return wrap
 }
 $('theme').hidden=true
-const newRoute=$('newRoute')
-if(embedded)$('title').textContent='渠道管理'
+
+
 function actionIcon(node,key,title,only=false){
  node.title=title;node.setAttribute('aria-label',title)
  if(only){node.replaceChildren();node.classList.add('iconOnly')}
@@ -230,8 +228,8 @@ function actionIcon(node,key,title,only=false){
 function iconButton(title,key,fn,only=true,cls){
  return actionIcon(btn(title,fn,cls),key,title,only)
 }
-for(const [id,key] of Object.entries({all:'refresh',new:'plus',newRoute:'plus',functions:'settings',
- addHeader:'plus',pick:'down',manual:'plus',choose:'check',save:'check',routeSave:'check',finish:'check',book:'check',pull:'refresh',validate:'test'})){
+for(const [id,key] of Object.entries({all:'refresh',new:'plus',functions:'settings',
+ addHeader:'plus',pick:'down',manual:'plus',choose:'check',save:'check',finish:'check',book:'check',pull:'refresh',validate:'test'})){
  const n=$(id)
  actionIcon(n,key,n.textContent,['all','validate','addHeader'].includes(id))
 }
@@ -244,7 +242,6 @@ for(const id of ['search','protocolSearch']){
 }
 function lockText(text,locked){
  $('lock').replaceChildren(icon(locked?'lock':'info'),text)
- if(embedded)$('statusLine').replaceChildren(...(locked?[el('small',text+'，可维护配置草稿。')]:[]))
 }
 function msg(id,text,error=false){$(id).textContent=text;$(id).className=error?'error':'hint'}
 function openDialog(id){if(!$(id).open)$(id).showModal()}
@@ -252,267 +249,158 @@ async function api(path,method='GET',body){
  if(!token)throw Error('请返回站长后台，以管理员身份登录。')
  const r=await fetch('/api/v1/cut/admin/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Admin-Reason':'configuration'},body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)})
  const v=await r.json().catch(()=>null)
- if(!r.ok||!v)throw Error(v?.error?.message||'请求失败 HTTP '+r.status)
+ if(!r.ok||!v){
+  const raw=String(v?.error?.message||'')
+  const binding=/引用|换绑|转移|解除|绑定|channel-|cut[-.]/.test(raw)
+  const anonymous=(path.endsWith('/test')||path==='connectors/check')&&r.status!==401&&/\b401\b|需鉴权/.test(raw+' '+(typeof v?.error==='string'?v.error:v?.message||''))
+  const message=r.status===401?'登录已过期，请重新登录站长后台。':anonymous?'目录需鉴权 · 密钥未验证':binding?'渠道被引用，请先在功能管理中解除或换绑。':raw||'请求失败 HTTP '+r.status
+  throw Object.assign(Error(message),{status:r.status,binding,anonymous})
+ }
  return v
 }
-async function run(b,id,fn){b.disabled=true;msg(id,'处理中…');try{await fn()}catch(e){msg(id,e.message,true)}finally{b.disabled=false}}
-function impactText(c){
- const refs=c?.impact||[]
- return '影响 '+refs.length+' 条引用路由'+(refs.length?' · '+refs.join('、'):'')
-}
-function accountText(r){
- return (r.useChannelKey?'引用 '+r.channelId:'独立账户')+' · '+(r.credentialBlocked?'不可用':r.hasKey?'密钥 v'+r.credentialVersion:'未填写')
-}
-const healthRows=new Map()
-let routeData={routes:[],locked:true},query=''
+async function run(b,id,fn){b.disabled=true;msg(id,'处理中…');try{await fn()}catch(e){msg(id,e.message,!e.anonymous)}finally{b.disabled=false}}
 const when=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
-function refs(h){return h?(h.references||[]).join('、')||'暂无方案引用':'引用数据未读取'}
-function healthPanel(r,showCheck){
- const area=el('details'),summary=el('summary','检测详情'),body=el('div')
- area.append(summary,body)
- let busy=false
- function draw(){
-  const h=healthRows.get(r.id)
-  body.replaceChildren()
-  if(!h){body.append(el('small','检测数据未读取，请刷新接口库'));return}
-  body.append(el('p',h.configuration+' · '+(h.issues?.join('、')||'未发现本地配置问题')),
-   el('small','目录 '+h.directory+' · 鉴权 '+h.auth+' · 模型权限 '+h.permission),
-   el('small','协议 '+h.protocol+' · 试运行 '+h.trial+(h.trialAt?' · '+when(h.trialAt):'')),
-   el('small',h.checkedAt.startsWith('0001')?'尚无在线检测记录':when(h.checkedAt)+' · '+h.ms+' ms · '+(h.lastError||'无错误')))
-  const bar=el('div',null,'line')
-  const action=(title,level,disabled=false)=>{
-   const button=btn(title,async()=>{
-    if(busy)return
-    const paid=level==='trial',confirmed=paid||level==='permission'
-    if(confirmed&&!confirm(h.id+' / '+h.model+'\n'+(paid?'使用管理员账户按 '+h.priceMicros/1000000+' 积分试运行一次文本生成，可能扣费。确认执行？':'将向已配置的供应商发送此服务的凭据读取账号目录，不发起推理。确认鉴权？')))return
-    busy=true;draw()
-    try{
-     const result=await api('route-health','POST',{routeId:h.id,level,confirmed,...(paid?{ticket:h.ticket,priceMicros:h.priceMicros}:{})})
-     healthRows.set(r.id,result);showCheck(result)
-     summary.textContent=level==='local'?'已完成本地校验 · 未外连、未扣费':'检测详情 · '+(result.lastError||'已更新')
-    }catch(e){summary.textContent='检测失败 · '+e.message}
-    finally{busy=false;draw()}
-   })
-   button.disabled=busy||disabled;bar.append(actionIcon(button,level==='permission'?'key':level==='directory'?'health':'test',title))
-  }
-  action('本地校验','local')
-  if(h.supported){
-   action('免费探测','directory')
-   action('鉴权与权限','permission',!h.canAuth)
-   action('计费试运行','trial',!!h.trialBlock)
-  }
-  body.append(bar,el('small',busy?'检测中…':h.trialBlock||'试运行需要单独确认'))
- }
- draw();return area
+const featureNames={'cut.copywrite':'剧集粗剪','cut.agent':'对话改片','cut.vision':'视觉分析','cut.asr':'语音识别','cut.tts':'配音','cut.title':'标题生成','cut.translate':'字幕翻译','cut.cover':'封面生成','cut.sfx.text':'文字音效','cut.sfx.video':'视频配声','cut.sfx.separate':'音频分轨'}
+let routes=[],query=''
+function provider(c){
+ let host=''
+ try{host=new URL(c.baseUrl).hostname.toLowerCase()}catch{}
+ if(['a6api.vip','api.a6api.vip','a6api666.top','api.a6api666.top'].includes(host))return 'A6'
+ return {'api.openai.com':'OpenAI','generativelanguage.googleapis.com':'Gemini','ark.cn-beijing.volces.com':'火山方舟'}[host]||host||c.name
 }
-function canSelect(r){
- const h=healthRows.get(r.id)
- return r.enabled&&r.hasKey&&!r.credentialBlocked&&h&&!h.issues?.length&&h.model===r.model&&h.enabled!==false&&
-  ['cut.copywrite','cut.agent','cut.title','cut.translate','cut.vision','cut.tts','cut.asr','cut.sfx.text','cut.sfx.video'].includes(r.featureId)
+function channelName(c){
+ const label=provider(c)
+ return c.name&&!(label==='A6'&&c.name==='花花剪辑')&&c.name.toLowerCase()!==label.toLowerCase() ? label+' · '+c.name : label
 }
-async function configureFeature(r){
- if(r){
-  if(!canSelect(r))return msg('notice','请先确认已启用服务、模型与凭据。',true)
-  try{
-   const latest=await api('routes')
-   const saved=latest.routes.find(x=>x.id===r.id)
-   if(!saved||!saved.enabled||!saved.hasKey||saved.credentialBlocked||
-    ['featureId','model','channelId','baseUrl','accountId','unit','price'].some(k=>r[k]!==saved[k])){
-    await load()
-    return msg('notice','连接已更新，请重新选择服务。',true)
-   }
-  }catch(e){return msg('notice',e.message,true)}
+function references(c){
+ if(!c)return []
+ const linked=routes.filter(r=>r.channelId===c.id)
+ const refs=new Map()
+ function add(r,id,capability){
+  const key=r?.featureId||('cut.'+(r?.capability||capability)+(r?.mode?'.'+r.mode:''))
+  const name=featureNames[key]||cap[r?.capability||capability]||'关联功能'
+  refs.set(id,{name,featureId:featureNames[key]?key:'',routeId:id,channelId:c.id,modelId:r?.model||''})
  }
- const selection={type:'hh:configure',featureId:r?.featureId||'',routeId:r?.id||'',channelId:r?.channelId||'',modelId:r?.model||''}
+ for(const ref of c.impact||[]){
+  const [id,capability]=String(ref).split(/\s*·\s*/)
+  add(linked.find(r=>r.id===id),id,capability)
+ }
+ for(const r of linked)if(r.useChannelKey)add(r,r.id,r.capability)
+ return [...refs.values()]
+}
+function impactText(c){
+ const names=[...new Set(references(c).map(r=>r.name))]
+ return names.length?'使用中的功能 · '+names.join('、'):''
+}
+function manage(ref){
+ const selection={type:'hh:configure'}
+ if(ref?.featureId)Object.assign(selection,{featureId:ref.featureId,channelId:ref.channelId,routeId:ref.routeId,modelId:ref.modelId})
  if(embedded)parent.postMessage(selection,location.origin)
  else{
   const url=new URL('/admin/?tab=features',location.origin)
-  if(r)for(const key of ['featureId','routeId'])url.searchParams.set(key,selection[key])
+  if(ref?.featureId){url.searchParams.set('featureId',ref.featureId);url.searchParams.set('routeId',ref.routeId)}
   location.assign(url)
  }
 }
-$('functions').onclick=()=>configureFeature()
-function matchesModel(c,m,r){
- return r.channelId===c.id&&r.model===m.id&&(r.capability||r.featureId?.split('.')[1])===m.capability&&
-  (m.capability!=='sfx'||r.mode===(m.mode||'text'))
-}
-function linkModel(c,m){
- const found=routeData.routes.filter(r=>matchesModel(c,m,r))
- if(found.length===1)return editRoute(found[0])
- if(found.length)return msg('notice','已有多个服务，请在渠道下选择具体服务。',true)
- const price=Number((m.basePrice*m.multiplier).toFixed(6))
- editRoute({channelId:c.id,model:m.id,name:m.displayName||m.id,capability:m.capability,mode:m.mode,
-  baseUrl:c.baseUrl,price,basePrice:m.basePrice,multiplier:m.multiplier,
-  provider:c.directory!=='manual'&&c.baseUrl==='https://a6api.vip/v1'&&m.kind==='text'?'a6':''},true)
-}
-function removeButton(name,action){
- const b=iconButton('删除','trash',action,true,'del')
- b.title='删除'+name;b.setAttribute('aria-label','删除')
- return b
-}
-function connection(r){
- const row=el('article',null,'provider interface'),info=el('div',null,'infoMain'),actions=el('div',null,'providerActions')
- const h=healthRows.get(r.id),feature=target(r.capability||r.featureId?.split('.')[1],r.mode)
- const label=el('div',null,'bar'),local=el('span')
- label.append(el('b',r.name||r.id),el('span',r.enabled?'已启用':'已停用','state'+(r.enabled?'':' quiet')),local)
- const diagnostics=el('small')
- function showCheck(v){
-  local.textContent=!v?.configuration?'未校验':v.issues?.length?'本地校验待完善':'本地校验通过'
-  local.className='pill '+(v?.configuration&&!v.issues?.length?'keyReady':'')
-  diagnostics.textContent=[v?.supported===false?'仅本地校验，未开放在线探测':'',...(v?.issues||[])].filter(Boolean).join(' · ')
-  diagnostics.hidden=!diagnostics.textContent
+$('functions').onclick=()=>manage()
+function conflict(c){
+ const box=$('notice'),refs=references(c)
+ msg('notice','')
+ box.className='conflict'
+ box.append(icon('info'),el('span','此渠道仍有关联，请先在功能管理中解除或换绑。'))
+ for(const ref of refs){
+  const title=ref.name+(ref.modelId?' · '+ref.modelId:'')
+  box.append(iconButton(title,'arrow',()=>manage(ref),false,'link'))
  }
- showCheck(h)
- const detail=healthPanel(r,showCheck)
- info.append(label,el('small',feature+' · '+r.model+' · '+r.price+' 积分/'+r.unit+' · '+accountText(r)),
-  el('small',r.id+' · '+r.baseUrl+' · '+refs(h)),diagnostics,detail)
- const use=iconButton('选择功能','settings',()=>configureFeature(r),false)
- use.disabled=!canSelect(r)
- if(use.disabled)use.title='需要已启用、配置有效且支持发布的服务'
- const remove=removeButton(r.name,e=>{
-  if(confirm('删除接口「'+r.name+'」？方案引用 · '+refs(h)))run(e.currentTarget,'notice',async()=>{
-   await api((r.provider==='a6'?'connectors/':'routes/')+encodeURIComponent(r.id),'DELETE');await load()
-  })
- })
- remove.disabled=routeData.locked||r.enabled||!h||!!h.references?.length
- if(remove.disabled)remove.title='请先解除方案引用、停用接口并核对权限'
- const copy=iconButton('复制服务 ID','copy',async()=>{
-  try{await navigator.clipboard.writeText(r.id);msg('notice','已复制服务 ID')}
-  catch{msg('notice','无法复制，请手动选择服务 ID。',true)}
- })
- actions.append(use,copy,iconButton('检测','health',()=>{detail.open=!detail.open}),iconButton('编辑接口','edit',()=>editRoute(r)),remove)
- row.append(info,actions)
- return row
+ if(!refs.length)box.append(iconButton('前往功能管理','arrow',()=>manage(),false,'link'))
+ box.scrollIntoView({block:'nearest'})
 }
-function channelDiagnostic(check){
- // Both the legacy “模型接口 HTTP 401” and current anonymous directory probe omit credentials.
+async function removeChannel(c,b){
+ if(!confirm('确认删除渠道「'+channelName(c)+'」及其模型配置？'+(impactText(c)?'\n'+impactText(c)+'。仍在使用的绑定会阻止删除。':'')))return
+ await run(b,'notice',async()=>{
+  try{await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE')}
+  catch(e){
+   if(e.status!==409)throw e
+   await load()
+   const fresh=rows.find(x=>x.id===c.id)
+   if(fresh&&(references(fresh).length||e.binding))return conflict(fresh)
+   return msg('notice','渠道已变更，请核对后重新操作。')
+  }
+  await load();msg('notice','已删除渠道。')
+ })
+}
+function diagnostic(check){
  if(!check)return ''
- const endpoint=String(typeof check==='object'?check.endpoint||check.status||check.message||'':check).trim()
- if(!check.authenticated&&/\b401\b/.test(endpoint))return 'HTTP 401 · 匿名检测需鉴权，本次未发送密钥'
- return endpoint
+ const text=typeof check==='string'?check:[check.endpoint,check.status,check.message].join(' ')
+ if(!check.authenticated&&/\b401\b|需鉴权/.test(text))return '目录需鉴权 · 密钥未验证'
+ if(!check.authenticated&&/\b403\b/.test(text))return '匿名访问受限 · 权限未验证'
+ if(check.directoryIds?.length)return '已同步目录 · '+check.directoryIds.length+' 个模型'
+ if(/未开放在线|未发送请求/.test(text))return '仅完成本地校验'
+ if(/未连通|超时|失败/.test(text))return '暂时无法连接目录'
+ return ''
 }
 function render(){
  const box=$('list')
- const opened=new Set([...box.querySelectorAll('details[data-channel][open]')].map(node=>node.dataset.channel))
+ const opened=new Set([...box.querySelectorAll('details[data-channel][open]')].map(n=>n.dataset.channel))
  box.replaceChildren()
  if(view==='bills'){
-  $('channelHead').querySelector('.toolbar').hidden=true;newRoute.hidden=true
+  $('channelHead').querySelector('.toolbar').hidden=true
   if(loadError)msg('notice',loadError,true)
   return bills()
  }
- const items=[],connections=routeData.routes,ids=new Set(rows.map(c=>c.id))
- const standalone=connections.filter(r=>!ids.has(r.channelId))
- const search=searchBox('搜索渠道、模型、接口或功能')
- search.lastChild.value=query
- const tools=el('div',null,'panelTools')
- tools.append(el('h3','独立连接'),search,iconButton('刷新','refresh',()=>load().catch(e=>msg('notice',e.message,true))),newRoute)
- newRoute.hidden=false
+ const items=[]
  for(const c of rows){
-  const linked=connections.filter(r=>r.channelId===c.id)
-  const usedBy=[...new Set(linked.flatMap(r=>healthRows.get(r.id)?.references||[]))]
   const row=el('article',null,'provider'),main=el('div',null,'infoMain'),actions=el('div',null,'providerActions')
-  const type={manual:'手动录入',openai:'OpenAI 兼容',gemini:'Gemini'}[c.directory]
-  const info=el('div',null,'providerMeta')
-  const state=!c.hasKey?'未配置密钥':!c.models.length&&!c.disabled?'待选模型':'已配置密钥'
   const details=el('details')
   details.dataset.channel=c.id
-  details.open=opened.has(c.id)
-  const toggle=btn(c.name,()=>{details.open=!details.open},'channelName');toggle.title='展开或收起模型与连接'
+  details.open=opened.has(c.id)||rows.length===1
+  const toggle=btn(channelName(c),()=>{details.open=!details.open},'channelName')
+  toggle.title='展开或收起模型'
   toggle.append(icon('down'));toggle.setAttribute('aria-expanded',String(details.open))
   details.ontoggle=()=>toggle.setAttribute('aria-expanded',String(details.open))
-  info.append(el('span',type+' · 已保存 '+c.models.length+' 个模型'),el('span',state,'state'+(state==='已配置密钥'&&!c.disabled?'':' quiet')))
-  if(c.disabled)info.append(el('span','已停用','state quiet'))
-  main.append(toggle,info)
-  if(usedBy.length)main.append(el('small','功能引用 · '+usedBy.join('、')))
-  const check=checks[c.id],diagnostic=channelDiagnostic(check)
-  if(diagnostic){
-   const stamp=check.checkedAt&&Number.isFinite(Date.parse(check.checkedAt))&&!String(check.checkedAt).startsWith('0001')?' · '+when(check.checkedAt):''
-   main.append(el('small',diagnostic+stamp))
-  }
-  details.append(el('summary','模型与连接'),el('small',c.baseUrl+' · '+impactText(c)),iconButton('免费检测','health',e=>probe(c,e.currentTarget)))
+  const meta=el('div',null,'providerMeta')
+  meta.append(el('span',c.baseUrl),el('span','已保存 '+c.models.length+' 个模型','pill'),
+    el('span',c.hasKey?'已配置密钥':'未配置密钥','state'+(c.hasKey&&!c.disabled?'':' quiet')))
+  if(c.disabled)meta.append(el('span','渠道已停用','state quiet'))
+  const diag=diagnostic(checks[c.id])
+  if(diag){const status=el('span',diag);if(Date.parse(checks[c.id].checkedAt)>0)status.title=when(checks[c.id].checkedAt);meta.append(status)}
+  main.append(toggle,meta)
+  actions.append(iconButton('添加模型','plus',()=>{edit(c);picker()},false),
+   ...(c.directory==='manual'?[]:[iconButton('拉取模型','refresh',()=>{edit(c);pull()})]),
+   iconButton('编辑','edit',()=>edit(c)),iconButton('删除','trash',e=>removeChannel(c,e.currentTarget),true,'del'))
+  details.append(el('summary','模型列表'))
+  if(!c.models.length)details.append(el('p','尚未添加模型。','blank'))
   for(const m of c.models){
-   const line=el('div',null,'row'),matches=linked.filter(r=>matchesModel(c,m,r))
-   const text=el('div',null,'rowMain')
-   text.append(el('b',m.id),el('small',cap[m.capability]+' · '+price(m)+' · '+modelState(m)))
-   line.append(text)
-   if(matches.length===1&&canSelect(matches[0]))line.append(iconButton('选择功能','settings',()=>configureFeature(matches[0]),false))
-   else if(matches.length===1)line.append(iconButton('编辑服务','edit',()=>editRoute(matches[0])))
-   else if(matches.length>1)line.append(el('small','请从下方连接选择具体服务'))
-   else if(m.protocol==='video')line.append(el('small','仅保存协议，尚未接入视频执行服务'))
-   else if(m.capability==='sfx'&&c.baseUrl!==seedURL)line.append(el('small','音效需要火山方舟协议地址'))
-   else if(eligible(m)){
-    const create=iconButton('创建服务','plus',()=>linkModel(c,m),false)
-    create.disabled=newRoute.disabled
-    line.append(create)
-   }
-   if(m.reusable&&m.protocol==='sfx'&&m.mode!=='separate'&&c.baseUrl===seedURL&&eligible(m)){
-    const alt={...m,mode:m.mode==='video'?'text':'video'}
-    if(!linked.some(r=>matchesModel(c,alt,r))){
-     const add=iconButton(alt.mode==='video'?'复用为视频配声':'复用为文字声音','plus',()=>linkModel(c,alt),false)
-     add.disabled=newRoute.disabled
-     line.append(add)
-    }
-   }
-   if(m.reusable&&m.kind==='text'&&eligible(m)){
-    const other=allowed(m.protocol).filter(id=>id!==m.capability&&!linked.some(r=>matchesModel(c,{...m,capability:id},r)))
-    if(other.length){
-     const choose=el('select')
-     choose.setAttribute('aria-label','复用模型 '+m.id)
-     choose.style.width='auto'
-     for(const id of other)choose.add(new Option(cap[id],id))
-     const add=iconButton('复用到功能','plus',()=>linkModel(c,{...m,capability:choose.value}),false)
-     add.disabled=newRoute.disabled
-     line.append(choose,add)
-    }
-   }
+   const line=el('div',null,'row'),text=el('div',null,'rowMain')
+   text.append(el('b',m.id),el('small',(proto[m.protocol]?.[0]||'待核对协议')+' · '+modelState(m)))
+   line.append(text,iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
    details.append(line)
   }
-  for(const r of linked)details.append(connection(r))
-  if(c.directory!=='manual')actions.append(iconButton('拉取模型','refresh',()=>{edit(c);pull()}))
-  else actions.append(iconButton('添加模型','plus',()=>{edit(c);picker()},false))
-  actions.append(iconButton('编辑','edit',()=>edit(c)),removeButton(c.name,e=>{
-   if(confirm('删除渠道「'+c.name+'」及其模型配置？'+impactText(c)))run(e.currentTarget,'notice',async()=>{
-    await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE');await load()
-   })
-  }))
   row.append(main,actions,details);box.append(row)
-  items.push({row,details,term:[c.name,c.id,c.baseUrl,...c.models.map(m=>m.id),...linked.flatMap(r=>[r.id,r.name,r.model,r.featureId])].join(' ').toLowerCase()})
+  items.push({row,details,term:[channelName(c),c.baseUrl,...c.models.map(m=>m.id)].join(' ').toLowerCase()})
  }
- if(!rows.length)box.append(el('p','暂无渠道，可新增渠道或使用下方独立连接。','blank'))
- box.append(tools)
- for(const r of standalone){
-  const row=connection(r)
-  box.append(row)
-  items.push({row,term:[r.name,r.id,r.model,r.baseUrl,r.featureId,cap[r.capability]].join(' ').toLowerCase()})
- }
- const blank=el('p','暂无匹配的独立连接','blank')
+ const blank=el('p',rows.length?'未找到匹配的渠道或模型':'暂无渠道，点击「新增渠道」开始配置。','blank')
  box.append(blank)
  function apply(){
-  query=search.lastChild.value
+  query=search.value.trim().toLowerCase()
   for(const item of items){
-   item.row.hidden=!item.term.includes(query.trim().toLowerCase())
-   if(item.details&&query.trim()&&!item.row.hidden)item.details.open=true
+   item.row.hidden=!item.term.includes(query)
+   if(query&&!item.row.hidden)item.details.open=true
   }
-  blank.hidden=items.some(x=>!x.details&&!x.row.hidden)
+  blank.hidden=items.some(x=>!x.row.hidden)
  }
- search.lastChild.oninput=apply;apply()
+ search.oninput=apply;apply()
 }
+const searchField=searchBox('搜索供应商、渠道或模型'),search=searchField.lastChild
+$('intro').prepend(searchField)
 async function load(){
- if(view==='bills'){
-  // Finance can read the ledger without access to provider configuration.
-  await report();return render()
- }
- const [accounts,services,health]=await Promise.allSettled([api('channels'),api('routes'),api('route-health')])
- const errors=[]
- for(const result of [accounts,services,health])if(result.status==='rejected')errors.push(result.reason.message)
+ if(view==='bills'){await report();return render()}
+ const [accounts,services]=await Promise.allSettled([api('channels'),api('routes')])
  rows=accounts.value?.items||[];checks=accounts.value?.checks||{}
- routeData=services.value||{routes:[],locked:true}
- routeData.locked=!!(routeData.locked||accounts.value?.billingLocked||!accounts.value)
- $('newRoute').disabled=!services.value||!accounts.value
- $('new').disabled=!accounts.value
- healthRows.clear();for(const h of health.value?.items||[])healthRows.set(h.id,h)
- lockText(routeData.locked?'付费调用未开放':'配置管理',routeData.locked)
- msg('notice',errors.length?'部分数据未读取，请核对权限或刷新 · '+errors.join('、'):'',!!errors.length)
+ routes=services.value?.routes||[]
+ $('new').disabled=$('all').disabled=!accounts.value
+ lockText(accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
+ msg('notice',!accounts.value?'无法读取渠道，请核对登录状态与权限。':services.status==='rejected'?'功能引用详情未加载，可在功能管理核对。':'',!accounts.value)
  render()
 }
 function directoryFields(){
@@ -553,11 +441,11 @@ function edit(c){
  $('channelKey').placeholder=c?.hasKey?'已加密保存，留空保留，输入可替换':'输入供应商 API Key（可稍后填写）'
  $('edit').onclose=()=>{$('channelKey').value='';$('signature').value=''}
  $('subtitle').textContent=c?.name||''
- $('editTitle').textContent=c?'编辑自定义渠道':'新增渠道'
+ $('editTitle').textContent=c?'编辑渠道':'新增渠道'
  for(const k of ['name','baseUrl','directory'])$(k).value=draft[k]
  $('customURL').value=draft.directory==='manual'?draft.baseUrl:'';directoryFields()
  $('headers').replaceChildren();for(const [k,v] of Object.entries(draft.headers))header(k,v)
- msg('fetched',directory.length?'公开目录 '+directory.length+' 项':'');msg('feedback','模型保存为草稿，账户变更立即生效')
+ msg('fetched',directory.length?'公开目录 '+directory.length+' 项':'');msg('feedback','')
  renderModels();openDialog('edit');$('edit').querySelector('.scroll').scrollTop=0
 }
 function header(k='',v=''){
@@ -574,9 +462,6 @@ function modelState(m){
  const status={disabled:'已停用',missing:'目录缺失',listed:'目录已收录',manual:'未验证推理',unverified:'待同步'}[m.status]||'待保存'
  return source+' · '+(m.disabled?'已停用':status)
 }
-function eligible(m){
- return !m.disabled&&m.status!=='missing'&&(m.source!=='directory'||m.status==='listed')&&m.product!=='canvas'&&proto[m.protocol]?.[2]===m.kind&&allowed(m.protocol).includes(m.capability)&&!!routeTypes[m.capability]
-}
 function updateDirectory(c,result){
  checks[c.id]=result
  const ids=new Set(result.directoryIds)
@@ -588,13 +473,12 @@ function renderModels(){
  const remove=()=>{draft.models=draft.models.filter(x=>x!==m);dirty=true;renderModels()}
  const chip=btn(m.id,remove);chip.append(icon('close'));chip.title='移除 '+m.id;chip.setAttribute('aria-label',chip.title);$('chips').append(chip)
  const row=el('div',null,'row'),text=el('div',null,'rowMain')
- text.append(el('b',m.id+(m.isDefault?'　· 默认':'')),el('p',kind[m.kind]+'　'+cap[m.capability]+'　POST '+proto[m.protocol][1]))
+ text.append(el('b',m.id+(m.isDefault?'　· 默认':'')),el('p',kind[m.kind]+'　'+'POST '+proto[m.protocol][1]))
  const media={text:'文本',audio:'音频',video:'视频',image:'图片',json:'JSON'}
  text.append(el('small',(m.protocol==="chat"&&!/gpt|gemini|deepseek|qwen|claude|glm|kimi|chat|vision|[-.]vl/i.test(m.id)?"未知型号，请确认协议 · ":"")+modelState(m)+(m.inputs?' · '+m.inputs.map(x=>media[x]).join('+')+' → '+media[m.output]:'')))
- row.append(withIcon(el('div',null,'symbol'),'settings'),text,el('small',price(m)),iconButton('配置使用','arrow',()=>configure(m),false));$('models').append(row)
+ row.append(withIcon(el('div',null,'symbol'),'settings'),text,iconButton('高级设置','settings',()=>configure(m),false));$('models').append(row)
  }
 }
-function price(m){return +(m.basePrice*m.multiplier).toFixed(6)+' 积分 / '+({vision:'张',cover:'张',asr:'分钟',tts:'千字',sfx:'分钟'}[m.capability]||'次')}
 function newModel(id){
  // Model names are suggestions for drafts, never evidence of permission or live compatibility.
  const p=/seed[-_.]?audio|sound[-_.]?effect|foley|\bsfx\b/i.test(id)?'sfx':
@@ -643,7 +527,7 @@ $('manual').onclick=()=>{
 }
 $('choose').onclick=()=>{
  draft.models=[...selected].map(id=>draft.models.find(m=>m.id===id)||newModel(id))
- dirty=true;renderModels();$('picker').close();msg('feedback','已自动识别，保存不会启用或调用模型。')
+ dirty=true;renderModels();$('picker').close();msg('feedback','已选择 '+draft.models.length+' 个模型，请保存渠道。')
 }
 function tab(params){
  $('basicForm').hidden=params;$('params').hidden=!params
@@ -669,14 +553,10 @@ function renderProtocol(){
  $('detail').replaceChildren(el('small','当前选择'),el('h3',name),el('p','请求　POST '+path),
   el('p','请求体　'+(model.protocol==='transcriptions'?'multipart/form-data':'application/json')),
   el('p','响应　'+response[model.protocol]),el('p',model.protocol==='video'?'仅保存协议，尚未接入视频执行服务。':'实际服务能力需另行验证。'))
- $('cap').replaceChildren()
- for(const key of allowed(model.protocol))$('cap').add(new Option(cap[key],key))
- $('cap').value=model.capability
- $('reuseModel').parentNode.hidden=model.kind!=='text'&&model.protocol!=='sfx'
  $('mode').parentNode.hidden=model.protocol!=='sfx'
  for(const option of $('mode').options)option.hidden=option.value==='separate'&&model.mode!==option.value
- for(const id of ['temperature','tokens','tempMin','tempMax','tokenMin','tokenMax'])$(id).parentNode.hidden=model.kind!=='text'&&model.protocol!=='sfx'
- calc()
+ for(const id of ['temperature','tokens','tempMin','tempMax','tokenMin','tokenMax'])$(id).parentNode.hidden=model.kind!=='text'
+ $('paramsNote').hidden=model.kind==='text'
 }
 function chooseProtocol(p){
  model.protocol=p
@@ -684,34 +564,19 @@ function chooseProtocol(p){
  $('protocolSearch').value='';renderProtocol()
 }
 function configure(m){
- $('supplierCost').value=m.costMicros==null?'':String(m.costMicros/1e6)
- $('reuseModel').checked=!!m.reusable
- $('product').querySelector('[value="canvas"]').hidden=m.product!=='canvas'
  model=structuredClone(m);$('config').querySelector('.scroll').scrollTop=0
- $('product').value=m.product||'';$('displayName').value=m.displayName||'';$('mode').value=m.mode||'text'
- $('modelName').textContent=m.id;$('base').value=m.basePrice;$('factor').value=m.multiplier
+ $('mode').value=m.mode||'text'
+ $('modelName').textContent=m.id
  $('temperature').value=m.parameters?.temperature??'';$('tokens').value=m.parameters?.max_tokens??''
  $('modelDisabled').checked=!!m.disabled
  for(const [id,key,min,max] of [['temp','temperature',0,2],['token','max_tokens',1,4096]]){
  $(id+'Min').value=m.ranges?.[key]?.min??min;$(id+'Max').value=m.ranges?.[key]?.max??max
  }
- $('default').checked=m.isDefault;$('protocolSearch').value=''
+ $('protocolSearch').value=''
  msg('tip','只检查配置，不发送推理请求');tab(false);renderProtocol();openDialog('config')
 }
-function calc(){
- model.basePrice=Number($('base').value);model.multiplier=Number($('factor').value)
- model.capability=$('cap').value
- $('price').textContent=model.basePrice>0&&model.multiplier>0?price(model):'待填写'
-}
 function validate(){
- calc();const n=model.basePrice*model.multiplier
- if(!(model.basePrice>0&&model.multiplier>0&&n>=.000001&&n<=100000)){tab(true);msg('tip','请核对基价和倍率，单价需介于 0.000001 和 100000 之间',true);return false}
- model.product=$('product').value;model.displayName=$('displayName').value.trim()
  model.mode=model.protocol==='sfx'?$('mode').value:''
- if(!$('supplierCost').validity.valid){tab(true);msg('tip','请检查上游参考成本',true);return false}
- if($('supplierCost').value==='')delete model.costMicros
- else model.costMicros=Math.round($('supplierCost').valueAsNumber*1e6)
- model.reusable=(model.kind==='text'||model.protocol==='sfx')&&$('reuseModel').checked
  model.disabled=$('modelDisabled').checked
  delete model.inputs;delete model.output;delete model.unit
  model.status=model.disabled?'disabled':model.source==='manual'?'manual':'unverified'
@@ -728,12 +593,13 @@ function validate(){
  if(f.value!=='')model.parameters[key]=Number(f.value)
  }
  }
- model.isDefault=$('default').checked
- msg('tip','本地校验通过 · '+price(model)+' · 未发起调用');return true
+ msg('tip','本地校验通过');return true
 }
 $('finish').onclick=()=>{
  if(!validate())return
- if(model.isDefault)for(const m of draft.models)if(m.capability===model.capability&&(m.product||'')===model.product&&(m.mode||'')===model.mode)m.isDefault=false
+ if(model.isDefault && draft.models.some(m=>m.id!==model.id&&m.isDefault&&m.capability===model.capability&&m.product===model.product&&m.mode===model.mode)){
+  msg('tip','相同协议已有默认模型，请保留原配置。',true);return
+ }
  draft.models=draft.models.map(m=>m.id===model.id?model:m);dirty=true
  $('config').close();renderModels();msg('feedback','模型配置已更新，请保存渠道')
 }
@@ -743,6 +609,7 @@ $('save').onclick=()=>run($('save'),'feedback',async()=>{
   draft.baseUrl=$('customURL').value.trim()
   for(const m of draft.models)if(m.source!=='manual'){m.source='manual';m.status=m.disabled?'disabled':'manual'}
  }
+ if(!draft.name)draft.name=provider(draft)
  if(!draft.name)throw Error('请填写渠道名称')
  draft.headers={}
  for(const row of $('headers').children){
@@ -758,33 +625,32 @@ $('save').onclick=()=>run($('save'),'feedback',async()=>{
  $('edit').close()
  if(saved.models.some(m=>m.source==='directory'&&m.status==='unverified')){
  try{await api('channels/'+encodeURIComponent(saved.id)+'/test','POST',{})}
- catch(e){await load();return msg('notice','渠道已保存，公开目录同步失败，待同步模型暂不可发布。'+e.message,true)}
+ catch(e){await load();return msg('notice','渠道已保存。'+e.message,!e.anonymous)}
  }
  await load()
  for(const d of document.querySelectorAll('details[data-channel]'))if(d.dataset.channel===saved.id)d.open=true
- msg('notice','已保存渠道「'+saved.name+'」，共 '+saved.models.length+' 个模型。'+(saved.hasKey?'密钥已加密保存。':'')+'账户变更已生效，模型仍为草稿。')
+ msg('notice','已保存 '+channelName(saved)+' · '+saved.models.length+' 个模型')
 })
 $('all').onclick=()=>run($('all'),'notice',async()=>{
  const targets=rows.filter(c=>c.directory!=='manual'&&!c.disabled)
  if(!targets.length){
   return msg('notice','暂无可刷新的渠道，手动渠道和停用渠道不更新。')
  }
- const failed=[]
+ const failed=[],protectedChannels=[]
  for(const [index,c] of targets.entries()){
   msg('notice','正在拉取公开目录 '+(index+1)+' / '+targets.length+' · '+c.name)
   try{
    const check=await api('channels/'+encodeURIComponent(c.id)+'/test','POST',{})
    updateDirectory(c,check)
-  }catch(e){failed.push(c.name+' · '+e.message)}
+  }catch(e){(e.anonymous?protectedChannels:failed).push(channelName(c)+' · '+e.message)}
  }
  render()
- msg('notice','已更新 '+(targets.length-failed.length)+' 个渠道的公开目录，未发送密钥或推理请求。'+failed.join('、'),!!failed.length)
+ msg('notice','已更新 '+(targets.length-failed.length-protectedChannels.length)+' 个渠道的公开目录，未发送密钥或推理请求。'+[...protectedChannels,...failed].join('、'),!!failed.length)
 })
-$('newRoute').onclick=()=>editRoute({capability:'copywrite'})
 $('new').onclick=()=>edit();$('pull').onclick=pull;$('pick').onclick=picker
 $('addHeader').onclick=()=>header();$('edit').oninput=()=>dirty=true
 $('protocolSearch').oninput=renderProtocol;$('basic').onclick=()=>tab(false);$('advanced').onclick=()=>tab(true)
-for(const id of ['base','factor','cap'])$(id).oninput=calc
+
 $('validate').onclick=validate
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{const d=b.closest('dialog');if(d.id!=='edit'||!dirty||confirm('放弃尚未保存的修改？'))d.close()}
 $('edit').oncancel=e=>{if(dirty&&!confirm('放弃尚未保存的修改？'))e.preventDefault()}
@@ -816,15 +682,6 @@ function table(head,body){
  return box
 }
 function openBills(f){filter=f;navigate('bills')}
-async function probe(c,b){
- await run(b,'notice',async()=>{
- const result=await api('channels/'+encodeURIComponent(c.id)+'/test','POST',{})
- if(c.directory==='manual')checks[c.id]=result
- else updateDirectory(c,result)
- render()
- msg('notice',c.name+' · '+result.message+' · '+result.count+' 个模型。'+channelDiagnostic(result)+'。未扣费。')
- })
-}
 function reconcile(r){
  const d=$('moneyDialog');$('billTitle').textContent=r.model+' · '+r.receiptId
  $('income').value=r.money? (r.money.netFen/100).toFixed(2):r.billingStatus==='charged'?'':'0'
@@ -875,100 +732,6 @@ function bills(){
  r.money?pair(yuan(r.money.netFen),yuan(r.money.costFen)):'待对账',
  pair(r.receiptId&&r.billingStatus!=='pending'?btn(r.money?'复核':'对账',()=>reconcile(r)):'待核对',r.receiptId||r.route)
  ])))
-}
-const modes={text:'文字生成',video:'视频拟音',separate:'音频分轨'}
-const entries={vision:'画面理解 / 音乐音效画面分析',copywrite:'粗剪 / 剧本、分镜与选镜',title:'标题',translate:'字幕翻译',agent:'对话改片（工具调用）',cover:'AI 图片',tts:'配音',asr:'识别字幕',sfx:'音乐音效'}
-const target=(id,mode)=>[entries[id]||cap[id]||id,modes[mode]].filter(Boolean).join(' / ')
-const routeTypes={vision:['chat','张'],copywrite:['chat','次'],title:['chat','次'],agent:['chat','次'],translate:['chat','次'],asr:['transcription','分钟'],tts:['speech','千字'],cover:['image','张'],sfx:['sfx','分钟']}
-const seedURL='https://ark.cn-beijing.volces.com/api/v3'
-function editRoute(r={},fromModel=false){
- const dlg=$('routeEditor'),locked=routeData.locked&&!!r.enabled
- const old=!!r.id
- $('routeChannel').replaceChildren(new Option('独立服务',''))
- for(const c of rows)$('routeChannel').add(new Option(c.name,c.id))
- if(r.channelId&&!rows.some(c=>c.id===r.channelId))$('routeChannel').add(new Option(r.channelId,r.channelId))
- $('routeChannel').value=r.channelId||''
- $('routeType').replaceChildren()
- for(const id of Object.keys(routeTypes))$('routeType').add(new Option(entries[id],id))
- for(const [id,value] of Object.entries({routeId:r.id,routeName:r.name,routeType:r.capability||({chat:'copywrite',image:'cover',speech:'tts',transcription:'asr',sfx:'sfx'}[r.kind]||'copywrite'),routeMode:r.mode||'text',routeURL:r.baseUrl,routeModel:r.model,routePrice:r.provider==='a6'?r.basePrice:r.price,routeFactor:r.multiplier||1,routeSecret:''}))$(id).value=value??''
- if(fromModel)$('routeId').value='cut-'+crypto.randomUUID()
- $('routeOn').checked=!!r.enabled;$('routeDefault').checked=!!r.default
-
- $('routeOn').onchange=()=>{if(!$('routeOn').checked)$('routeDefault').checked=false}
- $('importKey').checked=false
- $('routeSecret').placeholder=r.useChannelKey?'改为独立账户时须输入新密钥':r.hasKey?'已配置，留空保持原密钥':'仅在保存时提交'
- for(const n of dlg.querySelectorAll('input,select'))n.disabled=locked
- $('routeOn').disabled=routeData.locked
- $('routeId').disabled=old||locked||fromModel
- for(const id of ['routeChannel','routeModel','routeMode'])$(id).disabled=locked||fromModel
- const refreshKey=()=>{
- const c=rows.find(x=>x.id===$('routeChannel').value)
- const ok=!!c?.hasKey&&!c.disabled&&c.baseUrl===$('routeURL').value.trim().replace(/\/$/,'')
- const current=(r.useChannelKey||fromModel&&ok)&&c?.id===r.channelId
- $('importKey').disabled=locked||(!ok&&!current)
- $('importKey').checked=!!current
- $('routeSecret').disabled=locked||$('importKey').checked
- }
- $('routeChannel').onchange=()=>{
- const channel=rows.find(x=>x.id===$('routeChannel').value)
- if(!old&&channel&&!$('routeURL').disabled){
-  // A typed independent credential must not follow a change of supplier.
-  if($('routeURL').value!==channel.baseUrl)$('routeSecret').value=''
-  $('routeURL').value=channel.baseUrl
- }
- refreshKey()
- };$('routeURL').oninput=()=>{$('routeSecret').value='';refreshKey()}
- $('importKey').onchange=()=>{$('routeSecret').disabled=$('importKey').checked;$('routeSecret').value=''}
- $('routeType').disabled=old||locked||!!r.channelId
- $('routeURL').disabled=old||locked
- $('routeFactor').parentNode.hidden=r.provider!=='a6'
- const update=()=>{
- const type=$('routeType').value
- $('routeMode').parentNode.hidden=type!=='sfx'
- for(const option of $('routeMode').options)option.hidden=option.value==='separate'&&r.mode!==option.value
- if(!old){$('routeURL').value=fromModel?r.baseUrl:type==='sfx'?seedURL:r.provider==='a6'?'https://a6api.vip/v1':(r.baseUrl===seedURL?'':r.baseUrl||'');$('routeURL').disabled=fromModel||type==='sfx'||r.provider==='a6'||locked}
- refreshKey()
- $('routeUnit').textContent='基础积分 / '+(r.unit||routeTypes[type]?.[1]||'次')
- }
- $('routeType').onchange=()=>{$('routeSecret').value='';update()};update()
- msg('routeHint',!old&&r.channelId?'已带入名称、模型和单价。请核对网站和协议，草稿请求头和生成参数不会自动发布。':locked?'锁定期间不可修改实际路由。':'启用后可在模型选择中使用。保存不会发送推理请求。')
- dlg.onclose=()=>{$('routeSecret').value=''}
- if(routeData.locked&&!locked)msg('routeHint','可保存密钥及默认选择。计费锁定中，服务保持停用。')
- $('routeSave').hidden=locked
- $('routeSave').onclick=e=>run(e.target,'routeHint',async()=>{
- const capability=$('routeType').value,[kind,unit]=routeTypes[capability]
- const a={...r,channelId:$('routeChannel').value,id:$('routeId').value.trim(),name:$('routeName').value.trim(),model:$('routeModel').value.trim(),capability,kind,unit:r.unit||unit,baseUrl:$('routeURL').value.trim(),price:Number($('routePrice').value),enabled:$('routeOn').checked,default:$('routeDefault').checked}
- if(a.id==='.'||a.id==='..')throw Error('服务 ID 无效')
- if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/.test(a.id)||!a.name||!a.model||a.price<.000001||a.price>100000)throw Error('请检查服务 ID、名称、模型和积分')
- if(!Number.isFinite(a.price))throw Error('请输入有效积分')
- if(!routeData.locked&&!a.enabled&&a.default)throw Error('停用服务请同时取消默认设置')
- if(fromModel){
-  const latest=await api('routes')
-  if(latest.routes.some(x=>matchesModel({id:r.channelId},{id:r.model,capability:r.capability,mode:r.mode},x))){
-   await load();throw Error('该模型已有对应服务，请关闭弹窗后展开渠道查看。')
-  }
- }
- if(!old&&routeData.routes.some(x=>x.id===a.id))throw Error('此服务 ID 已存在')
- const channel=rows.find(c=>c.id===a.channelId),entry=channel?.models.find(m=>m.id===a.model)
- const reuse=entry?.reusable&&entry.kind==='text'&&kind==='chat'&&allowed(entry.protocol).includes(capability)&&routeTypes[capability][1]===a.unit
- if(a.enabled&&channel?.managedModels&&(!entry||!eligible(entry)||!reuse&&(entry.capability!==capability||entry.unit!==a.unit)||channel.baseUrl!==a.baseUrl||kind==='sfx'&&(entry.mode||'text')!==$('routeMode').value&&!(entry.reusable&&entry.mode!=='separate'&&$('routeMode').value!=='separate')))throw Error('请核对渠道模型的状态、地址、能力和计价单位')
- const url=new URL(a.baseUrl)
- if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('请使用不含凭证和参数的 HTTPS 地址')
- if(kind==='sfx')a.mode=$('routeMode').value
- if(a.provider==='a6'){a.basePrice=a.price;a.multiplier=Number($('routeFactor').value)}
- a.useChannelKey=$('importKey').checked
- if(!a.useChannelKey&&$('routeSecret').value.trim())a.apiKey=$('routeSecret').value.trim()
- if(r.useChannelKey&&!a.useChannelKey&&!a.apiKey)throw Error('切换独立账户须填写新密钥')
- if(!r.useChannelKey&&r.hasKey&&a.useChannelKey&&!confirm('保存后将移除原独立密钥并跟随渠道轮换，确认切换？'))return msg('routeHint','已取消')
- if(a.enabled&&!a.apiKey&&!a.useChannelKey&&!r.hasKey)throw Error('启用前需配置密钥')
- if(a.enabled&&!confirm('确认启用接口「'+a.name+'」？上游地址 '+a.baseUrl+'，用户调用可能扣除积分。'))return msg('routeHint','已取消发布')
- try{await api(a.provider==='a6'?'connectors':'routes','PUT',a)}finally{$('routeSecret').value=''}
- dlg.close();await load()
- const saved=routeData.routes.find(x=>x.id===a.id&&x.model===a.model&&(x.channelId||'')===a.channelId)
- msg('notice',a.enabled?'服务已启用，可前往模型选择。':'已保存服务，尚未启用。')
- if(saved&&canSelect(saved))$('notice').append(iconButton('选择功能','settings',()=>configureFeature(saved),false,'mini'))
- })
- openDialog('routeEditor')
 }
 load().catch(e=>msg('notice',e.message,true))
 </script></body></html>

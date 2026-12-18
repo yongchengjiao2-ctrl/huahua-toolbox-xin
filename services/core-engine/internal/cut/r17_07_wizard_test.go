@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/planquote"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,8 +29,33 @@ func TestR1707Wizard(t *testing.T) {
 	features := []string{"cut.vision", "cut.copywrite"}
 	plan := catalog.ClientPlan{FeatureID: features[1], Name: "智能粗剪", PlanID: "rough07", PlanName: "双素材粗剪", Hash: "rough07", Rates: []catalog.PublicRate{{FeatureID: features[0], Unit: "张", Micros: 1000000}, {FeatureID: features[1], Unit: "次", Micros: 1000000}}}
 	release := catalog.ClientRelease{AppID: "cut", Schema: 1, Revision: 1, Plans: []catalog.ClientPlan{plan}}
+	release.Plans = append(release.Plans, catalog.ClientPlan{
+		FeatureID: "cut.agent", Name: "独立对话", PlanID: "chat07", PlanName: "对话", Hash: "chat07",
+		Rates: []catalog.PublicRate{{FeatureID: "cut.agent", Unit: "次", Micros: 7000000}},
+	})
+	for _, audio := range []struct {
+		feature, id, name string
+		price             int64
+	}{
+		{"cut.tts", "voiceA", "音色甲", 125000},
+		{"cut.tts", "voiceB", "音色乙", 375000},
+		{"cut.sfx.text", "soundA", "拟音", 250000},
+		{"cut.sfx.text", "soundB", "环境声", 750000},
+	} {
+		release.Plans = append(release.Plans, catalog.ClientPlan{
+			FeatureID: audio.feature, Name: "声音", SkillID: audio.id, PlanID: audio.id, PlanName: audio.name, Hash: audio.id, Category: audio.name,
+			Rates:   []catalog.PublicRate{{FeatureID: audio.feature, Unit: "秒", Micros: audio.price}},
+			Pricing: &catalog.PlanPricing{Unit: "second", SecondMicros: audio.price, Basis: "output", Rounding: "exact"},
+		})
+	}
+	for i, p := range release.Plans {
+		if p.FeatureID == "cut.tts" {
+			release.Plans[i].VoiceID = p.PlanID
+		}
+	}
 	release.Version = release.Digest()
 	var mu sync.Mutex
+	points, price := 100, 4000000
 	var result cutjob.Output
 	var quote struct {
 		ProjectID, InputHash string
@@ -46,16 +72,50 @@ func TestR1707Wizard(t *testing.T) {
 		case "/ai/catalog":
 			writeJSON(w, 200, AICatalog{Version: "local"})
 		case "/v1/balance":
-			writeJSON(w, 200, map[string]int{"points": 50})
+			if points < 0 {
+				http.Error(w, "fixture offline", 503)
+				return
+			}
+			writeJSON(w, 200, map[string]int{"points": points})
 		case "/task-progress":
 			writeJSON(w, 200, map[string]any{"events": []int{}, "cursor": 0})
 		case "/task-quotes":
+			var req struct {
+				Hash       string
+				Characters int64
+			}
+			if json.Unmarshal(raw, &req) == nil && (req.Hash == "voiceA" || req.Hash == "voiceB") {
+				if req.Characters != 4 || strings.Contains(string(raw), "双色剧本") {
+					t.Errorf("unexpected TTS quote metadata: characters=%d", req.Characters)
+				}
+				for _, p := range release.Plans {
+					if p.Hash != req.Hash {
+						continue
+					}
+					line, err := planquote.Base(*p.Pricing, planquote.Dimensions{FeatureID: p.FeatureID, Characters: req.Characters})
+					if err != nil {
+						t.Error(err)
+						http.Error(w, "bad estimate", 400)
+						return
+					}
+					line.FeatureID, line.SkillID, line.Category, line.VoiceID = p.FeatureID, p.PlanID, p.Category, p.VoiceID
+					writeJSON(w, 200, planquote.TaskQuote{QuoteID: p.Hash, RequestDigest: strings.Repeat("e", 64), ExpiresAt: time.Now().Add(time.Minute), Final: line.Final, Lines: []planquote.TaskLine{line, {Kind: "included", FeatureID: p.FeatureID}}})
+					return
+				}
+			}
+			if strings.Contains(string(raw), "chat07") {
+				if strings.Contains(string(raw), "对白") {
+					t.Error("chat text leaked to quote")
+				}
+				writeJSON(w, 200, map[string]any{"quoteId": "chat", "requestDigest": "chat", "finalMicros": 7000000, "expiresAt": time.Now().Add(time.Minute), "lines": []any{map[string]any{"units": 1, "unit": "次", "finalMicros": 7000000}}})
+				return
+			}
 			if json.Unmarshal(raw, &quote) != nil || quote.InputHash == "" || quote.Images != 2 || strings.Contains(string(raw), "蓝") {
 				t.Error("invalid quote metadata")
 			}
-			writeJSON(w, 200, map[string]any{"quoteId": "quote", "requestDigest": "bound", "finalMicros": 3000000, "expiresAt": time.Now().Add(time.Minute), "lines": []any{map[string]any{"units": 2, "unit": "张", "finalMicros": 2000000}, map[string]any{"units": 1, "unit": "次", "finalMicros": 1000000}}})
+			writeJSON(w, 200, map[string]any{"quoteId": "quote", "requestDigest": "bound", "finalMicros": price, "expiresAt": time.Now().Add(time.Minute), "lines": []any{map[string]any{"units": 2, "unit": "张", "finalMicros": 2000000}, map[string]any{"units": 1, "unit": "次", "finalMicros": price - 2000000}}})
 		case "/task-confirmations":
-			if !strings.Contains(string(raw), "3000000") || !strings.Contains(string(raw), "bound") {
+			if points != 100 || price != 3000000 || confirmed || !strings.Contains(string(raw), "3000000") || !strings.Contains(string(raw), "bound") {
 				t.Error("confirmation mismatch")
 			}
 			confirmed = true
@@ -102,10 +162,43 @@ func TestR1707Wizard(t *testing.T) {
 	if err = e.SetActive(p.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err = e.Do(p.ID, Actor{Kind: "ui"}, "test chat", []Op{op("add_text", map[string]any{"text": "对白", "durationUs": 3 * Second})}); err != nil {
+		t.Fatal(err)
+	}
 	e.AI.mu.Lock()
 	e.AI.cloudUser = &CloudUser{ID: "user", Username: "test"}
 	e.AI.mu.Unlock()
-	srv := httptest.NewServer(NewServer(e, "fixture07", ui).Handler())
+	mux := http.NewServeMux()
+	mux.Handle("/", NewServer(e, "fixture07", ui).Handler())
+	mux.HandleFunc("POST /fixture07/{state}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Cut-Token") != "fixture07" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.PathValue("state") {
+		case "unknown":
+			points = -1
+		case "clear":
+			points = 100
+			if _, _, err := e.Undo(p.ID, Actor{Kind: "ui"}); err != nil {
+				http.Error(w, "undo", 500)
+				return
+			}
+		case "zero":
+			points = 0
+		case "ready":
+			points = 100
+		case "change":
+			price = 3000000
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"confirmed": confirmed, "runs": runs})
+	})
+	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	cmd := exec.Command("python", "-B", "-X", "utf8", "testdata/r17_07_wizard.py", srv.URL, p.ID, proof)
 	cmd.Stdout = os.Stdout

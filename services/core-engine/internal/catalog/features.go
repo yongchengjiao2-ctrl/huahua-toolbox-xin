@@ -60,21 +60,20 @@ func cutFeatures() []Feature {
 	ai("vision", "画面识别", card("vision", "画面理解"), script, editor("left.music.vision", "音乐音效 / 云端视觉增强", "SoundAutomation"))
 	ai("asr", "语音识别与字幕", card("asr", "识别字幕"), editor("left.text.asr", "文本 / 识别字幕与文稿匹配", "Library"), script)
 	ai("tts", "配音", card("tts", "配音"), editor("right.tts", "文字检查器 / 文本朗读", "Inspector"))
-	for _, m := range []struct{ id, name string }{{"text", "文字生成音效"}, {"video", "视频拟音"}, {"separate", "音乐与人声分离"}} {
-		entries := []Entry{editor("left.sfx."+m.id, "音乐音效 / 画面分析 / 更多工具 / "+m.name, "SfxStudio"), card("sfx", "音效（生成需到音效面板确认报价）")}
-		if m.id == "video" {
-			entries = append(entries, editor("left.music.cloud", "音乐音效 / 画面分析", "MusicTab"))
-		}
-		ai("sfx."+m.id, m.name, entries...)
-	}
+	soundCard := card("sfx", "音效（请在音乐音效面板生成）")
+	ai("sfx.text", "文字生成音效", editor("left.sfx.text", "音乐音效 / AI 声音设计 / 独立音效", "SoundDesign"),
+		editor("left.sfx.music", "音乐音效 / AI 声音设计 / 独立音乐", "SoundDesign"), soundCard)
+	ai("sfx.video", "视频拟音", editor("left.sfx.video", "音乐音效 / AI 声音设计 / 视频配声", "SoundDesign"),
+		editor("left.music.cloud", "音乐音效 / AI 声音设计", "MusicTab"), soundCard)
+	ai("sfx.separate", "音乐与人声分离", editor("left.sfx.separate", "音乐音效 / AI 声音设计 / 历史订单 / 历史分轨", "SfxStudio"), soundCard)
 	ai("title", "标题生成", card("title", "标题"))
 	ai("translate", "字幕翻译", card("translate", "字幕翻译"))
 	ai("cover", "封面生成", card("cover", "AI 图片"))
-	local("music.plan", "本机分段配乐", editor("left.music.plan", "音乐音效 / 本机库 / 分段配乐", "SoundAutomation"))
-	local("music.tags", "本机听音打标", editor("left.music.tags", "音乐音效 / 本机库 / 听音打标", "SoundAutomation"))
-	local("music.local", "本机音乐与音效库", editor("left.music.local", "音乐音效 / 本机库", "MusicTab"))
+	local("music.plan", "本机分段配乐", editor("left.music.plan", "音乐音效 / 本地库 / 分段配乐", "SoundAutomation"))
+	local("music.tags", "本机听音打标", editor("left.music.tags", "音乐音效 / 本地库 / 听音打标", "SoundAutomation"))
+	local("music.local", "本机音乐与音效库", editor("left.music.local", "音乐音效 / 本地库", "MusicTab"))
 	add("music.lx", "洛雪音乐", "resource", "free", "", "", editor("left.music.lx", "音乐音效 / 洛雪音乐", "MusicTab"))
-	local("sfx.woosh", "本机 Woosh 音效", editor("left.woosh", "音乐音效 / 文字生成 / 本机 Woosh", "SfxStudio"))
+	local("sfx.woosh", "本机 Woosh 音效", editor("left.woosh", "音乐音效 / 本地库 / 本机 Woosh", "SfxStudio"))
 	add("account", "会员账户与积分", "member", "account", "", "", entry("top.account", "头像 / 账号与积分", "ui/AvatarMenu"))
 	local("export", "导出成片", editor("top.export", "导出", "Editor"))
 	local("split", "片段分割", editor("timeline.split", "分割 Ctrl+B", "Timeline"), editor("timeline.menu.split", "片段右键 / 分割", "Timeline"))
@@ -84,9 +83,6 @@ func cutFeatures() []Feature {
 	}
 	for _, v := range [][2]string{{"beat", "节拍检测"}, {"zoom", "自动推拉"}, {"grade", "调色"}, {"denoise", "降噪"}, {"loudness", "响度统一"}, {"autocut", "去停顿"}} {
 		local(v[0], v[1], card(v[0], v[1]))
-	}
-	for _, v := range [][2]string{{"rc.quickcut", "按镜头和停顿切段"}, {"rc.polish", "去停顿与响度统一"}, {"rc.check", "导出体检"}} {
-		local(v[0], v[1], rough, editor("right."+v[0], "粗剪 / "+v[1], "RoughCut"))
 	}
 	return out
 }
@@ -112,7 +108,12 @@ func CutFeatureID(capability, mode string) string {
 // CutServiceFeatureID also resolves bundled and cached services that predate featureId.
 func CutServiceFeatureID(capability, mode, service string) string {
 	if capability == "roughcut" {
-		if service == "rc.subs" {
+		switch service {
+		case "rc.quickcut", "rc.polish", "rc.check":
+			// Cached local services keep their historical identity. These IDs
+			// have no current launcher and must not enter the live directory.
+			return "cut." + service
+		case "rc.subs":
 			return CutFeatureID("asr", "")
 		}
 		capability = service

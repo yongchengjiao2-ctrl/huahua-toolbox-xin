@@ -127,8 +127,8 @@ func (m ChannelModel) matchesRoute(r Route) bool {
 	if m.Disabled || m.Status == "disabled" || m.Status == "missing" || m.Source == "directory" && m.Status != "listed" || m.Product == "canvas" {
 		return false
 	}
-	// Reuse is opt-in for a specific channel. Preserve strict matching for legacy and unbound services.
-	if m.Reusable && r.ChannelID != "" && m.Kind == "text" && r.Kind == KindChat && (m.Protocol == "chat" || m.Protocol == "json") {
+	// A channel model describes a protocol, not an exclusive business use.
+	if r.ChannelID != "" && m.Kind == "text" && r.Kind == KindChat && (m.Protocol == "chat" || m.Protocol == "json") {
 		switch defaultStr(r.Capability, defaultCap(r.Kind)) {
 		case "copywrite", "title", "agent", "translate":
 			return r.Unit == UnitCall
@@ -151,7 +151,7 @@ func (m ChannelModel) matchesRoute(r Route) bool {
 	case "transcriptions":
 		return r.Kind == KindTranscription
 	case "sfx":
-		return r.Kind == KindSFX && (defaultStr(m.Mode, "text") == r.Mode || m.Reusable && r.ChannelID != "" && m.Mode != "separate" && (r.Mode == "video" || r.Mode == "text"))
+		return r.Kind == KindSFX && (defaultStr(m.Mode, "text") == r.Mode || (r.UseChannelKey || m.Reusable) && r.ChannelID != "" && m.Mode != "separate" && (r.Mode == "video" || r.Mode == "text"))
 	}
 	return false
 }

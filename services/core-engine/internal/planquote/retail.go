@@ -15,11 +15,15 @@ var ErrQuoteInput = errors.New("项目、方案或计量范围无效")
 var hashKey = regexp.MustCompile("^[0-9a-f]{64}$")
 
 type Dimensions struct {
+	FeatureID                            string
+	Characters, DurationUs               int64
 	SourceDurationUs, TimelineDurationUs int64
 	SelectedExtras                       []string
 }
 
 type TaskLine struct {
+	Category   string               `json:"category,omitempty"`
+	VoiceID    string               `json:"voiceId,omitempty"`
 	Kind       string               `json:"kind"`
 	SkillID    string               `json:"skillId,omitempty"`
 	Pricing    *catalog.PlanPricing `json:"pricing,omitempty"`
@@ -47,6 +51,28 @@ func Base(rate catalog.PlanPricing, in Dimensions) (TaskLine, error) {
 	line.Final = rate.Points * membership.MicrocreditScale
 	switch rate.Unit {
 	case "free", "call":
+	case "second":
+		us := in.DurationUs
+		switch in.FeatureID {
+		case "cut.tts":
+			if in.Characters < 1 || in.Characters > 100000 {
+				return TaskLine{}, ErrQuoteInput
+			}
+			us = max(2, min(600, in.Characters)) * 1000000
+		case "cut.sfx.video", "cut.sfx.text":
+			if us < 100000 || us > 60000000 {
+				return TaskLine{}, ErrQuoteInput
+			}
+		default:
+			return TaskLine{}, ErrQuoteInput
+		}
+		line.DurationUs = us
+		line.Units = (us + 999999) / 1000000
+		var err error
+		line.Final, err = AudioCharge(rate.SecondMicros, us)
+		if err != nil {
+			return TaskLine{}, err
+		}
 	case "minute":
 		us := in.SourceDurationUs
 		if rate.Basis == "output" {
@@ -90,9 +116,10 @@ func Validate(plan catalog.ClientPlan, in Dimensions, q TaskQuote) error {
 	if err != nil || plan.Pricing == nil || len(q.Lines) != len(active)+1 || q.QuoteID == "" || !hashKey.MatchString(q.RequestDigest) {
 		return ErrQuoteInput
 	}
+	in.FeatureID = plan.FeatureID
 	base, err := Base(*plan.Pricing, in)
 	v := q.Lines[0]
-	if err != nil || v.Kind != "plan" || v.FeatureID != plan.FeatureID || v.SkillID != plan.PlanID || v.Pricing == nil || *v.Pricing != *plan.Pricing || base.Final != v.Final || base.Unit != v.Unit || base.Units != v.Units || base.DurationUs != v.DurationUs {
+	if err != nil || (plan.Pricing.Unit == "second" && v.Category != plan.Category) || v.VoiceID != plan.VoiceID || v.Kind != "plan" || v.FeatureID != plan.FeatureID || v.SkillID != plan.PlanID || v.Pricing == nil || *v.Pricing != *plan.Pricing || base.Final != v.Final || base.Unit != v.Unit || base.Units != v.Units || base.DurationUs != v.DurationUs {
 		return ErrQuoteInput
 	}
 	total := base.Final
@@ -108,4 +135,13 @@ func Validate(plan catalog.ClientPlan, in Dimensions, q TaskQuote) error {
 		return ErrQuoteInput
 	}
 	return nil
+}
+
+// Round once at the microcredit boundary. Split whole seconds before
+// multiplication so the largest supported price cannot overflow int64.
+func AudioCharge(rate, us int64) (int64, error) {
+	if rate < 1 || rate > 1000000000000 || us <= 0 || us > 600000000 {
+		return 0, ErrQuoteInput
+	}
+	return max(1, rate*(us/1000000)+(rate*(us%1000000)+500000)/1000000), nil
 }

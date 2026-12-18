@@ -190,6 +190,8 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 		}
 		q.Lines[main].Kind = "plan"
 	}
+	q.Lines[0].VoiceID = view.VoiceID
+	q.Lines[0].Category = view.Category
 	raw, err := json.Marshal(TaskPrice{Revision: rev, Input: in, Steps: steps, Retail: rate, Lines: q.Lines})
 	if err != nil {
 		return zero, ErrQuoteInput

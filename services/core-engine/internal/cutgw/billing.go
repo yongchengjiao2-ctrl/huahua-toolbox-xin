@@ -101,9 +101,9 @@ func (b MembershipBilling) Balance(userID string) (int64, error) {
 	if b.E == nil {
 		return 0, errors.New("积分系统未启用")
 	}
-	st, _, _, _ := b.E.GetState(userID)
-	if st == nil {
-		return 0, nil
+	st, _, _, _ := b.E.ExistingState(userID)
+	if st == nil || userID == "" || st.UserID != userID {
+		return 0, errors.New("账号余额暂不可用")
 	}
 	return st.TotalAvailableMicros(), nil
 }

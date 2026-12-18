@@ -40,6 +40,10 @@ func cutPriceHistory(s configdraft.Service, o membership.CutOrder) map[string]an
 			return nil
 		}
 		remaining -= q.Final
+		if p.Retail != nil && p.Retail.Unit == "second" && len(p.Lines) > 0 {
+			lines = append(lines, map[string]any{"step": step.ID, "feature": step.FeatureID, "model": r.Model, "route": r.ID, "channel": r.ChannelID, "voiceId": p.Lines[0].VoiceID, "category": p.Lines[0].Category, "rate": p.Retail.SecondMicros, "unit": "秒", "durationUs": t.Settlement.AudioUs, "quantity": t.Settlement.AudioUs, "held": t.Final, "final": t.Settlement.Charged, "released": t.Settlement.Released})
+			continue
+		}
 		lines = append(lines, map[string]any{"step": step.ID, "feature": step.FeatureID, "skills": step.Skills, "model": r.Model, "route": r.ID, "channel": r.ChannelID, "rate": price.Rate, "unit": q.Unit, "quantity": q.Quantity, "final": q.Final, "ruleRevision": q.Revision})
 	}
 	if remaining != 0 {

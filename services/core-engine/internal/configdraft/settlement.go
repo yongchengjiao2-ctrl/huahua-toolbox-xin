@@ -1,8 +1,12 @@
 package configdraft
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/planquote"
 	"log"
 	"time"
 )
@@ -124,7 +128,28 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 			return err
 		}
 	}
-	bill, err := s.Prices.Members.FinalizeCut(uid, id, e.State)
+	var bill membership.CutSettlement
+	if e.State == "applied" && (e.Feature == "cut.tts" || e.Feature == "cut.sfx.text" || e.Feature == "cut.sfx.video") {
+		full, ok := s.Prices.Members.CutTask(uid, id)
+		var price TaskPrice
+		if !ok || fmt.Sprintf("%x", sha256.Sum256([]byte(full.PriceJSON))) != t.RequestDigest || json.Unmarshal([]byte(full.PriceJSON), &price) != nil {
+			return ErrTask
+		}
+		if price.Retail == nil || price.Retail.Unit != "second" {
+			bill, err = s.Prices.Members.FinalizeCut(uid, id, e.State)
+		} else {
+			if len(price.Lines) == 0 || e.AudioUs > price.Lines[0].DurationUs {
+				return ErrTask
+			}
+			net, calcErr := planquote.AudioCharge(price.Retail.SecondMicros, e.AudioUs)
+			if calcErr != nil || net > t.Final {
+				return ErrTask
+			}
+			bill, err = s.Prices.Members.FinalizeAudioCut(uid, id, net, e.AudioUs)
+		}
+	} else {
+		bill, err = s.Prices.Members.FinalizeCut(uid, id, e.State)
+	}
 	if err != nil {
 		return err
 	}

@@ -53,6 +53,7 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
+	releases   *catalog.Registry
 	skillUsage func(context.Context) ([]skillUsageItem, error)
 	CanvasRows func() []json.RawMessage
 	TaskRows   func() ([]json.RawMessage, error)
@@ -201,7 +202,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			apiError(w, 500, "balance_error", err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]any{"points": points(m), "micros": m})
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, map[string]any{"userId": uid, "points": points(m), "micros": m})
 	case p == "/chat/completions" && r.Method == http.MethodPost:
 		g.chat(w, r, uid, team)
 	case p == "/images/generations" && r.Method == http.MethodPost:
@@ -952,6 +954,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		testModelEndpoint(w, r)
 		return
 	}
+	if p == "/model-binding" {
+		g.bindModel(w, r)
+		return
+	}
 	if p == "/workflows" {
 		g.workflows(w, r)
 		return
@@ -1001,12 +1007,8 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 			apiError(w, 400, "invalid_json", "请求 JSON 无效")
 			return
 		}
-		if g.opt.Locked && in.Enabled {
-			apiError(w, 403, "billing_locked", "计费锁定期间只能保存停用的服务")
-			return
-		}
-		if g.opt.Locked && !strings.HasPrefix(in.BaseURL, "https://") {
-			apiError(w, 400, "invalid_route", "保存服务需要 HTTPS 地址")
+		if g.opt.Locked && (!strings.HasPrefix(in.BaseURL, "https://") || (in.Enabled && !externalChannel(in.BaseURL))) {
+			apiError(w, 400, "invalid_route", "启用服务需要外部 HTTPS 地址")
 			return
 		}
 		if strings.EqualFold(strings.TrimSpace(in.Provider), "a6") {
@@ -1017,7 +1019,11 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 			apiError(w, 400, "invalid_route", "生产网关禁用模拟音效")
 			return
 		}
-		out, err := g.store.Upsert(in)
+		if g.opt.Locked && in.Enabled && (!a6Name.MatchString(in.Model) || in.Price <= 0) {
+			apiError(w, 400, "invalid_route", "请配置有效的模型和单价")
+			return
+		}
+		out, err := g.store.saveAdminRoute(in, g.opt.Locked)
 		if err != nil {
 			apiError(w, 400, "invalid_route", err.Error())
 			return

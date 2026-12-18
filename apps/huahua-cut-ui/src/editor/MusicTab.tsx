@@ -1,10 +1,10 @@
 import "./MusicLibrary.css";
 import { native } from "@/lib/native";
-import { FolderOpen, ScanLine, Radio } from "lucide-react";
+import { FolderOpen, AudioLines, Radio, ChevronDown } from "lucide-react";
 
 import { SfxStudio } from "./SfxStudio";
 import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, musicUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -14,19 +14,13 @@ import type { MusicItem } from "@/lib/types";
 const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
 export function MusicTab() {
-  const mode = useCut(s=>s.settings.soundMode) || "local";
+  const [mode,open] = useState<"local"|"lx"|"cloud">();
   const catalog = useCut(s => s.catalog);
-  const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
-  const release = catalog?.release;
-  const cloudLabel = "AI 声音设计";
-  const [legacy,setLegacy]=useState(false);
-  const cloudHint = !catalog ? "同步中" : !release ? "收费" :
-    !owner || catalog.configOwner !== owner || release.restricted ? "待授权" :
-    catalog.configOffline ? "离线" : !release.version ? "同步中" :
-    !release.revision ? "未发布" :
-    !release.plans.some(plan => ["cut.sfx.text","cut.sfx.video"].includes(plan.featureId) && plan.rates.length > 0 &&
-      plan.rates.every(step => step.featureId === plan.featureId)) ? "无方案" :
-    catalog.billingLocked ? "已锁定" : "收费";
+  const sources = [
+    ["cloud","AI 声音设计",AudioLines],
+    ["local","本地库",FolderOpen],
+    ["lx","洛雪音乐",Radio],
+  ] as const;
   const [folder,setFolder] = useState({path:"",count:0});
   const [scanning,setScanning]=useState(false);
   const [revision,refresh]=useState(0);
@@ -48,25 +42,35 @@ export function MusicTab() {
     }catch(e){setError((e as Error).message)}
     finally{setScanning(false)}
   }
-  return <div className="music-tab">
-    <div className="sound-nav" aria-label="声音来源">
-      {([["cloud",cloudLabel,ScanLine],["local","本机库",FolderOpen],["lx","洛雪音乐",Radio]] as const).map(([id,label,Icon])=>
-        <button data-cut-entry={"left.music." + id} key={id} disabled={scanning} aria-pressed={mode===id} onClick={()=>{setError("");useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("保存失败"))}}>
-          <Icon size={16}/>{label}<small>{id==="cloud"?cloudHint:"免费"}</small>
-        </button>)}
-    </div>
-    {error && <div className="picture-reason">{error}</div>}
-    {mode==="local" && <div className="sound-folder">
-      <button className="btn" disabled={scanning} onClick={()=>bind()}><FolderOpen size={15}/>{scanning?"正在扫描…":folder.path?"更换目录":"绑定音乐音效库"}</button>
-      {folder.path && <><button disabled={scanning} title="重新扫描" className="btn" onClick={()=>bind(folder.path)}><RefreshCw size={13}/></button>
-      <button disabled={scanning} className="btn" onClick={()=>bind("")}>解绑</button>
-      <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
-    </div>}
-    {mode==="cloud" && <div className="seg">
-      <button aria-pressed={!legacy} onClick={()=>setLegacy(false)}>声音设计与独立生成</button>
-      <button aria-pressed={legacy} onClick={()=>setLegacy(true)}>{release?"已发布文字音效":"旧版工具"}与订单</button>
-    </div>}
-    {mode==="lx" ? <MusicLibrary kind="lx"/> : <SfxStudio design={mode==="cloud"&&!legacy} key={mode} local={mode==="local"} library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
+  return <div className="music-tab sound-sources" aria-label="声音来源">
+    {sources.map(([id,label,Icon])=>{
+      const expanded = id===mode;
+      return <Fragment key={id}>
+        <button className="source-toggle" aria-label={label} disabled={scanning}
+          data-cut-entry={"left.music."+id} aria-expanded={expanded}
+          onClick={()=>{
+            setError("");
+            open(expanded ? undefined : id);
+            if (!expanded) useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("偏好未保存"));
+          }}>
+          <Icon size={17}/><strong>{label}</strong>
+          <small>{id!=="cloud"?"免费":catalog?.billingLocked?"计费锁定":"按方案"}</small>
+          <ChevronDown size={15}/>
+        </button>
+        {expanded && <div className="source-content">
+          {error && <div role="status" className="picture-reason">{error}</div>}
+          {mode==="local" && <div className="sound-folder">
+            <button className="btn" disabled={scanning} onClick={()=>bind()}><FolderOpen size={15}/>{scanning?"正在扫描…":folder.path?"更换目录":"绑定音乐音效库"}</button>
+            {folder.path && <><button disabled={scanning} title="重新扫描" className="btn" onClick={()=>bind(folder.path)}><RefreshCw size={13}/></button>
+            <button disabled={scanning} className="btn" onClick={()=>bind("")}>解绑</button>
+            <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
+          </div>}
+          {id==="lx" ? <MusicLibrary kind="lx"/> :
+            <SfxStudio design={id==="cloud"} local={id==="local"}
+              library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
+        </div>}
+      </Fragment>
+    })}
   </div>;
 }
 

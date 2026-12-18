@@ -1401,7 +1401,7 @@
   function navigateAI(page, data) {
     if (!canManageAI() || !['features','applications'].includes(state.tab)) return;
     const detail = {};
-    for (const key of ['featureId','routeId','skillId']) {
+    for (const key of ['featureId','routeId','skillId','modelId','channelId']) {
       const value = data?.[key] ?? '';
       if (typeof value !== 'string' || value.length > 256) return;
       detail[key] = value;
@@ -1427,38 +1427,23 @@
   // Match the channel picker's saved-route checks. These are candidates only.
   function listCandidates(routes, health, channels) {
     const result = new Map();
-    const checks = new Map(health.map(h => [h.id,h]));
-    const byChannel = new Map(channels.map(ch => [ch.id,ch]));
-    for (const r of routes) {
-      const h = checks.get(r.id), ch = byChannel.get(r.channelId);
-      const model = ch?.models?.find(m => m.id === r.model);
-      const protocol = model?.protocol || r.protocol || r.kind;
-      const expected = {'cut.asr':'transcription','cut.tts':'speech','cut.sfx.text':'sfx','cut.sfx.video':'sfx'}[r.featureId] || 'chat';
-      const compatible = protocol === expected || expected === 'chat' && protocol === 'json' ||
-        expected === 'transcription' && protocol === 'transcriptions';
-      const problem = !modelFeatures.has(r.featureId) ? '尚未适配' :
-        !r.enabled || ch?.disabled ? '渠道或服务已停用' :
-        !r.hasKey || r.credentialBlocked || r.useChannelKey && !ch?.hasKey ? '缺少可用凭据' :
-        !r.model || !r.accountId || !r.baseUrl ? '模型、账户或地址缺失' :
-        r.channelId && (!ch || ch.baseUrl !== r.baseUrl) ? '渠道不存在或地址已更新' :
-        ch && (ch.managedModels || ch.models?.length) && !model ? '渠道未登记模型' :
-        model && !model.protocol ? '未配置模型协议' :
-        !compatible || r.kind !== expected || expected === 'sfx' && r.mode !== r.featureId.split('.')[2] ? '模型协议不匹配' :
-        model && (model.disabled || ['missing','disabled'].includes(model.status) ||
-          (model.source === 'directory' && model.status !== 'listed') || model.product === 'canvas' ||
-          model.unit !== r.unit || model.capability !== (r.capability || r.featureId.split('.')[1])) ? '模型状态、能力或单位不匹配' :
-        !h || h.model !== r.model || h.enabled === false ? '缺少匹配的服务检查结果' :
-        ['拒绝','缺少可用凭据'].includes(h.auth) ? '凭据验证失败' :
-        h.permission === '模型不匹配' || ['配置不匹配','模型不匹配','响应不匹配'].includes(h.protocol) ? '模型权限或协议异常' :
-        h.issues?.join('、');
-      if (problem) {
-        routeProblems.set(r.id,problem);
-        if (!unavailableModels.has(r.featureId)) unavailableModels.set(r.featureId,new Set());
-        unavailableModels.get(r.featureId).add(problem);
-        continue;
+    for(const id of modelFeatures) {
+      const choices=[];
+      for(const r of window.hhModelChoices(id,channels,routes)){
+        if(r.reason){
+          routeProblems.set(r.id,r.reason);
+          if(!unavailableModels.has(id))unavailableModels.set(id,new Set());
+          unavailableModels.get(id).add(r.reason);
+          continue;
+        }
+        const h=health?.find(x=>x.id===r.id&&x.model===r.model);
+        const warning=r.binding?.routeId?'已停用，可重选后启用':
+          ['拒绝','缺少可用凭据'].includes(h?.auth)?'最近鉴权失败':
+          h?.permission==='模型不匹配'||['配置不匹配','模型不匹配','响应不匹配'].includes(h?.protocol)?'请核对模型权限与协议':'';
+        if(warning)routeProblems.set(r.id,warning);
+        choices.push({id:r.id,model:r.model,disabled:!!warning,label:r.source+' · '+r.model+(r.voice?' · '+r.voice:'')+(warning?' · '+warning:'')});
       }
-      if (!result.has(r.featureId)) result.set(r.featureId,[]);
-      result.get(r.featureId).push({id:r.id, model:r.model, label: (ch?.name || r.name || '独立接口')+' · '+r.model});
+      if(choices.length)result.set(id,choices);
     }
     return result;
   }
@@ -1490,11 +1475,12 @@
     if (f.billing === 'free') return '免费';
     if (f.billing === 'account') return '查询不扣费';
     if (!plansLoaded || f.category !== 'ai') return '待核验';
-    const labels = selectedPlans(f.featureId).map(({pricing:p}) => {
+    const ids=readiness.get(f.featureId)?.planIds;
+    const labels = selectedPlans(f.featureId).filter(s=>!ids||ids.includes(s.id)).map(({pricing:p,name}) => {
       if (!p) return '原价待核验';
       const unit = {call:'次', minute:'分钟'}[p.unit];
-      const base = p.unit==='free' ? '免费' : unit && Number.isInteger(p.points) && p.points>0 ? p.points+' 积分/'+unit : '待核验';
-      return [base,p.ttsExtraPoints?'配音 +'+p.ttsExtraPoints:'',p.sfxExtraPoints?'音效 +'+p.sfxExtraPoints:''].filter(Boolean).join(' · ');
+      const base = p.unit==='second' && p.secondMicros>0 ? p.secondMicros/1e6+' 积分/秒' : p.unit==='free' ? '免费' : unit && Number.isInteger(p.points) && p.points>0 ? p.points+' 积分/'+unit : '待核验';
+      return [p.unit==='second'?name:'',base,p.ttsExtraPoints?'配音 +'+p.ttsExtraPoints:'',p.sfxExtraPoints?'音效 +'+p.sfxExtraPoints:''].filter(Boolean).join(' · ');
     });
     return [...new Set(labels)].join('、') || '未设置';
   }
@@ -1523,10 +1509,13 @@
     if (!modelFeatures.has(f.featureId)) return {reason:'当前客户端不支持云端执行'};
     if (!plansLoaded) return {reason:'配置待核验'};
     const rough = f.featureId === 'cut.copywrite';
-    const selected = selectedPlans(f.featureId);
+    let selected = selectedPlans(f.featureId);
     if (!selected.length) return {reason:rough ? '尚未选用 Skill' :
       skillRecords.some(s=>s.featureId===f.featureId) ? '模型配置未启用' : '模型未设置'};
     const flows = await api('/api/v1/cut/admin/workflows?featureId='+encodeURIComponent(f.featureId));
+    // Older templates with no saved steps are not included by the publisher.
+    selected = selected.filter(s=>s.selected===true || flows.items.some(x=>x.planId===s.id));
+    if(!selected.length)return {reason:rough?'尚未配置粗剪方案':'模型未设置',planIds:[]};
     const issues = [], bindings = [], internals = new Set();
     for (const skill of selected) {
       const flow = flows.items.find(x=>x.planId === skill.id);
@@ -1536,7 +1525,7 @@
       for (const step of steps) {
         if (step.featureId!==f.featureId) internals.add(step.featureId);
         for (const pin of [step.primary,step.backup].filter(Boolean)) {
-          if (!modelOptions.get(step.featureId)?.some(r=>r.id===pin.routeId && r.model===pin.model)) {
+          if (!modelOptions.get(step.featureId)?.some(r=>r.id===pin.routeId && r.model===pin.model && !r.disabled)) {
             issues.push(prefix+step.id+' · '+(routeProblems.get(pin.routeId)||'模型已变更或不可用'));
           }
         }
@@ -1551,7 +1540,7 @@
         } catch(err) { issues.push(prefix+err.message); }
       }
     }
-    return {reason:issues.join('；'),compiled:!!client && !issues.length, bindings:[...new Set(bindings)],internals:[...internals]};
+    return {planIds:selected.map(s=>s.id),reason:issues.join('；'),compiled:!!client && !issues.length, bindings:[...new Set(bindings)],internals:[...internals]};
   }
   async function inspectList(generation, items, client) {
     for (const f of items) {
@@ -1620,8 +1609,8 @@
     unavailableModels.clear();
     routeProblems.clear();
     modelStatus = '模型信息暂不可用';
-    if (routes.value?.routes && health.value?.items && channels.value?.items) {
-      modelOptions = listCandidates(routes.value.routes,health.value.items,channels.value.items);
+    if (routes.value?.routes && channels.value?.items) {
+      modelOptions = listCandidates(routes.value.routes,health.value?.items,channels.value.items);
       modelStatus = '暂无可选模型';
     }
     const plans = skills.value?.skills || [];
@@ -1697,7 +1686,7 @@
           <code>${esc(f.featureId)}</code><small>排序 ${f.sort} · ${f.revision ? '草稿 v'+f.revision : '初始配置'} · ${esc(route)}</small>
           ${links.join('')}${check?.internals?.length ? '<small>内部处理 · '+esc(check.internals.join('、'))+'</small>' : ''}</details></td>
         <td>${models}${check?.bindings?.length ? '<small>草稿主模型 · '+esc(check.bindings.join('、'))+'</small>' : ''}</td>
-        <td><span class="${check?.reason?'check-issue':''}">${esc(readinessText)}</span>${usage ? '<small>'+usage+'</small>' : ''}</td>
+        <td>${readinessText.length>60?'<details><summary>查看配置问题</summary>'+esc(readinessText)+'</details>':'<span class="'+(check?.reason?'check-issue':'')+'">'+esc(readinessText)+'</span>'}${usage ? '<small>'+usage+'</small>' : ''}</td>
         <td data-label="收费（草稿）">${esc(draftPrice(f))}</td>
         <td data-label="发布状态">${esc(publication(f))}</td>
         <td><button class="btn btn-soft btn-sm" aria-label="${action} · ${esc(title)}" data-edit-feature="${esc(f.featureId)}">${action}</button></td></tr>`);
@@ -1727,6 +1716,8 @@
     if (item) {
       const dialog = $('#featureDialog');
       dialog.dataset.routeId = detail.routeId || '';
+      dialog.dataset.channelId = detail.channelId || '';
+      dialog.dataset.modelId = detail.modelId || '';
       dialog.dataset.skillId = detail.skillId || '';
       featureEditor(item);
 

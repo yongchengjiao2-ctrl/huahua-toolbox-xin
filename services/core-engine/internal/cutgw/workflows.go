@@ -235,7 +235,8 @@ func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) erro
 		if err := flow.checkSkill(step, set); err != nil {
 			return err
 		}
-		if _, _, err := g.stepTarget(d, step, step.Primary, false); err != nil {
+		primary, _, err := g.stepTarget(d, step, step.Primary, false)
+		if err != nil {
 			return err
 		}
 		switch step.OnFailure {
@@ -247,8 +248,12 @@ func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) erro
 			if step.Backup == nil || step.Backup.RouteID == step.Primary.RouteID {
 				return errors.New("请选择不同的备选服务")
 			}
-			if _, _, err := g.stepTarget(d, step, *step.Backup, false); err != nil {
+			backup, _, err := g.stepTarget(d, step, *step.Backup, false)
+			if err != nil {
 				return err
+			}
+			if step.FeatureID == "cut.tts" && defaultStr(primary.Route.Voice, "alloy") != defaultStr(backup.Route.Voice, "alloy") {
+				return errors.New("配音主备服务的音色必须一致")
 			}
 		default:
 			return errors.New("请选择失败策略")
@@ -345,14 +350,18 @@ func (g *Gateway) ResolveWorkflowStep(feature, plan, id, failedRouteID string) (
 
 func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var in Workflow
+	var request struct {
+		Workflow
+		Unbind bool `json:"unbind"`
+	}
+	in := &request.Workflow
 	switch r.Method {
 	case "GET":
 		in.FeatureID = r.URL.Query().Get("featureId")
 	case "PUT":
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+		if dec.Decode(&request) != nil || dec.Decode(new(any)) != io.EOF {
 			apiError(w, 400, "workflow", "流程格式错误")
 			return
 		}
@@ -399,9 +408,42 @@ func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 409, "revision", "步骤已变更，请重新读取")
 		return
 	}
+	if request.Unbind {
+		if i < 0 || len(in.Steps) > 0 {
+			apiError(w, 400, "unbind", "请选择已有方案并清空步骤")
+			return
+		}
+		// editCatalog may return the legacy public object. Detach before
+		// updating the draft and persist both changes in one channel file.
+		draft := *set
+		draft.Skills = slices.Clone(set.Skills)
+		for j := range draft.Skills {
+			p := &draft.Skills[j]
+			if p.FeatureID == in.FeatureID && p.ID == in.PlanID {
+				no := false
+				p.Selected = &no
+				p.Version++
+				draft.Rev++
+				d.SkillDraft = &draft
+				break
+			}
+		}
+		if d.RemovedFlows == nil {
+			d.RemovedFlows = map[string]int64{}
+		}
+		d.RemovedFlows[in.FeatureID+"/"+in.PlanID] = in.Revision
+		d.Workflows = slices.Delete(d.Workflows, i, i+1)
+		if saveChannels(path, d) != nil {
+			apiError(w, 500, "save", "解除绑定失败")
+			return
+		}
+		adminaccess.StateDiff(r, "draft")
+		writeJSON(w, 200, map[string]any{"unbound": true, "featureId": in.FeatureID, "planId": in.PlanID, "rev": draft.Rev})
+		return
+	}
 	for j := range in.Steps {
 		step := &in.Steps[j]
-		if err := d.copyModel(in, step); err != nil {
+		if err := d.copyModel(*in, step); err != nil {
 			apiError(w, 400, "inherit", err.Error())
 			return
 		}
@@ -416,9 +458,12 @@ func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Revision++
 	if i < 0 {
-		d.Workflows = append(d.Workflows, in)
+		key := in.FeatureID + "/" + in.PlanID
+		in.Revision += d.RemovedFlows[key]
+		delete(d.RemovedFlows, key)
+		d.Workflows = append(d.Workflows, *in)
 	} else {
-		d.Workflows[i] = in
+		d.Workflows[i] = *in
 	}
 	if saveChannels(path, d) != nil {
 		apiError(w, 500, "save", "保存流程失败")

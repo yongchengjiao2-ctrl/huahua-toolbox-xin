@@ -49,7 +49,7 @@ export type ExecutionPreview = {
 export type AgentTurn = { selected?:string[];frameRanges?:FrameRange[]; instruction: string; hash: string; projectId: string; revision: number; owner: string };
 export type PlanQuote = {
   quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
-  lines: { kind?:"plan"|"included"|"extra";durationUs?:number; featureId: string; unit: string; units: number; finalMicros: number }[];
+  lines: { category?:string;voiceId?:string;pricing?:import("./types").ClientPlan["pricing"];skillId?:string;kind?:"plan"|"included"|"extra";durationUs?:number; featureId: string; unit: string; units: number; finalMicros: number }[];
 };
 async function runPublished(projectId:string,taskId:string,agent?:AgentTurn,onAction?:(steps:EditAction[])=>void):Promise<ExecutionPreview>{
   const path="/api/cut/task-run", body={projectId,taskId,agent};

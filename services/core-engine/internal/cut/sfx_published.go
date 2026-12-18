@@ -61,7 +61,7 @@ func (e *Engine) publishedSoundQuote(ctx context.Context, ss sfxSession, p *Proj
 	}
 	version, features := ClientProfile()
 	hash := cutjob.Hash(in)
-	dimensions := planquote.Dimensions{SourceDurationUs: a.DurationUs, TimelineDurationUs: a.DurationUs}
+	dimensions := planquote.Dimensions{DurationUs: a.DurationUs, SourceDurationUs: a.DurationUs, TimelineDurationUs: a.DurationUs}
 	body := map[string]any{"projectId": p.ID, "projectRev": p.Rev, "soundDesign": true, "soundBatchSize": a.BatchSize, "hash": plan.Hash, "inputHash": hash,
 		"characters": utf8.RuneCountInString(in.Script), "durationUs": a.DurationUs, "sourceDurationUs": a.DurationUs, "timelineDurationUs": a.DurationUs,
 		"client": map[string]any{"version": version, "schema": 1, "features": features}}
@@ -178,13 +178,21 @@ func (e *Engine) publishedSoundRun(ctx context.Context, ss sfxSession, p *Projec
 		return nil, ErrNeedLogin
 	}
 	var ack struct {
-		Applied bool `json:"applied"`
+		Applied bool   `json:"applied"`
+		Charged *int64 `json:"chargedMicros"`
 	}
 	if err := ss.postPath(ctx, "POST", "/task-applied", cutjob.Ack{Task: id, Project: p.ID, Rev: b.ImportedRev, Digest: b.ResultDigest}, &ack); err != nil || !ack.Applied {
 		return nil, errors.New("素材已导入，等待应用回执")
 	}
+	settled := rec.Quote.Max
+	if ack.Charged != nil {
+		if *ack.Charged < 0 || *ack.Charged > rec.Quote.Max {
+			return nil, errors.New("实扣回执不在确认范围内")
+		}
+		settled = *ack.Charged
+	}
 	rec.Result.Status = "ready"
-	rec.Result.Settled = rec.Quote.Max
+	rec.Result.Settled = settled
 	return rec.Result, rec.save(path)
 }
 func (b *designBinding) matches(out cutjob.Output, project, id string) bool {

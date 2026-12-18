@@ -1,3 +1,40 @@
+// Catalog entries are temporary UI choices. Only the server can issue a workflow target.
+window.hhModelChoices = (feature, channels, services) => {
+  const kind = {'cut.asr':'transcription','cut.tts':'speech','cut.sfx.text':'sfx','cut.sfx.video':'sfx'}[feature] || 'chat';
+  const accepts = protocol => protocol===kind || kind==='chat' && protocol==='json' ||
+    kind==='transcription' && protocol==='transcriptions';
+  const rows=[];
+  for(const c of channels||[])for(const m of c.models||[]){
+    const reason=!m.protocol?'未配置模型协议':!accepts(m.protocol)?'需要 '+kind+' 协议，当前为 '+m.protocol:
+      kind==='sfx'&&m.mode==='separate'?'分轨模型不能用于生成':
+      kind==='sfx'&&c.baseUrl!=='https://ark.cn-beijing.volces.com/api/v3'?'音效生成需使用已适配的火山方舟地址':
+      m.product==='canvas'?'仅适用于画布':c.disabled?'渠道已停用，请先启用渠道':
+      m.disabled||['missing','disabled'].includes(m.status)||m.source==='directory'&&m.status!=='listed'?'模型已停用或已移除':
+      !c.hasKey?'渠道缺少可用凭据':'';
+    const existing=services.find(r=>r.featureId===feature&&r.channelId===c.id&&r.model===m.id&&
+      r.useChannelKey&&r.baseUrl===c.baseUrl&&r.kind===kind&&!r.credentialBlocked);
+    const r=existing||{id:'@catalog:'+JSON.stringify([feature,c.id,m.id]),name:c.name,featureId:feature,
+      model:m.id,unit:m.unit,kind,channelId:c.id,accountId:'channel:'+c.id,baseUrl:c.baseUrl,
+      binding:{featureId:feature,channelId:c.id,modelId:m.id,channelRev:c.rev,enabled:true}};
+    rows.push({...r,binding:existing&&!existing.enabled?{featureId:feature,routeId:r.id,enabled:true}:r.binding,source:c.name||c.id,protocol:m.protocol,reason,display:m.displayName||m.id,catalog:true});
+  }
+  for(const r of services.filter(r=>r.featureId===feature)){
+    if(rows.some(x=>x.id===r.id))continue;
+    const ch=channels?.find(c=>c.id===r.channelId);
+    const m=ch?.models?.find(m=>m.id===r.model);
+    const protocol=m?.protocol||r.protocol||r.kind;
+    const reason=!accepts(protocol)||kind!==r.kind||kind==='sfx'&&r.mode!==feature.split('.')[2]?'需要 '+kind+' 协议':
+      r.channelId&&!ch?'渠道不可用':ch?.disabled?'渠道已停用':m&&!m.protocol?'未配置模型协议':
+      ch&&(ch.managedModels||ch.models?.length)&&!m?'渠道未登记模型':
+      m&&(m.disabled||['missing','disabled'].includes(m.status))?'模型已停用或已移除':
+      !r.model||!r.accountId||!r.baseUrl?'模型、账户或地址缺失':
+      r.credentialBlocked||!r.hasKey||r.useChannelKey&&!ch?.hasKey?'缺少可用凭据':'';
+    rows.push({...r,source:ch?.name||'原有配置',display:r.name||r.model,protocol,reason,
+      binding:r.enabled?null:{featureId:feature,routeId:r.id,enabled:true}});
+  }
+  return rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason));
+};
+
 /* The two navigation entries mount this same editor. Presentation and execution drafts have independent revisions. */
 window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab, openModelConnections}) {
   const el = id => document.getElementById('feature' + id);
@@ -8,7 +45,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
   const path = '/api/v1/webmaster/features';
   const sheet = document.createElement('link');
   sheet.rel='stylesheet';
-  sheet.href=new URL('feature-editor.css?v=r17',document.baseURI).href;
+  sheet.href=new URL('feature-editor.css?v=fix17-01',document.baseURI).href;
   document.head.append(sheet);
   let priceDirty=false;
   const flowPath='/api/v1/cut/admin/workflows';
@@ -45,10 +82,11 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     el('Title').textContent = canEdit()&&item.category==='ai' ? '模型选择 · '+item.name : item.name;
     el('Identity').textContent = item.revision ? '草稿 v' + item.revision : '初始配置';
     message('');
-    const {routeId,skillId}=dialog.dataset;
+    const {routeId,skillId,channelId,modelId}=dialog.dataset;
+    delete dialog.dataset.channelId;delete dialog.dataset.modelId;
     delete dialog.dataset.routeId;
     delete dialog.dataset.skillId;
-    show({routeId,skillId});
+    show({routeId,skillId,channelId,modelId});
   }
   function lock(value) {
     busy = value;
@@ -100,6 +138,9 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     lock(true);
     message('正在保存步骤…');
     try {
+      await bindTargets(editor);
+      const after=validate(editor);
+      if(after)throw Error(after);
       const saved=await api(flowPath,{method:'PUT',json:editor.draft});
       if (workflow!==editor) return;
       editor.items=editor.items.filter(x=>x.planId!==saved.planId).concat(saved);
@@ -165,39 +206,31 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     'cut.translate':'chat','cut.asr':'transcription','cut.tts':'speech','cut.sfx.text':'sfx','cut.sfx.video':'sfx'
   };
   function routeInfo(w,r,id) {
-    const ch=w.channels?.find(c=>c.id===r.channelId);
-    const models=ch?.models||[];
-    const model=models.find(m=>m.id===r.model);
-    const health=w.health.find(h=>h.id===r.id && h.model===r.model);
-    const protocol=model?.protocol || r.protocol || r.kind;
-    const source=r.channelId ? (ch?.name||r.channelId) : '独立接口';
-    const kind=protocols[id];
-    const reasons=[...(health?.issues||[])];
-    if(model&&!model.protocol)reasons.push('未配置模型协议');
-    if(!r.enabled)reasons.push('服务已停用');
-    if(r.channelId && !ch)reasons.push('渠道不存在或未读取');
-    if(ch?.disabled)reasons.push('渠道已停用');
-    if(ch && ch.baseUrl!==r.baseUrl)reasons.push('渠道地址已变化');
-    if(!r.accountId || !r.model || !r.baseUrl)reasons.push('账户、地址或模型未配置');
-    if((r.credentialBlocked || !r.hasKey) && !health?.issues?.length)reasons.push('未配置可用密钥');
-    if(r.useChannelKey && ch && !ch.hasKey)reasons.push('渠道缺少密钥');
-    if(health?.enabled===false && r.enabled)reasons.push('状态已变化，请刷新');
-    if(!health && !/^https:\/\/[^/?#@]+(\/[^?#]*)?$/.test(r.baseUrl||''))reasons.push('需使用不带凭据或参数的 HTTPS 地址');
-    if(!kind || r.featureId!==id || kind!==r.kind ||
-       (kind==='sfx' && r.mode!==(id==='cut.sfx.video'?'video':'text')) ||
-       ![kind,...(kind==='chat'?['json']:kind==='transcription'?['transcriptions']:[])].includes(protocol))
-      reasons.push('能力或协议不匹配');
-    if(ch && (ch.managedModels || models.length) && !model)reasons.push('渠道未登记此模型');
-    if(model && (model.disabled || ['missing','disabled'].includes(model.status) ||
-      model.source==='directory' && model.status!=='listed' || model.product==='canvas' ||
-      model.unit!==r.unit || model.capability!==(r.capability||id.slice(4).split('.')[0]) ||
-      kind==='sfx' && !model.reusable && (model.mode||'text')!==r.mode))reasons.push('模型状态、能力或单位不匹配');
-    if(health?.auth==='拒绝'||health?.auth==='缺少可用凭据')reasons.push('鉴权失败');
-    if(health?.permission==='模型不匹配'||['配置不匹配','模型不匹配','响应不匹配'].includes(health?.protocol))
-      reasons.push('模型权限或协议异常');
-    const status = [...new Set(reasons)].join('、') || (health?.supported===false?'无法在线检测，未验证调用':
-      [health?.auth,health?.permission,health?.protocol].filter(Boolean).join(' · ') || '尚未检测');
-    return {source,protocol,status,blocked:!!reasons.length};
+    const health=w.health.find(h=>h.id===r.id&&h.model===r.model);
+    const warning=['拒绝','缺少可用凭据'].includes(health?.auth)?'上次鉴权失败，请核对凭据':
+      health?.permission==='模型不匹配'||['配置不匹配','模型不匹配','响应不匹配'].includes(health?.protocol)?'请复核模型权限与协议':'';
+    const status=r.reason || warning || (r.binding?.routeId?'已停用 · 保存时启用':r.binding?'保存时自动绑定':'已配置');
+    return {source:r.source,protocol:r.protocol,status,blocked:!!r.reason};
+  }
+  async function bindTargets(w){
+    for(const step of w.draft.steps){
+      if(step.enabled===false)continue;
+      for(const key of ['primary','backup']){
+        const value=step[key];
+        if(!value)continue;
+        const r=w.services.find(x=>matches(x,value));
+        if(!r?.binding)continue;
+        if(r.binding.routeId&&!w.reactivate.has(r.id))throw Error('请重新选择需要启用的模型');
+        const {route,target,featureId}=await api(admin+'model-binding',{method:'PUT',json:r.binding});
+        if(!current()||workflow!==w)throw Error('编辑已结束');
+        if(!route?.enabled||!matches(route,target)||featureId!==step.featureId||route.model!==r.model)
+          throw Error('模型配置已变化，请重新读取');
+        const updated={...r,...route,temporary:false,binding:null,reason:''};
+        w.services=w.services.filter(x=>x.id!==route.id);
+        w.services.unshift(updated);
+        step[key]=target;
+      }
+    }
   }
   function pin(r){
     return {routeId:r.id,accountId:r.accountId,supplierId:r.baseUrl,model:r.model};
@@ -207,6 +240,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
   }
   function priceText(s){
     const price=s.pricing;
+    if(price?.unit==='second')return price.secondMicros/1e6+' 积分/秒';
     if(!price)return s.rates?.map(r=>r.micros/1e6+' 积分/'+r.unit).join(' + ')||'沿用原价';
     return [(price.unit==='free'?'免费':price.points+' 积分/'+(price.unit==='call'?'次':'分钟')),
       price.ttsExtraPoints?'配音 +'+price.ttsExtraPoints:'',
@@ -232,14 +266,15 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       if(s.onFailure==='fallback')targets.push(s.backup);
       for(const target of targets){
         const r=w.services.find(r=>matches(r,target));
-        if(!r)return prefix+'接口未绑定或已变化，请重选';
+        if(!r)return prefix+'模型未绑定或已变化，请重选';
         const info=routeInfo(w,r,s.featureId);
         if(info.blocked)return prefix+info.status;
+        if(r.binding?.routeId&&!w.reactivate.has(r.id))return prefix+'已停用，请重选模型后保存启用';
       }
       if(s.onFailure==='fallback'){
         const [a,b]=targets.map(t=>w.services.find(r=>r.id===t.routeId));
-        if(a.id===b.id||a.unit!==b.unit||routeInfo(w,a,s.featureId).protocol!==routeInfo(w,b,s.featureId).protocol)
-          return prefix+'备选必须是不同服务，且协议与单位一致';
+        if(a.id===b.id||a.unit&&b.unit&&a.unit!==b.unit)
+          return prefix+'备选模型需不同且计量单位相同';
       }
     }
     return '';
@@ -260,12 +295,27 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       api(admin+'channels').catch(()=>null),api(admin+'skill-usage').catch(()=>null),api(admin+'route-health').catch(()=>null)
     ]);
     if(!current()||token!==sequence)return;
-    const w=workflow={...flows,plans,services:services.routes||[],channels:channels?.items,health:health?.items||[],
+    const w=workflow={...flows,plans,reactivate:new Set(),services:Object.keys(protocols).flatMap(feature=>window.hhModelChoices(feature,channels?.items,services.routes||[])),channels:channels?.items,health:health?.items||[],
       locked:flows.locked||services.locked||plans.billingLocked,changed:false,advanced:false};
     const stats=new Map(usage?.items?.filter(x=>belongs(x,id)).map(x=>[x.skillId,x]));
     const own=()=>w.plans.skills.filter(s=>belongs(s,id));
     const rough=id==='cut.copywrite';
     const simple=!rough;
+    const speech=id==='cut.tts', sound=id==='cut.sfx.text'||id==='cut.sfx.video', audio=speech||sound;
+    const activeService=flow=>w.services.find(r=>matches(r,flow?.steps.find(s=>s.featureId===id&&s.enabled!==false)?.primary));
+    async function unbind(){
+      const flow=w.draft;
+      if(w.changed||w.editing)return message('请先保存或取消修改');
+      if(!flow?.revision||!confirm('解除本方案的全部步骤和模型引用，并取消发布勾选？线上版本保持不变，需另行发布下线。'))return;
+      lock(true);
+      try{
+        await api(flowPath,{method:'PUT',json:{featureId:id,planId:flow.planId,revision:flow.revision,unbind:true,steps:[]}});
+        if(workflow!==w)return;
+        invalidatePublish();
+        await steps(item,token,host,{skillId:flow.planId});
+        message('已解除草稿引用，重新发布后线上才会下线。');
+      }catch(e){message(e.message)}finally{lock(false)}
+    }
     const categories=()=>[...new Set([...(w.plans.categories?.[id]||['自由','口播','带货','Vlog','混剪','短剧']),...own().map(s=>s.category||'自由')])];
     const sorted=()=>own().sort((a,b)=>w.order==='sort'?(a.sort||0)-(b.sort||0):
       w.order==='calls'?(stats.get(b.id)?.calls||0)-(stats.get(a.id)?.calls||0):(stats.get(b.id)?.users||0)-(stats.get(a.id)?.users||0)||
@@ -294,8 +344,8 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       l.append(input);box.append(l);return input;
     }
     function choose(skillId) {
-      if(w.changed&&!confirm('切换 Skill 将舍弃未保存的接口和步骤，继续？'))return;
-      invalidatePublish();w.changed=false;w.draft=fresh(skillId);w.advanced=false;message('');w.draw();
+      if(w.changed&&!confirm('切换配置将舍弃未保存的模型和步骤，继续？'))return;
+      invalidatePublish();w.changed=false;w.reactivate.clear();w.draft=fresh(skillId);w.advanced=false;message('');w.draw();
     }
     async function commitCatalog(skills,groups,focus){
       if(w.changed||w.editing||busy)return message('请先保存或取消当前修改');
@@ -349,7 +399,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         control.name=key;control.value=skill?.[key]??'';
         l.append(control);f.append(l);return control;
       };
-      const title=field(rough?'Skill 名称':'配置名称','name');
+      const title=field(rough?'Skill 名称':speech?'音色名称':sound?'声音项目名称':'配置名称','name');
       title.required=true;title.maxLength=60;
       if(w.staged)title.value=Array.from(item.name+' · 默认方案').slice(0,60).join('');
       if(copy)title.value=skill.name.slice(0,54)+' · 副本';
@@ -374,6 +424,17 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         for(const c of categories())category.add(new Option(c,c));
         if(!category.options.length)category.add(new Option('自由','自由'));
         if([...category.options].some(o=>o.value===savedCategory))category.value=savedCategory;
+      }else if(sound){
+        const category=field('配声类别','category','select');
+        const choices=['特殊音效','拟音','环境声','背景音乐','人声'];
+        if(skill&&!choices.includes(savedCategory))choices.push(savedCategory);
+        for(const c of choices)category.add(new Option(c,c));
+        if(skill&&!copy)category.value=savedCategory;
+        if(copy)category.value=choices.find(c=>!own().some(s=>s.category===c))||choices[0];
+        if(!skill||copy){
+          title.value=category.value;
+          category.onchange=()=>{title.value=category.value};
+        }
       }else{
         f.append(node('span','所属功能 · '+item.name));
       }
@@ -384,9 +445,27 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         for(const [v,text] of Object.entries(values))control.add(new Option(text,v));
         control.value=value;return control;
       };
-      const unit=options('独立价格','unit',{legacy:'沿用原有计价',free:'免费',call:'按次',minute:'按分钟'},skill?.pricing?.unit||'legacy');
+      const units={legacy:'沿用原有计价',free:'免费',call:'按次',minute:'按分钟'};
+      if(audio)units.second='按秒';
+      const service=w.staged||activeService(w.draft);
+      let voice;
+      if(speech){
+        voice=field('音色 ID','voice');
+        voice.value=copy?'':service?.voice||'';
+        voice.placeholder='默认 alloy';
+        voice.maxLength=160;
+        voice.pattern='[A-Za-z0-9_.\\/:+@\\-]+';
+        voice.disabled=!service?.channelId;
+        if(voice.disabled)voice.title='请选择渠道中的配音模型后再添加音色';
+      }
+      const unit=options('用户收费','unit',units,skill?.pricing?.unit||(skill?'legacy':audio?'second':id==='cut.agent'?'call':'legacy'));
       const points=field('单价（积分）','points');
-      points.type='number';points.min=1;points.step=1;points.max=1000000;points.value=skill?.pricing?.points||1;
+      points.type='number';points.min=1;points.step=1;points.max=1000000;points.value=skill?.pricing?.unit==='second'?skill.pricing.secondMicros/1e6:skill?.pricing?.points||'';
+      points.placeholder='请输入单价';
+      if(!skill&&id==='cut.agent')unit.querySelector('[value="legacy"]').remove();
+      if(simple){
+        f.prepend(unit.parentElement,points.parentElement,...(voice?[voice.parentElement]:[]));
+      }
       const basis=options('计时依据','basis',{input:'输入时长',output:'输出时长'},skill?.pricing?.basis||'input');
       const rounding=options('计时规则','rounding',{ceil:'不足一分钟进一',exact:'精确计时'},skill?.pricing?.rounding||'ceil');
       const extras={};
@@ -400,19 +479,22 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         points.disabled=points.parentElement.hidden=['legacy','free'].includes(unit.value);
         basis.parentElement.hidden=rounding.parentElement.hidden=unit.value!=='minute';
         points.required=!points.disabled;
+        points.step=points.min=unit.value==='second'?'0.000001':'1';
+        points.parentElement.firstChild.textContent=unit.value==='second'?'单价（积分/秒）':unit.value==='call'?'单价（积分/次）':'单价（积分/分钟）';
       };
       unit.onchange();
       const rules={};
       if(rough)for(const [key,label] of Object.entries({script:'剧本',suggestion:'剪辑建议',duration:'目标时长',voice:'配音',sound:'声音处理',subtitle:'字幕方式'})){
         rules[key]=options(label,key,{required:'必填',optional:'可选',hidden:'隐藏'},skill?.inputs?.[key]||(key==='script'?'required':'optional'));
       }
-      const enabled=node('input');enabled.type='checkbox';enabled.checked=copy?false:(skill?.enabled??simple);
-      const selected=node('input');selected.type='checkbox';selected.checked=!copy&&(skill?.selected??enabled.checked);
+      const enabled=node('input');enabled.name='enabled';enabled.type='checkbox';enabled.checked=copy?audio:(skill?.enabled??(simple||!!w.staged));
+      const selected=node('input');selected.name='selected';selected.type='checkbox';selected.checked=copy?audio:(skill?.selected??enabled.checked);
+      enabled.onchange=()=>{selected.checked=enabled.checked};
       const publish=node('label');publish.append(selected,' 发布至前端');f.append(publish);
       const l=node('label');l.append(enabled,simple?' 启用此功能配置':' 启用此 Skill');f.append(l);
-      if(simple){title.parentElement.hidden=true;order.parentElement.hidden=true;title.value=skill?.name||item.name.slice(0,60)}
+      if(simple&&!audio){title.parentElement.hidden=true;order.parentElement.hidden=true;title.value=skill?.name||item.name.slice(0,60)}
       const submit=node('button',w.staged?'确认保存接口与 Skill 草稿':'保存 Skill 草稿','btn btn-primary btn-sm');submit.type='submit';
-      if(simple)submit.textContent='保存模型配置';
+      if(simple)submit.textContent=audio?'保存项目与价格':'保存模型配置';
       decorate(submit,'save');
       f.append(submit,button('取消',()=>{w.editing=false;w.staged=null;message('');w.draw()}));
       f.onsubmit=async e=>{
@@ -420,8 +502,10 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         if(busy||w!==workflow)return;
         if(!title.value.trim()||!prompt.value.trim())return message('名称和执行要求不能为空');
         const skillId=copy||!skill?'skill-'+crypto.randomUUID():skill.id;
+        const rate=unit.value==='second'?{unit:'second',points:0,secondMicros:Math.round(Number(points.value)*1e6),basis:'output',rounding:'exact'}:null;
+        if(rate&&(!Number.isSafeInteger(rate.secondMicros)||rate.secondMicros<=0))return message('请输入正单价，最多六位小数');
         const next={...skill,featureId:id,id:skillId,skillId,layer:'plan',selected:enabled.checked&&selected.checked,
-          description:description.value.trim(),pricing:unit.value==='legacy'?undefined:{unit:unit.value,
+          description:description.value.trim(),pricing:unit.value==='legacy'?undefined:rate||{unit:unit.value,
             ...Object.fromEntries(Object.entries(extras).map(([key,el])=>[key,Number(el.value)])),
             points:unit.value==='free'?0:Number(points.value),basis:basis.value,rounding:rounding.value},
           inputs:rough?Object.fromEntries(Object.entries(rules).map(([key,input])=>[key,input.value])):skill?.inputs,
@@ -434,7 +518,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
           if(!result.skills.some(s=>s.id===next.id && belongs(s,id)))throw Error('未读到此功能的配置，请刷新检查');
           w.plans=result;w.editing=false;invalidatePublish();
           const source=copy&&w.items.find(flow=>flow.planId===skill.id);
-          const bind=!!w.staged||!!source;
+          let bind=!!w.staged||!!source||w.changed;
           if(!skill||copy){
             w.draft=fresh(next.id);
             if(source){
@@ -446,6 +530,17 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
             if(w.staged){
               w.draft.steps.push({...makeStep(id),primary:pin(w.staged)});
               w.changed=true;w.staged=null;
+            }
+          }
+          if(voice&&!voice.disabled&&service && ((service.voice||'')!==voice.value.trim()||service.binding)){
+            const c=w.channels.find(c=>c.id===service.channelId);
+            const value=voice.value.trim();
+            const replacement={...service,id:'@voice:'+crypto.randomUUID(),temporary:true,voice:value,
+              binding:{featureId:id,channelId:c.id,channelRev:c.rev,modelId:service.model,voice:value,enabled:true}};
+            const main=w.draft.steps.find(s=>s.featureId===id&&s.enabled!==false);
+            if(main){
+              w.services.push(replacement);main.primary=pin(replacement);delete main.inheritFrom;
+              bind=w.changed=true;
             }
           }
           w.draw();
@@ -461,12 +556,66 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       };
       box.append(f);box.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});
     }
+    function legacyPanel(box){
+      const older=w.services.filter(r=>r.featureId===id&&!r.channelId&&!r.binding?.channelId&&!r.managedBinding);
+      if(!older.length)return;
+      const details=node('details'),tools=node('div',null,'model-price-bar');
+      details.append(node('summary','原有接口 · '+older.length),tools);
+      box.append(details);
+      for(const r of older){
+        const trigger=button((r.name||r.model)+(r.enabled?'':' · 已停用'),()=>{
+          if(w.changed||w.editing||w.pending)return message('请先保存或取消修改');
+          const form=node('form',null,'hh-skill-form');
+          form.dataset.legacy=r.id;
+          const field=(key,label,type='text')=>{
+            const l=node('label',label),input=node('input',null,'input');
+            input.name=key;input.type=type;
+            if(type==='checkbox')input.checked=r.enabled;
+            else if(type==='password'){input.autocomplete='new-password';input.placeholder=r.hasKey?'留空保留原凭据':'尚未配置'}
+            else {input.value=r[key]||'';input.required=true}
+            l.append(input);form.append(l);return input;
+          };
+          const title=field('name','名称');
+          const enabled=field('enabled','配置启用','checkbox');
+          const dedicated=r.provider==='a6';
+          if(!dedicated){
+            field('model','模型 ID');field('baseUrl','HTTPS 地址','url');field('apiKey','替换凭据','password');
+          }
+          const submit=node('button','保存原有接口','btn btn-primary btn-sm');submit.type='submit';
+          form.append(submit,button('取消',()=>{w.editing=false;w.draw();message('')}));
+          w.editing=true;
+          host.replaceChildren(form);
+          form.onsubmit=async event=>{
+            event.preventDefault();
+            if(busy||workflow!==w)return;
+            const json={name:title.value.trim(),enabled:enabled.checked};
+            if(dedicated)Object.assign(json,{routeId:r.id,featureId:id});
+            else{
+              for(const field of ['id','capability','kind','mode','voice','provider','basePrice','multiplier','price','unit','tags','default','sort'])
+                if(r[field]!==undefined)json[field]=r[field];
+              Object.assign(json,{model:form.elements.model.value.trim(),baseUrl:form.elements.baseUrl.value.trim()});
+              if(form.elements.apiKey.value)json.apiKey=form.elements.apiKey.value;
+            }
+            if(!confirm('保存将直接更新原有接口。引用此接口的配置可能需要重新绑定，继续？'))return;
+            lock(true);
+            try{
+              await api(admin+(dedicated?'model-binding':'routes'),{method:'PUT',json});
+              if(workflow!==w)return;
+              w.editing=false;invalidatePublish();
+              await steps(item,token,host,{skillId:w.draft?.planId});
+              message('原有接口已保存，请核对模型绑定。');
+            }catch(e){message(e.message)}finally{lock(false)}
+          };
+        });
+        decorate(trigger,'edit');trigger.dataset.legacyEdit=r.id;tools.append(trigger);
+      }
+    }
     function target(box,step,key,title,main=false){
       const feature=step?.featureId||id, selected=step?.[key];
-      const choices=w.services.filter(r=>r.featureId===feature);
+      const choices=w.services.filter(r=>r.featureId===feature && (!r.temporary||matches(r,selected)) && (!r.catalog || !r.binding || !w.services.some(v=>v.featureId===feature&&v.channelId===r.channelId&&v.model===r.model&&v.catalog&&!v.binding)));
       const wrap=node('div',null,'hh-api');
       const search=node('input',null,'input');
-      search.type='search';search.placeholder='搜索模型、渠道或服务名称';
+      search.type='search';search.placeholder='搜索渠道或模型';
       search.setAttribute('aria-label',title);
       const bound=choices.find(r=>matches(r,selected));
       const pending=main && w.pending;
@@ -476,16 +625,26 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       const split=node('div',null,'hh-split');
       const describe=(r,label)=>{
         summary.replaceChildren(node('small',label),node('b',r?.model||(selected?'原绑定已失效':'尚未选择'),'hh-bound'));
-        if(!r){summary.append(node('small','请选择与本功能兼容的模型。'));return}
+        if(!r){
+          summary.append(node('small','选择渠道中的模型，保存后生效。'));
+          if(main&&w.draft?.revision){const b=button('解除绑定',unbind);b.dataset.unbind='';summary.append(b)}
+          return
+        }
         const info=routeInfo(w,r,feature);
         const facts=node('dl');
-        for(const [k,v] of [['服务',r.name],['来源',info.source],['协议',info.protocol],['单位',r.unit],['状态',info.status]]){
+        for(const [k,v] of [['渠道',info.source],['协议',info.protocol],['状态',info.status]]){
           if(v)facts.append(node('dt',k),node('dd',v));
         }
         summary.append(facts);
+        if(r.voice)summary.append(node('small','音色 ID · '+r.voice));
+        if(main&&!pending&&w.draft?.revision){
+          const detach=button('解除绑定',unbind);
+          detach.dataset.unbind='';decorate(detach,'remove');summary.append(detach);
+        }
       };
       const pick=r=>{
         if(routeInfo(w,r,feature).blocked)return message('服务状态已变化，请重新选择');
+        if(r.binding?.routeId)w.reactivate.add(r.id);
         if(main)w.pending=null;
         if(!w.draft){describe(r,'待确认');w.stage(r);return}
         change(()=>{
@@ -512,13 +671,13 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
           const info=routeInfo(w,r,feature);
           if(![r.name,r.model,r.id,r.accountId,r.channelId,info.source,info.protocol].join(' ').toLowerCase().includes(q))continue;
           const b=button('',()=>pick(r));
-          b.dataset.route=r.id;b.disabled=info.blocked||key==='backup'&&step.primary?.routeId===r.id;
+          b.dataset.route=r.id;b.dataset.channel=r.channelId||'';b.dataset.model=r.model;b.disabled=info.blocked||key==='backup'&&step.primary?.routeId===r.id;
           b.setAttribute('aria-pressed',String(shown===r));
-          b.append(node('b',r.name+' · '+r.model),node('span',[info.source,info.protocol,r.unit].filter(Boolean).join(' / ')),
+          b.append(node('b',r.display===r.model?r.model:r.display+' · '+r.model),node('span',[info.source,info.protocol,r.voice].filter(Boolean).join(' / ')),
             node('span',info.status));
           list.append(b);
         }
-        if(!list.childElementCount)list.textContent=q?'没有匹配结果':'暂无适用模型，请先在渠道管理中配置对应服务。';
+        if(!list.childElementCount)list.textContent=q?'没有匹配结果':'请先在渠道中添加模型。';
       }
       search.oninput=render;render();
     }
@@ -595,16 +754,19 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       box.append(card);
     }
     const requested=own().find(s=>s.id===selection.skillId);
-    const route=w.services.find(r=>r.id===selection.routeId && r.featureId===id);
+    const route=w.services.find(r=>r.featureId===id && (selection.routeId ? r.id===selection.routeId :
+      r.catalog && r.model===selection.modelId && r.channelId===selection.channelId));
     const warnings=[];
     if(selection.skillId && !requested)warnings.push(rough?'指定 Skill 不属于当前功能或已删除，请重新选择':'指定配置已失效，请重新选择模型');
-    if(selection.routeId){
+    if(selection.routeId||selection.modelId){
       const info=route && routeInfo(w,route,id);
       if(!info)warnings.push('指定模型服务不存在或不属于此功能');
       else if(info.blocked)warnings.push('无法选择该模型 · '+info.status);
       else if(!warnings.length)w.pending=route;
     }
-    const initial=requested||(simple&&own().find(s=>s.enabled&&s.selected!==false&&w.items.some(f=>f.planId===s.id)))||sorted().find(s=>w.items.some(f=>f.planId===s.id))||sorted()[0];
+    const referring=route&&w.items.find(f=>f.steps.some(s=>[s.primary,s.backup].some(t=>matches(route,t))));
+    if(referring)w.pending=null;
+    const initial=requested||own().find(s=>s.id===referring?.planId)||(simple&&own().find(s=>s.enabled&&s.selected!==false&&w.items.some(f=>f.planId===s.id)))||sorted().find(s=>w.items.some(f=>f.planId===s.id))||sorted()[0];
     if(initial)w.draft=fresh(initial.id);
     w.draw=()=>{
       const flow=w.draft;
@@ -614,13 +776,13 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       }
       host.replaceChildren();
       requestAnimationFrame(reveal);
-      if(w.locked)host.append(node('p','计费已锁定。仅可保存草稿，不能执行付费请求。'));
+      if(w.locked)host.append(node('p','计费锁已开启，可配置、启用和发布，付费执行仍关闭。'));
       const heading=node('div',null,'hh-heading');
       const area=node('div'),rest=node('div'),list=node('div',null,'hh-skills'),primary=node('div');
       host.append(primary);
       const edit=(skill,copy=false)=>{
         if(w.editing)return message('请先保存或取消当前编辑');
-        if((!skill||copy)&&w.changed)return message('请先保存接口绑定，再创建 Skill');
+        if((!skill||copy)&&w.changed)return message('请先保存当前绑定再新增配置');
         w.editing=true;rest.inert=true;primary.inert=true;heading.inert=true;list.inert=true;editor(area,skill,copy);
       };
       w.stage=r=>{
@@ -652,7 +814,23 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       host.append(list,rest);
       if(simple){
         list.remove();
-        if(flow)rest.append(button('编辑模型配置',()=>edit(own().find(x=>x.id===flow.planId))));
+        if(flow){
+          const active=own().find(x=>x.id===flow.planId);
+          const bar=node('div',null,'model-price-bar');
+          if(audio||own().length>1){
+            select(bar,speech?'音色':sound?'配声项目':'配置',own().map(s=>{
+              const service=activeService(w.items.find(x=>x.planId===s.id));
+              return [s.id,[s.name,sound&&s.category!==s.name?s.category:'',service?.voice,priceText(s),s.enabled&&s.selected!==false?'已勾选':'未勾选'].filter(Boolean).join(' · ')];
+            }),flow.planId,choose).dataset.planPicker='';
+          }else bar.append(node('b','用户收费 · '+priceText(active)));
+          const adjust=button(audio?'编辑项目与价格':'编辑模型与价格',()=>edit(active));
+          adjust.dataset.editPrice='';decorate(adjust,'edit');bar.append(adjust);
+          if(audio&&activeService(flow)){
+            const add=button(speech?'新增音色':'新增配声项目',()=>edit(active,true));
+            add.dataset.addAudio='';decorate(add,'add');bar.append(add);
+          }
+          rest.append(bar);
+        }
       }
       const buckets=new Map();
       if(rough)for(const group of groups){
@@ -668,7 +846,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         row.append(pick,button('编辑',()=>edit(s)));
         if(rough){
           pick.append(node('span',s.description||s.summary||'暂无介绍'),node('b',priceText(s)));
-          const toggle=node('input');toggle.type='checkbox';toggle.checked=s.enabled&&s.selected!==false;toggle.disabled=!s.enabled;
+          const toggle=node('input');toggle.type='checkbox';toggle.checked=s.enabled&&s.selected!==false&&(s.selected===true||w.items.some(x=>x.planId===s.id));toggle.disabled=!s.enabled;
           toggle.setAttribute('aria-label','发布 '+s.name);
           toggle.onchange=()=>{
             const value=toggle.checked;toggle.checked=!value;
@@ -689,6 +867,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       const main=flow?.steps.find(s=>s.featureId===id&&s.enabled!==false);
       target(primary,main,'primary',flow&&!simple?'选用模型 · '+own().find(s=>s.id===flow.planId)?.name:'选用模型',true);
       if(flow && !own().find(s=>s.id===flow.planId)?.enabled)rest.append(node('small','当前配置尚未启用，仅可保存草稿。'));
+      legacyPanel(rest);
       if(!flow)return;
       const advanced=node('details');
       advanced.open=w.advanced;
@@ -831,7 +1010,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     plan.prepend(new Option('请选择已启用且已绑定的方案',''));
     plan.value=workflow?.draft?.planId||'';
     if(!plan.value)plan.value='';
-    const version=field(form,'目标客户端版本','input','6.9.17');
+    const version=field(form,'目标客户端版本','input','6.9.18');
     const schema=field(form,'目标配置协议版本','input','1');
     schema.type='number';schema.min=0;schema.required=true;
     const features=field(form,'客户端支持的功能 ID（逗号分隔）','input');
@@ -1014,7 +1193,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     }
 
     if(state.role!=='release'){
-      const pricing=section('定价与用户试算',async host=>{
+      const pricing=section(canEdit()&&item.category==='ai'?'旧版计价与用户试算':'定价与用户试算',async host=>{
         host.replaceChildren();
         const priceApi=async(url,options)=>{
           const response=await api(url,options);

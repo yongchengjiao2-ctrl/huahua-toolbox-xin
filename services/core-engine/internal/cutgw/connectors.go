@@ -113,10 +113,6 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 			fail("请检查模型、名称、ID 和密钥格式")
 			return
 		}
-		if g.opt.Locked && a.Enabled {
-			fail("计费锁定期间只能保存停用的服务")
-			return
-		}
 
 		switch a.Capability {
 		case "vision":

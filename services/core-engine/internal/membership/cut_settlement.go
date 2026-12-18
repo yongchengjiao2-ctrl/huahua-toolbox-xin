@@ -7,6 +7,7 @@ import (
 )
 
 type CutSettlement struct {
+	AudioUs  int64     `json:"audioUs,omitempty"`
 	Outcome  string    `json:"outcome"`
 	Charged  int64     `json:"chargedMicros"`
 	Released int64     `json:"releasedMicros"`
@@ -39,6 +40,15 @@ func (e *Engine) CutBindings() []CutTaskBinding {
 // FinalizeCut persists the idempotency marker, posting and lot movements together.
 // Only the server's terminal execution record determines the outcome.
 func (e *Engine) FinalizeCut(uid, id, outcome string) (CutSettlement, error) {
+	return e.finalizeCut(uid, id, outcome, 0, 0)
+}
+func (e *Engine) FinalizeAudioCut(uid, id string, net, audioUs int64) (CutSettlement, error) {
+	if net <= 0 || audioUs <= 0 {
+		return CutSettlement{}, ErrCutConflict
+	}
+	return e.finalizeCut(uid, id, "applied", net, audioUs)
+}
+func (e *Engine) finalizeCut(uid, id, outcome string, net, audioUs int64) (CutSettlement, error) {
 	var post func()
 	e.mu.Lock()
 	defer func() {
@@ -53,7 +63,7 @@ func (e *Engine) FinalizeCut(uid, id, outcome string) (CutSettlement, error) {
 		return z, ErrCutConflict
 	}
 	if t.Settlement.LedgerID != "" {
-		if t.Settlement.Outcome != outcome {
+		if t.Settlement.Outcome != outcome || t.Settlement.AudioUs != audioUs || (audioUs > 0 && t.Settlement.Charged != net) {
 			return z, ErrCutConflict
 		}
 		return t.Settlement, nil
@@ -78,7 +88,19 @@ func (e *Engine) FinalizeCut(uid, id, outcome string) (CutSettlement, error) {
 	switch outcome {
 	case "applied":
 		kind, event = "settle", "spend"
-		b.Charged, r.SettledMicros, r.Status = t.Final, t.Final, ReservationSettled
+		if audioUs == 0 {
+			net = t.Final
+		}
+		if net > t.Final {
+			return z, ErrCutConflict
+		}
+		b.AudioUs = audioUs
+		b.Charged, r.SettledMicros, r.Status = net, net, ReservationSettled
+		b.Released = t.Final - net
+		r.RefundedMicros = b.Released
+		if b.Released > 0 {
+			e.returnToLotsLocked(u, r.Allocations, b.Released)
+		}
 	case "failed", "cancelled", "timed_out", "expired", "interrupted":
 		e.returnToLotsLocked(u, r.Allocations, t.Final)
 		b.Released, r.RefundedMicros, r.Status = t.Final, t.Final, ReservationRefunded
@@ -103,7 +125,10 @@ func (e *Engine) FinalizeCut(uid, id, outcome string) (CutSettlement, error) {
 		return z, err
 	}
 	if obs := e.spendObserver; obs != nil && t.Final > 0 {
-		ev := SpendEvent{Context: context.Background(), UserID: uid, EventType: event, Scene: r.Scene, ReferenceID: "mem_" + kind + "_" + r.ID, PointsMicros: t.Final, BalanceAfterMicros: u.TotalAvailableMicros(), Note: note, OccurredAt: b.At}
+		ev := SpendEvent{Context: context.Background(), UserID: uid, EventType: event, Scene: r.Scene, ReferenceID: "mem_" + kind + "_" + r.ID, PointsMicros: b.Charged, BalanceAfterMicros: u.TotalAvailableMicros(), Note: note, OccurredAt: b.At}
+		if event == "refund" {
+			ev.PointsMicros = b.Released
+		}
 		post = func() { obs(ev) }
 	}
 	return b, nil

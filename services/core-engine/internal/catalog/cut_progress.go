@@ -12,6 +12,7 @@ import (
 // CutEvent is a complete, display-safe checkpoint. Sequence numbers come from
 // the same transaction as the state transition. Never include request media.
 type CutEvent struct {
+	AudioUs int64    `json:"audioUs,omitempty"`
 	Bill    *CutBill `json:"bill,omitempty"`
 	Seq     int64    `json:"seq"`
 	Task    string   `json:"taskId"`
@@ -163,10 +164,17 @@ func (r *Registry) CutStep(task, uid, phase, step, msg string, ms int64) error {
 }
 
 func (r *Registry) FinishCut(task, uid, state, msg, digest string, output []byte) error {
+	return r.FinishCutMeasured(task, uid, state, msg, digest, output, 0)
+}
+
+// Persist provider-measured duration with the encrypted result, before
+// delivery acknowledgement can discard the audio or recovery can run.
+func (r *Registry) FinishCutMeasured(task, uid, state, msg, digest string, output []byte, audioUs int64) error {
 	return r.transition(task, uid, func(e *CutEvent) bool {
 		if e.State != "running" && e.State != "queued" {
 			return false
 		}
+		e.AudioUs = audioUs
 		e.State, e.Phase, e.Error, e.Digest = state, state, msg, digest
 		return true
 	}, output)

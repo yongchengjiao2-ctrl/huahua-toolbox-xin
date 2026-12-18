@@ -1,4 +1,4 @@
-import os,sys
+import os,sys,re
 from playwright.sync_api import sync_playwright,expect
 with sync_playwright() as pw:
  b=pw.chromium.launch()
@@ -7,6 +7,13 @@ with sync_playwright() as pw:
  url=sys.argv[1]
  managed=sys.argv[2]=="published"
  p.route("**/*",lambda r:r.continue_() if r.request.url.startswith(url+"/") else r.abort())
+ # The old Go fixture omits the wallet field. Simulate the balance field only;
+ # preserve the API's owner and exercise its unknown, zero and ready paths.
+ wallet={}
+ def profile(route):
+  response=route.fetch()
+  route.fulfill(response=response,json={**response.json(),**wallet})
+ p.route(url+"/api/cut/cloud",profile)
  calls=[]
  p.on("request",lambda r:calls.append(r.url.split("?")[0]))
  p.on("pageerror",lambda x:print(x))
@@ -35,11 +42,13 @@ with sync_playwright() as pw:
  def btn(name):return p.get_by_role("button",name=name,exact=True)
  def click(name):btn(name).click()
  def generate():
-  p.get_by_role("checkbox").check()
-  click("确认生成")
+  p.locator(".sd-generate").click()
  try:
-  if os.getenv("R17_SOUND_SCREEN") and managed:
-   p.locator("main").screenshot(path=os.environ["R17_SOUND_SCREEN"])
+  expect(p.locator(".source-toggle")).to_have_count(3)
+  expect(p.locator(".source-content")).to_have_count(0)
+  click("AI 声音设计")
+  expect(p.get_by_text("获取报价")).to_have_count(0)
+  expect(p.get_by_label("当前工程预算")).to_have_count(0)
   click("片段");click("画面预览")
   p.wait_for_function("""blue=>{
     const c=document.querySelector("canvas")
@@ -53,14 +62,30 @@ with sync_playwright() as pw:
   p.get_by_label("结束（秒）").fill("5")
   click("全片");click("选区")
   p.get_by_label("声音要求").fill("街角脚步")
-  p.get_by_label("当前工程预算").fill("20" if managed else "8")
+
   for name in ["特殊音效","人声","背景音乐"]:click(name)
-  click("获取报价")
-  expect(p.get_by_text("预计 5 · 最多 5 积分" if managed else "预计 2 · 最多 2 积分")).to_be_visible()
-  expect(btn("确认生成")).to_be_disabled()
+  cost="5" if managed else "2"
+  expect(p.locator(".sd-total strong")).to_have_text("合计上限 "+cost+" 积分")
+  expect(p.locator(".sd-total span")).to_have_text("余额 —")
+  expect(p.locator(".sd-generate")).to_be_disabled()
+  wallet["balance"]=0
+  p.reload()
+  click("AI 声音设计")
+  expect(p.locator(".sd-total span")).to_have_text("余额 0")
+  expect(p.locator(".sd-generate")).to_be_disabled()
+  wallet["balance"]=20 if managed else 8
+  p.reload()
+  click("AI 声音设计")
+  click("选区")
+  p.get_by_label("开始（秒）").fill("1")
+  p.get_by_label("结束（秒）").fill("5")
+  for name in ["特殊音效","人声","背景音乐"]:click(name)
+  expect(p.locator(".sd-generate")).to_be_enabled()
+  if os.getenv("R17_SOUND_SCREEN") and managed:
+   p.locator("main").screenshot(path=os.environ["R17_SOUND_SCREEN"])
   p.get_by_label("声音要求").fill("脚步")
-  expect(btn("确认生成")).to_have_count(0)
-  click("获取报价");generate()
+  assert not any(u.endswith(("/sfx/design/quote","/sfx/jobs")) for u in calls)
+  generate()
   expect(btn("试听")).to_have_count(5,timeout=50000)
   btn("试听").first.click()
   p.wait_for_function("window.audible.length===1")
@@ -75,26 +100,113 @@ with sync_playwright() as pw:
   click("撤销本次操作")
   expect(p.locator(".sd-track").filter(has_text="已落轨")).to_have_count(0)
   btn("重新生成").first.click()
-  expect(p.get_by_text("预计 1 · 最多 1 积分" if managed else "预计 0.4 · 最多 0.4 积分")).to_be_visible()
+  expect(p.get_by_text("合计上限 1 积分" if managed else "合计上限 0.4 积分")).to_be_visible()
   generate()
-  expect(p.get_by_text("剩余 14 积分" if managed else "剩余 5.6 积分",exact=False)).to_be_visible()
+  expect(p.locator(".sd-total span")).to_have_text(re.compile(r"余额 \d+"))
   expect(p.get_by_text("排队或生成中",exact=False)).to_have_count(0,timeout=16000)
-  expect(btn("获取报价")).to_be_enabled(timeout=18000)
+  expect(p.locator(".sd-generate")).to_be_enabled(timeout=18000)
   btn("删除").first.click()
   expect(btn("试听")).to_have_count(4)
   for mode in ["独立音乐","独立音效"]:
    click(mode);p.get_by_label("声音要求").fill("合成鼓点")
    p.get_by_label("秒数").fill("2");p.get_by_label("数量").fill("2")
-   click("获取报价");generate()
+   generate()
    expect(btn("试听")).to_have_count(2,timeout=24000)
+  expect(p.locator(".sd-track").filter(has_text="音效 ")).to_have_count(2,timeout=24000)
   click("落轨或替换")
   expect(p.locator(".sd-track").filter(has_text="已落轨")).to_have_count(2)
   btn("替换").first.click()
   expect(btn("撤销本次操作")).to_be_visible()
   p.reload()
+  click('AI 声音设计')
   expect(btn("试听")).to_have_count(2)
   btn("试听").first.click()
   assert not any("music" in u or "library" in u for u in calls)
   assert sum(u.endswith("/sfx/jobs") for u in calls)==10
+  if managed:
+   from pathlib import Path
+   def snap(name,width=300):
+    main=p.locator("main")
+    main.evaluate("(e,width)=>{e.style.width=width+'px';e.style.height='auto';e.style.maxHeight='none';e.scrollTop=0}",width)
+    p.wait_for_timeout(120)
+    assert p.locator(".source-toggle").evaluate_all("els=>els.length===3&&els.every(e=>e.offsetWidth>150&&e.offsetHeight>24)"),name
+    assert main.evaluate("e=>e.scrollWidth<=e.clientWidth"),name
+    assert not p.locator(".source-toggle,.sd-plan,.sd-grid,.sd-checkout,.sd-generate,.sd-row,.seg").evaluate_all("els=>els.some(e=>e.scrollWidth>e.clientWidth+1)"),name
+    if os.getenv("R17_SOUND_SCREEN"):
+     main.screenshot(path=str(Path(os.environ["R17_SOUND_SCREEN"]).with_name("06-"+name+".png")))
+   # Test pricing, lock and stale quotes separately from the real 10-job path above.
+   state={"locked":False}
+   def plans(route):
+    payload=route.fetch().json()
+    c=payload["catalog"]
+    c["billingLocked"]=state["locked"]
+    proto=next(item for item in c["release"]["plans"] if item["featureId"]=="cut.sfx.video")
+    c["release"]["plans"]=[item for item in c["release"]["plans"] if item["featureId"]!="cut.sfx.video"]
+    c["release"]["plans"].append(dict(proto,hash="0"*64,category="",planName="旧通用",planId="generic"))
+    labels=["拟音","环境声","特殊音效","人声","背景音乐"]
+    for i,name in enumerate(["标准","自然","电影","清澈","深沉"],1):
+     c["release"]["plans"].append(dict(proto,hash=str(i)*64,category=labels[i-1],planName=name,planId="sample"+str(i),
+       pricing=dict(unit="second",secondMicros=i*100000,basis="output",points=0,rounding="exact")))
+    route.fulfill(json=payload)
+   p.route(url+"/fixture",plans)
+   p.route(url+"/api/cut/music**",lambda r:r.fulfill(json={"items":[],"total":0,"count":0,"path":""}))
+   p.reload()
+   expect(p.locator(".source-toggle")).to_have_count(3)
+   snap("sources")
+   click("本地库")
+   expect(p.locator(".sound-folder")).to_be_visible()
+   snap("local",246)
+   click("本地库")
+   snap("closed",246)
+   click("洛雪音乐")
+   expect(p.locator(".sound-folder")).to_have_count(0)
+   snap("lx",246)
+   assert p.locator(".music-search").evaluate("e=>e.querySelector('input').getBoundingClientRect().bottom<=e.getBoundingClientRect().bottom+1")
+   click("AI 声音设计")
+   click("选区")
+   p.get_by_label("开始（秒）").fill("1")
+   p.get_by_label("结束（秒）").fill("5")
+   for name in ["特殊音效","人声","背景音乐"]:click(name)
+   for i,name in enumerate(["拟音","环境声","特殊音效","人声","背景音乐"],1):
+    select=p.get_by_label(name+"方案")
+    expect(select).to_have_value(str(i)*64)
+    assert set(select.locator("option").evaluate_all("os=>os.map(o=>o.value)"))=={str(i)*64,"0"*64}
+    select.select_option("0"*64)
+    expect(select).to_have_value("0"*64)
+    select.select_option(str(i)*64)
+   expect(p.locator(".sd-total strong")).to_have_text("合计上限 6 积分")
+   snap("five",300)
+   snap("narrow",232)
+   checked=[]
+   def reprice(route):
+    d=route.request.post_data_json
+    checked.append(d["serviceId"])
+    n=int(d["serviceId"][0])
+    assert len(d["categories"])==1
+    # Identical total, two category prices exchanged: must still block.
+    cost={1:2,2:1}.get(n,n)*400000
+    quote=dict(quoteId="test-"+str(n),maxMicros=cost,expiresAt=4102444800)
+    value=dict(projectId=d["projectId"],rev=d["rev"],designVersion=d["version"],tracks=1,startUs=d["startUs"],durationUs=d["durationUs"],serviceId=d["serviceId"],mode="video",quoteId=quote["quoteId"])
+    route.fulfill(json=dict(maxMicros=cost,estimatedMicros=cost,lines=[dict(label=d["categories"][0],input=value,quote=quote)]))
+   p.route(url+"/api/cut/sfx/design/quote",reprice)
+   generate()
+   expect(p.get_by_text("价格已变动",exact=False)).to_be_visible()
+   assert set(checked)=={str(i)*64 for i in range(1,6)}
+   assert sum(u.endswith("/sfx/jobs") for u in calls)==10
+   snap("changed")
+   expect(btn("视频配声")).to_have_attribute("data-cut-entry","left.sfx.video")
+   click("独立音效")
+   expect(btn("独立音效")).to_have_attribute("data-cut-entry","left.sfx.text")
+   snap("effects")
+   click("独立音乐")
+   expect(btn("独立音乐")).to_have_attribute("data-cut-entry","left.sfx.music")
+   snap("music")
+   state["locked"]=True
+   p.reload()
+   click("AI 声音设计")
+   expect(p.get_by_text("计费已锁定",exact=False)).to_be_visible()
+   expect(p.locator(".sd-generate")).to_be_disabled()
+   snap("locked")
+   assert len(checked)==5
  finally:
   print(p.inner_text("body")[:600]);b.close()

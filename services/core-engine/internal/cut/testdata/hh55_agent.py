@@ -29,31 +29,32 @@ with sync_playwright() as pw:
     change(0)
     expect(box).to_contain_text("定点裁短")
     expect(box).to_contain_text("3 积分/次")
-    expect(page.locator('[data-cut-entry="right.chat"]')).to_have_text("精剪助手")
+    expect(page.locator('[data-cut-entry="right.chat"]')).to_have_text("对话")
     rev = check(3000000)
     text = box.locator('textarea')
     text.fill("HH55 shorten")
-    button = lambda label: box.get_by_role("button",name=label,exact=True)
-    button("获取当前项目报价").click()
-    expect(button("确认冻结 2.25 积分")).to_be_visible()
-    text.fill("different")
-    expect(button("确认冻结 2.25 积分")).to_have_count(0)
-    text.fill("HH55 shorten")
-    button("获取当前项目报价").click()
-    button("确认冻结 2.25 积分").click()
-    expect(button("上传并执行方案")).to_be_visible()
+    panel = page.locator(".r17-agent")
+    button = lambda label: panel.get_by_role("button",name=label,exact=True)
+    expect(button("获取当前项目报价")).to_have_count(0)
+    expect(button("发送 · 2.25 积分")).to_be_enabled()
+    text.fill("")
+    expect(button("发送 · 2.25 积分")).to_have_count(0)
+    assert not any("/task-confirmations" in r or "/task-run" in r for r in routes)
     turn = dict(owner="user", hash="updated", projectId=pid, instruction="changed", revision=rev)
     run = dict(projectId=pid,taskId="fixture-task",agent=turn)
     assert page.request.post(url+"/api/cut/task-run",headers=headers,data=run).status == 409
     calls = change(1)
-    expect(box).to_contain_text("无法发送")
-    expect(button("上传并执行方案")).to_have_count(0)
+    expect(box).to_contain_text("计费受限")
+    expect(text).to_be_disabled()
+    expect(button("发送 · 2.25 积分")).to_have_count(0)
     turn["instruction"] = "HH55 shorten"
     assert page.request.post(url+"/api/cut/task-run",headers=headers,data=run).status == 409
     assert change(0) == calls
-    button("上传并执行方案").click()
+    expect(text).to_be_enabled()
+    text.fill("HH55 shorten")
+    button("发送 · 2.25 积分").click()
     if mode=="stream":
-        preview=box.locator('[data-streamed-actions="1"]')
+        preview=panel.locator('[data-streamed-actions="1"]')
         expect(preview).to_contain_text("先显示字幕")
         expect(button("确认应用到时间线")).to_have_count(0)
         assert check(3000000)==rev
@@ -61,13 +62,15 @@ with sync_playwright() as pw:
         expect(button("确认应用到时间线")).to_be_visible()
         expect(preview).to_have_count(0)
     else:
-        expect(box).to_contain_text("右边界裁至 1 秒")
+        expect(panel).to_contain_text("右边界裁至 1 秒")
     assert check(3000000) == rev
     button("确认应用到时间线").click()
     expect(button("撤销本次改片")).to_be_visible()
     assert check(1000000) == rev+1
     button("撤销本次改片").click()
-    expect(box).to_contain_text("已撤销")
+    expect(page.get_by_text("已撤销本次修改",exact=False)).to_be_visible()
+    assert sum("/task-confirmations" in r for r in routes) == 1
+    assert sum("/task-run" in r for r in routes) == 1
     assert check(3000000) == rev+2
     assert not any("/chat" in r for r in routes), routes
     assert not errors, errors

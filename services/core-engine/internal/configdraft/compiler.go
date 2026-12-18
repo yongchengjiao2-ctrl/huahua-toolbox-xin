@@ -107,6 +107,7 @@ func (s Service) Load(hash string) (Snapshot, error) {
 
 type PublicRate = catalog.PublicRate
 type Public struct {
+	VoiceID     string               `json:"voiceId,omitempty"`
 	SkillID     string               `json:"skillId,omitempty"`
 	Category    string               `json:"category,omitempty"`
 	Description string               `json:"description,omitempty"`
@@ -143,6 +144,12 @@ func (s Snapshot) ClientView(c Client) (Public, error) {
 		out.Entries = append(out.Entries, e.ID)
 	}
 	for _, step := range w.Steps {
+		if f.ID == "cut.tts" && step.FeatureID == f.ID {
+			out.VoiceID = step.Primary.Route.Voice
+			if out.VoiceID == "" {
+				out.VoiceID = "alloy"
+			}
+		}
 		p := d.Prices[step.Primary.Route.ID]
 		out.Rates = append(out.Rates, PublicRate{FeatureID: step.FeatureID, Unit: p.Config.Rule.Unit, Micros: p.Rate})
 	}
@@ -188,6 +195,9 @@ func (s Service) build(q Request) ([]byte, error) {
 	configs := map[string]pricing.Config{}
 	for _, step := range w.Steps {
 		id := step.FeatureID
+		if id == "cut.tts" && step.Backup != nil && !sameVoice(step.Primary.Route.Voice, step.Backup.Route.Voice) {
+			return nil, errors.New("备用配音服务必须使用同一音色")
+		}
 		// Match TaskQuotes.calculate and Execute. Legacy-only routes stay
 		// usable through their own API but cannot produce a task preview.
 		switch id {
@@ -301,6 +311,9 @@ func fields(d Document) map[string]string {
 			r := t.Route
 			k := prefix + name + " · "
 			put(k+"路由", r.ID)
+			if r.Kind == cutgw.KindSpeech {
+				put(k+"音色", r.Voice)
+			}
 			put(k+"服务名称", r.Name)
 			put(k+"供应商", r.BaseURL)
 			put(k+"网关积分", r.Price)

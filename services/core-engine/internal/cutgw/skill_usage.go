@@ -21,6 +21,7 @@ type skillUsageItem struct {
 // BindSkillUsage attaches existing settlement and attempt stores at startup.
 // Never infer usage from the current draft, a quote or the client request.
 func (g *Gateway) BindSkillUsage(reg *catalog.Registry, members *membership.Engine) {
+	g.releases = reg
 	g.skillUsage = func(ctx context.Context) ([]skillUsageItem, error) {
 		result := []skillUsageItem{}
 		if g.opt.Preview || g.opt.AllowMockSFX {

@@ -5,7 +5,7 @@ import type { AgentTurn } from "@/lib/api";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import type { ClientPlan, AICatalog, Project } from "@/lib/types";
-import { PlanConfirmation, ConfirmedTasks } from "./PublishedPlans";
+import { Generate, ConfirmedTasks } from "./PublishedPlans";
 import "./RoughWizard.css";
 
 const fields = {script:"剧本",suggestion:"剪辑建议",duration:"目标时长",voice:"配音",sound:"声音处理",subtitle:"字幕方式"};
@@ -22,9 +22,9 @@ const choices = {
 };
 const keys = Object.keys(fields) as Key[];
 export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner?:string}) {
-  const balance=useCut(s=>s.cloud.balance);
+  const [busy,setBusy]=useState(false);
   const release=catalog.release!;
-  const plans=(release.plans as Plan[]).filter(x=>x.featureId==="cut.copywrite" && x.selected!==false)
+  const plans=(release.plans as Plan[]).filter(x=>x.featureId==="cut.copywrite" && x.hash && x.planId && x.selected!==false)
     .sort((a,b)=>a.planSort-b.planSort);
   const [step,go]=useState(1);
   const [hash,choose]=useState("");
@@ -59,19 +59,14 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
   const instruction=requirements.join("\n")||"按所选方案和已有素材进行粗剪";
   const turn={owner:owner||"",projectId:p.id,revision:p.rev,hash,instruction};
   const locked=!owner||catalog.configOwner!==owner||!!catalog.configOffline||!!release.restricted||!!catalog.billingLocked;
-  const sources=["本轮剪辑要求","素材与片段的编号、类型和时间信息"];
-  if(p.script)sources.push("已保存剧本");
+  const sources=["剪辑要求","素材与片段信息"];
+  if(shown.includes("script")?values.script.trim():p.script)sources.push("剧本");
   if(plan?.rates.some(x=>x.featureId==="cut.vision"))sources.push("画面抽帧");
   if(plan?.rates.some(x=>x.featureId==="cut.asr"))sources.push("素材音频");
   if(tts)sources.push("剧本文本（配音服务）");
   if(sfx)sources.push("镜头描述（音效服务）");
   const active=plan?step:1;
-  function valid(){
-    const current=useCut.getState();
-    return current.cloud.loggedIn&&current.cloud.user?.id===owner&&current.project?.id===p.id&&current.project.rev===p.rev&&
-      !current.catalog?.billingLocked&&!current.catalog?.configOffline&&current.catalog?.configOwner===owner&&
-      !current.catalog?.release?.restricted&&current.catalog?.release?.version===release.version;
-  }
+  const supplementPlan=plans.find(x=>x.hash===supplement?.turn.hash);
   const update=(k:Key,text:string)=>{setValues(v=>({...v,[k]:text}));say("")};
   async function read(file:File){
     wait(true);
@@ -86,6 +81,7 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
     }catch(e){say(e instanceof Error?e.message:"导入失败")}finally{wait(false)}
   }
   async function review(){
+    say("");
     const incomplete=missing.filter(k=>!(k==="voice"&&ttsPrice>0));
     if(incomplete.length)return say("请填写"+incomplete.map(k=>fields[k]).join("、"));
 
@@ -98,18 +94,18 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
       const current=useCut.getState().project;
       if(current?.id!==p.id||current.rev!==p.rev)return say("工程版本已变化，请重新核对");
       if((current.script||"")!==prior.current&&!confirm("项目剧本已变化，仍用当前填写内容覆盖吗？"))return;
-      wait(true);
-      try{
-        if(!await useCut.getState().apply([{type:"set_project",args:{script:values.script.trim()}}],"保存粗剪剧本"))return say("剧本未保存，请重试");
-        prior.current=values.script.trim();
-      }finally{wait(false)}
+      if(!await useCut.getState().apply([{type:"set_project",args:{script:values.script.trim()}}],"保存粗剪剧本"))return say("剧本未保存，请重试");
+      prior.current=values.script.trim();
+      const saved=useCut.getState().project;
+      if(saved?.id!==p.id||saved.rev!==p.rev+1||saved.script!==values.script.trim())return say("剧本已变化，请重新核对");
+      return saved.rev;
     }
-    say("");go(3);
+    return p.rev;
   }
   return <section className="r17-wizard" data-cut-entry="right.script" aria-label="智能粗剪">
-    <ol>{["选择方案","剪辑要求","确认报价"].map((x,i)=><li key={x} aria-current={active===i+1?"step":undefined}>{i+1} {x}</li>)}</ol>
-    {active===1 ? <>
-      {!plans.length&&<p>{release.restricted?"当前账号无使用权限":catalog.configOffline?"暂时离线，等待配置同步":"当前版本暂无已发布的粗剪方案"}</p>}
+    <ol>{["选择方案","剪辑要求"].map((x,i)=><li key={x} aria-current={active===i+1?"step":undefined}>{i+1} {x}</li>)}</ol>
+    {supplement&&supplementPlan&&supplement.turn.revision===p.rev?null:active===1 ? <>
+      {!plans.length&&<p className="r17-empty">{release.restricted?"当前账号无使用权限":catalog.configOffline?"暂时离线，等待配置同步":"暂无粗剪方案，可切换到对话"}</p>}
       {!!plans.length&&<nav>{["",...groups].map(g=><button key={g} className="btn" aria-pressed={group===g} onClick={()=>filter(g)}>{g||"全部"}</button>)}</nav>}
       {plans.filter(x=>!group||!groups.includes(group)||category(x)===group).map(x=>
         <button className="r17-choice" key={x.hash} data-plan-id={x.planId} onClick={()=>{choose(x.hash);go(2);say("")}}>
@@ -119,13 +115,13 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
           <span>{x.description||x.summary}</span>
         </button>)}
     </>:plan&&<>
-      <button className="btn ghost" disabled={pending} onClick={()=>{go(active-1);say("")}}><ChevronLeft size={14}/>返回</button>
+      <button className="btn ghost" disabled={pending||busy} onClick={()=>{go(1);say("")}}><ChevronLeft size={14}/>返回</button>
       <strong data-current-plan={plan.planId}>{plan.planName} · {planPrice(plan)}</strong>
       <small>{plan.description||plan.summary}</small>
-      {active===2?<fieldset disabled={pending}>
+      <fieldset disabled={pending||busy}>
         {shown.filter(k=>!(k==="voice"&&ttsPrice>0)).map(k=><div key={k}>
           <label>{fields[k]}{rule(k)==="required"?" *":"（可选）"}
-            {k==="script"||k==="suggestion"?<textarea className="input" rows={k==="script"?6:3} required={rule(k)==="required"}
+            {k==="script"||k==="suggestion"?<textarea className="input" rows={k==="script"?4:2} required={rule(k)==="required"}
               maxLength={k==="script"?100000:3900} value={values[k]} onChange={e=>update(k,e.target.value)}/>:
               <select className="input" required={rule(k)==="required"} value={values[k]} onChange={e=>update(k,e.target.value)}>
                 <option value="">请选择</option>{choices[k].map(s=><option key={s} value={s}>{s}</option>)}
@@ -136,27 +132,19 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
         </div>)}
         {ttsPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.tts")} onChange={e=>setExtra("cut.tts",e.target.checked)}/> 可选配音 +{ttsPrice} 积分</label>}
         {sfxPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.sfx.text")} onChange={e=>setExtra("cut.sfx.text",e.target.checked)}/> 可选音效 +{sfxPrice} 积分</label>}
-        <small>选项作为剪辑要求提交，实际执行步骤及费用以发布方案和确认报价为准。</small>
-        <button className="btn primary" onClick={review}>{scriptChanged?"保存剧本到项目并继续":"核对方案"}</button>
-      </fieldset>:<>
-        <p>{p.media.length} 项素材 · 合计 {(p.media.reduce((sum,m)=>sum+m.durationUs,0)/1e6).toFixed(1)} 秒</p>
-        <p>{instruction}</p>
-        <small>报价只发送摘要和用量。确认执行时向方案供应商发送{sources.join("、")}。不会自动应用到时间线。</small>
-        {scriptChanged?<p role="alert">剧本已变更，请返回核对。</p>:
-          <PlanConfirmation api={api} owner={owner} key={JSON.stringify([release.version,turn,locked])}
-            hash={hash} projectId={p.id} disabled={locked} turn={turn} rough
-            selectedExtras={extras} canRun={valid} balance={balance} onConfirmed={()=>{go(1);say("任务已确认，可在下方查看进度")}}/>}
-      </>}
+      </fieldset>
+
+      <Generate turn={turn} plan={plan} disabled={locked||pending} extras={extras} prepare={review} defer={scriptChanged||!!missing.length}
+        label="开始粗剪" scope={(notice?notice+" · ":"")+(scriptChanged?"先保存剧本到项目，":"")+"发送"+sources.join("、")+"。预览后手动应用。"}
+        onBusy={setBusy} onDone={()=>{go(1);say("")}}/>
     </>}
-    {notice&&<p role="status">{notice}</p>}
-    {supplement&&supplement.turn.revision===p.rev&&plans.some(x=>x.hash===supplement.turn.hash)&&<div>
-      <strong>补帧复核 · 另行报价</strong>
-      <p>沿用之前的要求和项目，发送新增抽帧及原方案所需素材。不会自动执行。</p>
-      <PlanConfirmation api={api} key={JSON.stringify([supplement,locked])} projectId={p.id} hash={supplement.turn.hash}
-        turn={supplement.turn} selectedExtras={supplement.extras} owner={owner} rough canRun={valid} balance={balance} disabled={locked} onConfirmed={()=>setSupplement(undefined)}/>
-      <button className="btn" onClick={()=>setSupplement(undefined)}>取消复核</button>
+    {supplement&&supplement.turn.revision===p.rev&&supplementPlan&&<div>
+      <Generate turn={supplement.turn} plan={supplementPlan} disabled={locked} extras={supplement.extras}
+        label="开始补帧" scope="发送新增抽帧、原剪辑要求及原方案所用素材，单独计费。"
+        onBusy={setBusy} onDone={()=>setSupplement(undefined)}/>
+      <button className="btn" disabled={busy} onClick={()=>setSupplement(undefined)}>取消复核</button>
     </div>}
-    {owner&&<ConfirmedTasks onSupplement={(turn,extras)=>setSupplement({turn,extras})} api={api} owner={owner} project={p} projectId={p.id} catalog={catalog}/>}
+    {owner&&<ConfirmedTasks onSupplement={(turn,extras)=>{if(!busy){go(1);setSupplement({turn,extras})}}} api={api} owner={owner} project={p} projectId={p.id} catalog={catalog}/>}
   </section>;
 }
 

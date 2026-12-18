@@ -103,6 +103,9 @@ func (e *Engine) reportEntries(uid string, detail bool) []ReportEntry {
 				} else {
 					seen[id] = true
 					entry.Charged = r.SettledMicros
+					if detail {
+						entry.ReleasedMicros = r.RefundedMicros
+					}
 				}
 			}
 		default:

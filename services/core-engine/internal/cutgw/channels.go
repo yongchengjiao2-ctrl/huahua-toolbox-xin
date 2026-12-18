@@ -149,15 +149,16 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
-	Secrets    map[string]string       `json:"sealedSecrets,omitempty"`
-	Health     map[string]healthRecord `json:"routeHealth,omitempty"`
-	Workflows  []Workflow              `json:"workflows,omitempty"`
-	Keys       map[string]string       `json:"sealedKeys,omitempty"`
-	SkillDraft *editSkillSet           `json:"skillDraft,omitempty"`
-	SkillSet   *editSkillSet           `json:"skillSet,omitempty"`
-	Checks     map[string]channelCheck `json:"checks,omitempty"`
-	Items      []Channel               `json:"items"`
-	Deleted    map[string]int64        `json:"deleted,omitempty"`
+	RemovedFlows map[string]int64        `json:"removedFlows,omitempty"`
+	Secrets      map[string]string       `json:"sealedSecrets,omitempty"`
+	Health       map[string]healthRecord `json:"routeHealth,omitempty"`
+	Workflows    []Workflow              `json:"workflows,omitempty"`
+	Keys         map[string]string       `json:"sealedKeys,omitempty"`
+	SkillDraft   *editSkillSet           `json:"skillDraft,omitempty"`
+	SkillSet     *editSkillSet           `json:"skillSet,omitempty"`
+	Checks       map[string]channelCheck `json:"checks,omitempty"`
+	Items        []Channel               `json:"items"`
+	Deleted      map[string]int64        `json:"deleted,omitempty"`
 }
 
 var channelMu sync.Mutex
@@ -288,6 +289,22 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 	return g.channelSave(method, input, credential, clearKey, "", false)
 }
 func (g *Gateway) channelSave(method string, input Channel, credential string, clearKey bool, secret string, clearSecret bool) (int, any) {
+	if method == http.MethodDelete && g.releases != nil {
+		var code int
+		var result any
+		err := g.releases.WithRelease(func() error {
+			code, result = g.channelMutation(method, input, credential, clearKey, secret, clearSecret)
+			return nil
+		})
+		if err != nil {
+			return 409, "请刷新并核对发布引用"
+		}
+		return code, result
+	}
+	return g.channelMutation(method, input, credential, clearKey, secret, clearSecret)
+}
+
+func (g *Gateway) channelMutation(method string, input Channel, credential string, clearKey bool, secret string, clearSecret bool) (int, any) {
 	channelMu.Lock()
 	defer channelMu.Unlock()
 	path := filepath.Join(filepath.Dir(g.store.path), "channels.json")
@@ -316,8 +333,8 @@ func (g *Gateway) channelSave(method string, input Channel, credential string, c
 		if input.Rev > 0 && data.Items[i].Rev != input.Rev {
 			return 409, "渠道已更新，请刷新后删除"
 		}
-		if len(refs[input.ID]) > 0 {
-			return 409, "请先解除渠道账户引用：" + strings.Join(refs[input.ID], "、")
+		if err := g.validateRemoval(data, input.ID); err != nil {
+			return 409, err.Error()
 		}
 		if data.Deleted == nil {
 			data.Deleted = map[string]int64{}
@@ -332,12 +349,7 @@ func (g *Gateway) channelSave(method string, input Channel, credential string, c
 				}
 			}
 		}
-		delete(data.Keys, input.ID)
-		delete(data.Secrets, input.ID)
-		delete(data.Checks, input.ID)
-		data.Deleted[input.ID] = data.Items[i].Rev
-		data.Items = slices.Delete(data.Items, i, i+1)
-		result = map[string]bool{"ok": true}
+		return g.removeChannel(path, data, i)
 	} else {
 		if (i < 0 && input.Rev != 0) || (i >= 0 && input.Rev != data.Items[i].Rev) {
 			return 409, "渠道已变更，请刷新后重试"

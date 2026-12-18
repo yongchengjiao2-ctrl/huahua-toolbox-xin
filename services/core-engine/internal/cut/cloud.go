@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"huahua-toolbox/core-engine/internal/cutjob"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -161,7 +162,7 @@ func (h *AIHub) CloudUseToken(ctx context.Context, rawURL, token string) (*Cloud
 
 func (h *AIHub) CloudLogout() error {
 	h.mu.Lock()
-	h.CloudTok, h.cloudUser, h.balance = "", nil, nil
+	h.CloudTok, h.cloudUser = "", nil
 	err := h.saveSessionLocked()
 	h.mu.Unlock()
 	h.e.Hub.Publish(Event{Type: "cloud.changed"})
@@ -180,10 +181,11 @@ func (h *AIHub) loggedIn() bool {
 	return h.CloudTok != ""
 }
 
-// CloudStatus 查询账号与余额（余额查不到时返回上次的值）。
+// CloudStatus never substitutes stale account credit for a failed read.
 func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	h.syncToolboxSession(ctx)
 	h.mu.Lock()
+	token := h.CloudTok
 	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr}
 	h.mu.Unlock()
 	if !st.LoggedIn {
@@ -192,31 +194,35 @@ func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var b struct {
-		Points float64 `json:"points"`
+		UserID string   `json:"userId"`
+		Points *float64 `json:"points"`
+		Micros *int64   `json:"micros"`
 	}
 	if err := h.cloudJSON(ctx, http.MethodGet, gwPrefix+"/v1/balance", nil, &b, nil); err != nil {
 		st.Error = err.Error()
 		if errors.Is(err, ErrNeedLogin) {
 			st.LoggedIn, st.User = false, nil
 		}
-		h.mu.Lock()
-		st.Balance = h.balance
-		h.mu.Unlock()
 		return st
 	}
-	h.setBalance(b.Points)
-	st.Balance = &b.Points
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if token != h.CloudTok || st.URL != h.CloudURL || st.User != h.cloudUser || st.User == nil || st.User.ID == "" || (b.UserID != "" && b.UserID != st.User.ID) {
+		return CloudState{Error: "账户已变更，请刷新"}
+	}
+	if b.Micros != nil && *b.Micros >= 0 && *b.Micros <= 9007199254740991 {
+		v := float64(*b.Micros) / 1e6
+		st.Balance = &v
+	} else if b.Micros == nil && b.Points != nil && *b.Points >= 0 && *b.Points <= 9007199254.740991 && !math.IsNaN(*b.Points) {
+		st.Balance = b.Points
+	}
 	return st
 }
 
-func (h *AIHub) setBalance(v float64) {
-	h.mu.Lock()
-	h.balance = &v
-	h.mu.Unlock()
-	h.e.Hub.Publish(Event{Type: "cloud.balance", Data: map[string]float64{"balance": v}})
+// Response headers are invalidation hints, never wallet snapshots.
+func (h *AIHub) invalidateBalance() {
+	h.e.Hub.Publish(Event{Type: "cloud.balance"})
 }
-
-// ---------- 调用网关 ----------
 
 type cloudResult struct {
 	Charged float64
@@ -271,11 +277,15 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		}
 		return nil, err
 	}
-	if v, err := strconv.ParseFloat(resp.Header.Get("X-Huahua-Balance"), 64); err == nil {
-		h.setBalance(v)
+	if path != gwPrefix+"/v1/balance" && (resp.Header.Get("X-Huahua-Balance") != "" || path == gwPrefix+"/task-applied" || path == gwPrefix+"/task-confirmations" || path == gwPrefix+"/task-cancel" || path == gwPrefix+"/task-run") {
+		h.invalidateBalance()
 	}
 	if resp.StatusCode == 401 {
 		h.mu.Lock()
+		if tok != h.CloudTok || base != h.CloudURL {
+			h.mu.Unlock()
+			return nil, ErrNeedLogin
+		}
 		h.CloudTok, h.cloudUser = "", nil
 		_ = h.saveSessionLocked()
 		h.mu.Unlock()

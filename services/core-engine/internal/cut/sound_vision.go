@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -181,8 +180,8 @@ func (e *Engine) sfxVisionEvents(ctx context.Context, p *Project, start, end int
 		return nil, errors.New("云端未返回结果，请先核对账单")
 	}
 	defer res.Body.Close()
-	if v, err := strconv.ParseFloat(res.Header.Get("X-Huahua-Balance"), 64); err == nil && q.session.matches(e.AI) {
-		e.AI.setBalance(v)
+	if res.Header.Get("X-Huahua-Balance") != "" && q.session.matches(e.AI) {
+		e.AI.invalidateBalance()
 	}
 	if res.StatusCode == 409 {
 		return nil, errors.New("后台积分单价发生变化，未扣费，请刷新服务并重新报价")

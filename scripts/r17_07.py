@@ -162,7 +162,9 @@ def run(browser):
             suggestion.first.fill("开头保留一秒")
         check("R318-input", suggestion.count() > 0 and suggestion.first.input_value() == "开头保留一秒")
         ui.screenshot(path=out/"318.png")
-        ui.locator('[data-cut-entry="right.sound"]').click()
+        expect(ui.locator('[data-cut-entry="right.sound"]')).to_have_count(0)
+        ui.locator('[data-cut-entry="left.tab.music"]').click()
+        ui.locator('[data-cut-entry="left.music.cloud"]').click()
         ui.screenshot(path=out/"323-panel.png")
     except Exception:
         ui.screenshot(path=out/"failure.png")
@@ -172,7 +174,3 @@ def run(browser):
 
 with sync_playwright() as pw:
     run(pw.chromium.launch(headless=True))
-
-
-
-

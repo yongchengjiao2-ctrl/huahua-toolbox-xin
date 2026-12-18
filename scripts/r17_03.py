@@ -214,8 +214,9 @@ function catalog(price){return {configOwner:'u',groups:[],capabilities:[],versio
  {...plan,hash:'chat'+price,featureId:'cut.agent',name:'对话改片',planId:'chat',planName:'编辑',pricing:{unit:'call',points:price}}]}}}
 window.calls=[];let price=10;
 window.update=async value=>{price=value;await store.getState().refreshCatalog(true)};
-window.store=store;window.balance=balance=>store.setState({cloud:{...store.getState().cloud,balance}});
+window.store=store;window.balance=balance=>store.setState({cloud:{...store.getState().cloud,balance,balanceStatus:balance==null?"unknown":"ready"}});
 Object.assign(api,{
+ cloud:async()=>({...store.getState().cloud}),
  catalog:async()=>catalog(price),
  scriptExtract:async(name,data)=>({text:new TextDecoder().decode(Uint8Array.from(atob(data),c=>c.charCodeAt(0)))}),
  ops:async(id,ops)=>({project:{...p,rev:2,script:ops[0].args.script},history:{}}),
@@ -224,9 +225,9 @@ Object.assign(api,{
  if(hash==='optional'){
  window.lastOptions=extras;
  const lines=[{kind:'plan',unit:'call',units:1,finalMicros:5e6},...extras.map(featureId=>({featureId,kind:'extra',unit:'call',units:1,finalMicros:featureId==='cut.tts'?2e6:3e6}))];
- return {lines,quoteId:'optional',finalMicros:lines.reduce((sum,x)=>sum+x.finalMicros,0),expiresAt:'2099-01-01'}
+ return {lines,requestDigest:'test',quoteId:'optional',finalMicros:lines.reduce((sum,x)=>sum+x.finalMicros,0),expiresAt:'2099-01-01'}
  }
- calls.push(['quote',t]);return {quoteId:'q',finalMicros:price*1e6,lines:[{unit:'次',units:1,finalMicros:price*1e6}],expiresAt:window.expired?'2000-01-01':'2099-01-01'}},
+ calls.push(['quote',t]);return {requestDigest:'test',quoteId:'q',finalMicros:(window.next??price)*1e6,lines:[{unit:'次',units:1,finalMicros:(window.next??price)*1e6}],expiresAt:window.expired?'2000-01-01':'2099-01-01'}},
  taskConfirm:async(q,k,t)=>{calls.push(['confirm',t]);if(window.changeDuringConfirm)store.setState({cloud:{loggedIn:true,user:{id:'other'}}});return {taskId:'id'+calls.length,confirmedMicros:q.finalMicros}},
  runPublished:async(id,task,t)=>{calls.push(['run',t]);return {digest:'d',edit:t.selected?{actions:['trim','split','delete','move','subtitle','caption','volume','music','sfx','transition'].map(kind=>({kind,clipId:'c'}))}:{cuts:[{mediaId:'v',inUs:0,durationUs:1e6}],frameRanges:[{mediaId:'v',startUs:0,endUs:2e6,count:2}]},audioTracks:t.selected?[]:[{featureId:'cut.tts',startUs:0,durationUs:1e6,audio:'UklGRg=='},{featureId:'cut.sfx.text',startUs:1e6,durationUs:1e6,audio:'UklGRg=='}]}},
  applyPublished:async(id,task,d,t)=>{calls.push(['apply',t]);return {revision:3}}
@@ -262,14 +263,16 @@ with sync_playwright() as pw:
  for i in range(2):expect(checks.nth(i)).not_to_be_checked()
  for flags,amount in [((False,False),5),((True,False),7),((False,True),8),((True,True),10)]:
   for i,flag in enumerate(flags):checks.nth(i).set_checked(flag)
-  btn('核对方案').click()
-  btn('获取当前项目报价').click()
-  expect(btn('确认上传并执行 '+str(amount)+' 积分')).to_be_enabled()
-  assert page.evaluate('lastOptions')==[v for i,v in enumerate(['cut.tts','cut.sfx.text']) if flags[i]]
+  expect(btn('开始粗剪 · '+str(amount)+' 积分')).to_be_enabled()
   assert ('剧本文本（配音服务）' in body.inner_text())==flags[0]
   assert ('镜头描述（音效服务）' in body.inner_text())==flags[1]
-  print('extra',page.evaluate('lastOptions'),amount)
-  btn('返回').click()
+  assert page.evaluate('calls.length===0 && !window.lastOptions')
+  btn('开始粗剪 · '+str(amount)+' 积分').click()
+  contains('已确认任务 · '+str(amount)+' 积分')
+  assert page.evaluate('lastOptions')==[v for i,v in enumerate(['cut.tts','cut.sfx.text']) if flags[i]]
+  page.reload()
+  page.locator('[data-plan-id=optional]').click()
+  page.locator('textarea').last.fill('分镜')
  btn('返回').click()
  btn('混剪').click()
  page.locator('[data-plan-id=b]').click()
@@ -277,53 +280,54 @@ with sync_playwright() as pw:
  btn('返回').click();btn('访谈').click()
  page.locator('[data-plan-id=a]').click()
  page.locator('textarea').last.fill('')
- btn('核对方案').click();contains('请填写剪辑建议')
+ btn('开始粗剪 · 10 积分').click();contains('请填写剪辑建议')
  script=page.locator('textarea').first
  script.fill('新剧本')
  page.locator('input[type=file]').set_input_files({'name':'sample.txt','mimeType':'text/plain','buffer':'合成文字'.encode()})
  expect(script).to_have_value('合成文字')
  page.locator('textarea').last.fill('保留对白')
  for i in range(4):page.locator('fieldset select').nth(i).select_option(index=1)
- btn('保存剧本到项目并继续').click()
+ btn('开始粗剪 · 10 积分').click()
  contains('此方案固定包含配音')
  assert page.evaluate("calls.length")==0
  page.locator('fieldset select').nth(1).select_option(index=2)
  btn('返回').click();page.locator('[data-plan-id=a]').click()
  expect(script).to_have_value('合成文字')
- btn('保存剧本到项目并继续').click()
- contains('30.0 秒');contains('剧本文本（配音服务）');contains('镜头描述（音效服务）')
- btn('获取当前项目报价').click();contains('预计剩余 20')
+ contains('剧本文本（配音服务）');contains('镜头描述（音效服务）')
+ assert page.evaluate("store.getState().project.script")=='原稿'
  page.evaluate('update(17)')
  contains('17 积分/次')
- expect(btn('确认上传并执行 10 积分')).to_have_count(0)
+ expect(btn('开始粗剪 · 10 积分')).to_have_count(0)
  page.locator('[data-plan-id=a]').click();page.locator('textarea').last.fill('复核')
+ page.locator('textarea').first.fill('合成文字')
  page.locator('fieldset select').nth(1).select_option(index=2)
- btn('核对方案').click();page.evaluate('balance(1)');btn('获取当前项目报价').click()
- contains('余额不足');expect(btn('确认上传并执行 17 积分')).to_be_disabled()
- page.evaluate('balance(30)')
- page.evaluate('window.expired=true')
- btn('重新报价').click()
- btn('确认上传并执行 17 积分').click()
- contains('报价已过期')
+ page.evaluate('balance(1)')
+ contains('余额不足');expect(btn('开始粗剪 · 17 积分')).to_be_disabled()
+ page.evaluate('balance(30);window.expired=true')
+ btn('开始粗剪 · 17 积分').click()
+ contains('价格已失效')
  assert page.evaluate("calls.every(x=>x[0]==='quote')")
  page.evaluate('window.expired=false')
- btn('获取当前项目报价').click()
- btn('确认上传并执行 17 积分').click()
+ btn('开始粗剪 · 17 积分').click()
  contains('建议补帧复核');expect(page.locator('.r17-wizard audio')).to_have_count(2)
  a=page.evaluate('calls')
  assert a[-1][1]==a[-2][1]==a[-3][1] and a[-1][1]['revision']==2
- btn('查看补帧报价').click();btn('获取当前项目报价').click()
+ btn('补帧复核').click();btn('开始补帧 · 17 积分').click()
  assert page.evaluate('calls.at(-1)[1].frameRanges[0].count')==2
- btn('对话改片').click();contains('17 积分/次')
+ btn('对话').click();contains('17 积分/次')
  page.locator('[aria-label="本轮改片指令"]').fill('将选中片段移到第1秒')
- btn('获取当前项目报价').click();btn('确认冻结 17 积分').click();btn('上传并执行方案').click()
+ page.evaluate('window.next=19')
+ before=page.evaluate("calls.filter(x=>x[0]==='confirm').length")
+ btn('发送 · 17 积分').click()
+ contains('价格已变化')
+ assert page.evaluate("calls.filter(x=>x[0]==='confirm').length")==before
+ btn('发送 · 19 积分').click()
+ page.evaluate('window.next=undefined')
  expect(page.locator('[aria-label="改片动作预览"] li')).to_have_count(10)
  btn('确认应用到时间线').click()
  assert page.evaluate('calls.at(-1)[1].selected[0]')=='c'
- btn('AI 声音设计').click()
- btn('选区').click()
- contains('视频配声')
- page.wait_for_timeout(150)
+ expect(page.locator('.agent-tabs button')).to_have_count(2)
+ assert not any(s in body.inner_text() for s in ['AI 声音设计','确认报价','获取当前项目报价'])
  assert not errors,errors
  page.evaluate("store.setState({clients:{}})")
  contains('未连接')
@@ -331,11 +335,9 @@ with sync_playwright() as pw:
  btn('智能粗剪').click()
  page.locator('[data-plan-id=a]').click()
  page.locator('textarea').last.fill('变更前')
- btn('核对方案').click()
- btn('获取当前项目报价').click()
  before=page.evaluate("calls.filter(x=>x[0]==='run').length")
  page.evaluate("apiChange=>{window.changeDuringConfirm=true}")
- btn('确认上传并执行 17 积分').click()
+ btn('开始粗剪 · 17 积分').click()
  page.wait_for_timeout(100)
  assert page.evaluate("calls.filter(x=>x[0]==='run').length")==before
  assert not errors,errors
