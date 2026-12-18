@@ -76,6 +76,9 @@ type Store struct {
 	path          string
 	aead          cipher.AEAD
 	routes        []Route
+	archived      map[string]bool
+	inflight      map[string]int
+	pendingHashes func() []string
 }
 
 // NewStore：masterKey 为空时在同目录生成一个只属于本机的密钥文件。
@@ -94,10 +97,25 @@ func NewStore(dataDir, masterKey string) (*Store, error) {
 	}
 	aead, _ := cipher.NewGCM(blk)
 	s := &Store{path: filepath.Join(dir, "routes.json"), aead: aead}
+	s.archived = make(map[string]bool)
+	s.inflight = make(map[string]int)
 	if b, err := os.ReadFile(s.path); err == nil {
-		if err := json.Unmarshal(b, &s.routes); err != nil {
+		var rows []routeRecord
+		if err := json.Unmarshal(b, &rows); err != nil {
 			return nil, fmt.Errorf("读取 %s: %w", s.path, err)
 		}
+		for _, row := range rows {
+			if row.Archived {
+				s.archived[row.ID] = true
+			}
+		}
+		for _, row := range rows {
+			if !s.archived[row.ID] {
+				s.routes = append(s.routes, row.Route)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
 	// Legacy copies have no reliable provenance. ChannelID alone is only a grouping.
 	for i := range s.routes {
@@ -191,6 +209,10 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 	s.mu.RLock()
 	var hit *Route
 	model = strings.TrimSpace(model)
+	if s.archived[model] {
+		s.mu.RUnlock()
+		return Route{}, "", errArchived
+	}
 	for i := range s.routes {
 		r := &s.routes[i]
 		if r.Kind != kind || !r.Enabled {
@@ -337,6 +359,9 @@ func (s *Store) saveRouteLocked(in Route, requireKey bool) (Route, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.archived[in.ID] {
+		return Route{}, errArchived
+	}
 	idx := -1
 	for i, r := range s.routes {
 		if r.ID == in.ID {
@@ -419,7 +444,22 @@ func (s *Store) Delete(id string) error {
 }
 
 func (s *Store) saveLocked() error {
-	b, _ := json.MarshalIndent(s.routes, "", "  ")
+	rows := make([]routeRecord, 0, len(s.routes)+len(s.archived))
+	for _, rt := range s.routes {
+		rows = append(rows, routeRecord{Route: rt})
+	}
+	ids := make([]string, 0, len(s.archived))
+	for id := range s.archived {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		rows = append(rows, routeRecord{Route: Route{ID: id}, Archived: true})
+	}
+	b, err := json.MarshalIndent(rows, "", "  ")
+	if err != nil {
+		return err
+	}
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err

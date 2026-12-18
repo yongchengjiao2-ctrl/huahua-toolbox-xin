@@ -72,7 +72,7 @@ func (e *Engine) publishedSoundQuote(ctx context.Context, ss sfxSession, p *Proj
 	if err = ss.postPath(ctx, "POST", "/task-quotes", body, &price); err != nil {
 		return q, err
 	}
-	if price.Final < 0 || price.QuoteID == "" || len(price.RequestDigest) != 64 || plan.Pricing != nil && planquote.Validate(plan, dimensions, price) != nil || plan.Pricing == nil && (len(price.Lines) != 1 || price.Lines[0].FeatureID != plan.FeatureID || price.Lines[0].Final != price.Final) {
+	if !ss.matches(e.AI) || !e.AI.matchesRuntime(price) || price.Final < 0 || price.QuoteID == "" || len(price.RequestDigest) != 64 || plan.Pricing != nil && planquote.Validate(plan, dimensions, price) != nil || plan.Pricing == nil && (len(price.Lines) != 1 || price.Lines[0].FeatureID != plan.FeatureID || price.Lines[0].Final != price.Final) {
 		return q, errors.New("声音方案报价与发布版本不一致")
 	}
 	q = sfxQuote{ID: price.QuoteID, Max: price.Final, Estimate: price.Final, Expires: mustJSON(price.ExpiresAt)}

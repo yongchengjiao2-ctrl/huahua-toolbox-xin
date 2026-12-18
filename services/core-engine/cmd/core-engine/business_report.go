@@ -83,7 +83,7 @@ func reportAttempts(p pricing.Service) ([]json.RawMessage, error) {
 			row, err := json.Marshal(map[string]any{
 				"receiptId": fmt.Sprintf("task:%s:%d", t.TaskID, a.Number), "reservationId": t.ReservationID, "taskId": t.TaskID,
 				"time": a.Started, "product": "cut", "userId": t.UserID, "model": a.Model, "channelId": a.Channel, "route": a.Route, "capability": a.Feature,
-				"stepPriced": charges != nil, "billingStatus": state, "attempted": true, "success": a.Status == "success", "micros": charged, "points": float64(charged) / float64(membership.MicrocreditScale),
+				"testAccess": t.RuntimeMode == "test", "runtimeRev": t.RuntimeRev, "stepPriced": charges != nil, "billingStatus": state, "attempted": true, "success": a.Status == "success", "micros": charged, "points": float64(charged) / float64(membership.MicrocreditScale),
 			})
 			if err != nil {
 				return nil, err
@@ -95,6 +95,8 @@ func reportAttempts(p pricing.Service) ([]json.RawMessage, error) {
 }
 
 type businessRow struct {
+	TestAccess bool  `json:"testAccess,omitempty"`
+	RuntimeRev int64 `json:"runtimeRev,omitempty"`
 	membership.ReportEntry
 	Model, Receipt, Channel, Task, Status, ExtraReservation string
 	CostFen, IncomeFen                                      *int64
@@ -167,7 +169,7 @@ func businessReport(f businessFilter, entries []membership.ReportEntry, calls []
 		out.Rows = append(out.Rows, r)
 	}
 	for _, c := range calls {
-		r := businessRow{ReportEntry: membership.ReportEntry{Kind: "call", At: c.Time, User: c.UserID, Team: c.TeamID, App: c.Product, Reservation: c.ReservationID}, Model: c.Model, Receipt: c.ReceiptID, Channel: c.ChannelID, Task: c.TaskID, ExtraReservation: c.ExtraReservationID, Status: c.BillingStatus, CostFen: c.Cost, IncomeFen: c.Net}
+		r := businessRow{TestAccess: c.TestAccess, RuntimeRev: c.RuntimeRev, ReportEntry: membership.ReportEntry{Kind: "call", At: c.Time, User: c.UserID, Team: c.TeamID, App: c.Product, Reservation: c.ReservationID}, Model: c.Model, Receipt: c.ReceiptID, Channel: c.ChannelID, Task: c.TaskID, ExtraReservation: c.ExtraReservationID, Status: c.BillingStatus, CostFen: c.Cost, IncomeFen: c.Net}
 		if r.Model == "" {
 			r.Model = "未知"
 		}

@@ -48,6 +48,7 @@ export type ExecutionPreview = {
 };
 export type AgentTurn = { selected?:string[];frameRanges?:FrameRange[]; instruction: string; hash: string; projectId: string; revision: number; owner: string };
 export type PlanQuote = {
+  runtimeRev?:number;testAccess?:boolean;
   quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
   lines: { category?:string;voiceId?:string;pricing?:import("./types").ClientPlan["pricing"];skillId?:string;kind?:"plan"|"included"|"extra";durationUs?:number; featureId: string; unit: string; units: number; finalMicros: number }[];
 };

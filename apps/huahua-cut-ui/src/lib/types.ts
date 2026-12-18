@@ -161,6 +161,7 @@ export interface ClientPlan {
   rates: { featureId: string; unit: string; micros: number }[];
 }
 export interface AICatalog {
+  runtimeMode?:"off"|"test"|"live";runtimeRev?:number;testAccess?:boolean;
   release?: { revision: number; version: string; restricted?: boolean; plans: ClientPlan[] };
   configOffline?: boolean;
   configOwner?: string;

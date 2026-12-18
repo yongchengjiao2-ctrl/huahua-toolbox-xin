@@ -3,7 +3,8 @@ import { useCut } from "@/lib/store";
 import { useAccountBalance, refreshAccountBalance } from "@/lib/balance";
 import type { ClientPlan } from "@/lib/types";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
-import { planPrice } from "./releasePrice";
+import { ChatSend } from "./ChatSend";
+import { planPrice,testPlan } from "./releasePrice";
 import { create } from "zustand";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
 import type { AICatalog, Project } from "@/lib/types";
@@ -26,10 +27,10 @@ export function PublishedPlans({ catalog, project, api, owner, refresh }: { refr
         <details className="cap" key={[owner, project?.id, plan.hash].join(":")}
           onToggle={e=>{const open=e.currentTarget.open;setExpanded(prev=>({...prev,[plan.hash]:open}))}} data-feature-id={plan.featureId} data-plan-id={plan.planId}>
           <summary style={{cursor: "pointer"}}>{plan.name} · {plan.planName}
-            <small> · {planPrice(plan)}</small>
+            <small> · {planPrice(plan,testPlan(catalog,owner))}</small>
           </summary>
           <div className="cap-note">{plan.summary}</div>
-          {!("pricing" in plan && plan.pricing) && plan.rates.map((rate, i) => <div key={i} className="cap-note">步骤 {i+1} · {rate.micros / 1e6} 积分/{rate.unit}</div>)}
+          {!testPlan(catalog,owner)&&!("pricing" in plan && plan.pricing) && plan.rates.map((rate, i) => <div key={i} className="cap-note">步骤 {i+1} · {rate.micros / 1e6} 积分/{rate.unit}</div>)}
           {project && plan.featureId === "cut.agent" && <p className="cap-note">请在右侧对话中输入本轮改片指令。</p>}
           {project && ["cut.sfx.video","cut.sfx.text"].includes(plan.featureId) && <p className="cap-note">请在左侧音乐音效中选择片段和声音要求。</p>}
           {project && plan.featureId === "cut.copywrite" && <p className="cap-note">请在右侧智能粗剪填写要求。</p>}
@@ -71,13 +72,16 @@ export function ProjectGenerate({owner,api,project,plan,disabled,expanded=true}:
 }
 
 // A quote only measures inputs. Only an explicit click may reserve funds and execute.
-export function Generate({turn,plan,disabled,extras,prepare,defer,agent,scope,ready=true,onDone,onBusy,label,client=api}:{
+export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,scope,ready=true,onDone,onBusy,label,client=api}:{
   turn:GenerationInput; plan:PricedPlan; client?:QuoteAPI;
-  disabled:boolean; extras?:string[]; defer?:boolean; prepare?:()=>Promise<number|void>; agent?:boolean;
+  disabled:boolean; reason?:string; extras?:string[]; defer?:boolean; prepare?:()=>Promise<number|void>; agent?:boolean;
   scope:string; ready?:boolean; onDone?:()=>void; onBusy?:(busy:boolean)=>void; label:string;
 }) {
   const account=useAccountBalance();
-  const version=useCut(s=>s.catalog?.release?.version);
+  const catalog=useCut(s=>s.catalog);
+  const test=testPlan(catalog,turn.owner);
+  const runtime=catalog?.runtimeRev;
+  const version=JSON.stringify([catalog?.release?.version,catalog?.runtimeMode,runtime,test]);
   const {owner,projectId,hash}=turn;
   const binding=JSON.stringify([version,turn,extras,disabled]);
   const [offer,setOffer]=useState<{binding:string;micros:number}>();
@@ -89,13 +93,13 @@ export function Generate({turn,plan,disabled,extras,prepare,defer,agent,scope,re
   const retry=useRef<{binding:string;q:PlanQuote;key:string}|undefined>(undefined);
   const price=plan.pricing;
   const base=price?.unit==="free"?0:price?.unit==="call"?price.points:undefined;
-  const estimate=base==null?undefined:Math.round((base+(extras?.includes("cut.tts")?price?.ttsExtraPoints||0:0)+(extras?.includes("cut.sfx.text")?price?.sfxExtraPoints||0:0))*1e6);
+  const estimate=test?0:base==null?undefined:Math.round((base+(extras?.includes("cut.tts")?price?.ttsExtraPoints||0:0)+(extras?.includes("cut.sfx.text")?price?.sfxExtraPoints||0:0))*1e6);
   const amount=offer?.binding===binding?offer.micros:estimate;
   const low=account.status==="ready"&&account.owner===owner&&account.balance!=null&&amount!=null&&amount>0&&Math.round(account.balance*1e6)<amount;
   function check(t:GenerationInput){
     const s=useCut.getState(), c=s.catalog;
     if(!active.current||!s.cloud.loggedIn||s.cloud.user?.id!==owner||c?.configOwner!==owner||c.billingLocked||
-      c.configOffline||!c.release||c.release.restricted||c.release.version!==version||!c.release.plans.some(p=>p.hash===hash&&!("selected" in p&&p.selected===false))||
+      c.configOffline||!c.release||c.release.restricted||JSON.stringify([c.release.version,c.runtimeMode,c.runtimeRev,testPlan(c,owner)])!==version||!c.release.plans.some(p=>p.hash===hash&&!("selected" in p&&p.selected===false))||
       s.project?.id!==projectId||s.project.rev!==t.revision||
       (agent&&JSON.stringify(s.selection.filter(id=>s.project?.tracks.some(x=>x.clips.some(y=>y.id===id))))!==JSON.stringify(agentTurn(t)?.selected)))
       throw Error("账号、选区或项目已变化，请重新核对");
@@ -104,6 +108,8 @@ export function Generate({turn,plan,disabled,extras,prepare,defer,agent,scope,re
     check(t);
     const q=await client.taskQuote(projectId,hash,agentTurn(t),extras);
     check(t);
+    if(!!q.testAccess!==test || (runtime??0)!==(q.runtimeRev??0) ||
+      test&&(q.finalMicros!==0||q.lines.some(l=>l.finalMicros!==0)))throw Error("运行模式已变化，请刷新后核对价格");
     if(!q.quoteId||!q.requestDigest||!(Date.parse(q.expiresAt)>Date.now())||!Number.isSafeInteger(q.finalMicros)||q.finalMicros<0||
        q.lines.reduce((n,l)=>n+l.finalMicros,0)!==q.finalMicros||
        extras?.some(id=>!q.lines.some(l=>l.kind==="extra"&&l.featureId===id)))throw Error("价格已失效，请重试");
@@ -152,7 +158,7 @@ export function Generate({turn,plan,disabled,extras,prepare,defer,agent,scope,re
       const result=await client.taskConfirm(q,request.key,agentTurn(input));
       retry.current=undefined;
       const id=result.taskId;
-      const task:Confirmed={owner,projectId,taskId:id,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
+      const task:Confirmed={owner,projectId,taskId:id,runtime,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
       useConfirmed.setState({[id]:task});
       const patch=(changes:Partial<Confirmed>)=>{
         const current=useConfirmed.getState()[id];
@@ -175,19 +181,31 @@ export function Generate({turn,plan,disabled,extras,prepare,defer,agent,scope,re
     }catch(e){warn(e instanceof Error?e.message:"请求失败，请重试")}
     finally{submitting.current=false;setBusy(false);onBusy?.(false)}
   }
+  const display=test?"测试 · 0 积分":(amount!=null&&price?.unit==="second"?"最多 ":"")+
+    (amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分");
+  const unitMicros=price?.unit==="second"?price.secondMicros:price?price.points*1e6:
+    plan.rates.length===1?plan.rates[0].micros:undefined;
+  const showTotal=!test&&amount!=null&&(amount!==unitMicros||price?.unit==="second"||price?.unit==="minute");
+  if(agent)return <div className="r17-generate" data-quote-ready={amount!=null}>
+    {error&&<small role="alert">{error}</small>}
+    {low&&!disabled&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
+    <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={showTotal?(price?.unit==="second"?"":"合计 ")+display:undefined} onSend={start}
+      reason={reason||(disabled?"当前账号暂不可用":busy?"正在处理上一条指令":!ready?"请输入改片指令":low?"积分不足，请先充值":"")}/>
+  </div>;
   return <div className="r17-generate">
-    <small>{scope}</small>
+    <small>{scope}{test&&" 测试不扣积分，供应商可能计费。"}</small>
     {disabled?<small role="status">登录、网络或计费受限，暂不可用</small>:<>
       {error&&<small role="alert">{error}</small>}
       {low&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
       <button type="button" className="btn btn-glow" disabled={!ready||busy||low} onClick={start}>
-        {busy?"处理中…":label} · {amount!=null&&price?.unit==="second"?"最多 ":""}{amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分"}
+        {busy?"处理中…":label} · {display}
       </button>
     </>}
   </div>;
 }
 
 type Confirmed = {
+  runtime?:number;
   source?:ProjectInput; cancelOnly?:boolean; partial?:EditAction[];
   turn?: AgentTurn; fromAgent?: boolean; selectedExtras?:string[];
   owner?: string;
@@ -276,7 +294,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
     const v = task.preview, e = task.event;
     const state = e?.state || "confirmed";
     const source=task.source||task.turn;
-    const blocked = task.cancelOnly || !v && state === "confirmed" && (
+    const blocked = task.cancelOnly || (task.runtime!=null && task.runtime!==catalog?.runtimeRev) || !v && state === "confirmed" && (
       !source ||
       catalog?.configOwner!==owner || catalog?.billingLocked || catalog?.configOffline || catalog?.release?.restricted ||
       !catalog?.release?.plans.some(p => p.hash === source.hash) || source.revision !== project?.rev

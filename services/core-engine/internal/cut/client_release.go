@@ -15,7 +15,7 @@ import (
 	"huahua-toolbox/core-engine/internal/catalog"
 )
 
-const cutClientVersion = "6.9.18"
+const cutClientVersion = "6.9.19"
 
 var clientQuery = func() string {
 	q := url.Values{"appId": {"cut"}, "schema": {"1"}, "version": {cutClientVersion}}
@@ -43,6 +43,7 @@ type releaseCache struct {
 	lastAck           time.Time
 	cacheError        bool
 	gatewayReady      bool // current session has fetched the live billing lock
+	gatewayOffline    bool // distinguish a failed lock read from an explicit billing lock
 }
 
 func (c *releaseCache) managed() bool {
@@ -113,6 +114,7 @@ func (h *AIHub) refreshRelease() {
 		}
 		c.protocol = protocol || (c.protocol && failure != "")
 		offline := next == nil
+		reconnected := c.offline && !offline
 		changed := (prev != nil || h.requireRelease) && offline != c.offline
 		c.offline = offline
 		if next != nil && (prev == nil || next.Version != prev.Version) {
@@ -135,6 +137,9 @@ func (h *AIHub) refreshRelease() {
 		// Do not wait for the slower gateway poll after publishing or
 		// reconnecting. Recheck service availability and the billing lock.
 		if changed && next != nil && prev != nil && h.requireRelease {
+			if reconnected && h.catalog != nil && h.catalog.RuntimeMode != "" {
+				c.gatewayReady = false
+			}
 			go h.refreshAsync(true)
 		}
 		if changed && h.e.Hub != nil {
@@ -198,8 +203,12 @@ func (h *AIHub) applyRelease(out *AICatalog) {
 		out.Release = &catalog.ClientRelease{AppID: "cut", Schema: 1, Restricted: c == nil, Plans: []catalog.ClientPlan{}}
 		out.Offline = c != nil && c.offline
 	}
+	out.Offline = out.Offline || (c != nil && c.gatewayOffline)
 	out.BillingLocked = out.BillingLocked || out.Offline || out.Release.Restricted ||
 		(h.requireRelease && (!c.managed() || !c.gatewayReady))
+	if out.BillingLocked {
+		out.TestAccess = false
+	}
 	out.Version += ":" + out.Release.Version
 	allowed := map[string]string{}
 	rank := map[string]int{}

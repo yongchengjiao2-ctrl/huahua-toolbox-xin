@@ -47,7 +47,10 @@ func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem
 			return u.ID, u.Role == auth.RoleAdmin || adminaccess.Granted(r, u.ID), true
 		},
 	})
-	if locked {
+	if err := g.initRuntime(dataDir, authSvc, !mock && os.Getenv("HUAHUA_CUT_RUNTIME_MANAGED") == "1"); err != nil {
+		return nil, err
+	}
+	if g.legacyLocked() {
 		g.RegisterRoutes(mux)
 		return g, nil
 	}

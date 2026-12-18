@@ -83,15 +83,41 @@ func (s *Server) taskQuote(w http.ResponseWriter, r *http.Request) {
 	}
 	var out json.RawMessage
 	err = s.E.AI.cloudJSON(r.Context(), "POST", gwPrefix+"/task-quotes", payload, &out, nil)
-	if err == nil && published.Pricing != nil {
+	if err == nil {
 		var quote planquote.TaskQuote
 		dims := planquote.Dimensions{Characters: int64(utf8.RuneCountInString(input.Script)), DurationUs: input.Duration(), SourceDurationUs: sources, TimelineDurationUs: timeline, SelectedExtras: in.SelectedExtras}
-		if json.Unmarshal(out, &quote) != nil || planquote.Validate(published, dims, quote) != nil {
+		if json.Unmarshal(out, &quote) != nil || !h.matchesRuntime(quote) || published.Pricing != nil && planquote.Validate(published, dims, quote) != nil {
 			fail(w, 409, errors.New("报价与已选套餐或加价项不一致，请刷新后重试"))
 			return
 		}
 	}
 	reply(w, out, err)
+}
+
+// Match the live account before exposing any discounted quote to the UI.
+func (h *AIHub) matchesRuntime(q planquote.TaskQuote) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	cat := h.catalog
+	if cat == nil || cat.RuntimeMode == "" {
+		return !q.TestAccess
+	}
+	c := h.releaseLocked()
+	if cat.BillingLocked || !c.managed() || !c.gatewayReady || c.offline || c.data.Restricted || h.cloudUser == nil || q.TestAccess != cat.TestAccess || q.RuntimeRev != cat.RuntimeRev {
+		return false
+	}
+	if !q.TestAccess {
+		return cat.RuntimeMode == "live"
+	}
+	if cat.RuntimeMode != "test" || q.RuntimeRev <= 0 || q.Final != 0 {
+		return false
+	}
+	for _, line := range q.Lines {
+		if line.Final != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Only priced optional audio steps may be omitted from the published list.

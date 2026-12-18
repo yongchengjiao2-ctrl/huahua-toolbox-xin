@@ -33,6 +33,9 @@ func cutPriceHistory(s configdraft.Service, o membership.CutOrder) map[string]an
 	lines := []any{}
 	remaining := o.Price
 	for i, q := range p.Steps {
+		if t.RuntimeMode == "test" {
+			q.Final = 0
+		}
 		step := d.Workflow.Steps[i]
 		r := step.Primary.Route
 		price, ok := d.Prices[r.ID]

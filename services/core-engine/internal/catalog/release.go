@@ -105,7 +105,19 @@ func (r *Registry) WithRelease(fn func() error) error {
 }
 
 // ReleaseEvent records the stable manifest even while a test account is on a pilot.
+type PilotDevice struct {
+	Device   string    `json:"device"`
+	Client   string    `json:"client"`
+	Version  string    `json:"version"`
+	Revision int64     `json:"revision"`
+	Seen     time.Time `json:"seen"`
+	Online   bool      `json:"online"`
+	Failure  string    `json:"failure,omitempty"`
+	Matched  bool      `json:"matched"`
+}
+
 type ReleaseEvent struct {
+	RequireReceipt                     bool   `json:",omitempty"`
 	FeatureID                          string `json:",omitempty"`
 	Seq, Revision                      int64
 	Action, Actor, Tester              string

@@ -22,6 +22,17 @@ type skillUsageItem struct {
 // Never infer usage from the current draft, a quote or the client request.
 func (g *Gateway) BindSkillUsage(reg *catalog.Registry, members *membership.Engine) {
 	g.releases = reg
+	g.store.pendingHashes = func() []string {
+		var hashes []string
+		if members != nil {
+			for _, t := range members.CutBindings() {
+				if t.Settlement.Outcome == "" {
+					hashes = append(hashes, t.ConfigHash)
+				}
+			}
+		}
+		return hashes
+	}
 	g.skillUsage = func(ctx context.Context) ([]skillUsageItem, error) {
 		result := []skillUsageItem{}
 		if g.opt.Preview || g.opt.AllowMockSFX {
@@ -29,7 +40,7 @@ func (g *Gateway) BindSkillUsage(reg *catalog.Registry, members *membership.Engi
 		}
 		applied := map[string]string{}
 		for _, t := range members.CutBindings() {
-			if t.Settlement.LedgerID != "" && t.Settlement.Outcome == "applied" && t.TaskID != "" && t.UserID != "" {
+			if t.RuntimeMode != "test" && t.Settlement.LedgerID != "" && t.Settlement.Outcome == "applied" && t.TaskID != "" && t.UserID != "" {
 				applied[t.TaskID] = t.UserID
 			}
 		}

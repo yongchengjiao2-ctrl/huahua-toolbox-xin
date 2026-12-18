@@ -37,6 +37,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
 )
 
@@ -53,6 +54,7 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
+	runtime    *runtimeGate
 	releases   *catalog.Registry
 	skillUsage func(context.Context) ([]skillUsageItem, error)
 	CanvasRows func() []json.RawMessage
@@ -165,7 +167,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == "/ai/catalog" && r.Method == http.MethodGet {
-		writeJSON(w, 200, g.Catalog())
+		uid, _, ok := g.user(r)
+		if !ok {
+			uid = ""
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Add("Vary", "Authorization")
+		writeJSON(w, 200, g.catalogFor(uid))
 		return
 	}
 	if strings.HasPrefix(p, "/admin/") {
@@ -185,7 +193,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.receipts(w, uid)
 		return
 	}
-	if g.opt.Locked && p != "/v1/models" && p != "/v1/balance" {
+	if g.legacyLocked() && p != "/v1/models" && p != "/v1/balance" {
 		w.Header().Set("X-Huahua-Billing", "uncharged")
 		apiError(w, 403, "billing_locked", "计费已锁定，本次未扣费")
 		return
@@ -247,6 +255,10 @@ type charge struct {
 
 // reserve 冻结 price × units；失败时已写好 402。
 func (g *Gateway) reserve(w http.ResponseWriter, uid, team string, rt Route, units float64) (*charge, bool) {
+	if g.legacyLocked() {
+		apiError(w, 403, "billing_locked", "未开放直接调用，未扣费")
+		return nil, false
+	}
 	estimate := math.Round(float64(rt.priceMicros()) * units)
 	if math.IsNaN(estimate) || estimate < 0 || estimate >= float64(math.MaxInt64) {
 		apiError(w, 400, "invalid_amount", "计费数量超出范围，未扣费")
@@ -436,7 +448,7 @@ func upstreamFailed(w http.ResponseWriter, c *charge, resp *http.Response, err e
 }
 
 func (g *Gateway) resolve(w http.ResponseWriter, kind, model string) (Route, string, bool) {
-	rt, key, err := g.store.Resolve(kind, model)
+	rt, key, err := g.store.pinRoute(kind, model)
 	if err != nil {
 		apiError(w, 404, "model_not_found", err.Error())
 		return rt, "", false
@@ -464,6 +476,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if !ok {
 		return
 	}
+	defer g.store.unpinRoute(rt.ID)
 	msgs, _ := body["messages"].([]any)
 	if rt.Provider == "a6" {
 		if expected := r.Header.Get("X-Cut-Expected-Price"); expected != "" && expected != strconv.FormatInt(rt.priceMicros(), 10) {
@@ -669,6 +682,7 @@ func (g *Gateway) images(w http.ResponseWriter, r *http.Request, uid, team strin
 	if !ok {
 		return
 	}
+	defer g.store.unpinRoute(rt.ID)
 	if p, _ := body["prompt"].(string); strings.TrimSpace(p) == "" {
 		apiError(w, 400, "empty_prompt", "prompt 不能为空")
 		return
@@ -722,6 +736,7 @@ func (g *Gateway) speech(w http.ResponseWriter, r *http.Request, uid, team strin
 	if !ok {
 		return
 	}
+	defer g.store.unpinRoute(rt.ID)
 	input, _ := body["input"].(string)
 	if strings.TrimSpace(input) == "" {
 		apiError(w, 400, "empty_input", "input 不能为空")
@@ -779,6 +794,7 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 	if !ok {
 		return
 	}
+	defer g.store.unpinRoute(rt.ID)
 	want := strings.ToLower(defaultStr(r.FormValue("response_format"), "json"))
 	upFmt := want
 	units := 1.0
@@ -864,7 +880,7 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 func (g *Gateway) models(w http.ResponseWriter) {
 	data := []map[string]any{}
 	for _, rt := range g.store.Routes() {
-		if g.opt.Locked || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
+		if g.legacyLocked() || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
@@ -903,13 +919,19 @@ func defaultCap(kind string) string {
 }
 
 // Catalog 的 JSON 结构与花花剪辑引擎的 AICatalog 相同。
-func (g *Gateway) Catalog() map[string]any {
+func (g *Gateway) Catalog() map[string]any { return g.catalogFor("") }
+func (g *Gateway) catalogFor(uid string) map[string]any {
+	stamp, allowed := g.RuntimeFor(uid)
+	locked := g.opt.Locked
+	if g.managedRuntime() {
+		locked = !allowed
+	}
 	routes := g.store.Routes()
 	h := sha1.New()
 	caps := []map[string]any{}
 	byCap := map[string][]map[string]any{}
 	for _, rt := range routes {
-		if g.opt.Locked || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
+		if locked || g.managedRuntime() || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
 			continue
 		}
 		if rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
@@ -933,7 +955,8 @@ func (g *Gateway) Catalog() map[string]any {
 			caps = append(caps, map[string]any{"id": id, "name": id, "icon": "sparkles", "group": "agent", "services": s})
 		}
 	}
-	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "billingLocked": g.opt.Locked,
+	fmt.Fprintf(h, "/%s/%d/%t", stamp.Mode, stamp.Rev, locked)
+	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
 		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
 		"capabilities": caps}
 }
@@ -946,12 +969,25 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
 		return
 	}
+	if p == "/runtime-mode" || p == "/runtime-users" {
+		g.runtimeAdmin(w, r, p, uid)
+		return
+	}
 	if p == "/route-health" {
 		g.routeHealth(w, r, uid)
 		return
 	}
 	if p == "/connection-test" && r.Method == "POST" {
 		testModelEndpoint(w, r)
+		return
+	}
+	legacyDelete := r.Method == http.MethodDelete && (strings.HasPrefix(p, "/routes/") || strings.HasPrefix(p, "/connectors/"))
+	if (p == "/legacy-routes/delete" || legacyDelete) && adminaccess.Granted(r, uid) {
+		apiError(w, 403, "forbidden", "仅超级管理员可以归档服务")
+		return
+	}
+	if p == "/legacy-routes/delete" {
+		g.deleteLegacyRoute(w, r)
 		return
 	}
 	if p == "/model-binding" {
@@ -978,7 +1014,7 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		g.channels(w, r, p)
 		return
 	}
-	if g.opt.Locked && !strings.HasPrefix(p, "/connectors") && p != "/routes" {
+	if g.legacyLocked() && !strings.HasPrefix(p, "/connectors") && p != "/routes" {
 		apiError(w, 403, "billing_locked", "计费已锁定")
 		return
 	}
@@ -1030,7 +1066,7 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		}
 		writeJSON(w, 200, out)
 	case strings.HasPrefix(p, "/routes/") && r.Method == http.MethodDelete:
-		if err := g.store.Delete(strings.TrimPrefix(p, "/routes/")); err != nil {
+		if err := g.archiveRoute(strings.TrimPrefix(p, "/routes/")); err != nil {
 			apiError(w, 404, "not_found", err.Error())
 			return
 		}

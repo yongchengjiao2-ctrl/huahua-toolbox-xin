@@ -6,6 +6,7 @@ import type { AICatalog, Project, Op } from "@/lib/types";
 import type { Order } from "./SfxStudio";
 import { srcAt } from "./anim";
 import { refreshAccountBalance, useAccountBalance } from "@/lib/balance";
+import { testPlan } from "./releasePrice";
 import { estimateSound, points, seconds, validMicros, type SoundService } from "./soundPrice";
 import "./SoundDesign.css";
 
@@ -67,9 +68,11 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
   const frame=videos.find(c=>c.startUs<startUs+durationUs&&c.startUs+c.durationUs>startUs);
   const selected=redo&&video?[redo.design!.label]:categories;
   const copies=redo?1:count;
+  const test=testPlan(catalog,owner);
   const items=(video?selected:[kind]).map(label=>{
     const svc=serviceFor(label);
-    return {label,svc,price:estimateSound(svc,durationUs)};
+    const price=estimateSound(svc,durationUs);
+    return {label,svc,price:test&&price?{...price,cost:0}:price};
   });
   const req={projectId:p.id,rev:p.rev,version:catalog.version,mode:kind,scope:redo?"range":scope,
     clipId:clip?.id||"",startUs,durationUs,categories:selected,count:copies,prompt};
@@ -188,6 +191,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
       indices.forEach((i,j)=>{prices[i]=video?q.lines[j].quote.maxMicros:q.maxMicros});
     }
     if(new Set(lines.map(l=>l.quote.quoteId)).size!==lines.length)throw Error("重复的价格凭据，未提交");
+    if(test&&prices.some(x=>x!==0))throw Error("测试报价异常，请刷新后重试");
     const maxMicros=prices.reduce((sum,v)=>sum+v,0);
     if(!validMicros(maxMicros))throw Error("合计超出范围");
     if(prices.some((price,i)=>price!==(revised?.[i]??items[i].price!.cost*(video?1:copies)))){
@@ -225,7 +229,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
   function planSelect(label:string){
     const available=optionsFor(label);
     const svc=serviceFor(label);
-    const rate=revised?"以新金额为准":estimateSound(svc,durationUs)?.rate;
+    const rate=test?"测试 · 0 积分":revised?"以新金额为准":estimateSound(svc,durationUs)?.rate;
     return <label className="sd-plan" key={label}>
       <span>{video?label:"选择方案"}</span>
       <select aria-label={video?label+"方案":"声音服务"} disabled={!available.length} value={svc?.id||""}

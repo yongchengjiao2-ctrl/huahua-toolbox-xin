@@ -108,13 +108,13 @@ func (g *Gateway) healthState(d channelFile, r Route, uid string) (healthRecord,
 	}
 	row := &record.Row
 	row.Supported = probeHost(r.BaseURL)
-	row.CanAuth = row.Supported && sealed != "" && !g.opt.Locked && !g.opt.Preview
+	row.CanAuth = row.Supported && sealed != "" && !g.legacyLocked() && !g.opt.Preview
 	// Older snapshots conflated anonymous probe support with provider capability.
 	if row.Auth == "锁定，未检测" || row.Auth == "缺少可用凭据" {
 		row.Auth = "未检测"
 	}
 	row.Enabled = r.Enabled
-	row.Locked = g.opt.Locked || g.opt.Preview
+	row.Locked = g.legacyLocked() || g.opt.Preview
 	row.References = []string{}
 	for _, wf := range d.Workflows {
 		for _, step := range wf.Steps {
@@ -183,7 +183,7 @@ func (g *Gateway) healthState(d channelFile, r Route, uid string) (healthRecord,
 		row.TrialBlock = "该地址仅允许本地校验，未验证上游"
 	case !textTrial:
 		row.TrialBlock = "暂不支持此协议试运行"
-	case g.opt.Locked || g.opt.Preview:
+	case g.legacyLocked() || g.opt.Preview:
 		row.TrialBlock = "计费锁定或预览模式"
 	case len(row.Issues) > 0:
 		row.TrialBlock = "请先完善本地配置"

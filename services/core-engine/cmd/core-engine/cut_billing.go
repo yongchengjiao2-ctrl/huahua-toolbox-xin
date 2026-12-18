@@ -41,7 +41,7 @@ func registerCutBilling(mux *http.ServeMux, s configdraft.Service) {
 			})
 			rows := make([]any, 0, len(tasks))
 			for _, t := range tasks {
-				rows = append(rows, map[string]any{"userId": t.UserID, "taskId": t.TaskID, "featureId": t.FeatureID, "confirmedAt": t.ConfirmedAt, "reservationId": t.ReservationID, "held": t.Final, "bill": t.Settlement, "reviews": reviews[t.TaskID]})
+				rows = append(rows, map[string]any{"userId": t.UserID, "taskId": t.TaskID, "featureId": t.FeatureID, "confirmedAt": t.ConfirmedAt, "reservationId": t.ReservationID, "runtimeMode": t.RuntimeMode, "runtimeRev": t.RuntimeRev, "testAccess": t.RuntimeMode == "test", "held": t.Final, "bill": t.Settlement, "reviews": reviews[t.TaskID]})
 			}
 			writeJSON(w, 200, map[string]any{"rows": rows})
 		case "POST":

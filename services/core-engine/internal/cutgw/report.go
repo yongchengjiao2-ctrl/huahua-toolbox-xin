@@ -37,6 +37,8 @@ func readMoney(path string) (map[string]reconciliation, error) {
 }
 
 type ReportCall struct {
+	TestAccess                                                                                                     bool
+	RuntimeRev                                                                                                     int64
 	StepPriced                                                                                                     bool
 	Micros                                                                                                         int64
 	Time                                                                                                           time.Time
@@ -80,6 +82,9 @@ func (g *Gateway) ReportCalls() ([]ReportCall, error) {
 			v.Checked, _ = time.Parse(time.RFC3339Nano, m.At)
 		} else if v.Attempted != nil && !*v.Attempted && v.BillingStatus == "uncharged" {
 			return
+		}
+		if v.TestAccess {
+			v.Net = new(int64)
 		}
 		rows = append(rows, v)
 	}

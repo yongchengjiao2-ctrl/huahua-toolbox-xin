@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.18",
+    [string]$AppVersion = "6.9.19",
     [string]$YtDlpPath,
     [string]$YtDlpSha256
 )

@@ -10,6 +10,7 @@ import (
 
 type PlanKey struct{ FeatureID, PlanID string }
 type ReleaseRequest struct {
+	RequireReceipt bool
 	FeatureID      string
 	Action, Tester string
 	Revision, Seq  int64
@@ -21,13 +22,18 @@ type Impact struct {
 	Changes []Change
 }
 type Center struct {
-	Live    catalog.ReleaseEvent
-	History []catalog.ReleaseEvent
-	Seq     int64
-	Client  Client
-	Current []PlanKey
-	Impact  []Impact
-	Preview *catalog.ClientRelease
+	NoChanges, PilotChecked, PilotReceipt bool
+	PilotDevices                          []catalog.PilotDevice
+	DraftChanged, PreviewStale            bool
+	DraftError                            string
+	DraftImpact                           []Impact
+	Live                                  catalog.ReleaseEvent
+	History                               []catalog.ReleaseEvent
+	Seq                                   int64
+	Client                                Client
+	Current                               []PlanKey
+	Impact                                []Impact
+	Preview                               *catalog.ClientRelease
 }
 
 func (s Service) manifest(hashes []string) ([]PlanKey, map[PlanKey]Document, error) {
@@ -51,7 +57,7 @@ func (s Service) manifest(hashes []string) ([]PlanKey, map[PlanKey]Document, err
 
 func (s Service) Center(c Client) (Center, error) {
 	reg := s.Prices.Registry
-	out := Center{Client: c}
+	out := Center{Client: c, PilotDevices: []catalog.PilotDevice{}, DraftImpact: []Impact{}}
 	var err error
 	out.History, err = reg.ReleaseHistory()
 	if err != nil {
@@ -78,41 +84,14 @@ func (s Service) Center(c Client) (Center, error) {
 	if err != nil {
 		return out, err
 	}
-	for _, k := range keys {
-		if _, ok := docs[k]; !ok {
-			next = append(next, k)
-		}
-	}
-	for _, k := range next {
-		item := Impact{PlanKey: k, Status: "变更"}
-		a, b := map[string]string{}, map[string]string{}
-		if d, ok := old[k]; ok {
-			a = fields(d)
-		} else {
-			item.Status = "新增"
-		}
-		if d, ok := docs[k]; ok {
-			b = fields(d)
-		} else {
-			item.Status = "下线"
-		}
-		for key, val := range a {
-			if b[key] != val {
-				item.Changes = append(item.Changes, Change{key, val, b[key]})
-			}
-			delete(b, key)
-		}
-		for key, val := range b {
-			item.Changes = append(item.Changes, Change{key, "", val})
-		}
-		slices.SortFunc(item.Changes, func(a, b Change) int { return strings.Compare(a.Field, b.Field) })
-		if len(item.Changes) == 0 {
-			item.Status = "保留"
-		}
-		out.Impact = append(out.Impact, item)
-	}
+	out.Impact = impacts(keys, next, old, docs)
 	view, err := s.view(e.Tester, c, e.Revision, e.Candidate)
 	out.Preview = &view
+	out.NoChanges = sameHashes(out.Live.Stable, e.Candidate)
+	if err == nil && e.Pilot() && !view.Restricted {
+		out.PilotChecked = reg.PilotChecked(e.Revision, e.Tester, view.Version)
+		out.PilotDevices, out.PilotReceipt = pilotDevices(reg, e, view.Version)
+	}
 	return out, err
 }
 
@@ -140,6 +119,10 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 	e.FeatureID = ""
 	switch q.Action {
 	case "rollback":
+		if q.FeatureID != "" && q.FeatureID != live.FeatureID {
+			return catalog.ErrConflict
+		}
+		e.RequireReceipt = false
 		if !live.Pilot() && live.CanRestore {
 			e.CanRestore = false
 			e.Stable, e.Legacy = live.Previous, live.PreviousLegacy
@@ -153,6 +136,10 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 		e.Candidate = nil
 		return reg.AppendRelease(e)
 	case "preview":
+		e.RequireReceipt = q.RequireReceipt
+		if e.RequireReceipt && q.FeatureID == "" {
+			return ErrRelease
+		}
 		e.FeatureID = q.FeatureID
 		if e.FeatureID != "" && (q.Plans == nil || !slices.Contains(c.Features, e.FeatureID)) {
 			return ErrRelease
@@ -166,6 +153,14 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 		if last.Revision != live.Revision || last.Action != map[string]string{"pilot": "preview", "pass": "pilot", "full": "pass"}[q.Action] {
 			return errors.New("请依次完成兼容预览、测试账号灰度和测试验收")
 		}
+		if (q.FeatureID != "" && q.FeatureID != last.FeatureID) || (q.Tester != "" && q.Tester != last.Tester) ||
+			last.RequireReceipt && (q.FeatureID != last.FeatureID || q.Tester != last.Tester) {
+			return catalog.ErrConflict
+		}
+		if last.FeatureID != "" && sameHashes(live.Stable, last.Candidate) {
+			return errors.New("当前配置与正式版本相同，无需重复发布")
+		}
+		e.RequireReceipt = last.RequireReceipt
 		e.FeatureID = last.FeatureID
 		e.Tester = last.Tester
 		q.Plans, _, err = s.manifest(last.Candidate)
@@ -177,6 +172,21 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 		return ErrRelease
 	}
 	if e.FeatureID != "" {
+		if e.RequireReceipt {
+			plans, err := s.Prices.Gateway.SelectedPlans(e.FeatureID)
+			if err != nil {
+				return err
+			}
+			var requested []string
+			for _, k := range q.Plans {
+				if k.FeatureID == e.FeatureID {
+					requested = append(requested, k.PlanID)
+				}
+			}
+			if !sameHashes(plans, requested) {
+				return errors.New("勾选方案已变化，请刷新后重新预览")
+			}
+		}
 		// Only the selected feature is recompiled. Keep even hidden and legacy
 		// snapshots byte-for-byte across every subsequent review transition.
 		keys, _, err := s.manifest(live.Stable)
@@ -224,10 +234,54 @@ func (s Service) Release(q ReleaseRequest, actor string, c Client) error {
 	if q.Action == "pass" && !reg.PilotChecked(live.Revision, e.Tester, view.Version) {
 		return errors.New("请先用测试账号在兼容剪辑端同步本次灰度，核对方案后再验收")
 	}
+	if q.Action == "pass" && e.RequireReceipt {
+		if _, ok := pilotDevices(reg, live, view.Version); !ok {
+			return errors.New("等待指定测试账号的设备成功应用本次灰度配置")
+		}
+	}
 	if q.Action == "full" {
 		e.CanRestore = true
 		e.Previous, e.PreviousLegacy = live.Stable, live.Legacy
 		e.Stable, e.Legacy = e.Candidate, false
 	}
 	return reg.AppendRelease(e)
+}
+
+func impacts(keys, next []PlanKey, old, docs map[PlanKey]Document) []Impact {
+	impact := []Impact{}
+	for _, k := range keys {
+		if _, ok := docs[k]; !ok {
+			next = append(next, k)
+		}
+	}
+	for _, k := range next {
+		item := Impact{PlanKey: k, Status: "变更"}
+		a, b := map[string]string{}, map[string]string{}
+		if d, ok := old[k]; ok {
+			a = fields(d)
+		} else {
+			item.Status = "新增"
+		}
+		if d, ok := docs[k]; ok {
+			b = fields(d)
+		} else {
+			item.Status = "下线"
+		}
+		for key, val := range a {
+			if b[key] != val {
+				item.Changes = append(item.Changes, Change{key, val, b[key]})
+			}
+			delete(b, key)
+		}
+		for key, val := range b {
+			item.Changes = append(item.Changes, Change{key, "", val})
+		}
+		slices.SortFunc(item.Changes, func(a, b Change) int { return strings.Compare(a.Field, b.Field) })
+		if len(item.Changes) == 0 {
+			item.Status = "保留"
+		}
+		impact = append(impact, item)
+	}
+
+	return impact
 }

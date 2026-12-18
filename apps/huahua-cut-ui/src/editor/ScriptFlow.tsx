@@ -1,4 +1,4 @@
-import { planPrice } from "./releasePrice";
+import { planPrice,testPlan } from "./releasePrice";
 import { ConfirmedTasks, ProjectGenerate } from "./PublishedPlans";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -658,7 +658,7 @@ export function ScriptFlow() {
                     aria-pressed={chosen === plan.hash} onClick={() => choose(plan.hash)}>
                     <b>{plan.name} · {plan.planName}</b>
                     <span>{plan.summary}</span>
-                    <small>{planPrice(plan)}</small>
+                    <small>{planPrice(plan,testPlan(activeCatalog,owner))}</small>
                   </button>
                 ))}
               </div>

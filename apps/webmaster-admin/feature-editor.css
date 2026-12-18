@@ -150,3 +150,108 @@
 #featureDialog .hh-selection [data-unbind] { color:#a93445; }
 #featureDialog .hh-config .hh-routes button[aria-pressed=true] { background:#f2f3ff; border-color:#797ad4; }
 #featureDialog .hh-routes button[aria-pressed=true]::after { background:#5855df; }
+
+/* Feature release review. Keep the only advancing action in the dialog footer. */
+#featureDialog .r17-release { min-width:0; grid-template-columns:minmax(0,1fr); gap:14px; margin-top:16px; }
+#featureDialog .r17-release :is(.pub-head,.pub-undo) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+#featureDialog .pub-head h3 { margin:0; font-size:16px; }
+#featureDialog .pub-head .btn { margin-left:auto; }
+#featureDialog .pub-state { padding:4px 10px; border-radius:16px; font-size:12px; color:#4946ad; background:#efefff; }
+#featureDialog .r17-release small { color:var(--text-2); font-size:12px; line-height:1.55; }
+#featureDialog .pub-track { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+#featureDialog .pub-track li { font-size:12px; color:var(--text-2); border-top:3px solid #ececf0; padding-top:8px; }
+#featureDialog .pub-track li.complete { border-color:#bbb9ee; }
+#featureDialog .pub-track li[aria-current] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+#featureDialog .pub-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+#featureDialog .pub-card { min-width:0; display:grid; align-content:start; gap:8px; grid-template-columns:minmax(0,1fr); padding:16px; border:1px solid var(--border); border-radius:13px; overflow-wrap:anywhere; }
+#featureDialog .pub-card > strong { font-size:14px; }
+#featureDialog .pub-card .input { width:100%; }
+#featureDialog .pub-card article > strong { display:block; margin-block:6px; color:#504bc2; }
+#featureDialog .pub-results { display:grid; gap:4px; max-height:170px; overflow:auto; }
+#featureDialog .pub-results .btn { width:100%; justify-content:space-between; white-space:normal; flex-wrap:wrap; text-align:left; }
+#featureDialog .pub-error { color:var(--danger); white-space:pre-wrap; }
+#featureDialog .r17-release :is(small,.pub-error,.pub-results):empty { display:none; }
+#featureDialog .pub-change { display:grid; gap:6px; min-width:0; }
+#featureDialog .pub-change p { line-height:1.65; }
+#featureDialog .pub-undo { padding-top:12px; border-top:1px solid var(--border); }
+#featureDialog .pub-undo .btn { color:var(--danger); }
+#featureDialog [data-launch][disabled] { background:#ececf3; color:#5d5a76; opacity:1; }
+#featureDialog #featureMessage { max-height:5em; overflow:auto; }
+@media (max-width:680px) {
+  #featureDialog .pub-grid { grid-template-columns:minmax(0,1fr); }
+  #featureDialog .pub-card { padding:10px; }
+  #featureDialog .pub-head h3 { flex-basis:100%; }
+  #featureDialog .pub-track li { font-size:11px; line-height:1.45; }
+  #featureDialog .modal-foot [data-launch] { margin-left:auto; }
+}
+/* Keep the underlying form mounted while the release review is open. */
+#featureDialog:has([data-launch]):has([data-publish][open]) :is(#featureIdentity,#featureJump,#featureSave,#featureReload),
+#featureDialog:has([data-launch]):has([data-publish][open]) #featureDetail > :not([data-publish]) { display:none; }
+#featureDialog:has([data-launch]) [data-publish][open] > summary::after { content:'返回配置'; float:right; font-weight:400; color:var(--accent); }
+#featureDialog .r17-release p { border:0; padding-block:2px; line-height:1.6; }
+#featureDialog .r17-release .pub-head h3 { overflow-wrap:anywhere; }
+
+/* Model, execution order and plan selection share the dialog scroll area. */
+#featureDialog .hh-config { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+#featureDialog .hh-config > div:empty { display:none; }
+#featureDialog .hh-models { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+#featureDialog .hh-models h4 { font-size:14px; margin:0 0 3px; }
+#featureDialog #featureDetail .hh-api { margin:0; padding:0; overflow:clip; }
+#featureDialog #featureDetail .hh-api > summary,
+#featureDialog #featureDetail .hh-channel > summary,
+#featureDialog #featureDetail .hh-category > summary { display:flex; align-items:center; gap:10px; padding:12px 14px; margin:0; list-style:none; }
+#featureDialog :is(.hh-channel,.hh-api,.hh-category) > summary::before { content:''; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); flex:none; }
+#featureDialog :is(.hh-channel,.hh-api,.hh-category)[open] > summary::before { transform:rotate(45deg); }
+#featureDialog :is(.hh-channel,.hh-api,.hh-category) > summary:hover { background:#f8f8fa; }
+#featureDialog .hh-model-title { flex:1; display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; min-width:0; }
+#featureDialog .hh-model-title b { min-width:116px; font-weight:500; }
+#featureDialog .hh-model-title .hh-bound { margin:0; font-weight:500; }
+#featureDialog .hh-model-title small,#featureDialog .hh-channel small,#featureDialog .hh-category small { margin:0 0 0 auto; font-weight:400; }
+#featureDialog .hh-api .hh-filter { display:flex; align-items:center; gap:8px; margin:0 12px; }
+#featureDialog .hh-filter .input { flex:1; width:0; }
+#featureDialog .hh-filter .hh-model-actions { display:flex; gap:6px; flex-wrap:wrap; }
+#featureDialog .hh-filter .hh-model-actions svg { position:static; transform:none; }
+#featureDialog .hh-config :is(.hh-routes,.hh-skills) { max-height:none; overflow:visible; padding:0; min-width:0; }
+#featureDialog .hh-config .hh-routes { margin:0 12px 12px; }
+#featureDialog #featureDetail .hh-channel { border:none; padding:0; border-radius:0; border-top:1px solid var(--border); }
+#featureDialog #featureDetail .hh-channel > summary { padding:10px 6px; font-weight:500; }
+#featureDialog .hh-model-grid,#featureDialog .hh-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(282px,100%),1fr)); gap:8px; min-width:0; }
+#featureDialog .hh-config .hh-model-grid button[aria-pressed] { grid-template-columns:minmax(0,1fr); border-color:var(--border); }
+#featureDialog .hh-config .hh-model-grid button[aria-pressed=true] { background:#f5f5ff; border-color:var(--accent); }
+#featureDialog .hh-config .hh-model-grid button[aria-pressed=true]::after { background:var(--accent); border-color:var(--accent); }
+#featureDialog .hh-config .hh-issue { color:var(--danger); }
+#featureDialog #featureDetail .hh-category { border:0; border-top:1px solid var(--border); padding:0; border-radius:0; }
+#featureDialog .hh-skills .hh-cards { padding:0 2px 10px; }
+#featureDialog .hh-skills .r17-row { align-content:flex-start; display:grid; grid-template-columns:auto auto auto auto minmax(0,1fr); gap:4px; padding:8px; border:1px solid var(--border); border-radius:12px; }
+#featureDialog .hh-skills .r17-row:has([aria-pressed=true]) { background:#f6f6ff; border-color:var(--accent); }
+#featureDialog #featureDetail .r17-row button[data-skill] { grid-column:1/-1; grid-template-columns:minmax(0,1fr) auto; width:100%; gap:5px; padding:3px 4px; border:0; background:transparent; }
+#featureDialog .hh-cards .hh-blurb { grid-column:1/-1; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#featureDialog .hh-card-price { color:var(--accent); font-size:14px; grid-column:1/-1; }
+#featureDialog #featureDetail .hh-cards button:not([data-skill]) { padding:4px 8px; font-size:12px; min-height:32px; min-width:32px; height:32px; width:auto; }
+#featureDialog .hh-publish-choice { justify-self:end; align-self:center; display:flex; gap:4px; align-items:center; font-weight:500; }
+#featureDialog .hh-publish-choice:has(:checked) { color:var(--accent); }
+#featureDialog .hh-publish-choice input { width:16px; height:16px; accent-color:var(--accent); }
+#featureDialog .hh-config .hh-skill-form { margin:0; }
+#featureDialog .hh-models fieldset { margin:10px 0; }
+#featureDialog .hh-config .hh-groups { margin:0; }
+@media(max-width:650px){
+ #featureDialog .hh-model-title { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+ #featureDialog .hh-model-title small { margin-left:0; }
+ #featureDialog .hh-api .hh-filter { flex-wrap:wrap; }
+ #featureDialog .hh-filter .input { flex-basis:100%; }
+ #featureDialog .hh-filter > svg { top:28px; }
+ #featureDialog .hh-model-actions { margin-bottom:8px; }
+ #featureDialog .hh-skills .r17-row { padding:6px; }
+ #featureDialog #featureDetail .hh-cards button:not([data-skill]) { padding-inline:5px; }
+}
+#featureDialog #featureDetail .hh-channel .hh-unavailable { padding:8px 4px; border:0; }
+#featureDialog #featureDetail .hh-unavailable > summary { font-size:12px; color:var(--text-2); font-weight:400; }
+#featureDialog .hh-model-grid:empty { display:none; }
+@media (min-width:761px) {
+  #featureDialog .hh-models:has(> .hh-api + .hh-api) { display:flex; flex-wrap:wrap; align-items:stretch; }
+  #featureDialog .hh-models > * { flex:1 1 100%; min-width:0; }
+  #featureDialog .hh-models > .hh-api:not([open]) { flex:1 1 310px; }
+  #featureDialog .hh-models:has(> .hh-api + .hh-api) > .hh-api:not([open]) > summary { height:100%; }
+  #featureDialog .hh-models:has(> .hh-api + .hh-api) > .hh-api:not([open]) .hh-model-title { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
+  #featureDialog .hh-models .hh-model-title small { margin-left:0; }
+}

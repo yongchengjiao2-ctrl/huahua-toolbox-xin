@@ -25,12 +25,14 @@ type Application struct {
 }
 
 type Registry struct {
-	db         *sql.DB
-	releaseMu  sync.RWMutex
-	cutSlots   chan struct{}
-	cutCancels sync.Map
-	cutStop    chan struct{}
-	cutOnce    sync.Once
+	// Set once when the device sync endpoints are mounted, before serving.
+	PilotDevices func(tester string, revision int64, version string) []PilotDevice
+	db           *sql.DB
+	releaseMu    sync.RWMutex
+	cutSlots     chan struct{}
+	cutCancels   sync.Map
+	cutStop      chan struct{}
+	cutOnce      sync.Once
 }
 
 func (r *Registry) Close() error {

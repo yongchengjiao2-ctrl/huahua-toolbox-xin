@@ -16,6 +16,8 @@ import (
 )
 
 type financeDetail struct {
+	TestAccess bool  `json:"testAccess,omitempty"`
+	RuntimeRev int64 `json:"runtimeRev,omitempty"`
 	membership.ReportEntry
 	Account, Name, Feature, Skill, Task, Result string
 	Models                                      []string
@@ -122,6 +124,7 @@ func serveLedger(w http.ResponseWriter, r *http.Request, p pricing.Service, f bu
 		d := financeDetail{ReportEntry: l, Account: u.account, Name: u.name}
 		k := key{l.User, l.Reservation}
 		if t, ok := tasks[k]; ok {
+			d.TestAccess, d.RuntimeRev = t.RuntimeMode == "test", t.RuntimeRev
 			d.Feature, d.Skill, d.Task = t.FeatureID, t.PlanID, t.TaskID
 			e := progress[t.TaskID]
 			d.StartMs, d.ElapsedMs, d.Done, d.Total, d.Result = e.Started, e.Elapsed, e.Done, e.Total, e.State

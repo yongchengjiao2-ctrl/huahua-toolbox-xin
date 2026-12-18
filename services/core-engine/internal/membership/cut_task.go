@@ -14,6 +14,8 @@ var (
 // CutTaskBinding is persisted in the same snapshot as its reservation.
 // PriceJSON contains the server's step calculations, never returned to the UI.
 type CutTaskBinding struct {
+	RuntimeMode   string        `json:"runtimeMode,omitempty"`
+	RuntimeRev    int64         `json:"runtimeRev,omitempty"`
 	Settlement    CutSettlement `json:"settlement,omitzero"`
 	TaskID        string        `json:"taskId"`
 	ReservationID string        `json:"reservationId"`
@@ -64,7 +66,7 @@ func (e *Engine) ConfirmCut(uid, key, quote, digest string, amount int64, check 
 	if err != nil {
 		return zero, err
 	}
-	if task.Final != amount || task.RequestDigest != digest || task.ConfigHash == "" || task.PriceJSON == "" {
+	if task.RuntimeMode == "test" && amount != 0 || task.Final != amount || task.RequestDigest != digest || task.ConfigHash == "" || task.PriceJSON == "" {
 		return zero, ErrCutConflict
 	}
 	old := e.data.Users[uid]

@@ -99,6 +99,16 @@ func (p *syncPresence) revision(reg *catalog.Registry, uid string) (int64, error
 }
 func registerDeviceSync(mux *http.ServeMux, svc configdraft.Service) {
 	p := &syncPresence{devices: make(map[string]deviceStatus)}
+	svc.Prices.Registry.PilotDevices = func(tester string, revision int64, version string) []catalog.PilotDevice {
+		out := []catalog.PilotDevice{}
+		for _, v := range p.list(time.Now().UTC()) {
+			if v.owner != tester {
+				continue
+			}
+			out = append(out, catalog.PilotDevice{Device: v.Device, Client: v.Client, Version: v.Version, Revision: v.Revision, Seen: v.Seen, Online: v.Online, Failure: v.Failure, Matched: v.Failure == "" && !v.Applied.IsZero() && v.Revision == revision && v.Version == version})
+		}
+		return out
+	}
 	mux.HandleFunc(adminaccess.SyncDevices, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !requireAdmin(w, r) {

@@ -20,6 +20,9 @@ func (s Service) flag(t membership.CutTaskBinding, reason string) {
 // Only skip a verified ledger after both durable writes have succeeded.
 // This cache belongs to one sweep loop and is discarded on restart.
 func (s Service) StartCutRecovery() {
+	s.Prices.Gateway.BindRuntime(func(uid string) bool {
+		return s.cutAccess(uid, s.Prices.Members.PricingAccount(uid, time.Now())).Allowed
+	}, func() { s.RecoverCuts(time.Now(), false) })
 	s.Prices.Gateway.BindSkillUsage(s.Prices.Registry, s.Prices.Members)
 	verified := map[string]string{}
 	s.Prices.Registry.RunCutRecovery(func(now time.Time, boot bool) {
@@ -77,32 +80,36 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 		return nil
 	}
 	stop := ""
-	switch e.State {
-	case "confirmed":
-		if now.Sub(t.ConfirmedAt) < 30*time.Minute {
-			return nil
-		}
-		stop = "timed_out"
-	case "queued", "running":
-		if boot {
-			stop = "interrupted"
-		} else if now.Sub(time.UnixMilli(e.Started)) >= 15*time.Minute {
+	if (e.State == "confirmed" || e.State == "running" || e.State == "queued" || e.State == "ready") && (t.RuntimeRev != 0 || s.Prices.Gateway != nil) && !s.TaskAllowed(t) {
+		stop = "interrupted"
+	} else {
+		switch e.State {
+		case "confirmed":
+			if now.Sub(t.ConfirmedAt) < 30*time.Minute {
+				return nil
+			}
 			stop = "timed_out"
-		} else {
-			return nil
-		}
-	case "ready":
-		if now.Sub(time.UnixMilli(e.At)) < 24*time.Hour {
-			return nil
-		}
-		stop = "expired"
-	case "applied":
-		if e.Feature != t.FeatureID || !validAppliedRevision(t, e.Applied) || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
+		case "queued", "running":
+			if boot {
+				stop = "interrupted"
+			} else if now.Sub(time.UnixMilli(e.Started)) >= 15*time.Minute {
+				stop = "timed_out"
+			} else {
+				return nil
+			}
+		case "ready":
+			if now.Sub(time.UnixMilli(e.At)) < 24*time.Hour {
+				return nil
+			}
+			stop = "expired"
+		case "applied":
+			if e.Feature != t.FeatureID || !validAppliedRevision(t, e.Applied) || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
+				return ErrTask
+			}
+		case "failed", "cancelled", "expired", "timed_out", "interrupted":
+		default:
 			return ErrTask
 		}
-	case "failed", "cancelled", "expired", "timed_out", "interrupted":
-	default:
-		return ErrTask
 	}
 	if stop != "" {
 		if err = reg.StopStaleCut(id, uid, e.State, stop); err == catalog.ErrConflict {
@@ -142,6 +149,9 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 				return ErrTask
 			}
 			net, calcErr := planquote.AudioCharge(price.Retail.SecondMicros, e.AudioUs)
+			if t.RuntimeMode == "test" {
+				net = 0
+			}
 			if calcErr != nil || net > t.Final {
 				return ErrTask
 			}

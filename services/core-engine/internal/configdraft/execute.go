@@ -132,6 +132,12 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 			return p, ErrTask
 		}
 	}
+	if p.Runtime.Mode != task.RuntimeMode || p.Runtime.Rev != task.RuntimeRev {
+		return p, ErrTask
+	}
+	if task.RuntimeMode == "test" {
+		total = 0
+	}
 	if total != task.Final {
 		return p, ErrTask
 	}
@@ -140,11 +146,12 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 
 func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (out cutjob.Output, err error) {
 	prices := s.Prices
-	if !prices.Gateway.TaskBillingEnabled() {
+	stamp, allowed := prices.Gateway.RuntimeFor(uid)
+	if !allowed {
 		return out, ErrBillingLocked
 	}
 	task, ok := prices.Members.CutTask(uid, req.Task)
-	if !ok || !prices.Members.ExecutableCut(uid, req.Task) {
+	if !ok || !stamp.Matches(task.RuntimeMode, task.RuntimeRev) || !s.TaskAllowed(task) || !prices.Members.ExecutableCut(uid, req.Task) {
 		return out, ErrTask
 	}
 	snap, err := s.Load(task.ConfigHash)
@@ -190,6 +197,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			_ = s.ReconcileCut(uid, req.Task)
 		}
 	}()
+	ctx = prices.Gateway.WithRuntime(ctx, uid, req.Task, stamp)
 	ctx, done, err := reg.StartCut(ctx, req.Task, uid)
 	if err != nil {
 		return out, err
@@ -210,7 +218,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			}
 		}
 		call := func(t cutgw.FrozenTarget, phase string) (cutjob.Result, error) {
-			if !prices.Members.ExecutableCut(uid, req.Task) || ctx.Err() != nil {
+			if !s.TaskAllowed(task) || !prices.Members.ExecutableCut(uid, req.Task) || ctx.Err() != nil {
 				return cutjob.Result{}, ErrTask
 			}
 			if err := reg.CutStep(req.Task, uid, phase, step.FeatureID, "", 0); err != nil {
@@ -276,7 +284,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			out.Result = v
 		}
 	}
-	if out.Result.Feature == "" || ctx.Err() != nil {
+	if !s.TaskAllowed(task) || out.Result.Feature == "" || ctx.Err() != nil {
 		return out, ErrTask
 	}
 	var audioUs int64
@@ -303,6 +311,10 @@ func (s Service) Result(uid, task string) (cutjob.Output, error) {
 	if err := s.ReconcileCut(uid, task); err != nil {
 		return out, ErrTask
 	}
+	t, ok := s.Prices.Members.CutTask(uid, task)
+	if !ok || !s.TaskAllowed(t) {
+		return out, ErrTask
+	}
 	state, b, err := s.Prices.Registry.CutResult(task, uid)
 	if err != nil || state != "ready" || s.Prices.Gateway == nil {
 		return out, ErrRunning
@@ -322,7 +334,21 @@ func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 	if !validAppliedRevision(t, a.Rev) {
 		return ErrTask
 	}
-	if s.Prices.Registry.AckCut(a.Task, uid, a.Project, a.Digest, a.Rev) != nil {
+	release := func() {}
+	if s.Prices.Gateway != nil || t.RuntimeMode != "" || t.RuntimeRev != 0 {
+		if !s.TaskAllowed(t) {
+			return ErrTask
+		}
+		stamp, allowed, done := s.Prices.Gateway.PinRuntime(uid)
+		release = done
+		if !allowed || !stamp.Matches(t.RuntimeMode, t.RuntimeRev) {
+			release()
+			return ErrTask
+		}
+	}
+	ackErr := s.Prices.Registry.AckCut(a.Task, uid, a.Project, a.Digest, a.Rev)
+	release()
+	if ackErr != nil {
 		_ = s.ReconcileCut(uid, a.Task)
 		if e, err := s.Prices.Registry.CutCheckpoint(t.TaskID, uid, t.ConfigHash, t.ProjectID, t.FeatureID, t.Final); err == nil && e.State == "expired" && e.Digest != "" && e.Digest == a.Digest {
 			s.flag(t, "结果过期后收到应用回执")

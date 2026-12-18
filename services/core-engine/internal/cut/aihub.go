@@ -45,6 +45,9 @@ type AICapability struct {
 }
 
 type AICatalog struct {
+	RuntimeMode   string                 `json:"runtimeMode,omitempty"`
+	RuntimeRev    int64                  `json:"runtimeRev,omitempty"`
+	TestAccess    bool                   `json:"testAccess,omitempty"`
 	ConfigOwner   string                 `json:"configOwner,omitempty"`
 	Release       *catalog.ClientRelease `json:"release,omitempty"`
 	Offline       bool                   `json:"configOffline,omitempty"`
@@ -151,7 +154,7 @@ func (h *AIHub) Catalog(refresh bool) *AICatalog {
 		cur = BuiltinCatalog()
 		if b, err := os.ReadFile(h.cachePath()); err == nil {
 			var c AICatalog
-			if json.Unmarshal(b, &c) == nil && (c.BillingLocked || len(c.Capabilities) > 0) {
+			if json.Unmarshal(b, &c) == nil && c.RuntimeMode == "" && !c.TestAccess && (c.BillingLocked || len(c.Capabilities) > 0) {
 				cur = mergeCatalog(BuiltinCatalog(), &c)
 				cur.Source = "cache"
 			}
@@ -219,7 +222,8 @@ func (h *AIHub) refreshAsync(background bool) {
 			return
 		}
 		if session != nil {
-			changed := session.gatewayReady != (err == nil)
+			changed := session.gatewayReady != (err == nil) || session.gatewayOffline != (err != nil)
+			session.gatewayOffline = err != nil
 			session.gatewayReady = err == nil
 			if changed && h.requireRelease {
 				background = false
@@ -234,7 +238,8 @@ func (h *AIHub) refreshAsync(background bool) {
 		}
 		// 后台轮询未发生变化时，保留当前报价和客户端选择。
 		if background && h.catalog != nil && h.catalog.Source == "cloud" && c.Version != "" &&
-			h.catalog.Version == c.Version && h.catalog.BillingLocked == c.BillingLocked {
+			h.catalog.Version == c.Version && h.catalog.BillingLocked == c.BillingLocked &&
+			h.catalog.RuntimeMode == c.RuntimeMode && h.catalog.RuntimeRev == c.RuntimeRev && h.catalog.TestAccess == c.TestAccess {
 			h.mu.Unlock()
 			return
 		}
@@ -242,7 +247,7 @@ func (h *AIHub) refreshAsync(background bool) {
 		merged.Source = "cloud"
 		h.catalog = merged
 		h.mu.Unlock()
-		if b, err := json.MarshalIndent(c, "", "  "); err == nil {
+		if b, err := json.MarshalIndent(c, "", "  "); err == nil && c.RuntimeMode == "" && !c.TestAccess {
 			_ = os.WriteFile(h.cachePath(), b, 0o644)
 		}
 		h.e.Hub.Publish(Event{Type: "ai.catalog"})
@@ -253,11 +258,17 @@ func (h *AIHub) fetchCloud() (*AICatalog, error) {
 	h.mu.Lock()
 	base, tok := h.CloudURL, h.CloudTok
 	h.mu.Unlock()
-	req, _ := http.NewRequest(http.MethodGet, base+gwPrefix+"/ai/catalog", nil)
+	req, err := http.NewRequest(http.MethodGet, base+gwPrefix+"/ai/catalog", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Cache-Control", "no-store")
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := h.client.Do(req)
+	client := *h.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +279,10 @@ func (h *AIHub) fetchCloud() (*AICatalog, error) {
 	var c AICatalog
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&c); err != nil {
 		return nil, err
+	}
+	if c.RuntimeMode != "" || c.TestAccess {
+		c.TestAccess = c.RuntimeMode == "test" && c.RuntimeRev > 0 && tok != "" && c.TestAccess && !c.BillingLocked
+		c.BillingLocked = c.BillingLocked || tok == "" || (c.RuntimeMode != "live" && !c.TestAccess)
 	}
 	return &c, nil
 }
@@ -285,6 +300,7 @@ func hasRunner(capID string) bool {
 
 func mergeCatalog(base, cloud *AICatalog) *AICatalog {
 	base.BillingLocked = cloud.BillingLocked
+	base.RuntimeRev, base.RuntimeMode, base.TestAccess = cloud.RuntimeRev, cloud.RuntimeMode, cloud.TestAccess
 	byCap := map[string][]AIService{}
 	order := []AICapability{}
 	for _, c := range cloud.Capabilities {
@@ -341,6 +357,12 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	logged := h.CloudTok != ""
+	if (out.RuntimeRev > 0 || out.TestAccess || out.RuntimeMode == "test") && (c != h.catalog || !logged || h.cloudUser == nil || h.releaseLocked() == nil || !h.release.gatewayReady) {
+		out.RuntimeMode, out.RuntimeRev, out.TestAccess, out.BillingLocked = "", 0, false, true
+	}
+	if out.RuntimeMode != "" {
+		out.Version += fmt.Sprintf(":%s:%d:%t", out.RuntimeMode, out.RuntimeRev, out.TestAccess)
+	}
 	for ci := range out.Capabilities {
 		capID := out.Capabilities[ci].ID
 		for si := range out.Capabilities[ci].Services {

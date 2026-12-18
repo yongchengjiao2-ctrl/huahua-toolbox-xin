@@ -140,15 +140,23 @@ func (h *AIHub) CloudUseToken(ctx context.Context, rawURL, token string) (*Cloud
 		User *CloudUser `json:"user"`
 	}
 	h.mu.Lock()
+	h.cloudUser = nil
+	h.release = nil
 	h.CloudURL, h.CloudTok = base, strings.TrimSpace(token)
 	h.mu.Unlock()
 	if err := h.cloudJSON(ctx, http.MethodGet, "/api/v1/auth/me", nil, &me, nil); err != nil {
 		h.mu.Lock()
-		h.CloudTok = ""
+		if h.CloudTok == strings.TrimSpace(token) && h.CloudURL == base {
+			h.CloudTok = ""
+		}
 		h.mu.Unlock()
 		return nil, err
 	}
 	h.mu.Lock()
+	if h.CloudTok != strings.TrimSpace(token) || h.CloudURL != base {
+		h.mu.Unlock()
+		return nil, ErrNeedLogin
+	}
 	h.cloudUser = me.User
 	err := h.saveSessionLocked()
 	h.mu.Unlock()

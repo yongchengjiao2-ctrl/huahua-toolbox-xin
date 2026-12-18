@@ -266,6 +266,9 @@ func (g *Gateway) advance(id string) error {
 // Close after stopping the HTTP listener. Drain in-flight supplier calls
 // before releasing the queue database.
 func (g *Gateway) Close() error {
+	if g.managedRuntime() {
+		defer g.runtime.db.Close()
+	}
 	q := &g.sfx
 	q.life.Lock()
 	q.closed = true

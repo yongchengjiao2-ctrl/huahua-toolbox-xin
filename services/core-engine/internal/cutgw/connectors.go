@@ -192,7 +192,7 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 		id := strings.TrimPrefix(p, "/connectors/")
 		for _, rt := range g.store.Routes() {
 			if rt.ID == id && rt.Provider == "a6" {
-				if err := g.store.Delete(id); err != nil {
+				if err := g.archiveRoute(id); err != nil {
 					fail(err.Error())
 					return
 				}

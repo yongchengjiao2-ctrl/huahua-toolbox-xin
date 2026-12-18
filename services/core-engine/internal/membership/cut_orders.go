@@ -15,16 +15,18 @@ type CutMovement struct {
 	Source    string    `json:"source,omitempty"`
 }
 type CutOrder struct {
-	ID        string        `json:"orderId"`
-	Task      string        `json:"taskId"`
-	User      string        `json:"userId"`
-	Feature   string        `json:"featureId"`
-	Hash      string        `json:"hash"`
-	At        time.Time     `json:"at"`
-	Price     int64         `json:"price"`
-	Bill      CutSettlement `json:"bill"`
-	Returned  int64         `json:"returned"`
-	Movements []CutMovement `json:"movements,omitempty"`
+	RuntimeMode string        `json:"runtimeMode,omitempty"`
+	RuntimeRev  int64         `json:"runtimeRev,omitempty"`
+	ID          string        `json:"orderId"`
+	Task        string        `json:"taskId"`
+	User        string        `json:"userId"`
+	Feature     string        `json:"featureId"`
+	Hash        string        `json:"hash"`
+	At          time.Time     `json:"at"`
+	Price       int64         `json:"price"`
+	Bill        CutSettlement `json:"bill"`
+	Returned    int64         `json:"returned"`
+	Movements   []CutMovement `json:"movements,omitempty"`
 }
 
 // The reservation is the immutable order number. Refunds reference the
@@ -45,7 +47,7 @@ func (e *Engine) CutOrders(uid, key string) []CutOrder {
 		if t.Settlement.LedgerID != "" {
 			bySettlement[t.Settlement.LedgerID] = i
 		}
-		orders = append(orders, CutOrder{ID: t.ReservationID, Task: t.TaskID, User: t.UserID, Feature: t.FeatureID, Hash: t.ConfigHash, At: t.ConfirmedAt, Price: t.Final, Bill: t.Settlement})
+		orders = append(orders, CutOrder{RuntimeMode: t.RuntimeMode, RuntimeRev: t.RuntimeRev, ID: t.ReservationID, Task: t.TaskID, User: t.UserID, Feature: t.FeatureID, Hash: t.ConfigHash, At: t.ConfirmedAt, Price: t.Final, Bill: t.Settlement})
 	}
 	for _, l := range e.data.Ledgers {
 		i, ok := byReservation[l.ReferenceID]

@@ -190,7 +190,7 @@ function switchingAccount(): AICatalog {
 }
 function paused(c?: AICatalog): AICatalog | undefined {
   if (!c) return;
-  return { ...c, billingLocked: true, configOffline: true,
+  return { ...c, billingLocked: true, configOffline: true, testAccess:false,
     capabilities: c.capabilities.map(cap => ({ ...cap, services: cap.services.filter(s => !s.cloud) }))
       .filter(cap => cap.services.length) };
 }

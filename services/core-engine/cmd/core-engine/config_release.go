@@ -28,6 +28,9 @@ func registerConfigRelease(mux *http.ServeMux, prices pricing.Service) {
 				writeErr(w, 503, "发布记录读取失败")
 				return
 			}
+			if feature := r.URL.Query().Get("featureId"); feature != "" {
+				svc.CompareFeature(&out, feature)
+			}
 			writeJSON(w, 200, out)
 		case "POST":
 			var q configdraft.ReleaseRequest

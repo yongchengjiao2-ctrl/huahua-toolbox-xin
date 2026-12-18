@@ -1,7 +1,8 @@
 import { ConfirmedTasks } from "./PublishedPlans";
+import { ChatSend } from "./ChatSend";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { ArrowUp, BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
+import { BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
@@ -356,8 +357,6 @@ export function AgentPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
   const account = useAccountBalance();
-  const chatPlan = catalog?.release?.plans.find(p => p.featureId === "cut.agent" && p.hash && p.planId && !("selected" in p && p.selected === false));
-  const planOnly = !!catalog?.release && !chatPlan;
   const activeTasks=Object.values(tasks).filter(t=>t.projectId===projectId&&["queued","running"].includes(t.status));
   const tab = requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
@@ -445,20 +444,14 @@ export function AgentPanel() {
           </div>
         )}
       </div>
-      {planOnly ? <div className="chat-foot chat-off">对话服务暂未开放，可在这里查看本机剪辑计划。</div> : chatPlan && catalog?.release ? (
+      {catalog?.release ? (
         <PublishedAgent key={JSON.stringify([projectId,cloud.user?.id,cloud.url])} catalog={catalog} />
-      ) : <div className="chat-foot">
+      ) : <div className="chat-foot r17-chat">
         <div className="chat-ctx">
           {selection.length ? <span className="chip hot">已选 {selection.length} 个片段</span> : <span className="chip">播放头 {tc(playheadUs, fps)}</span>}
           {chat && chat.cost > 0 && <span className="spent">本草稿已用 {fmtPts(chat.cost)} 积分</span>}
         </div>
-        {!cloud.loggedIn ? (
-          <button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 从花花工具箱打开后可用一句话改片</button>
-        ) : catalog?.billingLocked || catalog?.configOffline ? (
-          <div className="chat-off">当前离线或计费已锁定，可继续使用本机粗剪和 Codex。</div>
-        ) : !svc ? (
-          <div className="chat-off">对话服务暂未开放，可在这里查看本机剪辑计划。</div>
-        ) : (
+        {!cloud.loggedIn&&<button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 登录花花工具箱</button>}
           <div className="chat-in">
             <AutoText
               minRows={2}
@@ -474,13 +467,12 @@ export function AgentPanel() {
                 }
               }}
             />
-            {busy ? (
-              <button className="btn send stop" title="停止" onClick={() => stopChat()}><Square size={13} /></button>
-            ) : (
-              <button className="btn btn-glow send" title="发送（Enter）" disabled={!text.trim()} onClick={() => send()}><ArrowUp size={15} /></button>
-            )}
+            {busy&&<button className="btn send stop" title="停止" onClick={() => stopChat()}><Square size={13} /></button>}
           </div>
-        )}
+          <ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
+            catalog?.billingLocked?"后台计费已锁定，暂不能发送":!svc?"当前没有可用的对话服务":
+            busy?"正在处理上一条指令":!text.trim()?"请输入改片指令":""}
+            price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>
       </div>}
       </>)}
     </div>

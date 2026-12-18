@@ -1,6 +1,11 @@
-import type { ClientPlan } from "@/lib/types";
+import type { AICatalog, ClientPlan } from "@/lib/types";
 type Plan=ClientPlan & {pricing?:{unit:string;points:number;secondMicros?:number;basis:string;rounding:string}};
-export function planPrice(p: Plan) {
+export function testPlan(c?:AICatalog,owner?:string){
+  return !!owner && c?.configOwner===owner && c.runtimeMode==="test" && !!c.testAccess && (c.runtimeRev||0)>0 &&
+    !c.billingLocked && !c.configOffline && !!c.release && !c.release.restricted;
+}
+export function planPrice(p: Plan,test=false) {
+  if(test)return "测试 · 0 积分";
   const price = p.pricing;
   if (!price) return p.rates.map(r=>r.micros/1e6+" 积分/"+r.unit).join(" + ") || "单价暂不可用";
   if (price.unit==="free") return "免费";

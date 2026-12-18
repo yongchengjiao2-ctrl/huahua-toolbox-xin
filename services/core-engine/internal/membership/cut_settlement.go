@@ -43,7 +43,7 @@ func (e *Engine) FinalizeCut(uid, id, outcome string) (CutSettlement, error) {
 	return e.finalizeCut(uid, id, outcome, 0, 0)
 }
 func (e *Engine) FinalizeAudioCut(uid, id string, net, audioUs int64) (CutSettlement, error) {
-	if net <= 0 || audioUs <= 0 {
+	if net < 0 || audioUs <= 0 {
 		return CutSettlement{}, ErrCutConflict
 	}
 	return e.finalizeCut(uid, id, "applied", net, audioUs)
@@ -59,7 +59,7 @@ func (e *Engine) finalizeCut(uid, id, outcome string, net, audioUs int64) (CutSe
 	}()
 	var z CutSettlement
 	t, ok := e.data.CutTasks[id]
-	if !ok || t.UserID != uid {
+	if !ok || t.UserID != uid || (t.RuntimeMode == "test" && (net != 0 || t.Final != 0)) || (audioUs > 0 && net == 0 && t.RuntimeMode != "test") {
 		return z, ErrCutConflict
 	}
 	if t.Settlement.LedgerID != "" {
@@ -114,6 +114,9 @@ func (e *Engine) finalizeCut(uid, id, outcome string, net, audioUs int64) (CutSe
 	e.data.Users[uid], e.data.Reservations[r.ID] = u, r
 	n := len(e.data.Ledgers)
 	note := "剪辑任务 " + id + " " + outcome
+	if t.RuntimeMode == "test" {
+		note += " 管理员测试，用户免扣，供应商可能计费"
+	}
 	e.appendLedgerLocked(u, kind, b.Released, r.Scene, r.ID, note)
 	b.LedgerID = e.data.Ledgers[n].ID
 	original := t

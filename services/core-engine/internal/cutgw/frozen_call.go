@@ -26,7 +26,7 @@ var ErrFrozenResponse = errors.New("供应商响应无效或结果未确认")
 // remain those from compilation, even if the route now names another model.
 func (g *Gateway) frozenKey(r Route) (string, error) {
 	u, err := url.Parse(r.BaseURL)
-	if !g.TaskBillingEnabled() || err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" || r.BaseURL != r.SupplierID || !r.Enabled || r.CredentialVersion < 1 {
+	if !g.deploymentEnabled() || err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" || r.BaseURL != r.SupplierID || !r.Enabled || r.CredentialVersion < 1 {
 		return "", ErrFrozenUnavailable
 	}
 	channelMu.Lock()
@@ -123,6 +123,9 @@ func frozenChat(step FrozenStep, target FrozenTarget, in cutjob.Input, prior []s
 // InvokeFrozen bypasses the gateway's independently billed HTTP handlers.
 // The sole payment authorization is the caller's verified HH-26 reservation.
 func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep, t FrozenTarget, in cutjob.Input, prior []string, a *catalog.Attempt) (cutjob.Result, error) {
+	if !g.permits(ctx, task) {
+		return cutjob.Result{}, ErrFrozenUnavailable
+	}
 	r := t.Route
 	out := cutjob.Result{Feature: step.FeatureID}
 	if !in.ValidFrames() {

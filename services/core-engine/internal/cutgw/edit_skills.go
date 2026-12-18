@@ -274,11 +274,11 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			items = append(items, v)
 			continue
 		}
-		reason := editReadiness(v, routes, g.opt.Locked || g.opt.Preview)
+		reason := editReadiness(v, routes, g.legacyLocked() || g.opt.Preview)
 		// Public clients receive only the plan's own text, never expanded rules.
 		items = append(items, map[string]any{"featureId": v.FeatureID, "skillId": v.ID, "id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
 	}
-	result := map[string]any{"skills": items, "billingLocked": g.opt.Locked || g.opt.Preview, "rev": set.Rev}
+	result := map[string]any{"skills": items, "billingLocked": g.legacyLocked() || g.opt.Preview, "rev": set.Rev}
 	if admin {
 		result["rules"] = set.Rules
 		result["categories"] = set.Categories

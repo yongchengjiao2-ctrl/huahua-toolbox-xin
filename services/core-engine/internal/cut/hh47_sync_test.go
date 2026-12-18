@@ -17,7 +17,7 @@ import (
 // non-refreshing reads after the hub signals a change.
 func TestHH47DesktopRelease(t *testing.T) {
 	v, fs := ClientProfile()
-	if v != "6.9.18" || !slices.Contains(fs, "cut.copywrite") || !slices.Contains(fs, "cut.agent") || !slices.Contains(fs, "cut.sfx.video") {
+	if v != "6.9.19" || !slices.Contains(fs, "cut.copywrite") || !slices.Contains(fs, "cut.agent") || !slices.Contains(fs, "cut.sfx.video") {
 		t.Fatal(v, fs)
 	}
 	var state atomic.Int32
@@ -52,7 +52,7 @@ func TestHH47DesktopRelease(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: "6.9.18"}
+	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: "6.9.19"}
 	h := NewAIHub(e)
 	e.AI = h
 	h.CloudURL, h.CloudTok, h.cloudUser = server.URL, "first", &CloudUser{ID: "one"}

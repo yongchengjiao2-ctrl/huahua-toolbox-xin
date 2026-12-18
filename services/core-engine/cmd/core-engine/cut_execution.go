@@ -45,7 +45,7 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 				}
 				t, ok := s.Prices.Members.CutTask(u.ID, id.Task)
 				var p configdraft.TaskPrice
-				if !ok || json.Unmarshal([]byte(t.PriceJSON), &p) != nil {
+				if !ok || !s.TaskAllowed(t) || json.Unmarshal([]byte(t.PriceJSON), &p) != nil {
 					err = configdraft.ErrTask
 					break
 				}

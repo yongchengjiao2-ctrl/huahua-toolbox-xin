@@ -131,7 +131,7 @@ func (s *Store) bindModel(req modelBinding) (Route, error) {
 			for _, r := range routes {
 				occupied[r.ID] = true
 			}
-			for occupied[rt.ID] {
+			for occupied[rt.ID] || s.archived[rt.ID] {
 				rt.ID = "bind." + digest([]string{rt.ID})[:32]
 			}
 			rt.Name = defaultStr(m.DisplayName, m.ID)

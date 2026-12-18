@@ -114,7 +114,19 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// Published task holds must respect the same deployment lock as gateway calls.
+// TaskBillingEnabled reports whether a user charge is possible. It never
+// authorizes a request: that requires a per-user runtime check.
 func (g *Gateway) TaskBillingEnabled() bool {
+	if !g.deploymentEnabled() {
+		return false
+	}
+	if !g.managedRuntime() {
+		return true
+	}
+	g.runtime.RLock()
+	defer g.runtime.RUnlock()
+	return g.runtime.state.Mode == "live"
+}
+func (g *Gateway) deploymentEnabled() bool {
 	return g != nil && !g.opt.Locked && !g.opt.Preview && g.opt.Billing != nil
 }

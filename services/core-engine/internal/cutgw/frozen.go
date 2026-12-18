@@ -257,3 +257,25 @@ func (g *Gateway) DraftReferences() (refs []DraftReference, err error) {
 	}
 	return refs, nil
 }
+
+// SelectedPlans follows the editor's legacy rule: missing selected means
+// selected only if the feature has already been bound to a workflow.
+func (g *Gateway) SelectedPlans(feature string) ([]string, error) {
+	channelMu.Lock()
+	defer channelMu.Unlock()
+	d, err := readChannels(filepath.Join(filepath.Dir(g.store.path), "channels.json"))
+	if err != nil {
+		return nil, errors.New("无法读取流程")
+	}
+	set, err := d.editCatalog()
+	if err != nil {
+		return nil, errors.New("无法读取方案")
+	}
+	var ids []string
+	for _, p := range set.Skills {
+		if p.FeatureID == feature && p.Enabled && (p.Selected != nil && *p.Selected || p.Selected == nil && d.workflowIndex(feature, p.ID) >= 0) {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids, nil
+}

@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
-import { planPrice } from "./releasePrice";
+import { planPrice,testPlan } from "./releasePrice";
 import type { AgentTurn } from "@/lib/api";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -24,6 +24,7 @@ const keys = Object.keys(fields) as Key[];
 export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner?:string}) {
   const [busy,setBusy]=useState(false);
   const release=catalog.release!;
+  const test=testPlan(catalog,owner);
   const plans=(release.plans as Plan[]).filter(x=>x.featureId==="cut.copywrite" && x.hash && x.planId && x.selected!==false)
     .sort((a,b)=>a.planSort-b.planSort);
   const [step,go]=useState(1);
@@ -110,13 +111,13 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
       {plans.filter(x=>!group||!groups.includes(group)||category(x)===group).map(x=>
         <button className="r17-choice" key={x.hash} data-plan-id={x.planId} onClick={()=>{choose(x.hash);go(2);say("")}}>
           <b>{x.planName}<ChevronRight size={15}/></b>
-          <small>{category(x)} · {planPrice(x)}{x.pricing?.ttsExtraPoints?" · 可选配音 +"+x.pricing.ttsExtraPoints:x.rates.some(r=>r.featureId==="cut.tts")?" · 含配音":""}
-            {x.pricing?.sfxExtraPoints?" · 可选音效 +"+x.pricing.sfxExtraPoints:""}</small>
+          <small>{category(x)} · {planPrice(x,test)}{x.pricing?.ttsExtraPoints?" · 可选配音 +"+(test?0:x.pricing.ttsExtraPoints):x.rates.some(r=>r.featureId==="cut.tts")?" · 含配音":""}
+            {x.pricing?.sfxExtraPoints?" · 可选音效 +"+(test?0:x.pricing.sfxExtraPoints):""}</small>
           <span>{x.description||x.summary}</span>
         </button>)}
     </>:plan&&<>
       <button className="btn ghost" disabled={pending||busy} onClick={()=>{go(1);say("")}}><ChevronLeft size={14}/>返回</button>
-      <strong data-current-plan={plan.planId}>{plan.planName} · {planPrice(plan)}</strong>
+      <strong data-current-plan={plan.planId}>{plan.planName} · {planPrice(plan,test)}</strong>
       <small>{plan.description||plan.summary}</small>
       <fieldset disabled={pending||busy}>
         {shown.filter(k=>!(k==="voice"&&ttsPrice>0)).map(k=><div key={k}>
@@ -130,8 +131,8 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
           {k==="script"&&<label className="btn"><FileText size={14}/>导入 TXT / DOCX / SRT
             <input type="file" hidden accept=".txt,.docx,.srt" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void read(f)}}/></label>}
         </div>)}
-        {ttsPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.tts")} onChange={e=>setExtra("cut.tts",e.target.checked)}/> 可选配音 +{ttsPrice} 积分</label>}
-        {sfxPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.sfx.text")} onChange={e=>setExtra("cut.sfx.text",e.target.checked)}/> 可选音效 +{sfxPrice} 积分</label>}
+        {ttsPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.tts")} onChange={e=>setExtra("cut.tts",e.target.checked)}/> 可选配音 +{test?0:ttsPrice} 积分</label>}
+        {sfxPrice>0&&<label><input type="checkbox" checked={extras.includes("cut.sfx.text")} onChange={e=>setExtra("cut.sfx.text",e.target.checked)}/> 可选音效 +{test?0:sfxPrice} 积分</label>}
       </fieldset>
 
       <Generate turn={turn} plan={plan} disabled={locked||pending} extras={extras} prepare={review} defer={scriptChanged||!!missing.length}

@@ -395,6 +395,34 @@
             </div>
             <div id="canvasReserve" hidden><h3>AI 画布</h3><p>客户端尚未适配，暂不开放接口绑定或发布。</p><button class="btn btn-ghost" id="canvasRegistry" hidden>查看应用登记与能力要求</button></div>
             <div id="cutFeatureList">
+            <section id="runtimePanel" aria-labelledby="runtimeTitle" hidden>
+              <div class="mode-header">
+                <h3 id="runtimeTitle">AI 运行模式</h3>
+                <span id="runtimeCurrent" role="status">读取中…</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="runtimeReload" aria-label="刷新运行模式">刷新运行模式</button>
+              </div>
+              <div class="mode-choices" role="group" aria-label="选择运行模式">
+                <button type="button" disabled data-mode="off" aria-pressed="false"><b>关闭</b><small>禁止付费调用</small></button>
+                <button type="button" disabled data-mode="test" aria-pressed="false"><b>管理员测试</b><small>仅指定会员，不扣积分</small></button>
+                <button type="button" disabled data-mode="live" aria-pressed="false"><b>正式运营</b><small>有权限的用户按价扣费</small></button>
+              </div>
+              <div id="runtimePicker" hidden>
+                <label for="runtimeQuery">指定测试会员</label>
+                <input id="runtimeQuery" type="search" class="input" maxlength="128" autocomplete="off" placeholder="搜索账号、昵称或会员 ID" aria-controls="runtimeResults">
+                <span id="runtimeSelected"></span>
+                <div id="runtimeResults" aria-live="polite"></div>
+              </div>
+              <div class="mode-footer">
+                <span id="runtimeNotice" role="status"></span>
+                <button type="button" class="btn btn-primary btn-sm" id="runtimeApply" disabled>应用模式</button>
+              </div>
+            </section>
+            <details id="legacyRoutes" hidden>
+              <summary>旧配置 <span id="legacyCount"></span></summary>
+              <p class="muted">不再列入模型选择。正在使用的配置需先换绑或解除，再发布更新。</p>
+              <div id="legacyList"></div>
+              <div id="legacyStatus" role="status"></div>
+            </details>
             <div class="panel-head" id="featureBatch" hidden>
               <button class="btn btn-soft" id="checkReady">检查配置</button>
               <button class="btn btn-primary" id="enableReady" disabled>启用已就绪项</button>
@@ -845,12 +873,23 @@
       <div id="canvasPricing"></div>
     </div>
   </dialog>
+  <dialog class="mode-decision" id="modeDecision" aria-labelledby="decisionTitle" aria-describedby="decisionBody">
+    <h3 id="decisionTitle"></h3>
+    <p id="decisionBody"></p>
+    <label id="runtimeConsent" hidden><input type="checkbox">我确认开启真实调用和积分扣费</label>
+    <div>
+      <button type="button" class="btn btn-soft" id="decisionCancel" autofocus>取消</button>
+      <button type="button" class="btn btn-primary" id="runtimeConfirm">确认切换</button>
+      <button type="button" class="btn" id="legacyConfirm">确认删除</button>
+    </div>
+  </dialog>
+  <script src="runtime-mode.js?v=mode18-01"></script>
   <script src="pricing.js?v=hh18"></script>
-  <script src="feature-editor.js?v=fix17-01"></script>
-  <link rel="stylesheet" href="console.css?v=r17-01c">
+  <script src="feature-editor.js?v=mode18-03"></script>
+  <link rel="stylesheet" href="console.css?v=mode18-01">
   <script src="console.js?v=r17-01c"></script>
   <link rel="stylesheet" href="ai-preferences.css?v=64">
   <script src="ai-preferences.js?v=64"></script>
-  <script src="app.js?v=fix17-01"></script>
+  <script src="app.js?v=mode18-01"></script>
 </body>
 </html>

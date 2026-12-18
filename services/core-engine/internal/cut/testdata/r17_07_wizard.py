@@ -41,7 +41,11 @@ with sync_playwright() as pw:
         if value!="—" or page.locator(".avm-pts").count():
             expect(page.locator(".avm-pts")).to_have_text(value)
     def generate(box, amount):
-        return box.get_by_role("button",name=re.compile(r"(?:开始粗剪|发送).*"+amount+r"\s*积分$"))
+        if box.get_attribute("data-published-agent") is not None:
+            expect(box.locator(".chat-ctx")).to_contain_text(amount+" 积分")
+            expect(box.locator(".r17-generate")).to_have_attribute("data-quote-ready","true")
+            return box.get_by_role("button",name="发送",exact=True)
+        return box.get_by_role("button",name=re.compile(r"开始粗剪.*"+amount+r"\s*积分$"))
     def sound_price():
         quotes = []
         def quote(route):

@@ -380,3 +380,74 @@ body .topbar button { background:transparent; color:var(--text-2); }
 @media(max-width:680px) {
   #featureRows td[data-label]::before { content:attr(data-label); color:var(--muted); padding-right:10px; }
 }
+
+/* AI runtime changes are proposed first. The badge shows the server's actual mode. */
+#runtimePanel, #legacyRoutes {
+  margin:12px 0; background:var(--panel); border:1px solid var(--border);
+  border-radius:14px; padding:14px 16px; min-width:0; overflow-wrap:anywhere;
+}
+#runtimePanel [hidden],.mode-decision [hidden],#runtimePanel[hidden],#legacyRoutes[hidden] { display:none!important; }
+#runtimePanel .mode-header,#runtimePanel .mode-footer,#runtimePicker,.mode-decision>div {
+  display:flex; gap:10px; align-items:center; flex-wrap:wrap; min-width:0;
+}
+#runtimeTitle,.mode-decision h3 { margin:0; font-size:15px; font-weight:600; }
+#runtimeCurrent { border-radius:18px; padding:4px 10px; font-size:12px; color:var(--text-2); background:var(--panel-2); }
+#runtimeCurrent[data-active=test] { color:var(--accent); background:var(--accent-soft); }
+#runtimeCurrent[data-active=live] { color:var(--danger); background:#fff1f2; }
+#runtimeReload { margin-left:auto; }
+#runtimePanel .mode-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0; }
+#runtimePanel [data-mode] {
+  padding:12px 14px; color:var(--text); text-align:left; border-radius:10px;
+  border:1px solid var(--border); background:var(--panel); cursor:pointer;
+}
+#runtimePanel [data-mode][aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+#runtimePanel [data-mode]:disabled { cursor:default; }
+#runtimePanel [data-mode]:not(:disabled):hover { border-color:var(--accent); }
+#runtimePanel [data-mode] b { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
+#runtimePanel [data-mode] b::before {
+  content:""; width:14px; height:14px; border:1px solid var(--border-strong); border-radius:50%;
+  box-sizing:border-box; background:var(--panel);
+}
+#runtimePanel [data-mode][aria-pressed=true] b::before { border:4px solid var(--accent); }
+#runtimePanel small,#legacyList small { display:block; margin-top:4px; font-size:12px; color:var(--muted); }
+#runtimePanel small { margin-left:22px; }
+#runtimeNotice,#runtimeSelected,#legacyStatus { font-size:13px; color:var(--text-2); line-height:1.6; }
+#runtimeNotice { flex:1 1 230px; }
+#runtimePicker { padding:10px 0; font-size:13px; }
+#runtimeQuery { flex:1 1 220px; min-width:0; max-width:400px; }
+#runtimeResults { flex:1 0 100%; max-height:170px; overflow:auto; }
+#runtimeResults:empty,#legacyStatus:empty { display:none; }
+#runtimeResults button {
+  display:block; text-align:left; width:100%; border:0; padding:11px;
+  color:var(--text); background:var(--panel-2); cursor:pointer; overflow-wrap:anywhere;
+}
+#runtimeResults button:hover,#runtimeResults button:focus-visible { background:var(--accent-soft); outline-offset:-2px; }
+#legacyRoutes { padding:10px 14px; font-size:13px; }
+#legacyRoutes summary { cursor:pointer; font-weight:500; }
+#legacyList { max-height:300px; overflow:auto; }
+#legacyList .legacy-item {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px;
+  align-items:center; padding:10px 0; border-top:1px solid var(--border);
+}
+#legacyList strong { font-weight:500; }
+#legacyList .legacy-delete { color:var(--danger); background:#fff1f2; }
+#legacyStatus { margin-top:8px; }
+dialog.mode-decision {
+  width:min(414px,calc(100vw - 32px)); box-sizing:border-box; padding:22px; border:0;
+  border-radius:16px; background:var(--panel); color:var(--text); overflow-wrap:anywhere;
+  margin:auto; box-shadow:0 18px 65px #11133522;
+}
+.mode-decision::backdrop { background:#15183255; }
+.mode-decision p { font-size:14px; line-height:1.7; margin:14px 0; }
+.mode-decision>div { justify-content:flex-end; margin-top:20px; }
+#runtimeConsent { font-size:13px; color:var(--danger); display:flex; gap:8px; align-items:center; }
+#legacyConfirm,.mode-decision:has(#runtimeConsent:not([hidden])) #runtimeConfirm { color:white; background:#ae293c; }
+@media(max-width:700px) {
+  #runtimePanel { padding:12px; }
+  #runtimePanel .mode-choices { grid-template-columns:1fr; gap:6px; }
+  #runtimePanel [data-mode] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:10px; min-height:44px; }
+  #runtimePanel small { margin:0; }
+  #runtimeApply { width:100%; }
+  #legacyList .legacy-item { grid-template-columns:minmax(0,1fr) auto; }
+  #legacyList .legacy-item>div { grid-column:1/-1; }
+}

@@ -73,9 +73,9 @@ type TaskQuotes struct {
 	pending map[string]pendingQuote
 }
 
-func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAccount, now time.Time) (pendingQuote, error) {
+func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAccount, now time.Time, stamp cutgw.RuntimeStamp) (pendingQuote, error) {
 	var zero pendingQuote
-	if !t.Prices.Gateway.TaskBillingEnabled() {
+	if stamp.Mode == "off" {
 		return zero, ErrBillingLocked
 	}
 	if !hashKey.MatchString(in.Hash) || !hashKey.MatchString(in.InputHash) || in.ProjectID == "" || len(in.ProjectID) > 128 || in.ProjectRev < 0 || in.DurationUs < 0 || in.Images < 0 || in.Characters < 0 || in.Client.Schema != Schema || len(in.Client.Features) > 64 {
@@ -86,16 +86,7 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 	if err != nil || !slices.Contains(hashes, in.Hash) {
 		return zero, ErrRequote
 	}
-	apps, err := reg.List("cut", true)
-	if err != nil || len(apps) != 1 {
-		return zero, ErrRequote
-	}
-	u, ok := t.Prices.Users.FindUser(uid)
-	if !ok || u.ID != uid || u.Status != auth.StatusActive {
-		return zero, ErrRequote
-	}
-	access := t.Prices.Access.EvaluateAccess(entitlement.AccessEvalRequest{FeatureID: apps[0].Entry, User: entitlement.UserEntitlementState{
-		UserID: uid, Role: string(u.Role), MembershipTier: string(a.Plan.ID), HasPaidMember: a.Paid, PaidTopupMicros: a.Topup, FirstMonthTrialActive: a.Trial}})
+	access := t.Service.cutAccess(uid, a)
 	if !access.Allowed {
 		return zero, ErrRequote
 	}
@@ -192,9 +183,17 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 	}
 	q.Lines[0].VoiceID = view.VoiceID
 	q.Lines[0].Category = view.Category
-	raw, err := json.Marshal(TaskPrice{Revision: rev, Input: in, Steps: steps, Retail: rate, Lines: q.Lines})
+	raw, err := json.Marshal(TaskPrice{Runtime: stamp, Revision: rev, Input: in, Steps: steps, Retail: rate, Lines: q.Lines})
 	if err != nil {
 		return zero, ErrQuoteInput
+	}
+	q.RuntimeRev = stamp.Rev
+	if stamp.Mode == "test" {
+		q.TestAccess = true
+		q.Final = 0
+		for i := range q.Lines {
+			q.Lines[i].Final = 0
+		}
 	}
 	digest := sha256.Sum256(raw)
 	q.RequestDigest = hex.EncodeToString(digest[:])
@@ -203,7 +202,11 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 
 func (t *TaskQuotes) Quote(uid string, in TaskInput) (TaskQuote, error) {
 	now := time.Now()
-	p, err := t.calculate(uid, in, t.Prices.Members.PricingAccount(uid, now), now)
+	stamp, ok := t.Prices.Gateway.RuntimeFor(uid)
+	if !ok {
+		return TaskQuote{}, ErrBillingLocked
+	}
+	p, err := t.calculate(uid, in, t.Prices.Members.PricingAccount(uid, now), now, stamp)
 	if err != nil {
 		return TaskQuote{}, err
 	}
@@ -245,7 +248,9 @@ func (t *TaskQuotes) Quote(uid string, in TaskInput) (TaskQuote, error) {
 
 func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTaskBinding, error) {
 	var result membership.CutTaskBinding
-	if !t.Prices.Gateway.TaskBillingEnabled() {
+	stamp, ok, release := t.Prices.Gateway.PinRuntime(uid)
+	defer release()
+	if !ok {
 		return result, ErrBillingLocked
 	}
 	if c.Accepted == nil || !requestKey.MatchString(c.RequestID) || !hashKey.MatchString(c.RequestDigest) {
@@ -261,18 +266,21 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 			if p.uid != uid || !now.Before(p.quote.ExpiresAt) || p.quote.RequestDigest != c.RequestDigest || p.quote.Final != *c.Accepted {
 				return task, ErrRequote
 			}
-			current, err := t.calculate(uid, p.input, a, now)
+			current, err := t.calculate(uid, p.input, a, now, stamp)
 			if err != nil || current.price != p.price {
 				return task, ErrRequote
 			}
 			return membership.CutTaskBinding{
-				ConfigHash: p.input.Hash, RequestDigest: p.quote.RequestDigest,
+				RuntimeMode: stamp.Mode, RuntimeRev: stamp.Rev, ConfigHash: p.input.Hash, RequestDigest: p.quote.RequestDigest,
 				ProjectID: p.input.ProjectID, ProjectRev: p.input.ProjectRev,
 				FeatureID: p.feature, PlanID: p.plan, PriceJSON: p.price, Final: p.quote.Final,
 			}, nil
 		})
 		return err
 	})
+	if err == nil && !stamp.Matches(result.RuntimeMode, result.RuntimeRev) {
+		return membership.CutTaskBinding{}, ErrRequote
+	}
 	if err == nil {
 		t.mu.Lock()
 		delete(t.pending, c.QuoteID)
@@ -282,7 +290,34 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 	return result, err
 }
 
+func (s Service) cutAccess(uid string, a membership.PricingAccount) entitlement.AccessDecision {
+	reg := s.Prices.Registry
+	apps, err := reg.List("cut", true)
+	if err != nil || len(apps) != 1 {
+		return entitlement.AccessDecision{}
+	}
+	u, ok := s.Prices.Users.FindUser(uid)
+	if !ok || u.ID != uid || u.Status != auth.StatusActive {
+		return entitlement.AccessDecision{}
+	}
+	access := s.Prices.Access.EvaluateAccess(entitlement.AccessEvalRequest{FeatureID: apps[0].Entry, User: entitlement.UserEntitlementState{
+		UserID: uid, Role: string(u.Role), MembershipTier: string(a.Plan.ID), HasPaidMember: a.Paid, PaidTopupMicros: a.Topup, FirstMonthTrialActive: a.Trial}})
+	return access
+}
+func (s Service) TaskAllowed(t membership.CutTaskBinding) bool {
+	stamp, ok := s.Prices.Gateway.RuntimeFor(t.UserID)
+	if !ok || !stamp.Matches(t.RuntimeMode, t.RuntimeRev) {
+		return false
+	}
+	if stamp.Rev == 0 {
+		return true
+	}
+	_, hashes, err := s.Prices.Registry.PublishedFor(t.UserID)
+	return err == nil && slices.Contains(hashes, t.ConfigHash)
+}
+
 type TaskPrice struct {
+	Runtime  cutgw.RuntimeStamp   `json:"runtime"`
 	Retail   *catalog.PlanPricing `json:"retail,omitempty"`
 	Lines    []TaskLine           `json:"lines,omitempty"`
 	Revision int64

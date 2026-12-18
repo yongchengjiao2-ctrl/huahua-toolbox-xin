@@ -35,6 +35,8 @@ type TaskLine struct {
 }
 
 type TaskQuote struct {
+	TestAccess    bool       `json:"testAccess,omitempty"`
+	RuntimeRev    int64      `json:"runtimeRev,omitempty"`
 	QuoteID       string     `json:"quoteId"`
 	RequestDigest string     `json:"requestDigest"`
 	ExpiresAt     time.Time  `json:"expiresAt"`
@@ -118,6 +120,12 @@ func Validate(plan catalog.ClientPlan, in Dimensions, q TaskQuote) error {
 	}
 	in.FeatureID = plan.FeatureID
 	base, err := Base(*plan.Pricing, in)
+	if q.TestAccess {
+		if q.RuntimeRev <= 0 {
+			return ErrQuoteInput
+		}
+		base.Final = 0
+	}
 	v := q.Lines[0]
 	if err != nil || (plan.Pricing.Unit == "second" && v.Category != plan.Category) || v.VoiceID != plan.VoiceID || v.Kind != "plan" || v.FeatureID != plan.FeatureID || v.SkillID != plan.PlanID || v.Pricing == nil || *v.Pricing != *plan.Pricing || base.Final != v.Final || base.Unit != v.Unit || base.Units != v.Units || base.DurationUs != v.DurationUs {
 		return ErrQuoteInput
@@ -126,10 +134,14 @@ func Validate(plan catalog.ClientPlan, in Dimensions, q TaskQuote) error {
 	for i, id := range active {
 		l := q.Lines[i+1]
 		fee := plan.Pricing.ExtraPoints(id) * membership.MicrocreditScale
-		if l.FeatureID != id || l.Final != fee || (fee == 0 && l.Kind != "included") || (fee > 0 && (l.Kind != "extra" || l.Unit != "call" || l.Units != 1)) {
+		expected := fee
+		if q.TestAccess {
+			expected = 0
+		}
+		if l.FeatureID != id || l.Final != expected || (fee == 0 && l.Kind != "included") || (fee > 0 && (l.Kind != "extra" || l.Unit != "call" || l.Units != 1)) {
 			return ErrQuoteInput
 		}
-		total += fee
+		total += expected
 	}
 	if total != q.Final || total > 9007199254740991 {
 		return ErrQuoteInput

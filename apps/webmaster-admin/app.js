@@ -726,6 +726,7 @@
     if (tabKey === 'modelConnections' && state.role === 'finance') tabKey = 'cutBilling';
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
     const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
+    runtimeControls.reset();
     if ($('#canvasPriceDialog').open) $('#canvasPriceDialog').close();
     if ($('#featureDialog').open) $('#featureDialog').close();
     if (state.tab !== key && $('#cfgModal').open) closeCfgModal(false);
@@ -1349,7 +1350,11 @@
   let registryGeneration = 0;
   let aiPage = 'channels';
   const canManageAI = () => !!state.token && ['ai','super'].includes(state.role);
+  const runtimeControls=window.createRuntimeControls({
+    api,state,openFeature:editFeature,refresh:()=>loadFeatures(++registryGeneration)
+  });
   function resetAI() {
+    runtimeControls.reset();
     ++registryGeneration;
     $('#aiChannels').replaceChildren();
     $('#aiPreferences').replaceChildren();
@@ -1422,14 +1427,18 @@
   let cutFeatures = [];
   let featureUsage = new Map(), skillTerms = new Map(), usageMessage = '';
   let modelOptions = new Map(), modelStatus = '';
-  const unavailableModels = new Map(), routeProblems = new Map();
+  const unavailableModels = new Map(), routeProblems = new Map(), savedRoutes = new Map();
   const modelFeatures = new Set(['cut.copywrite','cut.agent','cut.title','cut.translate','cut.vision','cut.tts','cut.asr','cut.sfx.text','cut.sfx.video']);
   // Match the channel picker's saved-route checks. These are candidates only.
   function listCandidates(routes, health, channels) {
     const result = new Map();
     for(const id of modelFeatures) {
-      const choices=[];
+      const choices=[], seen=new Set();
       for(const r of window.hhModelChoices(id,channels,routes)){
+        if(!r.catalog || !r.channelId)continue;
+        const key=JSON.stringify([r.channelId,r.model]);
+        if(seen.has(key))continue;
+        seen.add(key);
         if(r.reason){
           routeProblems.set(r.id,r.reason);
           if(!unavailableModels.has(id))unavailableModels.set(id,new Set());
@@ -1525,14 +1534,18 @@
       for (const step of steps) {
         if (step.featureId!==f.featureId) internals.add(step.featureId);
         for (const pin of [step.primary,step.backup].filter(Boolean)) {
-          if (!modelOptions.get(step.featureId)?.some(r=>r.id===pin.routeId && r.model===pin.model && !r.disabled)) {
+          const r=savedRoutes.get(pin.routeId);
+          if (!r || r.featureId!==step.featureId || r.model!==pin.model || routeProblems.has(pin.routeId)) {
             issues.push(prefix+step.id+' · '+(routeProblems.get(pin.routeId)||'模型已变更或不可用'));
           }
         }
       }
       if (flows.issues?.[skill.id]) { issues.push(prefix+flows.issues[skill.id]); continue; }
       const pin = steps.find(s=>s.featureId === f.featureId)?.primary;
-      if (pin) bindings.push(pin.model);
+      if (pin) {
+        const r=savedRoutes.get(pin.routeId);
+        bindings.push(r&&!r.useChannelKey ? (r.name||r.model)+'（旧配置）' : pin.model);
+      }
       else issues.push(prefix+'未选择主模型');
       if (client) {
         try {
@@ -1608,8 +1621,15 @@
     modelOptions = new Map();
     unavailableModels.clear();
     routeProblems.clear();
+    savedRoutes.clear();
     modelStatus = '模型信息暂不可用';
+    runtimeControls.showLegacy(routes.value?.routes,cutFeatures);
     if (routes.value?.routes && channels.value?.items) {
+      for(const r of routes.value.routes){
+        savedRoutes.set(r.id,r);
+        if(!r.enabled)routeProblems.set(r.id,'已停用，需重新选择模型');
+        else if(r.credentialBlocked||!r.hasKey)routeProblems.set(r.id,'缺少可用凭据');
+      }
       modelOptions = listCandidates(routes.value.routes,health.value?.items,channels.value.items);
       modelStatus = '暂无可选模型';
     }
@@ -1673,7 +1693,7 @@
         f.category !== 'ai' ? '—' : !modelFeatures.has(f.featureId) ? '暂未适配' :
         !choices.length ? esc([...unavailableModels.get(f.featureId)||[]].join('、') || modelStatus) :
         `<select class="input route-picker" title="${esc(choices.map(r=>r.label).join('、'))}" data-pick="${esc(f.featureId)}" aria-label="选择模型 · ${esc(f.name)}">
-          <option value="">可选 ${choices.length} · ${esc(choices[0].model)}</option>
+          <option value="">选择渠道模型（${choices.length}）</option>
           ${choices.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')}</select>`;
       const usage = stats.length && canManageAI() ? (f.featureId==='cut.copywrite' ? usageLabel(stats[0]) : esc(stats.reduce((sum,r)=>sum+r.calls,0))+' 次调用') : '';
       const action = state.role === 'finance' ? '定价' : '编辑';
@@ -1736,13 +1756,14 @@
     if (button) editFeature(button.dataset.editFeature || button.dataset.openFeature);
   };
   $('#featureDialog').addEventListener('close', () => {
-    if (!checking && canCheck()) loadFeatures(++registryGeneration);
+    if (!checking && (canCheck()||state.tab==='applications'&&canManageAI())) loadFeatures(++registryGeneration);
   });
   $('#reloadFeatures').onclick = () => loadFeatures(++registryGeneration);
 
   async function loadFeatures(generation, detail = {}) {
     const target = state.tab;
     const canConfigure = canManageAI();
+    runtimeControls.start();
     (target === 'features' ? $('#aiModels') : $('[data-pane=applications]')).prepend($('#featurePanel'));
     const modelView = target === 'features' && canConfigure;
     const kind = $('#featureKind');
@@ -1771,6 +1792,7 @@
     modelStatus = '读取中…';
     unavailableModels.clear();
     routeProblems.clear();
+    savedRoutes.clear();
     $('#usageList').textContent = usageMessage = '读取中…';
     featureUsage = new Map();
     skillTerms = new Map();
