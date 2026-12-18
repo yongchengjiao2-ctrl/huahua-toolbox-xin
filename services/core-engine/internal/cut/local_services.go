@@ -194,6 +194,10 @@ func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 	if err != nil {
 		return nil, err
 	}
+	return scenePlan(context.Background(), e, p, in, progress, false)
+}
+
+func scenePlan(ctx context.Context, e *Engine, p *Project, in clipInput, progress func(float64), manual bool) (json.RawMessage, error) {
 	clips := editableVideos(p, in.ClipIDs)
 	if len(clips) == 0 {
 		return nil, errors.New("没有可分割的视频，请选中视频并解锁对应轨道")
@@ -201,15 +205,29 @@ func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 	var steps []*PlanStep
 	for ci, c := range clips {
 		m := p.FindMedia(c.MediaID)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.6f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.6f", float64(sourceSpan(c))/1e6), "-i", m.Path, "-an", "-vf", fmt.Sprintf("scale=320:-2,format=rgb24,select='gt(scene,%.4f)',showinfo", in.Threshold), "-f", "null", "-")
+		scanCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		args := []string{"-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.6f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.6f", float64(sourceSpan(c))/1e6), "-i", m.Path, "-an"}
+		var offsets []int64
+		var err error
+		if manual {
+			offsets, err = dialogueCuts(scanCtx, e, args)
+		} else {
+			var log string
+			log, err = ffmpegStderr(scanCtx, e, append(args, "-vf", fmt.Sprintf("scale=320:-2,format=rgb24,select='gt(scene,%.4f)',showinfo", in.Threshold), "-f", "null", "-")...)
+			for _, mt := range reShowPTS.FindAllStringSubmatch(log, -1) {
+				offsets = append(offsets, secUs(mt[1]))
+			}
+		}
 		cancel()
 		if err != nil {
+			if manual {
+				return nil, err
+			}
 			return nil, fmt.Errorf("分析 %s 失败: %w", m.Name, err)
 		}
 		var cuts []int64
-		for _, mt := range reShowPTS.FindAllStringSubmatch(log, -1) {
-			at := scenePosition(c, secUs(mt[1]))
+		for _, offset := range offsets {
+			at := scenePosition(c, offset)
 			if at-c.StartUs >= 200_000 && c.EndUs()-at >= 200_000 {
 				cuts = append(cuts, at)
 			}
@@ -231,7 +249,13 @@ func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 		}
 		progress(float64(ci+1) / float64(len(clips)))
 	}
-	return submitSceneCuts(e, p, clips, steps, "花花镜头分割")
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if manual && len(steps) == 0 {
+		return json.Marshal(map[string]string{"message": "未发现新镜头切点，未改动时间线"})
+	}
+	return finishSceneCuts(e, p, clips, steps, "花花镜头分割", manual)
 }
 
 func mustOp(typ string, args any) Op {

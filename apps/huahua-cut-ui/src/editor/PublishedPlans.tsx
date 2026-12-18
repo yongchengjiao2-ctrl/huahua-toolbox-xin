@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+import { ChatRound,chatReason,type FeedItem } from "./ChatRound";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import { useAccountBalance, refreshAccountBalance } from "@/lib/balance";
@@ -128,6 +130,16 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   },[binding,ready,defer]);
   async function start(){
     if(submitting.current||disabled||!ready||low)return;
+    const sentAt=Date.now();
+    const draftId=agent?crypto.randomUUID():"";
+    if(agent)useConfirmed.setState({[draftId]:{owner,projectId,sentAt,taskId:draftId,micros:0,
+      fromAgent:true,turn:agentTurn(turn),checking:true,pending:true}});
+    const clearDraft=()=>{
+      if(!draftId||!useConfirmed.getState()[draftId])return;
+      const copy={...useConfirmed.getState()};
+      delete copy[draftId];
+      useConfirmed.setState(copy,true);
+    };
     submitting.current=true;
     setBusy(true);onBusy?.(true);warn("");
     try{
@@ -158,8 +170,16 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
       const result=await client.taskConfirm(q,request.key,agentTurn(input));
       retry.current=undefined;
       const id=result.taskId;
-      const task:Confirmed={owner,projectId,taskId:id,runtime,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
-      useConfirmed.setState({[id]:task});
+      const task:Confirmed={sentAt,owner,projectId,taskId:id,runtime,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
+      const known=useConfirmed.getState()[id];
+      if(known&&(known.projectId!==projectId||known.owner!==owner))throw Error("任务归属已变化");
+      if(agent&&(known?.turn||known?.applied||["cancelled","expired","failed","interrupted","timed_out"].includes(known?.event?.state||""))){
+        if(agent&&active.current)onDone?.();
+        return;
+      }
+      useConfirmed.setState({[id]:{...task,event:known?.event,applied:known?.applied}});
+      clearDraft();
+      if(agent&&active.current)onDone?.();
       const patch=(changes:Partial<Confirmed>)=>{
         const current=useConfirmed.getState()[id];
         if(current?.pending&&!current.applied&&!["cancelled","expired","failed","interrupted","timed_out"].includes(current.event?.state||""))
@@ -174,22 +194,19 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
         void refreshAccountBalance();
         const preview=await client.runPublished(projectId,id,agentTurn(input),agent?partial=>patch({partial}):undefined);
         patch({preview,pending:false,partial:undefined});
-        onDone?.();
+        if(!agent)onDone?.();
       }catch(e){
         patch({pending:false,error:e instanceof Error?e.message:"执行失败"});
       }finally{void refreshAccountBalance()}
     }catch(e){warn(e instanceof Error?e.message:"请求失败，请重试")}
-    finally{submitting.current=false;setBusy(false);onBusy?.(false)}
+    finally{clearDraft();submitting.current=false;setBusy(false);onBusy?.(false)}
   }
   const display=test?"测试 · 0 积分":(amount!=null&&price?.unit==="second"?"最多 ":"")+
     (amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分");
-  const unitMicros=price?.unit==="second"?price.secondMicros:price?price.points*1e6:
-    plan.rates.length===1?plan.rates[0].micros:undefined;
-  const showTotal=!test&&amount!=null&&(amount!==unitMicros||price?.unit==="second"||price?.unit==="minute");
   if(agent)return <div className="r17-generate" data-quote-ready={amount!=null}>
-    {error&&<small role="alert">{error}</small>}
+    {error&&<small role="alert">{["已算出本次费用，请核对后再点击","价格已变化，请核对后再点击","运行模式已变化，请刷新后核对价格","上次确认结果未知，请先核对钱包流水及任务记录"].includes(error)?error:chatReason(error)}</small>}
     {low&&!disabled&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
-    <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={showTotal?(price?.unit==="second"?"":"合计 ")+display:undefined} onSend={start}
+    <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={test?"测试0积分":display.replace(" 积分","积分")} onSend={start}
       reason={reason||(disabled?"当前账号暂不可用":busy?"正在处理上一条指令":!ready?"请输入改片指令":low?"积分不足，请先充值":"")}/>
   </div>;
   return <div className="r17-generate">
@@ -205,6 +222,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
 }
 
 type Confirmed = {
+  sentAt?:number; checking?:boolean; undone?:boolean;
   runtime?:number;
   source?:ProjectInput; cancelOnly?:boolean; partial?:EditAction[];
   turn?: AgentTurn; fromAgent?: boolean; selectedExtras?:string[];
@@ -214,7 +232,8 @@ type Confirmed = {
 };
 const useConfirmed = create<Record<string, Confirmed>>(() => ({}));
 
-export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement }: {
+export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit }: {
+  feed?:FeedItem[]; onEdit?:(text:string)=>void;
   onSupplement?:(turn:AgentTurn,extras?:string[])=>void;
   agentView?: boolean; catalog?: AICatalog; project?: Project; undo?: (rev: number) => Promise<void>; owner?: string; api: QuoteAPI; projectId: string }) {
   const tasks = useConfirmed();
@@ -230,12 +249,14 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
         const next: Record<string, Confirmed> = {};
         for (const e of page.events) {
           const prev = next[e.taskId] || useConfirmed.getState()[e.taskId];
-          if (prev && prev.owner !== owner) continue;
+          if (prev && (prev.owner !== owner||prev.projectId!==projectId)) continue;
           if (e.projectId !== projectId || (prev?.event?.seq || 0) >= e.seq) continue;
           const finished = ["applied","cancelled","failed","expired","timed_out","interrupted"].includes(e.state);
           next[e.taskId] = { ...prev, owner, taskId: e.taskId, projectId, micros: e.micros, event: e,
             applied: e.appliedRevision || prev?.applied, pending: finished ? false : prev?.pending,
-            preview: finished ? undefined : prev?.preview, error: undefined };
+            preview: finished ? undefined : prev?.preview,
+            sentAt:prev?.sentAt||e.at, fromAgent:prev?.fromAgent??(e.featureId==="cut.agent"),
+            error:prev?.fromAgent ? (finished?e.error||prev.error:e.state==="ready"&&!prev.preview?undefined:prev.error) : undefined };
         }
         if (Object.keys(next).length) useConfirmed.setState(next);
         cursor = page.cursor;
@@ -253,7 +274,9 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
 
   async function act(task: Confirmed, cancel = false) {
     const { taskId, preview, event } = task;
-    if (!cancel && useConfirmed.getState()[taskId]?.pending) return;
+    const currentTask=useConfirmed.getState()[taskId];
+    if(!currentTask||currentTask.applied||currentTask.owner!==owner||currentTask.projectId!==projectId||
+       (!cancel&&currentTask.pending)||["cancelled","failed","expired","timed_out","interrupted"].includes(currentTask.event?.state||""))return;
     const update = (patch: Partial<Confirmed>) => {
       const latest = useConfirmed.getState()[taskId];
       if (latest?.applied || ["cancelled", "failed", "expired","timed_out","interrupted"].includes(latest?.event?.state || "")) return;
@@ -282,13 +305,58 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
     }
   }
   const latest=useRef<HTMLElement>(null);
-  const visible=Object.values(tasks).filter(t => t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !onSupplement || !t.fromAgent))
-    .reverse().sort((a,b) => (b.event?.seq ?? Infinity) - (a.event?.seq ?? Infinity));
+  const visible=Object.values(tasks).filter(t => t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !t.checking&&(!onSupplement || !t.fromAgent)));
+  // Chat ordering is fixed at send time. Later progress and settlement events must not move a row.
+  if(!agentView)visible.reverse().sort((a,b)=>(b.event?.seq??Infinity)-(a.event?.seq??Infinity));
   const newest=visible[0];
   useLayoutEffect(()=>{
-    if(((onSupplement||agentView)&&newest?.turn||newest?.source&&!newest.turn)&&(newest.pending||newest.preview))
+    if(!agentView&&(onSupplement&&newest?.turn||newest?.source&&!newest.turn)&&(newest.pending||newest.preview))
       latest.current?.scrollIntoView({block:"start"});
   },[newest?.taskId,newest?.preview,newest?.pending]);
+  if(agentView){
+    const merged=feed.slice();
+    for(const task of visible){
+      const at=task.sentAt||task.event?.at||0;
+      const state=task.event?.state;
+      const terminal=state&&["cancelled","failed","expired","timed_out","interrupted"].includes(state);
+      const failed=!task.applied&&state!=="cancelled"&&(terminal||task.error);
+      const value=task.turn?.instruction;
+      const preview=task.preview;
+      const editing=!!task.turn && task.turn.revision!==project?.rev;
+      const stale=editing||task.runtime!=null&&task.runtime!==catalog?.runtimeRev;
+      const executing=state==="queued"||state==="running";
+      const status=task.checking?"正在核对价格…":task.undone?"已撤销":task.applied?"已成功应用":
+        state==="cancelled"?"已取消":failed?(terminal&&state?phases[state]:"修改失败"):
+        preview?task.pending?"正在应用…":stale?"草稿或模式已变化，请重新生成":"请确认预览":
+        state==="applied"?"等待应用确认":state==="ready"?"等待预览":state==="queued"?"排队中":task.partial?.length?"正在生成 · 已收到 "+task.partial.length+" 个动作":
+        task.pending||executing?"正在生成…":"等待执行";
+      const edit=value&&onEdit?()=>onEdit(value):undefined;
+      merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
+        success={!!task.applied&&!task.undone} error={failed?task.event?.error||task.error||status:undefined} onEdit={edit}>
+        {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&
+          <button type="button" className="btn" onClick={async()=>{
+            try{await undo(task.applied!)}catch{return}
+            const last=useConfirmed.getState()[task.taskId];
+            if(last)useConfirmed.setState({[task.taskId]:{...last,undone:true}});
+          }}>撤销本次改片</button>}
+        {!task.checking&&!task.applied&&!terminal&&<>
+          {preview?.edit&&<ActionPreview edit={preview.edit} project={project}/>}
+          {preview?.edit?.clipId&&!preview.edit.actions?.length&&<span>右边界裁至 {(preview.edit.toUs||0)/1e6} 秒</span>}
+          {!preview&&!failed&&task.pending&&!!task.partial?.length&&<div data-streamed-actions={task.partial.length}>
+            <ActionPreview edit={{actions:task.partial}} project={project}/>
+          </div>}
+          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<button type="button" className="btn primary" onClick={()=>act(task)}>确认应用到时间线</button>}
+          {!task.pending&&!stale&&!preview&&state==="ready"&&task.event?.digest&&task.turn&&
+            <button type="button" className="btn" onClick={()=>act(task)}>查看已完成结果</button>}
+          {!preview&&(executing||!state||state==="confirmed")&&(!failed||executing||task.cancelOnly||state==="confirmed")&&<button type="button" className="btn" onClick={()=>act(task,true)}>取消任务</button>}
+          {!failed&&stale&&edit&&<button type="button" className="btn" onClick={edit}>返回编辑</button>}
+        </>}
+      </ChatRound>});
+    }
+    merged.sort((a,b)=>a.at-b.at);
+    return <>{offline&&<p role="status">进度连接中断，正在重连…</p>}
+      {merged.map(item=><Fragment key={item.key}>{item.node}</Fragment>)}</>;
+  }
   return <>{offline && <p role="status">进度连接中断，正在重连…</p>}
   {visible.map((task,index) => {
     const v = task.preview, e = task.event;
@@ -350,13 +418,18 @@ function FrameReview({turn,ranges,project,request}:{turn:AgentTurn;ranges:NonNul
   </div>;
 }
 
-function ActionPreview({edit}:{edit:NonNullable<ExecutionPreview["edit"]>}) {
+function ActionPreview({edit,project}:{project?:Project;edit:NonNullable<ExecutionPreview["edit"]>}) {
   const names={trim:"裁剪",split:"分割",delete:"删除",move:"移动",subtitle:"字幕",caption:"文字",volume:"音量",music:"音乐",sfx:"音效",transition:"转场"};
   if(!edit.actions?.length)return null;
+  const clips=project?.tracks.flatMap(t=>t.clips);
+  const clipName=(id?:string)=>{
+    const c=clips?.find(x=>x.id===id);
+    return !id||!project?id:c?(project.media.find(x=>x.id===c.mediaId)?.name||"片段")+"（"+c.startUs/1e6+" 秒起）":"目标片段";
+  };
   return <ol aria-label="改片动作预览">{edit.actions.map((a,i)=><li key={i}>
-    <b>{names[a.kind]||a.kind}</b> {[a.clipId,a.mediaId,a.text,a.transition,
+    <b>{names[a.kind]||a.kind}</b> {[clipName(a.clipId),project?project.media.find(m=>m.id===a.mediaId)?.name:a.mediaId,a.text,a.transition,
       a.atUs!=null?"位置 "+a.atUs/1e6+" 秒":"",a.durationUs!=null?"时长 "+a.durationUs/1e6+" 秒":"",
-      a.volume!=null?"音量 "+a.volume:""].filter(Boolean).join(" · ")}
+      a.volume!=null?(project?Math.round(a.volume*100)+"%":"音量 "+a.volume):""].filter(Boolean).join(" · ")}
   </li>)}</ol>;
 }
 

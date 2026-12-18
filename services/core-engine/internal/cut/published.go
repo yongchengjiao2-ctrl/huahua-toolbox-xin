@@ -267,12 +267,21 @@ func (s *Server) runPublished(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if out.Task != id.Task || out.Project != p.ID || out.Rev != p.Rev || out.InputHash != spec.InputHash || (out.Result.Feature == "cut.agent" && (out.Result.Edit == nil || !out.Result.Edit.Valid(input, "cut.agent"))) {
+	if out.Task != id.Task || out.Project != p.ID || out.Rev != p.Rev || out.InputHash != spec.InputHash {
 		if stream.End(nil, errChanged) {
 			return
 		}
 		fail(w, 409, errChanged)
 		return
+	}
+	if out.Result.Feature == "cut.agent" || slices.Contains(spec.Features, "cut.agent") {
+		if out.Result.Feature != "cut.agent" || out.Result.Edit == nil || !out.Result.Edit.Valid(input, "cut.agent") {
+			issue := agentFailure("agent_invalid_action")
+			if !stream.End(nil, issue) {
+				fail(w, 422, issue)
+			}
+			return
+		}
 	}
 	if stream.End(previewData(out), nil) {
 		return

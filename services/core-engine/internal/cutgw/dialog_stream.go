@@ -17,6 +17,7 @@ type agentDelta struct {
 		Delta  struct {
 			Content string
 			Calls   []struct {
+				ID       string
 				Index    int
 				Type     string
 				Function struct{ Name, Arguments string }
@@ -32,8 +33,8 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 	stream := cutjob.Streaming(ctx)
 	scan := bufio.NewScanner(io.LimitReader(r, 4<<20))
 	scan.Buffer(nil, 256<<10)
-	var text, name strings.Builder
-	var id, model, finish string
+	var text, name, commentary strings.Builder
+	var id, model, finish, toolID string
 	var shown []cutjob.Action
 	tool, done := false, false
 	for scan.Scan() {
@@ -53,7 +54,7 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 			break
 		}
 		var d agentDelta
-		if json.Unmarshal([]byte(line), &d) != nil || len(d.Error) > 0 || len(d.Choices) > 1 {
+		if json.Unmarshal([]byte(line), &d) != nil || len(d.Error) > 0 && string(d.Error) != "null" || len(d.Choices) > 1 {
 			return nil, ErrFrozenResponse
 		}
 		if d.ID != "" {
@@ -66,30 +67,45 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 			continue
 		}
 		c := d.Choices[0]
-		if c.Index != 0 || finish != "" || len(c.Delta.Calls) > 1 {
+		if len(c.Delta.Calls) > 1 {
+			return nil, ErrAgentTool
+		}
+		if c.Index != 0 || finish != "" {
 			return nil, ErrFrozenResponse
 		}
-		fragment := c.Delta.Content
-		if len(c.Delta.Calls) == 1 {
-			call := c.Delta.Calls[0]
-			if (!tool && text.Len() > 0) || fragment != "" || call.Index != 0 || (call.Type != "" && call.Type != "function") {
-				return nil, ErrFrozenResponse
+		// Some compatible providers narrate before a tool call. Never concatenate
+		// that untrusted text to the tool arguments or execute a second command.
+		commentary.WriteString(c.Delta.Content)
+		if commentary.Len() > 65536 {
+			return nil, ErrFrozenResponse
+		}
+		finish = c.Finish
+		if len(c.Delta.Calls) == 0 {
+			continue
+		}
+		call := c.Delta.Calls[0]
+		if call.Index != 0 || (call.Type != "" && call.Type != "function") {
+			return nil, ErrAgentTool
+		}
+		if call.ID != "" {
+			if toolID != "" && toolID != call.ID {
+				return nil, ErrAgentTool
 			}
-			tool = true
+			toolID = call.ID
+		}
+		tool = true
+		if call.Function.Name != name.String() {
 			name.WriteString(call.Function.Name)
-			if !strings.HasPrefix("edit_timeline", name.String()) {
-				return nil, ErrFrozenResponse
-			}
-			fragment = call.Function.Arguments
-		} else if tool && fragment != "" {
-			return nil, ErrFrozenResponse
 		}
+		if !strings.HasPrefix("edit_timeline", name.String()) && !strings.HasPrefix("trim_clip", name.String()) {
+			return nil, ErrAgentTool
+		}
+		fragment := call.Function.Arguments
 		text.WriteString(fragment)
 		if text.Len() > 65536 {
 			return nil, ErrFrozenResponse
 		}
-		finish = c.Finish
-		if !strings.Contains(fragment, "}") || tool && name.String() != "edit_timeline" {
+		if !strings.Contains(fragment, "}") || name.String() != "edit_timeline" {
 			continue
 		}
 		dec := json.NewDecoder(strings.NewReader(text.String()))
@@ -101,31 +117,51 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 			continue
 		}
 		for i := 0; dec.More(); i++ {
-			var a cutjob.Action
-			if dec.Decode(&a) != nil {
+			var raw json.RawMessage
+			if dec.Decode(&raw) != nil {
 				break
 			}
 			if i < len(shown) {
 				continue
 			}
+			if i >= 64 {
+				return nil, ErrAgentAction
+			}
+			// Reuse the final decoder for previews. A later operation must not
+			// rewrite the meaning of an action already shown.
+			preview, err := agentEdit(`{"actions":[`+string(raw)+`]}`, "edit_timeline", in, key, prompt)
+			if err != nil {
+				return nil, err
+			}
+			a := preview.Actions[0]
 			shown = append(shown, a)
 			if !(cutjob.Edit{Actions: shown}).Valid(in, "cut.agent") {
-				return nil, ErrFrozenResponse
-			}
-			for _, v := range []string{a.Text, a.MediaID, a.ClipID} {
-				if (key != "" && strings.Contains(v, key)) || (prompt != "" && strings.Contains(v, prompt)) {
-					return nil, ErrFrozenResponse
-				}
+				return nil, ErrAgentAction
 			}
 			stream.Push(a)
 		}
 	}
-	if !done || (finish != "stop" && finish != "tool_calls") || tool && name.String() != "edit_timeline" {
+	if scan.Err() != nil || !done || (finish != "stop" && finish != "tool_calls") {
 		return nil, ErrFrozenResponse
 	}
-	var edit cutjob.Edit
-	if json.Unmarshal([]byte(text.String()), &edit) != nil || len(shown) == 0 || cutjob.Hash(shown) != cutjob.Hash(edit.Actions) {
+	if tool && name.String() != "edit_timeline" && name.String() != "trim_clip" || !tool && finish == "tool_calls" {
+		return nil, ErrAgentTool
+	}
+	if !tool {
+		text.WriteString(commentary.String())
+	}
+	edit, err := agentEdit(text.String(), name.String(), in, key, prompt)
+	if err != nil {
+		return nil, err
+	}
+	if len(shown) > len(edit.Actions) {
 		return nil, ErrFrozenResponse
+	}
+	if len(shown) > 0 && cutjob.Hash(shown) != cutjob.Hash(edit.Actions[:len(shown)]) {
+		return nil, ErrFrozenResponse
+	}
+	for _, a := range edit.Actions[len(shown):] {
+		stream.Push(a)
 	}
 	msg := map[string]any{"content": text.String()}
 	if tool {

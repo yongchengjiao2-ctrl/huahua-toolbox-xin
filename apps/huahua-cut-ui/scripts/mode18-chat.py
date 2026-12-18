@@ -43,6 +43,41 @@ Object.assign(api,{
  taskConfirm:async q=>{calls.push(q.finalMicros);return {taskId:'mock',confirmedMicros:q.finalMicros}},
  runPublished:async()=>{calls.push('run');throw Error('fixture end')}
 });
+window.prepareChat=()=>{
+ switchMode('tester',4);
+ const clip={startUs:0,durationUs:4000000,mediaId:"m"};
+ project.media=[{id:"m",name:"合成片段"}];
+ project.tracks=[{main:true,clips:[{...clip,id:"v",kind:"video"}]},{clips:[{...clip,id:"a",kind:"audio"}]}];
+ window.selectOnly=id=>store.setState({selection:id?[id]:[]});
+ window.events=[];
+ window.calls=[];
+ let count=0;
+ window.plan=(name,id)=>{
+   const x={id,projectId:"fixture",title:name,summary:name==="添加字幕"?"花花工具箱":"仅切开片段，保留原声、气口与总时长。",status:"pending",manual:true,steps:[{label:name,status:"pending",cursor:0,op:name==="添加字幕"?{type:"add_text",args:{startUs:0,durationUs:3000000}}:{type:"split_clip"}}],createdAt:new Date().toISOString()};
+   store.setState(s=>({plans:[x,...s.plans]}));
+ };
+ const setPlan=(id,fields)=>store.setState(s=>({plans:s.plans.map(x=>x.id===id?{...x,...fields}:x),history:{undoPlanId:id}}));
+ store.setState({reloadProject:async()=>{}});
+ Object.assign(api,{
+   taskProgress:async()=>({events,cursor:events.length}),
+   taskConfirm:async q=>({taskId:"chat"+(++count),confirmedMicros:q.finalMicros}),
+   runPublished:async(pid,id,t,partial)=>{
+     calls.push(id);
+     if(id==="chat1")throw Error("供应商响应无效 PRIVATE_FIXTURE");
+     const actions=[{kind:"volume",clipId:"v",volume:0.35}];
+     partial(actions);
+     return new Promise(resolve=>{window.finish=()=>resolve({edit:{actions},digest:id})});
+   },
+   applyPublished:async(pid,id,digest,t)=>{
+     calls.push([id,digest,t.instruction]);
+     store.setState({project:{...project,rev:2}});
+     return {revision:2};
+   },
+   undo:async(pid,rev)=>calls.push(["undo",rev]),
+   approve:async id=>setPlan(id,{status:"done"}),
+   planUndo:async id=>setPlan(id,{undone:true}),
+ });
+};
 switchMode('locked');
 createRoot(document.querySelector('#root')).render(<AgentPanel/>);
 """, encoding="utf8")
@@ -98,8 +133,8 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
             if mode=="locked": shot("dismissed")
             slot.blur()
         expect(send).to_be_visible()
-        expect(send).to_have_text("发送")
-        expect(p.locator(".chat-ctx")).to_contain_text("20 积分/次")
+        expect(send).to_have_text("20积分 · 发送")
+        expect(p.locator(".chat-ctx")).to_have_count(0)
         info=p.locator(".chat-info")
         scope=p.locator(".chat-info + .chat-tip")
         shot("normal")
@@ -132,8 +167,8 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         p.evaluate("switchMode('tester',2)")
         p.locator("textarea").last.fill("缩短开头")
         expect(send).to_be_enabled()
-        expect(send).to_have_text("发送")
-        expect(p.locator(".chat-ctx")).to_contain_text("测试 · 0 积分")
+        expect(send).to_have_text("测试0积分 · 发送")
+        expect(p.locator(".chat-ctx")).to_have_count(0)
         shot("tester")
         assert p.evaluate("calls")==[]
         p.evaluate("window.stale=true")
@@ -145,14 +180,92 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         p.wait_for_function("calls.includes('run')")
         assert p.evaluate("calls")==["quote","quote",0,"run"]
         p.evaluate("switchMode('live',3)")
-        expect(send).to_have_text("发送")
-        expect(p.locator(".chat-ctx")).to_contain_text("20 积分/次")
+        expect(send).to_have_text("20积分 · 发送")
+        expect(p.locator(".chat-ctx")).to_have_count(0)
         p.locator("textarea").last.fill("重新调整")
         send.click()
-        expect(send).to_have_text("发送 · 合计 23 积分")
+        expect(send).to_have_text("23积分 · 发送")
         expect(p.locator(".r17-generate [role=alert]")).to_contain_text("价格已变化")
         assert p.evaluate("calls")==["quote","quote",0,"run","quote"]
         shot("changed")
+        p.reload()
+        p.evaluate("prepareChat()")
+        p.set_viewport_size({"width":340,"height":580})
+        field=p.locator("textarea").last
+        rows=p.locator(".chat-round")
+        last=rows.last
+        local=[]
+        def edit(route):
+            body=route.request.post_data_json
+            local.append(body)
+            key="plan"+str(len(local))
+            title="添加字幕" if body["kind"]=="caption" else "智能分割镜头"
+            p.evaluate("([name,id])=>plan(name,id)",[title,key])
+            route.fulfill(json={"message":"已生成预览，请确认后应用","planId":key})
+        p.route("**/projects/fixture/local-edit",edit)
+        for i,instruction in enumerate(["为我智能分割镜头","为我智能分割镜头 按照切镜头","为我增加一个花花工具箱字幕"]):
+            p.evaluate("selectOnly('a')" if i==0 else "selectOnly('')")
+            field.fill(instruction)
+            expect(send).to_have_text("本机免费 · 发送")
+            if not i: shot("local-price")
+            send.click()
+            expect(rows).to_have_count(i+1)
+            expect(last.locator(".chat-request")).to_have_text(instruction)
+            expect(last.locator(".plan.pending")).to_have_count(1)
+            expect(last).not_to_contain_text("成功")
+            if i<2: assert local[i]["clipIds"]==["v"]
+            else: assert local[i]["text"]=="花花工具箱"
+            p.mouse.move(1,1)
+            shot("pending"+str(i))
+            last.get_by_role("button",name="应用",exact=True).click()
+            expect(last).to_contain_text("已成功应用")
+            last.get_by_role("button",name="撤销这一轮").click()
+            expect(last).to_contain_text("已撤销")
+        assert p.evaluate("calls")==[]
+        field.fill("将原声调整到30%")
+        send.click()
+        expect(last).to_contain_text("修改失败")
+        last.get_by_text("查看原因").click()
+        assert "PRIVATE_FIXTURE" not in p.inner_text("body")
+        shot("failure")
+        last.get_by_text("返回编辑").click()
+        expect(field).to_have_value("将原声调整到30%")
+        field.fill("将原声调整到35%")
+        send.click()
+        expect(last).to_contain_text("正在生成")
+        expect(last).not_to_contain_text("成功")
+        shot("stream")
+        p.evaluate("finish()")
+        expect(last).to_contain_text("请确认预览")
+        p.evaluate("""events.push({seq:9,taskId:'chat1',projectId:'fixture',state:'failed',at:Date.now(),
+          error:'对话响应流不完整或格式无效，未应用修改',phase:'released',bill:{ledgerId:'PRIVATE_FIXTURE'}})""")
+        expect(rows.nth(3)).to_contain_text("响应流不完整")
+        expect(last.locator(".chat-request")).to_have_text("将原声调整到35%")
+        expect(last.locator("button")).to_be_in_viewport()
+        shot("preview")
+        last.get_by_text("确认应用到时间线").click()
+        expect(last).to_contain_text("已成功应用")
+        expect(rows.locator("time")).to_have_count(5)
+        assert "PRIVATE_FIXTURE" not in p.inner_text("body")
+        shot("success")
+        last.get_by_text("撤销本次改片").click()
+        expect(last).to_contain_text("已撤销")
+        assert p.evaluate("calls")==["quote","chat1","quote","chat2",["chat2","chat2","将原声调整到35%"],["undo",2]]
+        p.evaluate("switchMode('guest')")
+        expect(rows).to_have_count(0)
+        field.fill("为我智能分割镜头")
+        expect(send).to_be_enabled()
+        send.click()
+        expect(last).to_contain_text("请确认后应用")
+        assert len(local)==4
+        p.evaluate("selectOnly('unmatched')")
+        field.fill("为我智能分割镜头")
+        send.click()
+        expect(last).to_contain_text("请直接选中视频片段")
+        assert len(local)==4
+        assert p.evaluate("calls.length")==6
+        p.mouse.move(1,1)
+        shot("unmatched")
         assert not errors,errors
         b.close()
     srv.shutdown()

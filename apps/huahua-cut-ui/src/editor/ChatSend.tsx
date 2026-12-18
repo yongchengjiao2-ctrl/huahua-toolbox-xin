@@ -39,7 +39,7 @@ export function ChatSend({reason,scope,price,onSend}:{
       aria-label={reason?"发送":undefined} aria-describedby={reason?id+"-reason":undefined}
       {...(reason?trigger("reason"):{})}>
       <button data-chat-send type="button" className="btn btn-glow" disabled={!!reason}
-        aria-describedby={id} onClick={onSend}>发送{price?" · "+price:""}</button>
+        aria-describedby={id} onClick={onSend}>{price?price+" · ":""}发送</button>
       {reason&&<span id={id+"-reason"} role="tooltip" className="chat-tip" hidden={tip!=="reason"}>{reason}</span>}
     </div>
   </div>;

@@ -36,6 +36,7 @@ type EditPlan struct {
 	CreatedAt time.Time  `json:"createdAt"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
 
+	expectedRev     *int64 // Local previews are valid only for this project revision.
 	paused, stopped bool
 	wake            chan struct{}
 }
@@ -74,6 +75,10 @@ func (e *Engine) SubmitPlan(projectID, source, title, summary string, steps []*P
 }
 
 func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*PlanStep, manual bool) (*EditPlan, error) {
+	return e.submitPlanAt(projectID, source, title, summary, steps, manual, nil)
+}
+
+func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []*PlanStep, manual bool, expected *int64) (*EditPlan, error) {
 	e.mu.Lock()
 	projectID = e.resolveID(projectID)
 	if _, ok := e.projects[projectID]; !ok {
@@ -130,7 +135,22 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 		title = "剪辑计划"
 	}
 	plan := &EditPlan{ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now(), Manual: manual}
-	if manual {
+	if expected != nil {
+		current := e.projects[projectID]
+		if current.Rev != *expected {
+			rev := current.Rev
+			e.mu.Unlock()
+			return nil, &RevisionConflict{Rev: rev}
+		}
+		work := restore(snapshot(current))
+		if _, err := dryRun(work, steps); err != nil {
+			e.mu.Unlock()
+			return nil, err
+		}
+		plan.Marks = diffMarks(current, work)
+		rev := *expected
+		plan.expectedRev = &rev
+	} else if manual {
 		plan.Marks = dryRunMarks(e.projects[projectID], steps)
 	}
 	e.plans[plan.ID] = plan
@@ -222,6 +242,11 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		e.mu.Unlock()
 		return errors.New("计划已处理")
 	}
+	if proj := e.projects[p.ProjectID]; p.expectedRev != nil && proj != nil && *p.expectedRev != proj.Rev {
+		rev := proj.Rev
+		e.mu.Unlock()
+		return &RevisionConflict{Rev: rev}
+	}
 	if cursors <= 0 {
 		cursors = e.Settings.Cursors
 	}
@@ -258,6 +283,13 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		proj, ok := e.projects[p.ProjectID]
 		if !ok {
 			p.Status, p.Error = "failed", "草稿已删除"
+			e.releasePlanLocked(p, finished)
+			e.mu.Unlock()
+			e.publishPlan(id, p.ProjectID)
+			return
+		}
+		if p.expectedRev != nil && *p.expectedRev != proj.Rev {
+			p.Status, p.Error = "failed", "工程已更新，请重新生成计划"
 			e.releasePlanLocked(p, finished)
 			e.mu.Unlock()
 			e.publishPlan(id, p.ProjectID)

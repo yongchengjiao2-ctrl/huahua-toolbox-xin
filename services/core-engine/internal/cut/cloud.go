@@ -308,9 +308,15 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 	}
 	if resp.StatusCode/100 != 2 {
 		var e struct {
-			Error any `json:"error"`
+			Code  string `json:"code"`
+			Error any    `json:"error"`
 		}
 		_ = json.Unmarshal(out, &e)
+		if path == gwPrefix+"/task-run" || path == gwPrefix+"/task-quotes" {
+			if issue := agentFailure(e.Code); issue != nil {
+				return nil, issue
+			}
+		}
 		msg := errText(e.Error, resp.StatusCode)
 		if resp.StatusCode == 402 {
 			return nil, fmt.Errorf("积分不足：%s", msg)

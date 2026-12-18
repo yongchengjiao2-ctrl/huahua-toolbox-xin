@@ -200,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.SetActive(r.PathValue("id")))
 	})
+	api("POST /api/cut/projects/{id}/local-edit", s.localEdit)
 	api("POST /api/cut/projects/{id}/ops", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
 			Label       string `json:"label"`
@@ -699,6 +700,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func fail(w http.ResponseWriter, code int, err error) {
+	var issue *agentError
+	if errors.As(err, &issue) {
+		writeJSON(w, issue.status, map[string]string{"code": issue.code, "error": issue.Error()})
+		return
+	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 

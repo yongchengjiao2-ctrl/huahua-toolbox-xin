@@ -107,6 +107,10 @@ func dialogueSteps(p *Project, clips []*Clip, steps []*PlanStep) []*PlanStep {
 }
 
 func submitSceneCuts(e *Engine, p *Project, clips []*Clip, steps []*PlanStep, source string) (json.RawMessage, error) {
+	return finishSceneCuts(e, p, clips, steps, source, false)
+}
+
+func finishSceneCuts(e *Engine, p *Project, clips []*Clip, steps []*PlanStep, source string, manual bool) (json.RawMessage, error) {
 	n := len(steps)
 	steps = dialogueSteps(p, clips, steps)
 	if len(steps) == 0 {
@@ -120,11 +124,17 @@ func submitSceneCuts(e *Engine, p *Project, clips []*Clip, steps []*PlanStep, so
 		return nil, &RevisionConflict{Rev: latest.Rev}
 	}
 	title := fmt.Sprintf("画面切点 %d 处 · 同步原声 %d 处", n, len(steps)-n)
-	plan, err := e.SubmitPlan(p.ID, source, title, "仅切开片段，保留原声、气口与总时长。", steps)
+	var expected *int64
+	if manual {
+		expected = &p.Rev
+	}
+	plan, err := e.submitPlanAt(p.ID, source, title, "仅切开片段，保留原声、气口与总时长。", steps, manual, expected)
 	if err != nil {
 		return nil, err
 	}
-	if plan.Status == "pending" {
+	if manual {
+		title += "，请预览后应用"
+	} else if plan.Status == "pending" {
 		title += "，请在右侧计划点执行"
 	}
 	return json.Marshal(map[string]any{"planId": plan.ID, "cuts": n, "audioCuts": len(steps) - n, "message": title})

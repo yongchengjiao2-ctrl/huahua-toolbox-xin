@@ -18,15 +18,15 @@ type Action struct {
 }
 
 func ActionSchema() map[string]any {
-	props := map[string]any{"kind": map[string]any{"type": "string", "enum": strings.Fields("trim split move delete subtitle caption volume music sfx transition")}}
+	props := map[string]any{"kind": map[string]any{"type": "string", "description": "caption 新增字幕(text,atUs,durationUs)，subtitle 修改已有字幕(clipId,text)，split 分割视频(clipId,atUs)，仅填写该动作所需字段", "enum": strings.Fields("trim split move delete subtitle caption volume music sfx transition")}}
 	for _, k := range []string{"clipId", "mediaId", "text", "transition"} {
 		props[k] = map[string]string{"type": "string"}
 	}
 	for _, k := range []string{"atUs", "durationUs"} {
 		props[k] = map[string]string{"type": "integer"}
 	}
-	props["volume"] = map[string]string{"type": "number"}
-	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"actions"}, "properties": map[string]any{"actions": map[string]any{"type": "array", "minItems": 1, "maxItems": 64, "items": map[string]any{"type": "object", "required": []string{"kind"}, "additionalProperties": false, "properties": props}}}}
+	props["volume"] = map[string]any{"type": "number", "minimum": 0, "maximum": 2}
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"actions"}, "properties": map[string]any{"actions": map[string]any{"type": "array", "minItems": 0, "maxItems": 64, "items": map[string]any{"type": "object", "required": []string{"kind"}, "additionalProperties": false, "properties": props}}}}
 }
 
 func validActions(steps []Action, in Input) bool {
@@ -50,6 +50,9 @@ func validActions(steps []Action, in Input) bool {
 			}
 			expected.At, expected.Duration = a.At, a.Duration
 			if a.Kind == "caption" {
+				if a.Duration > in.Duration()-a.At {
+					return false
+				}
 				if strings.TrimSpace(a.Text) == "" || len(a.Text) > 1024 {
 					return false
 				}
@@ -70,21 +73,36 @@ func validActions(steps []Action, in Input) bool {
 					return false
 				}
 				expected.At = a.At
+				// Split keeps the original ID on the left side. Later cuts against
+				// the same ID must stay inside that remaining interval.
+				c.Duration = a.At - c.Start
+				clips[c.ID] = c
 			case "move":
+				c.Start = a.At
+				clips[c.ID] = c
 				expected.At = a.At
 			case "delete":
 				delete(clips, a.ClipID)
 			case "subtitle":
+				if c.Kind != "" && c.Kind != "caption" && c.Kind != "text" {
+					return false
+				}
 				if strings.TrimSpace(a.Text) == "" || len(a.Text) > 1024 {
 					return false
 				}
 				expected.Text = a.Text
 			case "volume":
+				if c.Kind != "" && c.Kind != "audio" && c.Kind != "video" {
+					return false
+				}
 				if a.Volume == nil || !(*a.Volume >= 0 && *a.Volume <= 2) {
 					return false
 				}
 				expected.Volume = a.Volume
 			case "transition":
+				if c.Kind != "" && c.Kind != "image" && c.Kind != "video" {
+					return false
+				}
 				if a.Duration <= 0 || a.Duration > min(c.Duration, 5000000) || !slices.Contains(strings.Fields("dissolve fade_black wipe_left wipe_right zoom flash glitch"), a.Transition) {
 					return false
 				}

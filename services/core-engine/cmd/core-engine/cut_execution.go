@@ -96,6 +96,9 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 					result = map[string]any{"applied": true, "chargedMicros": task.Settlement.Charged, "releasedMicros": task.Settlement.Released, "audioUs": task.Settlement.AudioUs}
 				}
 			}
+			if writeAgentError(w, err) {
+				return
+			}
 			switch err {
 			case nil:
 				writeJSON(w, 200, result)

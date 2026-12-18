@@ -186,7 +186,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 		if err != nil {
 			msg := "执行失败，请核对任务记录"
 			switch err {
-			case cutgw.ErrFrozenUnavailable, cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, ErrRequote, ErrTask:
+			case cutgw.ErrFrozenUnavailable, cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, ErrRequote, ErrTask, cutgw.ErrAgentScenes, cutgw.ErrAgentEmpty, cutgw.ErrAgentAction, cutgw.ErrAgentFormat, cutgw.ErrAgentStream, cutgw.ErrAgentBody, cutgw.ErrAgentTool:
 				msg = err.Error()
 			}
 			state := "failed"
@@ -203,6 +203,11 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 		return out, err
 	}
 	defer done()
+	if task.FeatureID == "cut.agent" {
+		if err = cutgw.CheckAgentTurn(req.Input); err != nil {
+			return out, err
+		}
+	}
 	out = cutjob.Output{Task: req.Task, Project: task.ProjectID, Rev: task.ProjectRev, InputHash: price.Input.InputHash}
 	var prior []string
 	number := 0
@@ -237,6 +242,9 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 				return cutjob.Result{}, err
 			}
 			v, e := prices.Gateway.InvokeFrozen(ctx, req.Task, step, t, stepInput, prior, &a)
+			if step.FeatureID == "cut.agent" && e == cutgw.ErrFrozenResponse && a.HTTP == 200 {
+				e = cutgw.ErrAgentFormat
+			}
 			if e == nil && roughSound && !out.Result.AddRoughSound(v, cue) {
 				e = cutgw.ErrFrozenResponse
 			}
