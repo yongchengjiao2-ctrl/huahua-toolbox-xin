@@ -410,13 +410,16 @@ export function AgentPanel() {
   const owner=cloud.loggedIn?cloud.user?.id:undefined;
   const agentPlan=!!catalog?.release?.plans.some(p=>p.featureId==="cut.agent");
   // 「本机 · 免费」只认本机指令（示例里的那几类），不会产生费用；「云端 · 按次」可自由描述，按方案计费
-  // 只记住用户手动选过的方式；没选过时跟随当前目录推导默认值。
-  // 面板在目录加载完之前就已挂载，若在挂载时一次性定死，会误落到「本机」，云端价格就看不到了。
+  // 只记住用户手动选过的方式。没选过时：一旦看到云端方案就默认「云端」并保持（之后登录、离线等变化只显示原因）。
+  // 面板在目录加载完之前就已挂载，若在挂载那一刻定死默认值，会误落到「本机」，云端价格就看不到了。
   const [picked,setPicked]=useState<ChatMode|null>(()=>{
     const saved=localStorage.getItem("cut-chat-mode");
     return saved==="local"||saved==="cloud"?saved:null;
   });
-  const mode:ChatMode=picked??(agentPlan||svc?"cloud":"local");
+  const cloudReady=agentPlan||!!svc;
+  const [sawCloud,setSawCloud]=useState(cloudReady);
+  if(cloudReady&&!sawCloud)setSawCloud(true);
+  const mode:ChatMode=picked??(sawCloud?"cloud":"local");
   const setMode=(m:ChatMode)=>{setPicked(m);try{localStorage.setItem("cut-chat-mode",m)}catch{}};
   const legacySpend=(chat?.projectId===projectId?chat?.messages||[]:[]).reduce((n,m)=>n+(m.cost||0),0);
   const spend=useAgentSpend(owner,projectId)+legacySpend;
