@@ -32,8 +32,10 @@ func TestSFXCloudRecovery(t *testing.T) {
 	var posts, gets atomic.Int32
 	var ready atomic.Bool
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer test" {
-			t.Error("auth")
+		// 切换账号（CloudTok = "other"）后，引擎用新账号令牌重新读取目录是正确行为；
+		// 计费相关的 sfx 请求仍必须带原账号令牌。
+		if r.Header.Get("Authorization") != "Bearer test" && r.URL.Path != "/api/v1/cut/ai/catalog" {
+			t.Error("auth", r.Method, r.URL.Path)
 		}
 		var in map[string]any
 		if r.Method == "POST" {
