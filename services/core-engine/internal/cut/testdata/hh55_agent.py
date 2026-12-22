@@ -80,18 +80,22 @@ with sync_playwright() as pw:
     if mode=="stream":
         preview=panel.locator('[data-streamed-actions="1"]')
         expect(preview).to_contain_text("先显示字幕")
-        expect(button("确认应用到时间线")).to_have_count(0)
+        expect(button("应用")).to_have_count(0)
         assert check(3000000)==rev
         assert page.request.get(url+"/first-action").status==204
-        expect(button("确认应用到时间线")).to_be_visible()
+        expect(button("应用")).to_be_visible()
         expect(preview).to_have_count(0)
     else:
         expect(panel).to_contain_text("右边界裁至 1 秒")
     assert check(3000000) == rev
-    button("确认应用到时间线").click()
-    expect(button("撤销本次改片")).to_be_visible()
+    # UI-03: the confirm button reads 「应用」 (secondary); its title keeps 「确认应用到时间线」.
+    expect(button("应用")).to_have_attribute("title", "确认应用到时间线")
+    button("应用").click()
+    # UI-03 renamed both undo buttons to 「撤销整组」; the confirmed-task one sits in the round card (.chat-round).
+    undo = panel.locator(".chat-round").get_by_role("button",name="撤销整组",exact=True)
+    expect(undo).to_be_visible()
     assert check(1000000) == rev+1
-    button("撤销本次改片").click()
+    undo.click()
     expect(page.get_by_text("已撤销本次修改",exact=False)).to_be_visible()
     assert sum("/task-confirmations" in r for r in routes) == 1
     assert sum("/task-run" in r for r in routes) == 1
