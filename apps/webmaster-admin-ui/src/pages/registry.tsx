@@ -1,4 +1,5 @@
 /* UI-06 迁移的页面。Shell 按 PageKey 渲染；UI-05 的财务页合入时在 Shell 里各自加分支即可，与此表互不影响 */
+import "@/pages/ui06.css";
 import type { ReactNode } from "react";
 import type { PageKey } from "@/nav";
 import { ChannelsPage } from "@/pages/channels/Channels";

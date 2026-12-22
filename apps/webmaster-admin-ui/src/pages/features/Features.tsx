@@ -72,7 +72,10 @@ export function FeaturesPage() {
     pending.current = null;
     t.replaceArgs([]);
     const item = items.find((f) => f.featureId === a[0]);
-    if (!item) return toast.show({ tone: "warning", title: "未找到功能，请刷新草稿" });
+    if (!item) {
+      toast.show({ tone: "warning", title: "未找到功能，请刷新草稿" });
+      return;
+    }
     if (!(document.getElementById("featureDialog") as HTMLDialogElement | null)?.open) open(item, { routeId: a[1], channelId: a[2], modelId: a[3], skillId: a[4] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, editArgs?.join("/")]);
