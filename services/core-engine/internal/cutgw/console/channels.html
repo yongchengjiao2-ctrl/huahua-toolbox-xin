@@ -131,8 +131,53 @@ button.iconOnly:disabled{cursor:not-allowed}
 #impact:empty{display:none}
 #intro #functions{margin-left:0;color:var(--accent)}
 @media(max-width:700px){#intro{flex-basis:100%}.toolbar{gap:6px}.provider{padding:12px}.providerActions{width:100%}.provider .row>.rowMain{flex-basis:140px}}
+
+/* UI-06 追加 2：新版后台以 ?embed=1 嵌入时改用花花金浅色主题，与新版后台一体。
+   iframe 是独立文档读不到父页面的令牌，下面的 --hh-* 取值照抄 packages/huahua-ui/src/tokens.css 的 .hh-light；
+   不带 embed 时（独立打开、旧版后台）以上旧样式不变。 */
+body.embed{
+ --hh-bg:#fbf8f3;--hh-surface:#ffffff;--hh-surface-2:#fffaf2;--hh-surface-3:#fff4e4;--hh-surface-hover:#fff7ec;
+ --hh-border:rgba(150,100,40,.11);--hh-border-strong:rgba(150,100,40,.2);
+ --hh-text:#2b2117;--hh-text-2:#6a5a48;--hh-text-3:#a3927e;
+ --hh-accent:#fa9a1f;--hh-accent-hover:#ef8c10;--hh-accent-soft:#fff1dc;--hh-accent-text:#c46a00;
+ --hh-accent-grad:linear-gradient(135deg,#ffb23f 0%,#fa9a1f 45%,#ff7b3d 100%);--hh-on-accent:#241405;
+ --hh-success-text:#157f55;--hh-danger-soft:#fdecec;--hh-danger-text:#c13d3d;--hh-overlay:rgba(43,33,23,.18);
+ --hh-r-sm:9px;--hh-r-md:14px;--hh-r-lg:18px;
+ --ink:var(--hh-text);--muted:var(--hh-text-2);--edge:var(--hh-border);--card:var(--hh-surface);--soft:var(--hh-surface-2);
+ --accent:var(--hh-accent);--green:var(--hh-success-text);--red:var(--hh-danger-text);
+ background:var(--hh-surface);color:var(--hh-text);font-family:Inter,"Noto Sans SC","Segoe UI","Microsoft YaHei",sans-serif
+}
+.embed button,.embed .btn,.embed input,.embed select{border-color:var(--hh-border);background:var(--hh-surface);border-radius:var(--hh-r-sm)}
+.embed button:hover:enabled,.embed .btn:hover{background:var(--hh-surface-hover)}
+.embed button.primary{background:var(--hh-accent-grad);color:var(--hh-on-accent);border-color:transparent}
+.embed button.primary:hover:enabled{background:var(--hh-accent-grad);filter:brightness(1.05)}
+.embed button.del,.embed button[data-close],.embed .link,.embed .row button{background:transparent;border-color:transparent}
+.embed #intro #functions,.embed .channelName[aria-expanded=true]{color:var(--hh-accent-text)}
+.embed .channelName{border:0;background:transparent}
+.embed .channelName svg{color:var(--hh-text-3)}
+.embed summary{color:var(--hh-text-2)}
+.embed .provider{border-color:var(--hh-border);border-radius:var(--hh-r-md)}
+.embed .provider:has(details[open]){background:var(--hh-surface-2)}
+.embed .pill{color:var(--hh-text-2);background:var(--hh-surface-3)}
+.embed .provider .row,.embed .row{background:var(--hh-surface-2)}
+.embed .row .symbol{background:var(--hh-surface-3)}
+.embed .segment,.embed #kinds{background:var(--hh-surface-2)}
+.embed .segment .sel,.embed #kinds .sel{background:var(--hh-surface);color:var(--hh-text);box-shadow:0 1px 3px rgba(80,50,10,.12)}
+.embed .chips{background:var(--hh-surface-2)}
+.embed .chips button{background:var(--hh-surface);border-color:var(--hh-border-strong)}
+.embed button.iconOnly:hover:enabled{background:var(--hh-accent-soft);color:var(--hh-accent-text)}
+.embed button.iconOnly.del:hover:enabled{background:var(--hh-danger-soft);color:var(--hh-danger-text)}
+.embed .conflict{background:var(--hh-accent-soft);color:var(--hh-accent-text)}
+.embed #protocols button{background:var(--hh-surface)}
+.embed #protocols button.sel{background:var(--hh-accent-soft);border-color:var(--hh-accent)}
+.embed #protocols button.sel:after{background:var(--hh-accent);box-shadow:inset 0 0 0 2px var(--hh-surface)}
+.embed .tabs .sel{border-bottom-color:var(--hh-accent)}
+.embed dialog{border-radius:var(--hh-r-lg);box-shadow:-20px 0 60px rgba(80,50,10,.16)}
+.embed dialog::backdrop{background:var(--hh-overlay)}
+.embed :focus-visible{outline-color:var(--hh-accent)}
+.embed input[type=checkbox]{accent-color:var(--hh-accent)}
 </style>
-<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">渠道管理</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
+<header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">渠道管理</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/?legacy=1" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
 <div class="shell"><main>
 <div id="channelHead"><h1 id="title">渠道管理</h1>
 <div class="bar toolbar"><p id="intro" class="line"><button class="link" id="functions">功能管理</button></p>
@@ -167,7 +212,7 @@ const allowed=p=>({images:['cover'],video:['video'],speech:['tts'],transcription
 // Preserve the originating list and its history entry when opened from the same tab.
 if (document.referrer && new URL(document.referrer).origin === location.origin &&
     new URL(document.referrer).pathname === '/admin/' && history.length > 1) {
-  document.querySelector('header a.btn[href="/admin/"]').onclick = event => {
+  document.querySelector('header a.btn[href="/admin/?legacy=1"]').onclick = event => {
     event.preventDefault()
     history.back()
   }
