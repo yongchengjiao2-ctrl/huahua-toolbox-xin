@@ -1,0 +1,131 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource-variable/noto-sans-sc/index.css"><link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource/smiley-sans/index.css"><link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource-variable/inter/index.css">
+<link rel="stylesheet" href="hh.css">
+<style>
+body{display:grid;grid-template-columns:236px 1fr}
+.side{background:rgba(255,255,255,.65);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:2px;height:1000px}
+.brand{display:flex;gap:10px;align-items:center;padding:2px 6px 12px}
+.brand b{font:800 16px var(--display);letter-spacing:.02em;display:block}.brand small{font-size:11px;color:var(--text-3)}
+.k{white-space:nowrap;height:34px;border-radius:10px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--text-3);margin-bottom:8px}
+.k kbd{margin-left:auto;font:600 10.5px var(--mono);border:1px solid var(--border-2);border-radius:5px;padding:1px 5px}
+.g{font-size:11px;font-weight:700;color:var(--text-3);padding:10px 10px 4px;letter-spacing:.04em}
+.it{height:33px;border-radius:9px;display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--text-2);font-weight:500}
+.it svg{color:var(--text-3)}
+.it.on{background:var(--surface);color:var(--text);font-weight:700;box-shadow:var(--shadow)}
+.it.on svg{color:var(--accent)}
+.it .n{margin-left:auto;min-width:18px;height:18px;border-radius:9px;background:var(--accent);color:#fff;font:700 10.5px var(--mono);display:grid;place-items:center;padding:0 5px}
+.it .n.g2{background:var(--surface-3);color:var(--text-2)}
+.side .me{margin-top:auto;display:flex;gap:9px;align-items:center;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--border)}
+.av{width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);display:grid;place-items:center;font-weight:800}
+main{padding:18px 26px;display:flex;flex-direction:column;gap:16px;height:1000px;overflow:hidden}
+.hd{display:flex;align-items:center;gap:12px}
+.hd h1{font:800 24px var(--font);letter-spacing:-.01em}
+.hd .sub{color:var(--text-3);font-size:12.5px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.kpi{padding:16px 18px;position:relative;overflow:hidden}
+.kpi .t{display:flex;align-items:center;gap:7px;color:var(--text-2);font-weight:600;font-size:12.5px}
+.kpi .t .ico{width:26px;height:26px;border-radius:8px;display:grid;place-items:center}
+.kpi .v{font:800 28px var(--font);letter-spacing:-.02em;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:12px;color:var(--text-3)}.up{color:var(--ok-text);font-weight:700}.dn{color:var(--bad-text);font-weight:700}
+.kpi svg.sp{position:absolute;right:16px;top:44px;width:110px;height:36px}
+.grid2{display:grid;grid-template-columns:1fr 380px;gap:14px}
+.ch{padding:16px 18px}
+.ch h3,.box h3{font-size:14.5px;font-weight:800;display:flex;align-items:center;gap:8px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--text-2);margin-left:auto;font-weight:500}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.box{padding:16px 18px}
+.chk{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.ck{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:9px;font-size:13px}
+.ck .s{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none}
+.ck .s svg{width:12px;height:12px;stroke-width:3}
+.ck .s.ok{background:var(--ok-soft);color:var(--ok-text)}.ck .s.w{background:var(--warn-soft);color:var(--warn-text)}
+.ck .go{margin-left:auto;font-size:12px;color:var(--accent-text);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11.5px;color:var(--text-3);font-weight:700;text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+td{padding:10px 12px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:0}
+.u{display:flex;gap:9px;align-items:center}.u .av{width:28px;height:28px;font-size:12px}
+.u small{display:block;color:var(--text-3);font-size:11.5px}
+.todo{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.td{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border)}
+.td .ico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center}
+.td b{display:block;font-size:13px}.td small{color:var(--text-3);font-size:11.5px}
+.td .num{margin-left:auto;font:800 18px var(--font)}
+</style></head><body class="light">
+<aside class="side">
+  <div class="brand"><div class="logo" style="width:34px;height:34px;font-size:18px;border-radius:10px">花</div><div><b>花花站长后台</b><small>正式运营 · v6.9.21</small></div></div>
+  <div class="k" data-i="search">搜索用户、订单…<kbd>Ctrl K</kbd></div>
+  <div class="g">经营</div>
+  <div class="it on" data-i="grid">总览</div>
+  <div class="it" data-i="shield">收费上线检查<span class="n">2</span></div>
+  <div class="it" data-i="chart">经营报表</div>
+  <div class="g">用户</div>
+  <div class="it" data-i="users">用户与会员</div>
+  <div class="it" data-i="msg">客服与反馈<span class="n">7</span></div>
+  <div class="g">财务</div>
+  <div class="it" data-i="receipt">订单与充值<span class="n">2</span></div>
+  <div class="it" data-i="wallet">积分账本</div>
+  <div class="it" data-i="coin">价格中心</div>
+  <div class="it" data-i="link">收款渠道</div>
+  <div class="g">AI 服务</div>
+  <div class="it" data-i="zap">运行模式<span class="n g2">测试</span></div>
+  <div class="it" data-i="layers">功能与剪辑方案</div>
+  <div class="it" data-i="cpu">渠道、模型与成本</div>
+  <div class="g">发布</div>
+  <div class="it" data-i="globe">网站、版本与公告</div>
+  <div class="it" data-i="gear">系统与审计</div>
+  <div class="me"><div class="av">系</div><div style="line-height:1.25"><b style="font-size:13px">系统管理员</b><br><small class="faint">siteadmin · 站长</small></div><span data-i="ext" style="margin-left:auto;color:var(--text-3)"></span></div>
+</aside>
+<main>
+  <div class="hd"><div><h1>早上好，今天收入 ¥1,286</h1><div class="sub">北京时间 2026/12/22 09:42 · 数据每 30 秒刷新</div></div><div style="flex:1"></div>
+    <div class="seg"><b>今日</b><b class="on">近 7 天</b><b>近 30 天</b><b>自定义</b></div><span class="btn" data-i="download">导出</span><span class="btn" data-i="bell"></span></div>
+  <div class="kpis">
+    <div class="card kpi"><div class="t"><span class="ico" style="background:var(--accent-soft);color:var(--accent)" data-i="wallet"></span>实收金额</div><div class="v">¥12,860</div><div class="d"><span class="up">↑ 18.2%</span> 较上周 · 退款 ¥120</div><svg class="sp" viewBox="0 0 120 40"><defs><linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fa9a1f" stop-opacity=".3"/><stop offset="1" stop-color="#fa9a1f" stop-opacity="0"/></linearGradient></defs><path d="M0 30 L17 26 L34 28 L51 18 L68 21 L85 12 L102 14 L120 5 L120 40 L0 40Z" fill="url(#g1)"/><path d="M0 30 L17 26 L34 28 L51 18 L68 21 L85 12 L102 14 L120 5" fill="none" stroke="#fa9a1f" stroke-width="2"/></svg></div>
+    <div class="card kpi"><div class="t"><span class="ico" style="background:#efe9ff;color:#7c5cf0" data-i="users"></span>付费会员</div><div class="v">326</div><div class="d"><span class="up">+24</span> 新开 · <span class="dn">5</span> 到期未续</div><svg class="sp" viewBox="0 0 120 40"><path d="M0 28 L17 27 L34 24 L51 25 L68 18 L85 16 L102 12 L120 10" fill="none" stroke="#7c5cf0" stroke-width="2"/></svg></div>
+    <div class="card kpi"><div class="t"><span class="ico" style="background:#e3f0ff;color:#2f7de1" data-i="zap"></span>积分消耗</div><div class="v">48,210</div><div class="d">AI 调用 3,912 次 · 失败退回 214</div><svg class="sp" viewBox="0 0 120 40"><path d="M0 22 L17 30 L34 20 L51 24 L68 14 L85 20 L102 9 L120 13" fill="none" stroke="#2f7de1" stroke-width="2"/></svg></div>
+    <div class="card kpi"><div class="t"><span class="ico" style="background:var(--ok-soft);color:var(--ok-text)" data-i="chart"></span>AI 毛利</div><div class="v">¥3,420</div><div class="d">毛利率 <span class="up">41%</span> · 模型成本 ¥4,910</div><svg class="sp" viewBox="0 0 120 40"><path d="M0 26 L17 24 L34 25 L51 19 L68 20 L85 15 L102 16 L120 11" fill="none" stroke="#2aa876" stroke-width="2"/></svg></div>
+  </div>
+  <div class="grid2">
+    <div class="card ch"><h3>收入构成<span class="faint" style="font-weight:500;font-size:12px">近 7 天 · 按入账日</span><span class="legend"><span><i style="background:#fa9a1f"></i>会员</span><span><i style="background:#ffd08a"></i>积分充值</span><span><i style="background:#2aa876;border-radius:50%"></i>AI 毛利</span></span></h3>
+      <svg id="bar" viewBox="0 0 900 280" style="width:100%;height:282px;margin-top:8px"></svg></div>
+    <div class="card box"><h3 data-i="shield">收费上线检查<span class="chip warn" style="margin-left:auto">5 / 7 就绪</span></h3>
+      <div style="height:6px;border-radius:6px;background:var(--surface-3);margin-top:12px;overflow:hidden"><div style="width:71%;height:100%;background:var(--accent-grad)"></div></div>
+      <div class="chk">
+        <div class="ck"><span class="s ok" data-i="check"></span>收款渠道 · 微信、支付宝已验证</div>
+        <div class="ck"><span class="s ok" data-i="check"></span>会员档位与积分套餐已发布</div>
+        <div class="ck"><span class="s ok" data-i="check"></span>功能价格 · 45 项全部定价</div>
+        <div class="ck"><span class="s ok" data-i="check"></span>失败自动退回与幂等冻结</div>
+        <div class="ck"><span class="s ok" data-i="check"></span>邮箱验证与防刷</div>
+        <div class="ck"><span class="s w">!</span>剪辑方案 · 2 个待发布<span class="go">去发布 →</span></div>
+        <div class="ck"><span class="s w">!</span>AI 运行模式仍为「管理员测试」<span class="go">切换 →</span></div>
+      </div></div>
+  </div>
+  <div class="grid2" style="flex:1;min-height:0">
+    <div class="card" style="overflow:hidden"><div class="row" style="padding:14px 18px 10px"><h3 style="font-size:14.5px;font-weight:800">最新订单</h3><div style="flex:1"></div><div class="seg"><b class="on">全部</b><b>待核实 2</b><b>退款</b></div><span class="btn sm ghost" style="margin-left:6px">查看全部 →</span></div>
+      <table><tr><th>用户</th><th>商品</th><th>金额</th><th>渠道</th><th>状态</th><th>时间</th></tr>
+      <tr><td><div class="u"><div class="av">林</div><div>林小满<small>ID 10482</small></div></div></td><td>年度会员</td><td class="mono"><b>¥328.00</b></td><td>微信支付</td><td><span class="chip ok">已到账</span></td><td class="faint">09:31</td></tr>
+      <tr><td><div class="u"><div class="av" style="background:#e3f0ff;color:#2f7de1">周</div><div>周屿<small>ID 10477</small></div></div></td><td>积分 1000 + 赠 100</td><td class="mono"><b>¥99.00</b></td><td>人工转账</td><td><span class="chip warn">待核实</span></td><td class="faint">09:12</td></tr>
+      <tr><td><div class="u"><div class="av" style="background:#efe9ff;color:#7c5cf0">阿</div><div>阿七工作室<small>团队 · 8 人</small></div></div></td><td>团队旗舰</td><td class="mono"><b>¥999.00</b></td><td>支付宝</td><td><span class="chip ok">已到账</span></td><td class="faint">08:47</td></tr>
+      <tr><td><div class="u"><div class="av" style="background:var(--ok-soft);color:var(--ok-text)">苏</div><div>苏打<small>ID 10391</small></div></div></td><td>月度会员</td><td class="mono"><b>¥39.00</b></td><td>支付宝</td><td><span class="chip bad">已退款</span></td><td class="faint">昨天</td></tr>
+      </table></div>
+    <div class="card box"><h3>待处理</h3>
+      <div class="todo">
+        <div class="td"><span class="ico" style="background:var(--warn-soft);color:var(--warn-text)" data-i="receipt"></span><div><b>待核实充值</b><small>人工转账，核对到账后入账</small></div><span class="num">2</span></div>
+        <div class="td"><span class="ico" style="background:var(--bad-soft);color:var(--bad-text)" data-i="alert"></span><div><b>剪辑结算异常</b><small>任务超时，冻结 12 积分待退回</small></div><span class="num">1</span></div>
+        <div class="td"><span class="ico" style="background:#e3f0ff;color:#2f7de1" data-i="msg"></span><div><b>客服待回复</b><small>最早一条等待 18 分钟</small></div><span class="num">3</span></div>
+        <div class="td"><span class="ico" style="background:var(--surface-3);color:var(--text-2)" data-i="bell"></span><div><b>新 Bug 反馈</b><small>2 条来自 v6.9.21</small></div><span class="num">4</span></div>
+      </div></div>
+  </div>
+</main>
+<script src="icons.js"></script>
+<script>
+const s=document.getElementById('bar');const d=['12/16','12/17','12/18','12/19','12/20','12/21','12/22'];const a=[1200,980,1500,1320,1880,2100,1286],b=[600,720,540,880,760,1040,520],m=[420,380,520,460,610,720,400];
+let h='';const max=3800,H=240,x0=50,bw=56,gap=(840-7*bw)/7;
+for(let i=0;i<=4;i++){const y=10+H-H*i/4;h+=`<line x1="${x0}" x2="890" y1="${y}" y2="${y}" stroke="rgba(150,100,40,.1)"/><text x="${x0-10}" y="${y+4}" text-anchor="end" font-size="11" fill="#a3927e" font-family="Inter Variable">${i?'¥'+(max*i/4/1000).toFixed(1)+'k':'0'}</text>`}
+let pts=[];d.forEach((t,i)=>{const x=x0+gap/2+i*(bw+gap);const ha=H*a[i]/max,hb=H*b[i]/max;
+h+=`<rect x="${x}" y="${10+H-ha}" width="${bw}" height="${ha}" rx="6" fill="#fa9a1f"/><rect x="${x}" y="${10+H-ha-hb-3}" width="${bw}" height="${hb}" rx="6" fill="#ffd08a"/><text x="${x+bw/2}" y="${H+28}" text-anchor="middle" font-size="11.5" fill="#a3927e" font-family="Inter Variable">${t}</text>`;pts.push([x+bw/2,10+H-H*m[i]/max])});
+h+=`<path d="M${pts.map(p=>p.join(' ')).join(' L')}" fill="none" stroke="#2aa876" stroke-width="2.5"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#fff" stroke="#2aa876" stroke-width="2.5"/>`).join('');
+const lx=pts[5];h+=`<g transform="translate(${lx[0]-70},${10+H-H*(a[5]+b[5])/max-58})"><rect width="140" height="46" rx="9" fill="#2b2117"/><text x="12" y="19" font-size="11.5" fill="#d9cbb6" font-family="Noto Sans SC Variable">12/21 · 周日</text><text x="12" y="36" font-size="13" font-weight="700" fill="#fff" font-family="Inter Variable">¥3,140 · 毛利 ¥720</text></g>`;
+s.innerHTML=h;
+</script></body></html>

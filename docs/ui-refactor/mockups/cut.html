@@ -1,0 +1,218 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource-variable/noto-sans-sc/index.css"><link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource/smiley-sans/index.css"><link rel="stylesheet" href="../../../apps/workspace-ui/node_modules/@fontsource-variable/inter/index.css">
+<link rel="stylesheet" href="hh.css">
+<style>
+body{background:radial-gradient(1200px 600px at 60% -10%,rgba(250,154,31,.07),transparent 60%),var(--bg)}
+.top{height:50px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);background:rgba(16,18,24,.8)}
+.top .name{font-weight:700;font-size:14px}.top .save{font-size:12px;color:var(--text-3);display:flex;gap:5px;align-items:center}
+.pts{height:32px;display:flex;align-items:center;gap:6px;padding:0 4px 0 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border-2);font-weight:700}
+.pts .add{height:24px;padding:0 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;display:flex;align-items:center;gap:3px}
+.win{display:flex;gap:16px;margin-left:6px;color:var(--text-3)}
+.body{display:grid;grid-template-columns:64px 330px 1fr 384px;gap:8px;padding:8px;height:622px}
+.rail{display:flex;flex-direction:column;gap:4px;align-items:center;padding-top:4px}
+.rail a{width:52px;height:52px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--text-3);font-size:11px}
+.rail a.on{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-2)}
+.rail a.on svg{color:var(--accent)}
+.rail hr{width:28px;border:0;border-top:1px solid var(--border);margin:6px 0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column}
+.ph{height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-weight:700;font-size:14px}
+.pb{padding:14px;display:flex;flex-direction:column;gap:14px;flex:1;overflow:hidden}
+.lab{font-size:12px;font-weight:700;color:var(--text-2);display:flex;justify-content:space-between;align-items:center}
+.lab i{font-style:normal;font-weight:500;color:var(--text-3)}
+.strip{height:44px;border-radius:10px;display:flex;overflow:hidden;position:relative;border:1px solid var(--border)}
+.strip img{flex:1;object-fit:cover;min-width:0;opacity:.55}
+.strip .sel{position:absolute;left:30%;right:8%;top:0;bottom:0;border:2px solid var(--accent);border-radius:8px;background:rgba(250,154,31,.08)}
+.strip .sel img{opacity:1}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{border:1px solid var(--border);background:var(--surface-2);border-radius:12px;padding:10px 11px;display:flex;gap:9px;align-items:flex-start;position:relative}
+.tile .ico{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--surface-3);color:var(--text-2)}
+.tile b{display:block;font-size:13px}.tile small{font-size:11.5px;color:var(--text-3)}
+.tile.on{border-color:rgba(250,154,31,.55);background:linear-gradient(180deg,rgba(250,154,31,.1),rgba(250,154,31,.03))}
+.tile.on .ico{background:var(--accent-soft);color:var(--accent)}
+.tile .ck{position:absolute;right:8px;top:8px;width:16px;height:16px;border-radius:5px;border:1.5px solid var(--border-2)}
+.tile.on .ck{background:var(--accent);border-color:var(--accent);display:grid;place-items:center;color:#2a1604}
+.tile.on .ck svg{width:11px;height:11px;stroke-width:3}
+.ta{border:1px solid var(--border-2);border-radius:12px;background:var(--bg-2);padding:10px 12px;color:var(--text);min-height:62px;font-size:13px}
+.sugg{display:flex;gap:6px;flex-wrap:wrap}
+.sugg span{height:24px;padding:0 9px;border-radius:999px;border:1px dashed var(--border-2);font-size:11.5px;color:var(--text-2);display:flex;align-items:center}
+.foot{border-top:1px solid var(--border);padding:12px 14px;display:flex;flex-direction:column;gap:9px;background:var(--bg-2)}
+.cost{display:flex;justify-content:space-between;font-size:12px;color:var(--text-2)}
+.cost b{color:var(--text);font-size:15px}
+.wide{width:100%;justify-content:center;height:40px;font-size:14px;border-radius:11px}
+/* preview */
+.pv{background:#07080b;border:1px solid var(--border);border-radius:var(--r-lg);display:flex;flex-direction:column;overflow:hidden}
+.stage{flex:1;display:grid;place-items:center;position:relative}
+.frame{width:300px;height:533px;border-radius:12px;overflow:hidden;position:relative;box-shadow:0 30px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
+.frame img{width:100%;height:100%;object-fit:cover}
+.frame .sub{position:absolute;left:0;right:0;bottom:92px;text-align:center;font:800 22px var(--font);color:#fff;text-shadow:0 2px 0 #000,0 0 10px rgba(0,0,0,.6);-webkit-text-stroke:1px #000}
+.frame .sub em{font-style:normal;color:#ffd24a}
+.ov{position:absolute;top:12px;left:14px;display:flex;gap:6px}
+.ov2{position:absolute;top:12px;right:14px;display:flex;gap:6px}
+.glass{height:26px;padding:0 9px;border-radius:8px;background:rgba(20,22,30,.7);border:1px solid var(--border-2);display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);backdrop-filter:blur(10px)}
+.trans{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-top:1px solid var(--border)}
+.tc{font:600 13px var(--mono);color:var(--text)}.tc i{font-style:normal;color:var(--text-3)}
+.pbtn{width:38px;height:38px;border-radius:50%;background:var(--text);color:#111;display:grid;place-items:center}
+/* dock */
+.tabs{display:flex;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--border)}
+.tabs b{padding:0 12px;height:36px;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-3);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs b.on{color:var(--text);border-color:var(--accent)}
+.mode{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;font-size:12px}
+.msgs{flex:1;padding:4px 14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.u{align-self:flex-end;max-width:84%;background:var(--surface-3);padding:9px 12px;border-radius:14px 14px 4px 14px;font-size:13px}
+.tok{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent-text);font-size:11.5px;font-weight:700;margin-right:4px;vertical-align:1px}
+.a{display:flex;gap:9px}
+.av{width:28px;height:28px;border-radius:9px;background:var(--accent-grad);display:grid;place-items:center;color:#2a1604;flex:none;font:800 13px var(--display)}
+.card{flex:1;border:1px solid var(--border-2);border-radius:14px;background:var(--surface-2);overflow:hidden}
+.card .hd{padding:10px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.steps{padding:0 12px 6px;display:flex;flex-direction:column;gap:7px}
+.st{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--text-2)}
+.st .n{width:18px;height:18px;border-radius:50%;background:var(--ok-soft);color:var(--ok-text);display:grid;place-items:center;flex:none;margin-top:1px}
+.st .n svg{width:11px;height:11px;stroke-width:3}
+.st .n.w{background:var(--surface-3);color:var(--text-3);font:700 10px var(--mono)}
+.diff{margin:8px 12px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.diff div{background:var(--bg-2);border-radius:9px;padding:7px 8px;font-size:11px;color:var(--text-3)}
+.diff b{display:block;font:700 14px var(--mono);color:var(--text)}
+.diff b.p{color:var(--ok-text)}.diff b.m{color:var(--bad-text)}
+.card .ft{display:flex;gap:6px;padding:10px 12px;border-top:1px solid var(--border);align-items:center}
+.input{margin:10px 12px 12px;border:1px solid var(--border-2);border-radius:14px;background:var(--bg-2);padding:10px 10px 8px}
+.input .ph2{color:var(--text-3);font-size:13px;min-height:36px}
+.input .bar{display:flex;align-items:center;gap:6px}
+.send{width:32px;height:32px;border-radius:10px;background:var(--accent-grad);display:grid;place-items:center;color:#2a1604;margin-left:auto}
+/* timeline */
+.tl{margin:0 8px 8px;height:312px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;position:relative}
+.tbar{height:42px;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--border)}
+.tb{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text-2)}
+.tb.on{background:var(--accent-soft);color:var(--accent)}
+.sep{width:1px;height:18px;background:var(--border-2);margin:0 6px}
+.ruler{height:24px;margin-left:140px;border-bottom:1px solid var(--border);position:relative;font:500 10.5px var(--mono);color:var(--text-3)}
+.ruler span{position:absolute;top:5px}
+.trk{display:flex;height:48px;border-bottom:1px solid var(--border)}
+.th{width:140px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;font-weight:600;color:var(--text-2);border-right:1px solid var(--border)}
+.th .c{width:3px;height:22px;border-radius:3px}
+.th .ic2{margin-left:auto;display:flex;gap:6px;color:var(--text-3)}
+.th .ic2 svg{width:13px;height:13px}
+.lane{flex:1;position:relative}
+.clip{position:absolute;top:6px;bottom:6px;border-radius:8px;overflow:hidden;display:flex}
+.clip img{height:100%;width:auto;flex:none}
+.clip .t{position:absolute;left:6px;top:4px;font-size:10.5px;font-weight:700;background:rgba(0,0,0,.55);padding:1px 6px;border-radius:5px}
+.clip.v{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.12)}
+.clip.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+.clip.s{background:rgba(139,108,246,.22);box-shadow:inset 0 0 0 1px rgba(139,108,246,.45);font-size:11px;align-items:center;padding:0 8px;color:#d9cffd;white-space:nowrap}
+.clip.a{background:rgba(52,199,138,.12);box-shadow:inset 0 0 0 1px rgba(52,199,138,.35)}
+.clip.m{background:rgba(59,130,246,.13);box-shadow:inset 0 0 0 1px rgba(59,130,246,.4)}
+.clip.fx{background:rgba(250,154,31,.16);box-shadow:inset 0 0 0 1px rgba(250,154,31,.45);font-size:11px;align-items:center;padding:0 7px;color:var(--accent-text);gap:4px}
+.clip canvas{position:absolute;inset:0;width:100%;height:100%}
+.ph-line{position:absolute;top:66px;bottom:0;left:520px;width:2px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.ph-line:before{content:"";position:absolute;top:-8px;left:-6px;border:7px solid transparent;border-top:9px solid var(--accent)}
+.beat{position:absolute;top:0;width:2px;height:5px;background:#7fb2ff;border-radius:1px}
+.ghostcut{position:absolute;inset:6px auto 6px 0;border:1.5px dashed rgba(250,154,31,.65);border-radius:8px;background:repeating-linear-gradient(135deg,rgba(250,154,31,.07) 0 6px,transparent 6px 12px)}
+</style></head><body class="dark">
+<div class="top">
+  <span class="btn ghost sm" data-i="left" style="padding:0 4px"></span>
+  <div class="logo">花</div>
+  <div style="display:flex;flex-direction:column;line-height:1.2"><span class="name">霸总归来 · 第 1 集</span><span class="save"><span class="dot" style="background:var(--ok)"></span>已自动保存 · 9:16 · 1080×1920 · 25fps</span></div>
+  <div style="flex:1"></div>
+  <div class="seg"><b>剪辑</b><b class="on" style="gap:5px;display:flex"><span style="color:var(--accent)">✦</span>AI 助手</b><b>粗剪向导</b></div>
+  <div style="flex:1"></div>
+  <span class="chip"><span class="dot" style="background:var(--ok)"></span>本机空闲</span>
+  <div class="pts"><span data-i="coin" style="color:var(--accent);display:flex"></span><span class="mono">100</span><span class="add" data-i="plus">充值</span></div>
+  <span class="btn" data-i="link">MCP</span>
+  <span class="btn primary" data-i="download">导出</span>
+  <div style="width:30px;height:30px;border-radius:50%;background:#3a3f50;display:grid;place-items:center;font-weight:700;font-size:12px">系</div>
+  <div class="win"><span>—</span><span>▢</span><span>✕</span></div>
+</div>
+<div class="body">
+  <div class="rail">
+    <a data-i="film">素材</a><a class="on" data-i="music">音乐音效</a><a data-i="type">文本</a><a data-i="smile">贴纸</a><a data-i="sparkles">特效</a><a data-i="arrows">转场</a><a data-i="aperture">滤镜</a><a data-i="sliders">调节</a>
+  </div>
+  <div class="panel">
+    <div class="ph"><span data-i="music"></span>音乐音效<div style="flex:1"></div><div class="seg" style="transform:scale(.92);transform-origin:right"><b class="on">AI 设计</b><b>本机库</b><b>洛雪</b></div></div>
+    <div class="pb">
+      <div><div class="lab" style="margin-bottom:8px">① 作用范围 <i>00:06 – 00:29 · 23 秒</i></div>
+        <div class="seg" style="width:100%;margin-bottom:8px"><b style="flex:1;justify-content:center">选中片段</b><b class="on" style="flex:1;justify-content:center">入出点</b><b style="flex:1;justify-content:center">全片</b></div>
+        <div class="strip"><img src="img/palace-hanfu.jpg"><img src="img/palace-hanfu.jpg"><img src="img/sweet-romance.jpg"><img src="img/sweet-romance.jpg"><img src="img/suspense-noir.jpg"><img src="img/urban-live-action.jpg"><div class="sel"></div></div>
+      </div>
+      <div><div class="lab" style="margin-bottom:8px">② 要生成的声音 <i>每类一条轨道</i></div>
+        <div class="tiles">
+          <div class="tile on"><div class="ico" data-i="wave"></div><div><b>拟音</b><small>脚步、衣料、开门</small></div><div class="ck" data-i="check"></div></div>
+          <div class="tile on"><div class="ico" data-i="globe"></div><div><b>环境声</b><small>雨夜、街道、宫殿</small></div><div class="ck" data-i="check"></div></div>
+          <div class="tile"><div class="ico" data-i="music"></div><div><b>背景音乐</b><small>按情绪配乐</small></div><div class="ck"></div></div>
+          <div class="tile"><div class="ico" data-i="zap"></div><div><b>特殊音效</b><small>转场、打击、反转</small></div><div class="ck"></div></div>
+        </div>
+      </div>
+      <div><div class="lab" style="margin-bottom:8px">③ 声音要求 <i>选填</i></div>
+        <div class="ta">雨夜宫墙外，脚步由远及近，情绪越来越紧张<span style="display:inline-block;width:1.5px;height:15px;background:var(--accent);vertical-align:-3px;margin-left:1px"></span></div>
+        <div class="sugg" style="margin-top:8px"><span>＋ 古风宫廷</span><span>＋ 都市夜晚</span><span>＋ 悬疑紧张</span></div>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="cost"><span>拟音 4 积分 · 环境声 4 积分</span><span>余额 <span class="mono">100</span></span></div>
+      <div class="cost" style="align-items:center"><span>预计消耗 <b class="mono">8</b> 积分</span><span class="faint" style="font-size:11px">失败自动退回</span></div>
+      <span class="btn primary wide" data-i="sparkles">生成声音 · 8 积分</span>
+    </div>
+  </div>
+  <div class="pv">
+    <div class="stage">
+      <div class="ov"><span class="glass"><span class="dot" style="background:var(--bad)"></span>预览 · 改动未应用</span></div>
+      <div class="ov2"><span class="glass">适应窗口 ▾</span><span class="glass" data-i="expand"></span></div>
+      <div class="frame"><img src="img/sweet-romance.jpg"><div class="sub">你以为我<em>真的</em>不会回来？</div></div>
+    </div>
+    <div class="trans">
+      <span class="tc">00:00:10:12 <i>/ 00:00:29:20</i></span><div style="flex:1"></div>
+      <span data-i="back" style="color:var(--text-2);display:flex"></span><div class="pbtn" data-i="play"></div><span data-i="fwd" style="color:var(--text-2);display:flex"></span>
+      <div style="flex:1"></div><span class="chip">9:16</span><span class="chip" data-i="vol">80%</span>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="tabs"><b>属性</b><b class="on"><span style="color:var(--accent)">✦</span>AI 助手</b><b>剪辑方案</b><div style="flex:1"></div><b data-i="clock" style="padding:0 8px"></b></div>
+    <div class="mode"><div class="seg"><b class="on">本机 · 免费</b><b>云端 · 按次</b></div><span class="faint">本次对话已用 0 积分</span></div>
+    <div class="msgs">
+      <div class="u"><span class="tok" data-i="film">clip2</span>把这段镜头切短一点，再配一段卡点音乐</div>
+      <div class="a"><div class="av">花</div><div class="card">
+        <div class="hd">改片方案 <span class="chip ok" data-i="check">已在预览</span></div>
+        <div class="steps">
+          <div class="st"><span class="n" data-i="check"></span>clip2 从 8.0 秒剪到 5.6 秒，保留人物回头</div>
+          <div class="st"><span class="n" data-i="check"></span>从本机库挑选「心跳鼓点 · 112 BPM」</div>
+          <div class="st"><span class="n" data-i="check"></span>主轨 9 个切点吸附到最近节拍</div>
+        </div>
+        <div class="diff"><div>主轨时长<b class="m">−2.4s</b></div><div>新增音乐<b class="p">+1 条</b></div><div>卡点<b>9 处</b></div></div>
+        <div class="ft"><span class="chip ok">本机执行 · 0 积分</span><div style="flex:1"></div><span class="btn sm">撤销整组</span><span class="btn sm primary" data-i="check">应用</span></div>
+      </div></div>
+    </div>
+    <div style="padding:0 12px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip">去掉口播停顿</span><span class="chip">统一响度</span><span class="chip">生成字幕</span><span class="chip">换一首音乐</span></div>
+    <div class="input"><div class="ph2">继续说你想怎么改…  <span class="faint">@ 引用片段</span></div>
+      <div class="bar"><span class="tb" data-i="plus"></span><span class="tb" data-i="mic"></span><span class="faint" style="font-size:11.5px">Enter 发送 · Shift+Enter 换行</span><div class="send" data-i="send"></div></div></div>
+  </div>
+</div>
+<div class="tl">
+  <div class="tbar">
+    <span class="tb" data-i="undo"></span><span class="tb" data-i="redo"></span><span class="sep"></span>
+    <span class="tb" data-i="scissors"></span><span class="tb" data-i="copy"></span><span class="tb" data-i="x"></span><span class="sep"></span>
+    <span class="btn sm ghost" data-i="sparkles">智能分割</span><span class="btn sm ghost" data-i="wave">原声分割</span><span class="sep"></span>
+    <span class="tb on" data-i="magnet"></span><span class="tb on" data-i="link"></span>
+    <div style="flex:1"></div><span class="faint" style="font-size:12px;margin-right:8px">选中 1 个片段 · 5.6 秒</span>
+    <span class="tb" data-i="search"></span><div style="width:120px;height:4px;border-radius:4px;background:var(--surface-3);position:relative"><div style="position:absolute;left:0;width:58%;height:100%;border-radius:4px;background:var(--text-3)"></div><div style="position:absolute;left:54%;top:-5px;width:14px;height:14px;border-radius:50%;background:var(--text)"></div></div>
+  </div>
+  <div class="ruler" id="ruler"></div>
+  <div class="trk"><div class="th"><span class="c" style="background:var(--violet)"></span>字幕<span class="ic2" data-i="eye"></span></div><div class="lane" id="subs"></div></div>
+  <div class="trk" style="height:64px"><div class="th"><span class="c" style="background:#e8e2d6"></span>主轨<span class="ic2"><span data-i="lock"></span><span data-i="vol"></span></span></div><div class="lane" id="main"></div></div>
+  <div class="trk"><div class="th"><span class="c" style="background:var(--ok)"></span>配音<span class="ic2" data-i="vol"></span></div><div class="lane" id="vo"></div></div>
+  <div class="trk"><div class="th"><span class="c" style="background:var(--info)"></span>音乐<span class="ic2" data-i="vol"></span></div><div class="lane" id="mus"></div></div>
+  <div class="trk" style="border:0"><div class="th"><span class="c" style="background:var(--accent)"></span>音效 · AI<span class="ic2" data-i="vol"></span></div><div class="lane" id="sfx"></div></div>
+  <div class="ph-line"></div>
+</div>
+<script src="icons.js"></script>
+<script>
+const PX=46,X0=0;const r=document.getElementById('ruler');for(let s=0;s<=30;s+=2){r.insertAdjacentHTML('beforeend',`<span style="left:${s*PX+4}px">00:${String(s).padStart(2,'0')}</span><i style="position:absolute;left:${s*PX}px;bottom:0;width:1px;height:7px;background:var(--border-2)"></i>`)}
+function add(id,h){document.getElementById(id).insertAdjacentHTML('beforeend',h)}
+const imgs=[['palace-hanfu',0,8],['sweet-romance',8,5.6],['suspense-noir',13.6,8],['urban-live-action',21.6,8]];
+imgs.forEach(([n,s,d],k)=>{let th='';for(let i=0;i<Math.ceil(d*PX/30)+1;i++)th+=`<img src="img/${n}.jpg">`;add('main',`<div class="clip v ${k==1?'sel':''}" style="left:${s*PX}px;width:${d*PX-3}px">${th}<span class="t">clip${k+1}.mp4</span></div>`)});
+add('main',`<div class="ghostcut" style="left:${13.6*PX}px;width:${2.4*PX}px;display:none"></div>`);
+[['我回来了',0.4,2.2],['三年了',3.2,1.6],['你以为我真的不会回来？',8.6,3.4],['这一次',13.9,1.8],['我要拿回属于我的一切',16,3.6],['包括你',22,2]].forEach(([t,s,d])=>add('subs',`<div class="clip s" style="left:${s*PX}px;width:${d*PX}px">${t}</div>`));
+function wave(id,s,d,cls,seed,amp){const w=d*PX;add(id,`<div class="clip ${cls}" style="left:${s*PX}px;width:${w}px"><canvas width="${w*2}" height="72" data-seed="${seed}" data-amp="${amp}"></canvas></div>`)}
+wave('vo',0.3,6,'a',1,.8);wave('vo',8.4,4,'a',2,.9);wave('vo',13.8,6.4,'a',3,.85);wave('vo',21.8,3,'a',4,.7);
+wave('mus',0,30,'m',5,.55);
+for(let b=0;b<30;b+=60/112*2){add('mus',`<span class="beat" style="left:${b*PX}px"></span>`)}
+[['脚步 · 远→近',6,3.2],['雨夜环境',9.4,12],['开门',21.8,1.6]].forEach(([t,s,d])=>add('sfx',`<div class="clip fx" style="left:${s*PX}px;width:${d*PX}px">✦ ${t}</div>`));
+document.querySelectorAll('canvas').forEach(c=>{const g=c.getContext('2d');let x=+c.dataset.seed*977;const rnd=()=>{x=(x*16807)%2147483647;return x/2147483647};const col=c.parentElement.classList.contains('a')?'rgba(95,220,166,.75)':'rgba(127,178,255,.7)';g.fillStyle=col;const A=+c.dataset.amp;for(let i=0;i<c.width;i+=4){const e=(.35+.65*Math.abs(Math.sin(i/90+ +c.dataset.seed)))*A;const h=Math.max(2,rnd()*e*c.height*.9);g.fillRect(i,(c.height-h)/2,2.4,h)}});
+</script></body></html>

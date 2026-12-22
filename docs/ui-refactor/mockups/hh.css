@@ -1,0 +1,43 @@
+/* 花花 UI · 共用设计令牌（花花剪辑 / 工具箱 / 站长后台 同一套） */
+:root{
+  --font:"Inter Variable","Noto Sans SC Variable","PingFang SC",sans-serif;
+  --display:"Smiley Sans","Noto Sans SC Variable",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --accent:#fa9a1f; --accent-2:#ff7b3d; --accent-grad:linear-gradient(135deg,#ffb23f 0%,#fa9a1f 45%,#ff7b3d 100%);
+  --r-xs:6px; --r-sm:9px; --r-md:14px; --r-lg:18px;
+  --ok:#2aa876; --warn:#f0a020; --bad:#ec5b5b; --info:#3b82f6; --violet:#8b6cf6;
+}
+.dark{
+  --bg:#0b0c10; --bg-2:#101218; --surface:#15181f; --surface-2:#1b1f28; --surface-3:#232835; --hover:#202532;
+  --border:rgba(255,235,200,.075); --border-2:rgba(255,235,200,.14);
+  --text:#f5f2eb; --text-2:#aeb3c2; --text-3:#6f7588;
+  --accent-soft:rgba(250,154,31,.14); --accent-text:#ffb85c;
+  --ok-soft:rgba(52,199,138,.14); --ok-text:#5fdca6; --warn-soft:rgba(245,174,56,.15); --warn-text:#ffc96b; --bad-soft:rgba(242,107,107,.15); --bad-text:#ff9494;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+.light{
+  --bg:#fbf8f3; --bg-2:#f6f1e8; --surface:#ffffff; --surface-2:#fffaf2; --surface-3:#fff4e4; --hover:#fff7ec;
+  --border:rgba(150,100,40,.11); --border-2:rgba(150,100,40,.2);
+  --text:#2b2117; --text-2:#6a5a48; --text-3:#a3927e;
+  --accent-soft:#fff1dc; --accent-text:#c46a00;
+  --ok-soft:#e6f6ee; --ok-text:#157f55; --warn-soft:#fff3dc; --warn-text:#9b6206; --bad-soft:#fdecec; --bad-text:#c13d3d;
+  --shadow:0 1px 2px rgba(80,50,10,.05),0 8px 24px rgba(80,50,10,.06);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px/1.45 var(--font);color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;width:1600px;height:1000px;overflow:hidden}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.row{display:flex;align-items:center}
+.btn{height:32px;padding:0 12px;border-radius:var(--r-sm);display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;border:1px solid var(--border-2);background:var(--surface-2);color:var(--text)}
+.btn.primary{background:var(--accent-grad);border:0;color:#241405;box-shadow:0 4px 14px rgba(250,154,31,.28)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--text-2)}
+.btn.sm{height:26px;padding:0 9px;font-size:12px;border-radius:7px}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--surface-3);color:var(--text-2)}
+.chip.ok{background:var(--ok-soft);color:var(--ok-text)} .chip.warn{background:var(--warn-soft);color:var(--warn-text)} .chip.bad{background:var(--bad-soft);color:var(--bad-text)} .chip.acc{background:var(--accent-soft);color:var(--accent-text)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)} .faint{color:var(--text-3)}
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--bg-2);border:1px solid var(--border);gap:2px}
+.seg b{height:26px;padding:0 12px;display:flex;align-items:center;border-radius:7px;font-weight:600;font-size:12.5px;color:var(--text-2)}
+.seg b.on{background:var(--surface-3);color:var(--text);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 2px 6px rgba(0,0,0,.2)}
+.light .seg b.on{background:#fff;box-shadow:0 1px 3px rgba(80,50,10,.12)}
+.logo{width:28px;height:28px;border-radius:8px;background:var(--accent-grad);display:grid;place-items:center;font:800 15px var(--display);color:#2a1604}
