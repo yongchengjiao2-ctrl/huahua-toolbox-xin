@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { ArrowLeftRight, ExternalLink, LogOut, Search } from "lucide-react";
 import { Avatar, Logo, Menu, NavGroup, NavItem, Sidebar, useToast } from "@hh/ui";
 import { useAuth } from "@/store/auth";
@@ -8,6 +8,11 @@ import { GlobalSearch } from "@/components/GlobalSearch";
 import { Placeholder } from "@/components/Placeholder";
 import { Overview } from "@/pages/Overview";
 import { UsersPage } from "@/pages/Users";
+import { canSee } from "@/access";
+import { NoAccess, roleName } from "@/components/kit";
+import { UI06_PAGES } from "@/pages/registry";
+import { ScopedOverview } from "@/pages/scoped/ScopedOverview";
+import { activeChat, useSupportSocket, type SupportEvent } from "@/pages/support/socket";
 
 const MODE: Record<string, { label: string; badge?: string }> = {
   off: { label: "AI 已关闭", badge: "关闭" },
@@ -16,7 +21,7 @@ const MODE: Record<string, { label: string; badge?: string }> = {
 };
 
 export function Shell() {
-  const { user, logout } = useAuth();
+  const { user, logout, role } = useAuth();
   const { page, go, dashboard, pendingReviews, runtime, loadBadges, navOpen, setNavOpen, setSearchOpen } = useApp();
   const toast = useToast();
 
@@ -27,10 +32,29 @@ export function Shell() {
     return () => clearInterval(t);
   }, [loadBadges]);
 
+  // UI-06：站长连接实时客服通道（与旧版相同，岗位账号不连），任何页面都能收到新消息提醒
+  const onLive = useCallback(
+    (d: SupportEvent) => {
+      if (d.type === "support.message") {
+        if (d.message?.senderRole === "user" && d.session?.id !== activeChat.id) toast.show({ tone: "info", title: `新消息 · ${d.message.senderName}`, description: d.message.content || "[图片]" });
+        loadBadges();
+      } else if (d.type === "bug.created") {
+        toast.show({ tone: "warning", title: "新 Bug 反馈", description: d.report?.title || "" });
+        loadBadges();
+      } else if (d.type === "contact.ticket_created") {
+        toast.show({ tone: "info", title: "新留言", description: d.ticket?.subject || "" });
+        loadBadges();
+      }
+    },
+    [loadBadges, toast],
+  );
+  useSupportSocket(role === "super", onLive);
+
   const k = dashboard?.kpis;
   const badges: Partial<Record<PageKey, number | string>> = {
     orders: pendingReviews ?? undefined,
-    support: k ? k.waitingSupportSessions || 0 : undefined,
+    // UI-06：客服与反馈合并了三页，角标是三者之和（与页内分栏计数一致）
+    support: k ? (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0) : undefined,
     runtime: runtime ? MODE[runtime.mode]?.badge : undefined,
   };
   const version = dashboard?.runtime.version;
@@ -58,7 +82,7 @@ export function Shell() {
           <Menu
             placement="top"
             items={[
-              { key: "legacy", icon: <ArrowLeftRight />, label: "返回旧版后台", description: "同一登录状态，不用重新登录", onSelect: () => location.assign(legacyUrl(current.legacy[0]?.hash)) },
+              { key: "legacy", icon: <ArrowLeftRight />, label: "返回旧版后台", description: "同一登录状态，不用重新登录", onSelect: () => location.assign(legacyUrl(current.legacy[0]?.hash, true)) },
               { key: "site", icon: <ExternalLink />, label: "打开官网", onSelect: () => window.open("/website/", "_blank", "noopener") },
               { key: "sep", separator: true },
               {
@@ -77,7 +101,10 @@ export function Shell() {
                 <Avatar name={name} size={30} tone="accent" />
                 <span className="adm-me__text">
                   <b>{name}</b>
-                  <small>{user?.username} · 站长</small>
+                  <small>
+                    {user?.username} · {roleName(role)}
+                    {role !== "super" && "岗位"}
+                  </small>
                 </span>
                 <ArrowLeftRight className="adm-me__icon" aria-hidden />
               </button>
@@ -85,7 +112,7 @@ export function Shell() {
           />
         }
       >
-        {NAV.map((g) => (
+        {NAV.map((g) => ({ ...g, pages: g.pages.filter((p) => canSee(role, p.key)) })).filter((g) => g.pages.length).map((g) => (
           <NavGroup key={g.title} title={g.title}>
             {g.pages.map((p) => (
               <NavItem
@@ -107,7 +134,19 @@ export function Shell() {
       </Sidebar>
       <button type="button" className="adm-shade" aria-label="收起导航" tabIndex={navOpen ? 0 : -1} onClick={() => setNavOpen(false)} />
       <main className="adm-main" id="main">
-        {page === "overview" ? <Overview /> : page === "users" ? <UsersPage /> : <Placeholder page={current} />}
+        {!canSee(role, page) ? (
+          <div className="adm-page">
+            <NoAccess page={page} label={current.label} />
+          </div>
+        ) : page === "overview" ? (
+          role === "super" ? <Overview /> : <ScopedOverview />
+        ) : page === "users" ? (
+          <UsersPage />
+        ) : UI06_PAGES[page] ? (
+          UI06_PAGES[page]!()
+        ) : (
+          <Placeholder page={current} />
+        )}
       </main>
       <GlobalSearch />
     </div>

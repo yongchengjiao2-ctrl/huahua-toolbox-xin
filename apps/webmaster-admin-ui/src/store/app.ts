@@ -2,12 +2,15 @@ import { create } from "zustand";
 import { api } from "@/api/endpoints";
 import type { BoardUser, DashboardResponse, RuntimeMode } from "@/api/types";
 import { PAGES, type PageKey } from "@/nav";
+import { hashOf, routeFromLocation } from "@/access";
 
-/** 路由：#/overview、#/users、#/users/<userId>（直接打开用户抽屉） */
-export function parseHash(): { page: PageKey; userId?: string } {
-  const [, page, id] = location.hash.replace(/^#/, "").split("/");
-  const key = PAGES.some((p) => p.key === page) ? (page as PageKey) : "overview";
-  return { page: key, userId: key === "users" && id ? decodeURIComponent(id) : undefined };
+/** 路由：#/overview、#/users、#/users/<userId>（直接打开用户抽屉）；
+ * UI-06：其余页面 #/<页>/<分栏>/<参数…>，并兼容旧版 #<tab>、?tab=<tab>（见 access.ts） */
+export function parseHash(): { page: PageKey; userId?: string; sub?: string; args?: string[] } {
+  const r = routeFromLocation((k) => PAGES.some((p) => p.key === k));
+  const key = r?.page ?? "overview";
+  if (key === "users") return { page: key, userId: r?.sub || undefined, sub: undefined, args: undefined };
+  return { page: key, userId: undefined, sub: r?.sub, args: r?.args };
 }
 
 interface AppState {
@@ -15,7 +18,12 @@ interface AppState {
   /** 用户抽屉 */
   userId?: string;
   userTab?: string;
+  /** UI-06：页内分栏与参数（#/<页>/<分栏>/<参数…>） */
+  sub?: string;
+  args?: string[];
   go: (page: PageKey, userId?: string, userTab?: string) => void;
+  /** UI-06：跳到某页的某个分栏 */
+  goSub: (page: PageKey, sub?: string, args?: string[], replace?: boolean) => void;
   syncFromHash: () => void;
 
   /** 导航角标与通知（均来自真实接口） */
@@ -40,7 +48,12 @@ export const useApp = create<AppState>((set, get) => ({
   go(page, userId, userTab) {
     const hash = "#/" + page + (userId ? "/" + encodeURIComponent(userId) : "");
     if (location.hash !== hash) history.pushState(null, "", hash);
-    set({ page, userId, userTab, navOpen: false });
+    set({ page, userId, userTab, sub: undefined, args: undefined, navOpen: false });
+  },
+  goSub(page, sub, args, replace) {
+    const hash = hashOf({ page, sub, args });
+    if (location.hash !== hash) history[replace ? "replaceState" : "pushState"](null, "", hash);
+    set({ page, sub, args, userId: undefined, navOpen: false });
   },
   syncFromHash() {
     set({ ...parseHash(), userTab: undefined });
