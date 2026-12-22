@@ -21,7 +21,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
-export type CloudProduct = { id: string; name: string; kind: "membership" | "points_pack" | string; amountFen: number; points: number; bonusPoints?: number; badge?: string; durationDays?: number };
+export type CloudProduct = { id: string; name: string; kind: "membership" | "points_pack" | string; amountFen: number; points: number; bonusPoints?: number; badge?: string; durationDays?: number; enabled?: boolean };
 export type CloudProvider = { id: string; name?: string; badge?: string; checkoutMode?: string; configured?: boolean; enabled?: boolean; version?: number };
 export type CloudMembership = { products?: CloudProduct[]; providers?: CloudProvider[]; rechargeSettings?: { manualEnabled?: boolean; adminContact?: string }; sandboxEnabled?: boolean; scale?: number };
 export type CloudOrder = {

@@ -64,18 +64,19 @@
 /* ---------- 就地充值（UI-03b）：套餐、收款方式、付款与到账 ---------- */
 .rc-steps { margin-top: var(--hh-sp-1); }
 .rc-section--row { display: flex; align-items: center; justify-content: space-between; gap: var(--hh-sp-2); }
-.rc-products { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--hh-sp-2); }
+.rc-products { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--hh-sp-2); }
 .rc-product { cursor: pointer; display: flex; flex-direction: column; gap: var(--hh-sp-1); min-width: 0; }
 .rc-product:focus-visible { outline: 2px solid var(--hh-accent); outline-offset: 2px; }
-.rc-product__head { display: flex; align-items: center; gap: var(--hh-sp-1); flex-wrap: wrap; }
-.rc-product__head b { flex: 1 1 100%; font-size: var(--hh-fs-13); overflow-wrap: anywhere; }
-.rc-product__price { font-size: var(--hh-fs-24); font-weight: var(--hh-fw-heavy); color: var(--hh-text); }
-.rc-product__price small { font-size: var(--hh-fs-13); margin-right: 2px; color: var(--hh-text-2); }
-.rc-product__meta { font-size: var(--hh-fs-12); color: var(--hh-text-2); display: flex; flex-direction: column; gap: 2px; }
+.rc-product__head { display: flex; align-items: baseline; gap: var(--hh-sp-2); }
+.rc-product__head b { flex: 1; min-width: 0; font-size: var(--hh-fs-13); overflow-wrap: anywhere; }
+.rc-product__chips { display: flex; gap: var(--hh-sp-1); flex-wrap: wrap; }
+.rc-product__price { font-size: var(--hh-fs-18); font-weight: var(--hh-fw-heavy); color: var(--hh-text); white-space: nowrap; }
+.rc-product__price small { font-size: var(--hh-fs-12); margin-right: 1px; color: var(--hh-text-2); }
+.rc-product__meta { font-size: var(--hh-fs-12); color: var(--hh-text-2); display: flex; justify-content: space-between; align-items: baseline; gap: var(--hh-sp-2); flex-wrap: wrap; }
 .rc-product__meta b { color: var(--hh-text); }
 .rc-product__meta small { color: var(--hh-text-3); }
 .rc-bonus { color: var(--hh-accent-text); }
-.rc-channels { display: flex; flex-direction: column; gap: var(--hh-sp-2); }
+.rc-channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--hh-sp-2); }
 .rc-channel { display: flex; align-items: center; gap: var(--hh-sp-3); padding: var(--hh-sp-2) var(--hh-sp-3); border: 1px solid var(--hh-border); border-radius: var(--hh-r-sm); background: var(--hh-surface); color: var(--hh-text); text-align: left; cursor: pointer; font: inherit; }
 .rc-channel:hover { border-color: var(--hh-border-strong, var(--hh-border)); }
 .rc-channel.is-on { border-color: var(--hh-accent); background: var(--hh-accent-soft); }

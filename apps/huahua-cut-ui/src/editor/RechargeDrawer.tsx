@@ -140,7 +140,7 @@ export function RechargeDrawer() {
   useEffect(() => { setReply(null); setPhase("pick"); setCatalog(null); }, [uid]);
 
   const scale = catalog?.scale || 1e6;
-  const products = catalog?.products || [];
+  const products = (catalog?.products || []).filter((p) => p.enabled !== false);
   const shown = filter === "all" ? products : products.filter((p) => p.kind === filter);
   const product = products.find((p) => p.id === productId);
 
@@ -370,6 +370,26 @@ function PickStep(p: {
   const count = (k: string) => p.products.filter((x) => x.kind === k).length;
   return (
     <>
+      <div className="rc-section">收款方式</div>
+      {p.channels.length === 0 ? (
+        <EmptyState size="sm" tone="warning" icon={<CreditCard />} title="站长还没有开启收款"
+          reason={p.admin ? "后台「收款渠道」里还没有可用的渠道。开启人工转账或配置微信 / 支付宝后，这里会自动出现。" : "暂时无法在线购买。请联系站长开启收款，或请站长代为充值。"}
+          actions={p.admin ? <Button size="sm" icon={<ExternalLink />} onClick={openAdmin}>去后台开启收款</Button>
+            : <Button size="sm" icon={<MessageCircle />} onClick={() => contactAdmin("在线充值")}>联系站长</Button>} />
+      ) : (
+        <div className="rc-channels" role="radiogroup" aria-label="收款方式">
+          {p.channels.map((c) => {
+            const on = c.id === p.channelId;
+            return (
+              <button key={c.id} type="button" role="radio" aria-checked={on} className={`rc-channel${on ? " is-on" : ""}`} onClick={() => p.setChannelId(c.id)}>
+                <span className="rc-channel__ic">{c.id === "manual" ? <Landmark /> : c.id === "local_sandbox" ? <FlaskConical /> : <QrCode />}</span>
+                <span className="rc-channel__txt"><b>{c.label}</b><small>{c.hint}</small></span>
+                {c.id === "local_sandbox" && <Chip size="sm" tone="info">测试</Chip>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="rc-section rc-section--row">
         <span>套餐</span>
         <Seg<Filter> size="sm" value={p.filter} onChange={p.setFilter} aria-label="套餐类型"
@@ -389,35 +409,17 @@ function PickStep(p: {
                 onClick={() => p.setProductId(x.id)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && p.setProductId(x.id)}>
                 <div className="rc-product__head">
                   <b>{x.name}</b>
-                  {x.badge && <Chip size="sm" tone="accent">{x.badge}</Chip>}
-                  <Chip size="sm" tone={x.kind === "membership" ? "info" : "neutral"}>{x.kind === "membership" ? "会员" : "积分包"}</Chip>
+                  <span className="rc-product__price hh-mono-num"><small>¥</small>{yuan(x.amountFen)}</span>
                 </div>
-                <div className="rc-product__price hh-mono-num"><small>¥</small>{yuan(x.amountFen)}</div>
+                <div className="rc-product__chips">
+                  <Chip size="sm" tone={x.kind === "membership" ? "info" : "neutral"}>{x.kind === "membership" ? "会员" : "积分包"}</Chip>
+                  {x.badge && <Chip size="sm" tone="accent">{x.badge}</Chip>}
+                </div>
                 <div className="rc-product__meta">
-                  到账 <b className="hh-mono-num">{x.points}</b>{x.bonusPoints ? <span className="rc-bonus"> + 赠 {x.bonusPoints}</span> : null} 积分
+                  <span>到账 <b className="hh-mono-num">{x.points}</b>{x.bonusPoints ? <span className="rc-bonus"> + 赠 {x.bonusPoints}</span> : null} 积分</span>
                   <small>{x.durationDays ? `有效 ${x.durationDays} 天` : x.kind === "membership" ? "立即升级会员等级" : "永久有效"}</small>
                 </div>
               </Card>
-            );
-          })}
-        </div>
-      )}
-      <div className="rc-section">收款方式</div>
-      {p.channels.length === 0 ? (
-        <EmptyState size="sm" tone="warning" icon={<CreditCard />} title="站长还没有开启收款"
-          reason={p.admin ? "后台「收款渠道」里还没有可用的渠道。开启人工转账或配置微信 / 支付宝后，这里会自动出现。" : "暂时无法在线购买。请联系站长开启收款，或请站长代为充值。"}
-          actions={p.admin ? <Button size="sm" icon={<ExternalLink />} onClick={openAdmin}>去后台开启收款</Button>
-            : <Button size="sm" icon={<MessageCircle />} onClick={() => contactAdmin("在线充值")}>联系站长</Button>} />
-      ) : (
-        <div className="rc-channels" role="radiogroup" aria-label="收款方式">
-          {p.channels.map((c) => {
-            const on = c.id === p.channelId;
-            return (
-              <button key={c.id} type="button" role="radio" aria-checked={on} className={`rc-channel${on ? " is-on" : ""}`} onClick={() => p.setChannelId(c.id)}>
-                <span className="rc-channel__ic">{c.id === "manual" ? <Landmark /> : c.id === "local_sandbox" ? <FlaskConical /> : <QrCode />}</span>
-                <span className="rc-channel__txt"><b>{c.label}</b><small>{c.hint}</small></span>
-                {c.id === "local_sandbox" && <Chip size="sm" tone="info">测试</Chip>}
-              </button>
             );
           })}
         </div>
