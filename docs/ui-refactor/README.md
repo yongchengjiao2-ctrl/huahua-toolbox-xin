@@ -70,7 +70,7 @@ cd apps/huahua-cut-ui && npm ci && npx vite build && /tmp/hh/cut-engine --data /
 | [UI-01](tasks/UI-01.md) | 共享设计系统 `packages/huahua-ui` | — | `claude/ui-01-design-system` | ✅ 已合入 |
 | [UI-02](tasks/UI-02.md) | 花花剪辑外壳：顶栏、布局、停靠面板、时间线、首页 | UI-01 | `claude/ui-02-cut-shell` | 执行中 |
 | [UI-03](tasks/UI-03.md) | 花花剪辑 AI：声音设计、对话、粗剪、AI 工具、就地充值 | UI-02 | `claude/ui-03-cut-ai` | 待派发 |
-| [UI-04](tasks/UI-04.md) | 后台新框架：导航、全局搜索、总览、用户与会员 | UI-01 | `claude/ui-04-admin-shell` | ✅ 已合入（小修中） |
+| [UI-04](tasks/UI-04.md) | 后台新框架：导航、全局搜索、总览、用户与会员 | UI-01 | `claude/ui-04-admin-shell` | ✅ 已合入 |
 | [UI-05](tasks/UI-05.md) | 后台财务：订单、账本、价格中心、收款渠道、收费上线检查 | UI-04 | `claude/ui-05-admin-billing` | 执行中 |
 | [UI-06](tasks/UI-06.md) | 后台其余页面迁移，新后台成为 `/admin/` 默认入口 | UI-04 | `claude/ui-06-admin-rest` | 执行中 |
 | UI-07 | 总控全量回归：六个收费场景、三种宽度、截图对比 | 全部 | 集成分支 | 总控执行 |
