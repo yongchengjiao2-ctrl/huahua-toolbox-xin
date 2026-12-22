@@ -20,6 +20,15 @@ export function weekday(iso: string) {
   return "周" + "日一二三四五六"[new Date(iso + "T00:00:00Z").getUTCDay()];
 }
 
+/** 北京时间的小时（0–23），与浏览器时区无关 */
+export function bjHour(t = Date.now()) {
+  return new Date(t + BJ).getUTCHours();
+}
+/** 问候语：5–11 早上好，11–13 中午好，13–18 下午好，其余晚上好（北京时间） */
+export function greeting(h = bjHour()) {
+  return h >= 5 && h < 11 ? "早上好" : h >= 11 && h < 13 ? "中午好" : h >= 13 && h < 18 ? "下午好" : "晚上好";
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 function parts(v: string | number | Date) {
   const d = new Date(new Date(v).getTime() + BJ);
