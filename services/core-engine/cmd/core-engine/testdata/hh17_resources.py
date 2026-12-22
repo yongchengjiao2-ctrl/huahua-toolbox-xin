@@ -11,7 +11,7 @@ with sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base + '/') else route.abort())
-    page.goto(base + '/admin/?tab=media')
+    page.goto(base + '/admin/?legacy=1&tab=media')
     page.fill('#gateUsername', 'resource_root')
     page.fill('#gatePassword', 'Test#2026!')
     page.click('#gateLoginBtn')

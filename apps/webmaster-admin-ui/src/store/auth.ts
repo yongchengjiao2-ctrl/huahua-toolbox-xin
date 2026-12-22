@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { ApiError, persistAuth, session, TOKEN_KEY } from "@/api/client";
 import { api } from "@/api/endpoints";
 import type { AuthUser } from "@/api/types";
+import { isKnownRole } from "@/access";
 
 type Status = "checking" | "login" | "ready" | "scoped";
 
@@ -30,11 +31,13 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (!me.user) throw new ApiError("登录已失效", 401, null);
       // 与旧版 bootstrapAdmin 相同：admin 角色即站长；其余账号查后台岗位
       const role = me.user.role === "admin" ? "super" : (await api.access()).role;
-      session.role = role;
-      if (role !== "super") {
-        // UI-04 只开放给站长。岗位账号仍可用旧版（不清 token，免得把旧版一起登出）
-        return set({ status: "scoped", user: me.user, role });
+      // UI-06：岗位账号（客服、财务、内容、发布、AI）按旧版 duties 开放；没有岗位的账号与旧版一样退出
+      if (!isKnownRole(role)) {
+        persistAuth("");
+        session.role = "";
+        return set({ status: "login", user: null, role: "", message: "此账号未分配后台岗位" });
       }
+      session.role = role;
       set({ status: "ready", user: me.user, role, message: "" });
     } catch (e) {
       const err = e as ApiError;
@@ -59,7 +62,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (!token) throw new Error("未获取到有效登录凭证");
     persistAuth(token, apiBase);
     await get().bootstrap();
-    if (get().status === "scoped") throw new Error("此账号是后台岗位账号，新版暂只开放给站长，请使用旧版后台");
+    if (get().status !== "ready") throw new Error(get().message || "登录失败，请确认账号与密码");
   },
 
   logout(message = "") {

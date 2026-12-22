@@ -12,4 +12,6 @@ npm run dev     # http://127.0.0.1:5190，/api 代理到 HUAHUA_CORE_ENGINE（�
 - 登录与 token 与旧版共用 localStorage（`hh-webmaster-admin-token`、`hh-admin-api-base`），新旧切换不用重新登录。
 - 路由用 hash：`#/overview`、`#/users`、`#/users/<用户ID>`（直接打开用户抽屉）。
 - 接口：`src/api/endpoints.ts` 登记了旧版用到的全部 58 个 `/api/v1` 接口；类型按本机实测响应写在 `src/api/types.ts`。
-- 未迁移的页面显示占位卡并直达旧版（`/admin/#<旧版 tab>`）。
+- UI-06 起 `/admin/` 默认打开新版（跳到 `/admin/next/`），旧版用 `/admin/?legacy=1`；未迁移的页面（UI-05 财务页）显示占位卡并直达旧版。
+- 路由：`#/<页>/<分栏>/<参数…>`，兼容旧版 `#<tab>` 与 `?tab=`（`src/access.ts`）。岗位账号按旧版 `duties` 显示菜单。
+- 功能编辑器、定价试算、提示词偏好原样迁自旧版（`src/engines/`），请求体与旧版一致；页面样式 `src/pages/ui06.css`。

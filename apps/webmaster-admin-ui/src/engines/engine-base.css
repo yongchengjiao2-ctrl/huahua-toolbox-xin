@@ -1,0 +1,175 @@
+/* 迁入的编辑器引擎（feature-editor / pricing / ai-preferences）沿用旧后台的类名。
+ * 这里只给出这些类名的基础外观，全部取 --hh-* 令牌；具体布局见同目录的 feature-editor.css、ai-preferences.css。 */
+.eng {
+  color: var(--hh-text);
+  font-family: var(--hh-font-sans);
+  font-size: var(--hh-fs-13);
+}
+dialog.eng {
+  padding: 0;
+  border: 1px solid var(--hh-border);
+  border-radius: var(--hh-r-lg);
+  background: var(--hh-surface);
+  box-shadow: var(--hh-shadow-drawer);
+  max-width: calc(100vw - 24px);
+}
+dialog.eng::backdrop {
+  background: var(--hh-overlay);
+}
+.eng [hidden] {
+  display: none !important;
+}
+.eng .modal-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-height: 100%;
+  min-width: 0;
+}
+.eng .modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hh-sp-2);
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--hh-border);
+}
+.eng .modal-head h3 {
+  margin: 0;
+  font-size: var(--hh-fs-16);
+}
+.eng .modal-body {
+  flex: 1;
+  padding: 16px 18px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.eng .modal-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--hh-sp-2);
+  padding: 12px 18px;
+  border-top: 1px solid var(--hh-border);
+}
+.eng .modal-foot .muted {
+  flex: 1;
+}
+.eng .muted {
+  color: var(--hh-text-3);
+}
+.eng .field {
+  display: grid;
+  gap: 5px;
+  margin-bottom: var(--hh-sp-3);
+  color: var(--hh-text-2);
+  font-size: var(--hh-fs-12);
+}
+.eng .input {
+  box-sizing: border-box;
+  min-height: var(--hh-h-md);
+  padding: 6px 10px;
+  border: 1px solid var(--hh-border);
+  border-radius: var(--hh-r-sm);
+  background: var(--hh-surface);
+  color: var(--hh-text);
+  font: inherit;
+}
+.eng .input:focus {
+  outline: none;
+  box-shadow: var(--hh-focus-ring);
+  border-color: var(--hh-accent);
+}
+.eng .btn,
+.eng .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--hh-h-md);
+  padding: 6px 14px;
+  border: 1px solid var(--hh-border);
+  border-radius: var(--hh-r-sm);
+  background: var(--hh-surface);
+  color: var(--hh-text);
+  font: inherit;
+  font-weight: var(--hh-fw-medium);
+  cursor: pointer;
+}
+.eng .btn:hover:not(:disabled),
+.eng .icon-btn:hover:not(:disabled) {
+  background: var(--hh-surface-hover);
+}
+.eng .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.eng .btn-primary {
+  border-color: transparent;
+  background: var(--hh-accent-grad);
+  color: var(--hh-on-accent);
+}
+.eng .btn-primary:hover:not(:disabled) {
+  background: var(--hh-accent-grad);
+  filter: brightness(1.05);
+}
+.eng .btn-ghost,
+.eng .btn-soft {
+  border-color: transparent;
+  background: var(--hh-surface-2);
+}
+.eng .btn-sm {
+  min-height: var(--hh-h-sm);
+  padding: 4px 10px;
+  font-size: var(--hh-fs-12);
+}
+.eng table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--hh-fs-12);
+}
+.eng th,
+.eng td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hh-border);
+  text-align: left;
+  vertical-align: top;
+}
+.eng th {
+  color: var(--hh-text-3);
+  font-weight: var(--hh-fw-semibold);
+  background: var(--hh-surface-2);
+}
+.eng details > summary {
+  cursor: pointer;
+}
+.eng code,
+.eng pre {
+  font-family: var(--hh-font-mono);
+}
+/* 定价与用户试算（pricing.js） */
+.eng .price-editor {
+  display: grid;
+  gap: var(--hh-sp-3);
+}
+.eng .price-editor label {
+  display: grid;
+  gap: 4px;
+}
+/* 画布价格草稿弹窗 */
+#canvasPriceDialog {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100dvh - 48px);
+}
+#featureDialog .btn.btn-primary,
+#featureDialog .btn.btn-primary:not(:disabled):hover {
+  color: var(--hh-on-accent);
+}
+#featureDialog .btn.btn-primary:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+/* 引擎打开时把焦点给标题（读屏用），不显示焦点框 */
+#featureDialog #featureTitle:focus,
+#featureDialog #featureTitle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}

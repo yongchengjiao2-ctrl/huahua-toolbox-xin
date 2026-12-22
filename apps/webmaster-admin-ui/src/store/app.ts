@@ -1,18 +1,19 @@
 import { create } from "zustand";
 import { api } from "@/api/endpoints";
+import { session } from "@/api/client";
 import type { BoardUser, DashboardResponse, RuntimeMode } from "@/api/types";
 import { loadLaunch, type LaunchResult } from "@/lib/launch";
 import { PAGES, type PageKey } from "@/nav";
+import { hashOf, routeFromLocation } from "@/access";
 
-/** 路由：#/overview、#/users、#/users/<userId>（直接打开用户抽屉）、#/orders/<orderId>（直接打开订单抽屉） */
-export function parseHash(): { page: PageKey; userId?: string; orderId?: string } {
-  const [, page, id] = location.hash.replace(/^#/, "").split("/");
-  const key = PAGES.some((p) => p.key === page) ? (page as PageKey) : "overview";
-  return {
-    page: key,
-    userId: key === "users" && id ? decodeURIComponent(id) : undefined,
-    orderId: key === "orders" && id ? decodeURIComponent(id) : undefined,
-  };
+/** 路由：#/overview、#/users、#/users/<userId>（直接打开用户抽屉）、#/orders/<orderId>（直接打开订单抽屉，UI-05）；
+ * UI-06：其余页面 #/<页>/<分栏>/<参数…>，并兼容旧版 #<tab>、?tab=<tab>（见 access.ts） */
+export function parseHash(): { page: PageKey; userId?: string; orderId?: string; sub?: string; args?: string[] } {
+  const r = routeFromLocation((k) => PAGES.some((p) => p.key === k));
+  const key = r?.page ?? "overview";
+  if (key === "users") return { page: key, userId: r?.sub || undefined, orderId: undefined, sub: undefined, args: undefined };
+  if (key === "orders") return { page: key, userId: undefined, orderId: r?.sub || undefined, sub: undefined, args: undefined };
+  return { page: key, userId: undefined, orderId: undefined, sub: r?.sub, args: r?.args };
 }
 
 interface AppState {
@@ -20,7 +21,12 @@ interface AppState {
   /** 用户抽屉 */
   userId?: string;
   userTab?: string;
+  /** UI-06：页内分栏与参数（#/<页>/<分栏>/<参数…>） */
+  sub?: string;
+  args?: string[];
   go: (page: PageKey, userId?: string, userTab?: string) => void;
+  /** UI-06：跳到某页的某个分栏 */
+  goSub: (page: PageKey, sub?: string, args?: string[], replace?: boolean) => void;
   syncFromHash: () => void;
 
   /** 订单抽屉（任何页面都能打开；在订单页时同步到地址栏） */
@@ -60,7 +66,12 @@ export const useApp = create<AppState>((set, get) => ({
   go(page, userId, userTab) {
     const hash = "#/" + page + (userId ? "/" + encodeURIComponent(userId) : "");
     if (location.hash !== hash) history.pushState(null, "", hash);
-    set({ page, userId, userTab, navOpen: false, orderId: undefined });
+    set({ page, userId, userTab, sub: undefined, args: undefined, navOpen: false, orderId: undefined });
+  },
+  goSub(page, sub, args, replace) {
+    const hash = hashOf({ page, sub, args });
+    if (location.hash !== hash) history[replace ? "replaceState" : "pushState"](null, "", hash);
+    set({ page, sub, args, userId: undefined, orderId: undefined, navOpen: false });
   },
   syncFromHash() {
     set({ ...parseHash(), userTab: undefined });
@@ -85,6 +96,8 @@ export const useApp = create<AppState>((set, get) => ({
   launchLoading: false,
   async loadLaunch(force) {
     const s = get();
+    // UI-06：收费上线检查读取的运行模式、收款渠道等接口只对站长开放，岗位账号不检查（免得审计里留越权记录）
+    if (session.role && session.role !== "super") return s.launch;
     if (!force && s.launch && Date.now() - Date.parse(s.launch.at) < 60_000) return s.launch;
     if (s.launchLoading && !force) return s.launch;
     set({ launchLoading: true });
@@ -103,6 +116,8 @@ export const useApp = create<AppState>((set, get) => ({
   pendingReviews: null,
   runtime: null,
   async loadBadges() {
+    // UI-06：这三个接口只对站长开放；岗位账号调用会被拒并在审计里记一条 permission_denied，所以不调
+    if (session.role && session.role !== "super") return;
     const [d, r, m] = await Promise.allSettled([api.dashboard(), api.reviewCount(), api.runtimeMode()]);
     set({
       dashboard: d.status === "fulfilled" ? d.value.dashboard : get().dashboard,

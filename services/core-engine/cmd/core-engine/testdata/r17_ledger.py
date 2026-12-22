@@ -10,7 +10,7 @@ with sync_playwright() as pw:
     page = browser.new_page(timezone_id="Asia/Shanghai")
     page.set_default_timeout(10000)
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort())
-    page.goto(base + "/admin/?tab=businessReport")
+    page.goto(base + "/admin/?legacy=1&tab=businessReport")
     page.fill("#gateUsername", "quote_root")
     page.fill("#gatePassword", "Test#2026!")
     page.click("#gateLoginBtn")

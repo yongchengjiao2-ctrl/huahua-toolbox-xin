@@ -22,7 +22,7 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     def login(role):
-        page.goto(base + "/admin/?tab=overview")
+        page.goto(base + "/admin/?legacy=1&tab=overview")
         page.fill("#gateUsername", "ops_" + role)
         page.fill("#gatePassword", "Test#2026!")
         page.click("#gateLoginBtn")

@@ -3,6 +3,7 @@
  * owner：负责迁移的任务；UI-04 只实现「总览」「用户与会员」，其余显示占位卡并直达旧版。
  */
 import type { LucideIcon } from "lucide-react";
+import { MIGRATED, hashOf, mapLegacy } from "@/access";
 import {
   Bot,
   ChartLine,
@@ -171,7 +172,13 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
 export const PAGES: NavPage[] = NAV.flatMap((g) => g.pages);
 export const pageOf = (k: string) => PAGES.find((p) => p.key === k);
 
-/** 旧版后台地址（同源 /admin/）。新版在 /admin/next/ 下，开发服务器下也指向本机后台 */
-export function legacyUrl(hash = "overview") {
-  return "/admin/#" + hash;
+/** 旧版后台地址（同源 /admin/?legacy=1）。新版在 /admin/next/ 下，开发服务器下也指向本机后台。
+ * UI-06：旧版 tab 已迁到新版的，默认直接进新版对应页面（通知「去处理」、总览待办等）；force 时一定回旧版 */
+export function legacyUrl(hash = "overview", force = false) {
+  // 「overview」用于登录页、总览出错时的「打开旧版」，一律回旧版
+  if (!force && hash !== "overview") {
+    const r = mapLegacy(hash);
+    if (r && MIGRATED.has(r.page)) return hashOf(r);
+  }
+  return "/admin/?legacy=1#" + hash;
 }

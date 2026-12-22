@@ -7,6 +7,7 @@ import type { AdminWallet, BoardUser, ConversationSummary, LedgerDetail, LoginDe
 import { copy, fmtTime, points, relTime, surfaceName, yuan } from "@/lib/format";
 import { displayName } from "@/store/app";
 import { legacyUrl } from "@/nav";
+import { convHref } from "@/pages/support/links";
 import { renewText, statusChip, tierChip } from "@/pages/Users";
 
 type Tab = "profile" | "devices" | "orders" | "ledger" | "tasks" | "support";
@@ -372,7 +373,7 @@ function Records({ kind, userId }: { kind: RecordKind; userId: string }) {
         actions={
           kind === "tasks" ? (
             <Button size="sm" variant="ghost" iconRight={<ArrowUpRight />} onClick={() => location.assign(legacyUrl("cutProgress"))}>
-              旧版 · 调用记录
+              调用记录
             </Button>
           ) : (
             <Button size="sm" variant="ghost" iconRight={<ArrowUpRight />} onClick={() => location.assign(legacyUrl(kind === "orders" ? "plans" : "ledger"))}>
@@ -484,7 +485,7 @@ function Conversations({ userId }: { userId: string }) {
           <section key={s.kind}>
             <h4 className="adm-subtitle">
               {s.label}
-              <a href={legacyUrl(s.hash)}>旧版处理 →</a>
+              <a href={legacyUrl(s.hash)}>去处理 →</a>
             </h4>
             {r === null ? (
               <p className="hh-muted">正在读取…</p>
@@ -494,7 +495,7 @@ function Conversations({ userId }: { userId: string }) {
               <p className="hh-muted">这位用户没有{s.label}记录。</p>
             ) : (
               r.map((c) => (
-                <a key={c.id} className="adm-conv" href={legacyUrl(s.hash)}>
+                <a key={c.id} className="adm-conv" href={convHref(s.hash, c.id)}>
                   <b>{c.title || c.id}</b>
                   <span>
                     {STATUS[c.status || ""] || c.status || "状态未记录"} · {fmtTime(c.updatedAt)}

@@ -19,7 +19,7 @@ with sync_playwright() as pw:
    return r.fulfill(path=str(f))
   r.abort()
  p.route('**/*',serve)
- p.goto('http://127.0.0.1:9999/admin/index.html')
+ p.goto('http://127.0.0.1:9999/admin/?legacy=1')
  p.evaluate("""()=>{
  const info=id=>({featureId:id,name:id==='cut.title'?'标题生成':'测试功能',appId:'cut',revision:1,hidden:false,sort:1,entries:[{entryId:'right.chat'}],category:'ai'});
  const skill=(id,featureId)=>({id,name:id,prompt:'prompt',category:'自由',enabled:true,featureId});

@@ -16,7 +16,7 @@ with sync_playwright() as pw:
     page.on('response',lambda r: denied.append(r.url.split('?')[0]) if r.status == 403 else None)
     page.on('pageerror', lambda error: errors.append(str(error)))
     def login(name, path=''):
-        page.goto(base + '/admin/' + path)
+        page.goto(base + '/admin/?legacy=1' + path.replace('?', '&', 1))
         page.fill('#gateUsername', name)
         page.fill('#gatePassword', 'Test#2026!')
         page.click('#gateLoginBtn')

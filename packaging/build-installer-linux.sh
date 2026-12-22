@@ -120,6 +120,9 @@ fi
 rm -rf "$STAGE_APP/ui/m12_boot_cat.js" "$STAGE_APP/ui/m12_studio_ui.css" "$STAGE_APP/ui/splash-preview.html"
 
 cp -a "$ROOT/apps/website" "$STAGE_APP/website"
+# 新版站长后台（UI-06）：构建到 apps/webmaster-admin/next/，随旧版目录一起打包；/admin/ 默认打开新版，?legacy=1 打开旧版
+(cd "$ROOT/apps/webmaster-admin-ui" && npm ci --no-fund --no-audit && npm run build)
+test -f "$ROOT/apps/webmaster-admin/next/index.html" || { echo "新版站长后台构建缺失: apps/webmaster-admin/next/index.html" >&2; exit 1; }
 cp -a "$ROOT/apps/webmaster-admin" "$STAGE_APP/admin"
 cp -a "$ROOT/config" "$STAGE_APP/config"
 cp -a "$ROOT/plugins" "$STAGE_APP/plugins"

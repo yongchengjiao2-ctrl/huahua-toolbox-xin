@@ -284,6 +284,19 @@ Copy-Item (Join-Path $root "apps\website") (Join-Path $stageApp "website") -Recu
 if (-not (Test-Path (Join-Path $stageApp "website\index.html"))) {
     throw "官网前台资源缺失: website\index.html"
 }
+# 新版站长后台（UI-06）：构建到 apps\webmaster-admin\next\，随旧版目录一起打包；/admin/ 默认打开新版，?legacy=1 打开旧版
+Push-Location "$root/apps/webmaster-admin-ui"
+try {
+    npm.cmd ci --no-fund --no-audit
+    if ($LASTEXITCODE -ne 0) { throw "新版站长后台依赖安装失败" }
+    npm.cmd run build
+    if ($LASTEXITCODE -ne 0) { throw "新版站长后台构建失败" }
+} finally {
+    Pop-Location
+}
+if (-not (Test-Path (Join-Path $root "apps\webmaster-admin\next\index.html"))) {
+    throw "新版站长后台构建缺失: apps\webmaster-admin\next\index.html"
+}
 Copy-Item (Join-Path $root "apps\webmaster-admin") (Join-Path $stageApp "admin") -Recurse -Force
 if (-not (Test-Path (Join-Path $stageApp "admin\index.html"))) {
     throw "站长总控后台资源缺失: admin\index.html"
