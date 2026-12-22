@@ -95,7 +95,8 @@ export function OrderDrawer() {
 
   const user = useMemo(() => (users || []).find((u) => u.id === data?.row.UserID), [users, data]);
   if (!orderId) return null;
-  const close = () => openOrder(undefined);
+  // 任务抽屉叠在上面时，Esc 只关上层（两个抽屉都监听 Esc）
+  const close = () => !useApp.getState().task && openOrder(undefined);
   const r = data?.row;
   const l = r?.Ledger;
   const giftIn = l?.giftMicros || data?.queue?.order.giftMicros || 0;

@@ -63,6 +63,31 @@ func TestUI05WalletPaidGiftSplit(t *testing.T) {
 	if strings.Contains(string(raw), "unattributedMicros") {
 		t.Fatalf("lot-backed wallet should not report unattributed points: %s", raw)
 	}
+	// Reclaiming 100 paid points comes off the paid part first.
+	var source RefundSource
+	for _, s := range e.RefundSources("u") {
+		if s.OrderID == req.OrderID {
+			source = s
+		}
+	}
+	if source.LedgerID == "" {
+		t.Fatal("refund source missing")
+	}
+	if _, _, err := e.ChangeWallet("staff", WalletChange{RequestID: "reclaim", UserID: "u", Kind: "order_reversal", SourceID: source.LedgerID, Micros: 100 * MicrocreditScale, Note: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	w = check("after reversal")
+	if w.Paid != base.Paid-100*MicrocreditScale {
+		t.Fatalf("reversal should reduce paid by 100 points: %+v", w)
+	}
+	// Refunding all the cash leaves no cash-backed points, though the points stay usable.
+	if _, _, err := e.ChangeWallet("staff", WalletChange{RequestID: "cash", UserID: "u", Kind: "cash_refund", SourceID: source.LedgerID, RefundFen: 3000, RefundNo: "mock-1", Note: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	w = check("after full refund")
+	if w.Paid != 0 {
+		t.Fatalf("fully refunded order still counted as paid: %+v", w)
+	}
 }
 
 func TestUI05FinanceRowProduct(t *testing.T) {

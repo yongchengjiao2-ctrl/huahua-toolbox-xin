@@ -123,7 +123,8 @@ func TestUI05BusinessReportGroupByDay(t *testing.T) {
 		}
 	}
 	wv := ws.Wallet
-	if wv["paidMicros"] != 300*membership.MicrocreditScale || wv["paidMicros"]+wv["giftMicros"] != wv["subscriptionMicros"]+wv["topupMicros"] {
+	// pack_30 = 300 paid + 30 bonus; ¥5 of ¥30 refunded leaves 300 × 25/30 = 250 cash-backed.
+	if wv["paidMicros"] != 250*membership.MicrocreditScale || wv["paidMicros"]+wv["giftMicros"] != wv["subscriptionMicros"]+wv["topupMicros"] {
 		t.Fatalf("wallet split = %s", walletRaw)
 	}
 	call(base+"&groupBy=week", 400)

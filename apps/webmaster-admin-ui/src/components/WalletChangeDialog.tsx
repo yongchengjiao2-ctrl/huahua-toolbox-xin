@@ -68,7 +68,9 @@ export function WalletChangeDialog({ open, onClose, userId, userLabel, kind: ini
         setSources([]);
         setError((e as Error).message);
       });
-  }, [open, userId, initial, sourceLedgerId]);
+    // 只在打开时初始化：提交后外层刷新会改变 kind / sourceLedgerId，不能因此把「已登记」页重置成表单
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const key = SOURCE_KEY[kind];
   const cash = kind === "cash_refund";
