@@ -42,9 +42,19 @@ with sync_playwright() as pw:
             p.wait_for_timeout(800)
             assert not p.evaluate("log50.some(e=>e[1]=='plan.patch'||e[1]=='project.changed')")
             print('before approval',p.evaluate('log50'),p.locator('.dock-tabs [role=tablist]').inner_text(),p.get_by_role("button",name="执行",exact=True).count())
-            assert p.locator('.dock-tabs [role=tab][aria-selected=true]').inner_text().strip()==('剪辑方案' if mode=='hidden' else 'AI 助手')
+            # The pending external plan is focused in the dock's 「AI 助手」 tab (label only; the tab also carries a pending-count badge).
+            # Since 6.9.19 that tab also hosts the free local chat, so it exists in both modes; the old 「剪辑计划」 tab is gone.
+            assert p.locator('.dock-tabs [role=tab][aria-selected=true] > span:not(.hh-tabs__count)').inner_text().strip()=='AI 助手'
+            assert p.get_by_role("button",name="执行",exact=True).first.is_visible()
+            send=p.locator('.agent [data-chat-send]')
             if mode=='hidden':
-                assert not p.locator('[data-cut-entry="right.chat"],.agent textarea').count()
+                # Unpublished cloud dialog stays hidden: no plan is bound and nothing offers a paid send.
+                assert p.locator('[data-published-agent]').get_attribute('data-published-agent')==''
+                assert '积分' not in send.inner_text(),send.inner_text()
+            else:
+                # Published: the price is visible on the send button before anything is sent.
+                assert p.locator('[data-published-agent]').get_attribute('data-published-agent')=='edit'
+                assert send.inner_text().strip()=='1积分/次 · 发送',send.inner_text()
             p.evaluate("record50('approve-click')")
             p.get_by_role("button",name="执行",exact=True).first.click()
         p.wait_for_timeout(1650)

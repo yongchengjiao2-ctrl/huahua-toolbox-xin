@@ -35,7 +35,18 @@ with sync_playwright() as pw:
     def no_quote():
         expect(page.get_by_role("button", name=re.compile("获取.*报价|确认报价|重新报价|查看报价"))).to_have_count(0)
     def fits(element):
-        assert element.evaluate("e=>e.clientWidth>0 && e.scrollWidth<=e.clientWidth+1"),element.inner_text()
+        # No horizontal overflow the user can see: measured on the nearest scroll container (the element itself
+        # when it scrolls). UI-03's sticky CostBar deliberately bleeds into the panel padding, which inflates the
+        # scrollWidth of a non-scrolling wrapper such as .music-tab without making anything scroll or clip.
+        assert element.evaluate("""e=>{
+            if(!(e.clientWidth>0))return false;
+            let s=e;
+            while(s&&s!==document.body&&getComputedStyle(s).overflowX==="visible")s=s.parentElement;
+            const r=s.getBoundingClientRect();
+            if(s.scrollWidth>s.clientWidth+1)return false;
+            return [e,...e.querySelectorAll("*")].every(x=>{const b=x.getBoundingClientRect();
+                return !b.width||(b.left>=r.left-1&&b.right<=r.right+1)});
+        }"""),element.inner_text()
     def funds(value):
         # 积分已从 AI 面板顶部和头像移到顶栏积分胶囊；余额未知（"—"）时胶囊不显示数字
         if value=="—":
@@ -44,9 +55,11 @@ with sync_playwright() as pw:
             expect(page.locator(".cut-points-num")).to_have_text(value)
     def generate(box, amount):
         if box.get_attribute("data-published-agent") is not None:
-            expect(box.locator(".chat-ctx")).to_contain_text(amount+" 积分")
+            # Since 6.9.21 the dialog shows the price on the send button itself (the .chat-ctx line is gone).
+            send = box.locator(".r17-generate [data-chat-send]")
+            expect(send).to_have_text(amount+"积分 · 发送")
             expect(box.locator(".r17-generate")).to_have_attribute("data-quote-ready","true")
-            return box.get_by_role("button",name="发送",exact=True)
+            return send
         return box.get_by_role("button",name=re.compile(r"开始粗剪.*"+amount+r"\s*积分$"))
     def sound_price():
         quotes = []
@@ -93,6 +106,8 @@ with sync_playwright() as pw:
         shot("07-sound-compact")
         page.set_viewport_size({"width":1580,"height":1040})
     try:
+        # UI-02: the dock opens on 「属性」 by default; the rough-cut wizard lives in the 「剪辑方案」 tab.
+        entry("right.rough").click()
         expect(wizard).to_be_visible()
         funds("100")
         expect(entry("right.sound")).to_have_count(0)
@@ -130,7 +145,8 @@ with sync_playwright() as pw:
         expect(send).to_be_visible()
         if send.is_enabled():
             send.click()
-            expect(chat).to_contain_text("无法核实余额")
+            # 6.9.21 maps 「暂时无法核实余额」 to this guidance text in the chat alert; nothing is sent (fixture() checks no execution).
+            expect(chat.locator(".r17-generate [role=alert]")).to_have_text("请核对账号、余额和任务记录后再发送")
         shot("04-unknown")
         fixture("clear")
         page.reload()
@@ -189,8 +205,13 @@ with sync_playwright() as pw:
         page.wait_for_timeout(650)
         shot("320-applied")
         entry("left.tab.ai").click()
+        # UI-03: cloud plans sit in a 「云端方案 · N 个 · 按次计费」 disclosure below the local tools; open it first.
+        cloud = page.locator("details.ai-cloud")
+        cloud.locator("> summary").click()
+        expect(cloud).to_have_attribute("open","")
         for plan,price in [("voiceA","0.125"),("voiceB","0.375"),("soundA","0.25"),("soundB","0.75")]:
             card=page.locator('[aria-label="已发布方案"] [data-plan-id="'+plan+'"] summary')
+            expect(card).to_be_visible()
             expect(card).to_contain_text(price+" 积分/秒")
         shot("06-voices")
         for plan,rate,cap in [("voiceA","0.125","0.5"),("voiceB","0.375","1.5")]:

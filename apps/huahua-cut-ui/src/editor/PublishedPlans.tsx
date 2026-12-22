@@ -257,6 +257,13 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
   onSupplement?:(turn:AgentTurn,extras?:string[])=>void;
   agentView?: boolean; catalog?: AICatalog; project?: Project; undo?: (rev: number) => Promise<void>; owner?: string; api: QuoteAPI; projectId: string }) {
   const tasks = useConfirmed();
+  // 撤销栈顶若是一张计划卡（对话应用也会生成计划），撤销入口只放在计划卡上，对话轮卡片不再重复显示。
+  // 条件与 AgentPanel 的 PlanCard 显示「撤销整组」一致；没有这样的计划卡时，才由对话轮卡片提供撤销。
+  const planUndo = useCut(s => {
+    const id = s.history.undoPlanId;
+    return !!id && s.plans.some(p => p.id === id && p.projectId === projectId && !p.undone &&
+      (p.status === "done" || p.status === "failed" || p.status === "stopped"));
+  });
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     if (!owner) return;
@@ -357,7 +364,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
       merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
         refs={task.turn?.selected?.map(clipLabel)} cost={cost} previewing={!!preview&&!task.pending&&!stale&&!failed}
         success={!!task.applied&&!task.undone} error={failed?task.event?.error||task.error||status:undefined} onEdit={edit}>
-        {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&
+        {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&!planUndo&&
           <button type="button" className="btn" onClick={async()=>{
             try{await undo(task.applied!)}catch{return}
             const last=useConfirmed.getState()[task.taskId];
