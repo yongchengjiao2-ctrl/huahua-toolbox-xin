@@ -41,8 +41,8 @@ with sync_playwright() as pw:
         if k==1:
             p.wait_for_timeout(800)
             assert not p.evaluate("log50.some(e=>e[1]=='plan.patch'||e[1]=='project.changed')")
-            print('before approval',p.evaluate('log50'),p.locator('.agent-tabs').inner_text(),p.get_by_role("button",name="执行",exact=True).count())
-            assert p.locator('.agent-tabs .on').inner_text()==('剪辑计划' if mode=='hidden' else '对话')
+            print('before approval',p.evaluate('log50'),p.locator('.dock-tabs [role=tablist]').inner_text(),p.get_by_role("button",name="执行",exact=True).count())
+            assert p.locator('.dock-tabs [role=tab][aria-selected=true]').inner_text().strip()==('剪辑方案' if mode=='hidden' else 'AI 助手')
             if mode=='hidden':
                 assert not p.locator('[data-cut-entry="right.chat"],.agent textarea').count()
             p.evaluate("record50('approve-click')")

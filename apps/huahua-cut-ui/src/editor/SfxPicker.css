@@ -15,7 +15,7 @@
 .sfx-picker [role=alert] { color: #ffad91; }
 .sfx-wave { position: relative; height: 76px; border-radius: 6px; background: #101019; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
 .sfx-wave svg { width: 100%; height: 100%; color: #e394be; pointer-events: none; }
-.sfx-region { position: absolute; inset-block: 0; background: #ff5fa22b; box-shadow: 0 0 0 100vw #070611a8; pointer-events: none; }
+.sfx-region { position: absolute; inset-block: 0; background: color-mix(in srgb, var(--hh-accent) 17%, transparent); box-shadow: 0 0 0 100vw color-mix(in srgb, var(--hh-bg) 66%, transparent); pointer-events: none; }
 .sfx-wave i { position: absolute; inset-block: 0; width: 12px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(to right, transparent 40%, #ffa0cb 40% 60%, transparent 60%); }
 .sfx-wave i[data-mode=sync] { bottom: 14px; background: linear-gradient(to right, transparent 40%, #ffdf87 40% 60%, transparent 60%); }
 .sfx-wave i[data-mode=sync]::after { content: ""; display: block; border: 6px solid transparent; border-top: 9px solid #ffdf87; }

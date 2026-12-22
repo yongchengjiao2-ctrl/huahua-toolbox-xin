@@ -1,4 +1,5 @@
-import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2, X } from "lucide-react";
+import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2 } from "lucide-react";
+import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
 import { burst } from "@/fx/fx";
 import { thumbUrl } from "@/lib/api";
@@ -92,87 +93,95 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     }
   };
 
+  type Fmt = ExportOptions["format"];
   return (
-    <div className="modal-mask" onClick={onClose}>
-      <div className="modal export-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="hd"><Download size={16} style={{ marginRight: 8 }} />导出<div className="grow" /><button className="btn ghost icon" onClick={onClose}><X /></button></div>
-        <div className="bd ex-body">
-          <div className="ex-cover">
-            {p.cover ? <img src={thumbUrl(p.id, p.cover, 0, 360)} alt="" /> : <div className="ph"><Film size={30} /></div>}
-            <div className="ex-meta">
-              <b>{shortDur(dur)}</b>
-              <span>{draft ? `${p.width}×${p.height} · ${p.fps}fps` : audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
-              <span>{draft ? "剪映草稿" : `约 ${fmtBytes(est)}`}</span>
-            </div>
-          </div>
-          <div className="ex-form">
-            <div className="field"><label>标题</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
-            <div className="field">
-              <label>导出至</label>
-              <div className="ex-dir">
-                <span title={dir}>{dir || "请选择目录"}</span>
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    const d = await native.pickFolder(dir, draft ? "选择剪映草稿根目录" : "选择导出目录");
-                    if (d) saveSettings(draft ? { jianyingDir: d } : { exportDir: d });
-                  }}
-                >
-                  <FolderOpen /> 更改
-                </button>
-              </div>
-            </div>
-            <div className="field">
-              <label>格式</label>
-              <div className="seg">
-                {(["mp4", "mov"] as const).map((f) => <button key={f} className={o.format === f ? "on" : ""} onClick={() => set({ format: f })}><Film size={12} /> {f.toUpperCase()}</button>)}
-                {(["mp3", "wav"] as const).map((f) => (
-                  <button key={f} className={o.format === f ? "on" : ""} disabled={f === "mp3" && info?.mp3 === false} onClick={() => set({ format: f })}><Music2 size={12} /> {f.toUpperCase()}</button>
-                ))}
-                <button className={draft ? "on" : ""} onClick={() => set({ format: "jianying" })} title="生成剪映专业版草稿，在剪映里继续精修"><Clapperboard size={12} /> 剪映草稿</button>
-              </div>
-            </div>
-            {draft && (
-              <>
-                <div className="field ex-row">
-                  <label>素材</label>
-                  <div className="seg">
-                    <button className={!o.copyMedia ? "on" : ""} onClick={() => set({ copyMedia: false })}>引用原文件</button>
-                    <button className={o.copyMedia ? "on" : ""} onClick={() => set({ copyMedia: true })}>复制进草稿</button>
-                  </div>
-                </div>
-                <div className="ex-note">
-                  时间线、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
-                  剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，可以把草稿文件夹拷到装了剪映的电脑。"}
-                </div>
-              </>
-            )}
-            {!audioOnly && !draft && (
-              <>
-                <div className="field"><label>分辨率</label><div className="seg">{RES.map((r) => <button key={r.id} className={o.resolution === r.id ? "on" : ""} onClick={() => set({ resolution: r.id })}>{r.name}</button>)}</div></div>
-                <div className="field"><label>帧率</label><div className="seg">{FPS.map((f) => <button key={f} className={o.fps === f ? "on" : ""} onClick={() => set({ fps: f })}>{f}</button>)}</div></div>
-                <div className="field"><label>画质</label><div className="seg">{QUALITY.map((q) => <button key={q.id} className={o.quality === q.id ? "on" : ""} onClick={() => set({ quality: q.id })}>{q.name}</button>)}</div></div>
-                <div className="field ex-row">
-                  <label>编码</label>
-                  <div className="seg">
-                    <button className={o.codec === "h264" ? "on" : ""} onClick={() => set({ codec: "h264" })}>H.264</button>
-                    <button className={o.codec === "hevc" ? "on" : ""} disabled={info?.hevc === false} onClick={() => set({ codec: "hevc" })}>H.265</button>
-                  </div>
-                  <button className={`ex-hw ${o.hw && hwOk ? "on" : ""}`} disabled={!hwOk} onClick={() => set({ hw: !o.hw })} title={hwOk ? hwList.join(" · ") : "未检测到可用的显卡编码"}>
-                    <Cpu size={13} /> {probing ? "检测中…" : "显卡加速"}
-                    <i />
-                  </button>
-                </div>
-              </>
-            )}
+    <Dialog
+      open
+      width={760}
+      className="export-dialog"
+      onClose={onClose}
+      title={<><Download className="ex-title-ic" /> 导出</>}
+      description={`${p.name} · ${shortDur(dur)}`}
+      footer={<>
+        <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
+        <Button onClick={onClose}>取消</Button>
+        {/* 这里是当前窗口唯一的提交操作，用花花金主按钮 */}
+        <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
+      </>}
+    >
+      <div className="ex-body">
+        <div className="ex-cover">
+          {p.cover ? <img src={thumbUrl(p.id, p.cover, 0, 360)} alt="" /> : <div className="ph"><Film size={30} /></div>}
+          <div className="ex-meta">
+            <b>{shortDur(dur)}</b>
+            <span>{draft ? `${p.width}×${p.height} · ${p.fps}fps` : audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
+            <span>{draft ? "剪映草稿" : `约 ${fmtBytes(est)}`}</span>
           </div>
         </div>
-        <div className="ft">
-          <span className="chip" style={{ marginRight: "auto" }}>Ctrl+E</span>
-          <button className="btn" onClick={onClose}>取消</button>
-          <button className="btn btn-glow" disabled={sending || dur <= 0} onClick={go}><Download /> 导出</button>
+        <div className="ex-form">
+          <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="导出至">
+            <div className="ex-dir">
+              <span title={dir}>{dir || "请选择目录"}</span>
+              <Button
+                icon={<FolderOpen />}
+                onClick={async () => {
+                  const d = await native.pickFolder(dir, draft ? "选择剪映草稿根目录" : "选择导出目录");
+                  if (d) saveSettings(draft ? { jianyingDir: d } : { exportDir: d });
+                }}
+              >
+                更改
+              </Button>
+            </div>
+          </Field>
+          <Field label="格式" hint={info?.mp3 === false ? "MP3：本机 FFmpeg 不带 MP3 编码器，可以改用 WAV" : undefined}>
+            <Seg<Fmt>
+              aria-label="格式"
+              value={o.format}
+              onChange={(f) => set({ format: f })}
+              options={[
+                { value: "mp4", label: "MP4", icon: <Film /> },
+                { value: "mov", label: "MOV", icon: <Film /> },
+                { value: "mp3", label: "MP3", icon: <Music2 />, disabled: info?.mp3 === false },
+                { value: "wav", label: "WAV", icon: <Music2 /> },
+                { value: "jianying", label: "剪映草稿", icon: <Clapperboard /> },
+              ]}
+            />
+          </Field>
+          {draft && (
+            <>
+              <Field label="素材" inline>
+                <Seg aria-label="素材" value={o.copyMedia ? "copy" : "ref"} onChange={(v) => set({ copyMedia: v === "copy" })}
+                  options={[{ value: "ref", label: "引用原文件" }, { value: "copy", label: "复制进草稿" }]} />
+              </Field>
+              <div className="ex-note">
+                时间线、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
+                剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，可以把草稿文件夹拷到装了剪映的电脑。"}
+              </div>
+            </>
+          )}
+          {!audioOnly && !draft && (
+            <>
+              <Field label="分辨率">
+                <Seg aria-label="分辨率" value={o.resolution} onChange={(r) => set({ resolution: r })} options={RES.map((r) => ({ value: r.id, label: r.name }))} />
+              </Field>
+              <Field label="帧率">
+                <Seg aria-label="帧率" value={String(o.fps)} onChange={(f) => set({ fps: Number(f) })} options={FPS.map((f) => ({ value: String(f), label: String(f) }))} />
+              </Field>
+              <Field label="画质">
+                <Seg aria-label="画质" value={o.quality} onChange={(q) => set({ quality: q })} options={QUALITY.map((q) => ({ value: q.id, label: q.name }))} />
+              </Field>
+              <Field label="编码" hint={hwOk ? `显卡编码：${hwList.join(" · ")}` : probing ? "正在检测显卡编码…" : "未检测到可用的显卡编码，会用 CPU 编码"}>
+                <div className="ex-row">
+                  <Seg aria-label="编码" value={o.codec} onChange={(c) => set({ codec: c })}
+                    options={[{ value: "h264", label: "H.264" }, { value: "hevc", label: "H.265", disabled: info?.hevc === false }]} />
+                  <span className="ex-hw"><Cpu size={14} /><Switch size="sm" label={probing ? "检测中…" : "显卡加速"} checked={!!o.hw && hwOk} disabled={!hwOk} onChange={(v) => set({ hw: v })} /></span>
+                </div>
+              </Field>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

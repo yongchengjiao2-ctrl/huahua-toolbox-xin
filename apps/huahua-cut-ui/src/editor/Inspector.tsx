@@ -1,12 +1,13 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, Bold, Diamond, FlipHorizontal, FlipVertical, FolderOpen, Italic, Mic, MousePointerClick, Pause, RotateCcw, Snowflake, Trash2,
+  AlignCenter, AlignLeft, AlignRight, Bold, Clapperboard, Diamond, FlipHorizontal, FlipVertical, FolderOpen, Italic, Mic, MousePointerClick, Pause, RotateCcw, Snowflake, Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut } from "@/lib/store";
 import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types";
-import { tc, US } from "@/lib/util";
+import { ago, shortDur, tc, US } from "@/lib/util";
+import { Card } from "@hh/ui";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, TEXT_PRESETS } from "./looks";
@@ -633,26 +634,35 @@ function ClipHead({ clip }: { clip: Clip }) {
   );
 }
 
+/** 没选中片段时：草稿信息卡（快捷键已收进停靠面板右上角的「?」弹层） */
 function ProjectInfo() {
   const p = useCut((s) => s.project)!;
-  const keys: [string, string][] = [["Space", "播放"], ["Ctrl+B", "分割"], ["Q / W", "裁到播放头"], ["Delete", "删除"], ["Ctrl+Z", "撤销"], ["← →", "逐帧"], ["Ctrl+滚轮", "缩放"], ["Ctrl+E", "导出"]];
   const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
+  const endUs = p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs)), 0);
+  const rows: [string, string][] = [
+    ["画幅", `${p.ratio === "original" ? "原始比例" : p.ratio} · ${p.width}×${p.height}`],
+    ["帧率", `${p.fps} fps`],
+    ["时长", endUs ? shortDur(endUs) : "还没有片段"],
+    ["素材 / 片段", `${p.media.length} / ${clips}`],
+    ["轨道", `${p.tracks.length} 条`],
+    ["最近保存", p.updatedAt ? ago(p.updatedAt) : "刚刚"],
+  ];
   return (
-    <div className="panel-body">
-      <div className="placeholder" style={{ height: 110 }}><MousePointerClick /> 选中片段查看和修改参数</div>
-      <Section title="草稿">
-        <div className="kv-list">
-          <div className="kv"><span>名称</span><b>{p.name}</b></div>
-          <div className="kv"><span>画幅</span><b>{p.ratio === "original" ? "原始" : p.ratio} · {p.width}×{p.height}</b></div>
-          <div className="kv"><span>帧率</span><b>{p.fps} fps</b></div>
-          <div className="kv"><span>素材 / 片段</span><b>{p.media.length} / {clips}</b></div>
+    <div className="panel-body draft-info">
+      <Card title={p.name} subtitle="草稿" icon={<Clapperboard />}>
+        <dl className="draft-kv">
+          {rows.map(([k, v]) => (
+            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+      </Card>
+      <div className="draft-hint">
+        <MousePointerClick />
+        <div>
+          <b>选中时间线上的片段，在这里改参数</b>
+          <span>画面、调色、音频、变速、动画、关键帧都在这一栏。按 <kbd>?</kbd> 查看全部快捷键。</span>
         </div>
-      </Section>
-      <Section title="快捷键">
-        {keys.map(([k, n]) => (
-          <div key={k} className="kv"><span>{n}</span><span className="kbd">{k}</span></div>
-        ))}
-      </Section>
+      </div>
     </div>
   );
 }
@@ -739,7 +749,7 @@ export function Inspector() {
         </>
       ) : (
         <>
-          <div className="panel-head"><b>{selection.length > 1 ? `已选 ${selection.length} 个片段` : "草稿"}</b></div>
+          {selection.length > 1 && <div className="panel-head"><b>已选 {selection.length} 个片段</b></div>}
           {selection.length>1 && project ? <MultiInspector key={selection.join(",")} clips={project.tracks.filter(t=>!t.locked).flatMap(t=>t.clips||[]).filter(c=>selection.includes(c.id))}/> : <ProjectInfo />}
         </>
       )}

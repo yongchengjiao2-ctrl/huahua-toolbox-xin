@@ -1,6 +1,7 @@
 import "./CompactHome.css";
 import { ask } from "@/fx/confirm";
-import { Clapperboard, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Button, Chip, Dialog, EmptyState, Field, IconButton, Input, SearchInput } from "@hh/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { ExportQueue } from "@/editor/ExportQueue";
@@ -11,7 +12,7 @@ import { useCut } from "@/lib/store";
 import { AvatarMenu } from "@/ui/AvatarMenu";
 import { ago, shortDur } from "@/lib/util";
 
-/** 首页：大横幅（开始创作 / AI 一键成片）→ 常用 → 最近项目 → 更多工具（平铺） */
+/** 首页：开始（两个主入口 + 三种开始方式）→ 最近项目 → 更多工具（两行大图块） */
 export function Home() {
   const { projects, openProject, deleteProject, refreshProjects, setWizard, openSettings } = useCut();
   const [q, setQ] = useState("");
@@ -50,58 +51,47 @@ export function Home() {
 
   return (
     <div className="home">
-      <TitleBar right={<><ExportQueue /><AvatarMenu /></>}>
+      <TitleBar right={<div className="tb-right"><ExportQueue /><AvatarMenu /></div>}>
         <Logo />
-        <div style={{ width: 24 }} />
-        <div className="num" style={{ width: 240, height: 30 }}>
-          <Search size={14} color="rgba(255,255,255,.4)" />
-          <input placeholder="搜索草稿" value={q} onChange={(e) => {setQ(e.target.value);setPage(0)}} />
-        </div>
+        <div style={{ width: 16 }} />
+        <SearchInput className="home-search" size="sm" placeholder="搜索草稿" value={q} onChange={(v) => { setQ(v); setPage(0); }} />
       </TitleBar>
       <div className="home-body">
-        <section className="banner">
-          <div className="banner-text">
-            <div className="banner-kicker"><Sparkles size={14} /> 花花工具箱 · AI 智能剪辑</div>
+        {/* 开始：两个主入口只出现这一次；右侧是另外三种开始方式 */}
+        <section className="home-hero">
+          <div className="home-hero__text">
+            <Chip tone="accent" icon={<Sparkles />}>花花工具箱 · AI 智能剪辑</Chip>
             <h1>有剧本，就有好片子</h1>
-            <p>从空白草稿开始，或用剧本生成初剪。</p>
-            <div className="banner-actions">
-              <button className="cta" onClick={open("create")}>
-                <span><Plus /> 开始创作</span><small>空白草稿 · 自己在时间线上剪</small>
-              </button>
-              <button className="cta2" onClick={open("ai")}>
-                <span><Wand2 /> AI 一键成片</span><small>素材 + 剧本 · AI 出一版粗剪</small>
-              </button>
+            <p>从空白草稿开始自己剪，或者交给 AI，用素材和剧本先出一版粗剪。</p>
+            <div className="home-hero__actions">
+              <Button variant="primary" size="lg" icon={<Plus />} onClick={open("create")}>开始创作</Button>
+              <Button size="lg" icon={<Wand2 />} onClick={open("ai")}>AI 一键成片</Button>
             </div>
+            <small className="home-hero__note">开始创作：空白草稿，在时间线上自己剪 · AI 一键成片：素材 + 剧本，AI 出一版粗剪</small>
           </div>
-          <div className="banner-art">
-            <i className="orb o1" /><i className="orb o2" /><i className="orb o3" />
-            <img src="./brand/huahua-face-cut-256.png" alt="" draggable={false} />
+          <div className="home-hero__more">
+            <Quick icon={<FolderInput />} name="导入素材文件夹" desc="整个文件夹一次导入，再进新建向导" onClick={importFolder} />
+            <Quick icon={<FileText />} name="从剧本开始" desc="txt / docx / srt，也可以让 AI 帮写" onClick={(e) => { sessionStorage.setItem("cut-wizard-step", "2"); open("ai")(e); }} />
+            <Quick icon={<Plug />} name="连接 AI 编程工具" desc="MCP · 让 Codex 等 Agent 直接剪片" onClick={() => openSettings("mcp")} />
           </div>
         </section>
 
-        <section className="quick">
-          <Quick icon={<Plus />} name="开始创作" desc="空白草稿，自己剪" tone="pink" onClick={open("create")} />
-          <Quick icon={<Wand2 />} name="AI 一键成片" desc="给剧本，AI 出粗剪" tone="violet" onClick={open("ai")} />
-          <Quick icon={<FolderInput />} name="导入素材文件夹" desc="整个文件夹一次导入" tone="amber" onClick={importFolder} />
-          <Quick icon={<FileText />} name="从剧本开始" desc="txt / docx / srt / AI 帮写" tone="cyan" onClick={(e) => { sessionStorage.setItem("cut-wizard-step", "2"); open("ai")(e); }} />
-          <Quick icon={<Plug />} name="连接 AI 编程工具" desc="MCP · 连接你的 Agent" tone="green" onClick={() => openSettings("mcp")} />
-        </section>
-
-        <section className="sec">
+        <section className="sec home-recent">
           <div className="sec-head">
-            <h4><Clapperboard size={16} color="#ffc27a" /> 最近项目 <span className="chip">{list.length}</span></h4>
+            <h4><Clapperboard size={16} /> 最近项目 <Chip size="sm" mono>{list.length}</Chip></h4>
             {pages>1&&<div className="home-pages">
-              <button disabled={!current} onClick={()=>setPage(current-1)} aria-label="上一页">‹</button>
-              {current+1} / {pages}
-              <button disabled={current+1>=pages} onClick={()=>setPage(current+1)} aria-label="下一页">›</button>
+              <IconButton size="sm" variant="secondary" label="上一页" icon={<ChevronLeft />} disabled={!current} onClick={()=>setPage(current-1)} />
+              <span className="mono">{current+1} / {pages}</span>
+              <IconButton size="sm" variant="secondary" label="下一页" icon={<ChevronRight />} disabled={current+1>=pages} onClick={()=>setPage(current+1)} />
             </div>}
           </div>
           {list.length === 0 ? (
-            <div className="empty-big" onClick={open("create")}>
-              <img src="./brand/huahua-face-cut-256.png" alt="" />
-              <b>{q ? "没有找到草稿" : "还没有作品"}</b>
-              <span>{q ? "换个关键词试试" : "点这里开始第一个创作"}</span>
-            </div>
+            <EmptyState
+              icon={q ? <Search /> : <Clapperboard />}
+              title={q ? "没有找到草稿" : "还没有作品"}
+              reason={q ? `没有名字里带「${q}」的草稿` : "新建一个草稿，导入素材后就会出现在这里"}
+              actions={q ? <Button onClick={() => setQ("")}>清空搜索</Button> : <Button icon={<Plus />} onClick={open("create")}>新建草稿</Button>}
+            />
           ) : (
             <div className="drafts" style={{gridTemplateColumns:`repeat(${size},minmax(0,1fr))`}}>
               {list.slice(current*size,(current+1)*size).map((p) => (
@@ -112,7 +102,7 @@ export function Home() {
                     <span className="dur">{shortDur(p.durationUs)}</span>
                     <button
                       className="btn icon more"
-                      style={{ width: 26, height: 26, background: "rgba(0,0,0,.55)" }}
+                      aria-label="更多操作"
                       onClick={(e) => {
                         e.stopPropagation();
                         setMenu({ id: p.id, x: e.clientX, y: e.clientY });
@@ -122,7 +112,7 @@ export function Home() {
                     </button>
                   </div>
                   <div className="nm">{p.name}</div>
-                  <div className="meta">{p.ratio === "original" ? "原始" : p.ratio} · {ago(p.updatedAt)}</div>
+                  <div className="meta">{p.ratio === "original" ? "原始" : p.ratio} · {p.clipCount} 个片段 · {ago(p.updatedAt)}</div>
                 </div>
               ))}
             </div>
@@ -147,43 +137,60 @@ export function Home() {
           </button>
         </div>
       )}
-      {renaming && (
-        <div className="modal-mask" onClick={() => setRenaming(null)}>
-          <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
-            <div className="hd">重命名</div>
-            <div className="bd">
-              <input className="input" autoFocus value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
-            </div>
-            <div className="ft">
-              <button className="btn" onClick={() => setRenaming(null)}>取消</button>
-              <button
-                className="btn btn-glow"
-                onClick={async () => {
-                  await api.ops(renaming.id, [{ type: "set_project", args: { name: renaming.name } }], "重命名");
-                  setRenaming(null);
-                  refreshProjects();
-                }}
-              >
-                确定
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={!!renaming}
+        onClose={() => setRenaming(null)}
+        title="重命名草稿"
+        width={380}
+        footer={<>
+          <Button onClick={() => setRenaming(null)}>取消</Button>
+          <Button
+            variant="primary"
+            disabled={!renaming?.name.trim()}
+            onClick={async () => {
+              if (!renaming) return;
+              await api.ops(renaming.id, [{ type: "set_project", args: { name: renaming.name } }], "重命名");
+              setRenaming(null);
+              refreshProjects();
+            }}
+          >
+            确定
+          </Button>
+        </>}
+      >
+        {renaming && (
+          <Field label="草稿名称">
+            <Input autoFocus value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
+          </Field>
+        )}
+      </Dialog>
     </div>
   );
 }
 
-function Quick({ icon, name, desc, tone, onClick }: { icon: ReactNode; name: string; desc: string; tone: string; onClick: (e: React.MouseEvent) => void }) {
+function Quick({ icon, name, desc, onClick }: { icon: ReactNode; name: string; desc: string; onClick: (e: React.MouseEvent) => void }) {
   return (
-    <button className={`qtile ${tone}`} onClick={onClick}>
+    <button className="qtile" onClick={onClick}>
       <div className="ic">{icon}</div>
       <div><b>{name}</b><span>{desc}</span></div>
+      <ChevronRight className="go" />
     </button>
   );
 }
 
-/** 更多工具：不常用的 AI 能力收在这里，按可用空间平铺，点一下新建草稿并打开对应工具 */
+/** 「更多工具」第二行的一句话说明（没有登记的能力显示服务名） */
+const TOOL_DESC: Record<string, string> = {
+  loudness: "整片音量拉到同一水平",
+  denoise: "压低底噪，人声更清楚",
+  autocut: "自动剪掉口播里的停顿",
+  beat: "切点对齐音乐节拍",
+  scenes: "按镜头变化自动切开",
+  zoom: "给静态画面加推拉运镜",
+  grade: "一键套用调色 LUT",
+  roughcut: "按剧本自动出一版粗剪",
+};
+
+/** 更多工具：不常用的 AI 能力收在这里，两行大图块，点一下新建草稿并打开对应工具 */
 function MoreTools() {
   const catalog = useCut((s) => s.catalog);
   const createProject = useCut((s) => s.createProject);
@@ -193,25 +200,33 @@ function MoreTools() {
   return (
     <section className="sec">
       <div className="sec-head">
-        <h4><Sparkles size={16} color="#c9a8ff" /> 更多工具 <span className="chip">{caps.length}</span></h4>
+        <h4><Sparkles size={16} /> 更多工具 <Chip size="sm" mono>{caps.length}</Chip></h4>
+        <span className="sec-hint">点一下会新建草稿并打开这个工具</span>
       </div>
       <div className="tool-grid">
-          {caps.map((c) => (
-            <div
-              key={c.id}
-              className="stile"
-              onClick={async (e) => {
-                burst(e.clientX, e.clientY, 12);
-                await createProject({ ratio: "original", name: c.name });
-                if (c.id === "agent") useCut.getState().setAgentOpen(true);
-                else useCut.getState().setLeftTab("ai");
-              }}
-            >
-              <div className="ic"><CapIcon name={c.icon} /></div>
-              <b>{c.name}</b>
-              <span>{c.services.some((s) => s.cloud) ? "云端" : "本地"}</span>
-            </div>
-          ))}
+          {caps.map((c) => {
+            const cloud = c.services.some((s) => s.cloud);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className="stile"
+                onClick={async (e) => {
+                  burst(e.clientX, e.clientY, 12);
+                  await createProject({ ratio: "original", name: c.name });
+                  if (c.id === "agent") useCut.getState().setAgentTab("chat");
+                  else useCut.getState().setLeftTab("ai");
+                }}
+              >
+                <div className="ic"><CapIcon name={c.icon} /></div>
+                <div className="stile__text">
+                  <b>{c.name}</b>
+                  <span>{TOOL_DESC[c.id] || c.services.map((s) => s.name).join(" · ")}</span>
+                </div>
+                <Chip size="sm" tone={cloud ? "info" : "success"}>{cloud ? "云端 · 按次" : "本机 · 免费"}</Chip>
+              </button>
+            );
+          })}
       </div>
     </section>
   );

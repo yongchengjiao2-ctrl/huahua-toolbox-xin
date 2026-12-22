@@ -1,19 +1,22 @@
-import { Bot, ChevronLeft, Download } from "lucide-react";
+import { ChevronLeft, Download, ListChecks, Scissors, Sparkles } from "lucide-react";
 import { AvatarMenu } from "@/ui/AvatarMenu";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { burst, Logo, TitleBar } from "@/fx/fx";
-import { useCut } from "@/lib/store";
+import { Button, Dot, IconButton, Logo, Seg } from "@hh/ui";
+import { burst, TitleBar } from "@/fx/fx";
+import { useCut, type DockTab } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
-import { AgentPanel } from "./AgentPanel";
+import { Dock } from "./Dock";
 import { ExportModal } from "./ExportModal";
 import { StoryboardPanel } from "./Storyboard";
 import { ExportQueue } from "./ExportQueue";
-import { Inspector } from "./Inspector";
 import { Library, Rail } from "./Library";
+import { SHORTCUTS_EVENT } from "./Shortcuts";
+import { LocalStatus, McpButton, PointsPill } from "./TopBar";
 import { Player } from "./Player";
 import { Timeline } from "./Timeline";
 import { clipsAt, keyOps } from "./ops";
+import { native } from "@/lib/native";
 
 function useStoredSize(key: string, def: number) {
   const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
@@ -56,8 +59,8 @@ export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
   const s = useCut(
     useShallow((x) => ({
-      project: x.project, history: x.history, plans: x.plans, clients: x.clients, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, setStoryboardOpen: x.setStoryboardOpen,
-      apply: x.apply, undo: x.undo, redo: x.redo, goHome: x.goHome, setAgentOpen: x.setAgentOpen,
+      project: x.project, history: x.history, plans: x.plans, agentOpen: x.agentOpen, agentTab: x.agentTab, storyboardOpen: x.storyboardOpen, setStoryboardOpen: x.setStoryboardOpen,
+      apply: x.apply, undo: x.undo, redo: x.redo, goHome: x.goHome, setAgentTab: x.setAgentTab, saving: x.busy,
     })),
   );
   const p = s.project!;
@@ -67,8 +70,8 @@ export function Editor() {
     window.addEventListener("resize",measure);
     return ()=>window.removeEventListener("resize",measure);
   },[]);
-  const [libW, setLibW] = useStoredSize("cut-lib-w", 300);
-  const [inspW, setInspW] = useStoredSize("cut-insp-w", 300);
+  const [libW, setLibW] = useStoredSize("cut-lib-w2", 330);
+  const [dockW, setDockW] = useStoredSize("cut-dock-w", 384);
   const [tlH, setTlH] = useStoredSize("cut-tl-h", 300);
   const [name, setName] = useState(p.name);
   const [exporting, setExporting] = useState(false);
@@ -83,14 +86,13 @@ export function Editor() {
       useCut.getState().setAgentTab("chat");
     }
   }, [p.id, s.plans]);
-  const pendingPlans = s.plans.filter((x) => x.status === "pending").length;
-  const liveClients = Object.entries(s.clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000).map(([n]) => n);
+  const pendingPlans = s.plans.filter((x) => x.projectId === p.id && x.status === "pending").length;
 
   useEffect(() => setName(p.name), [p.name]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if(document.querySelector(".modal-mask"))return;
+      if(document.querySelector(".modal-mask, .hh-layer"))return;
       const el = e.target as HTMLElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const st = useCut.getState();
@@ -147,6 +149,9 @@ export function Editor() {
         st.seek(0);
       } else if (k === "escape") {
         st.select([]);
+      } else if (e.key === "?" && !ctrl) {
+        e.preventDefault();
+        window.dispatchEvent(new Event(SHORTCUTS_EVENT));
       } else if (ctrl && k === "a") {
         e.preventDefault();
         st.select(clipsAt(proj).map((c) => c.id));
@@ -156,63 +161,92 @@ export function Editor() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const overlay=s.agentOpen && viewport.w<1180;
-  const chat=s.agentOpen&&!overlay?Math.min(340,Math.round(viewport.w*.235)):0;
-  const budget=Math.max(330,viewport.w-chat-72-Math.min(340,Math.max(205,viewport.w*.235)));
-  const scale=Math.min(1,budget/(libW+inspW));
-  const widthA=Math.max(Math.min(220,budget*.5),Math.min(budget-175,Math.floor(libW*scale)));
+  // 三栏 + 停靠面板：左（图标栏 + 素材面板）、中（预览，自适应）、右（停靠面板）。
+  // 窗口变窄时左右两栏按比例让出宽度，预览至少留 340；再窄（< 760）停靠面板改成浮在预览上。
+  const narrow = viewport.w < 760;
+  const rail = viewport.w < 940 ? 54 : 64;
+  const avail = viewport.w - 16 - rail - 16;
+  const dockOpen = s.agentOpen;
+  const wantDock = dockOpen ? Math.min(520, Math.max(320, dockW)) : 48;
+  let lib = Math.min(560, Math.max(240, libW));
+  let dock = narrow ? 48 : wantDock;
+  if (narrow) lib = Math.max(120, Math.min(lib, Math.round(avail * 0.42)));
+  else if (lib + dock > avail - 340) {
+    const k = Math.max(0, avail - 340) / (lib + dock);
+    lib = Math.max(220, Math.floor(lib * k));
+    if (dockOpen) dock = Math.max(280, Math.floor(dock * k));
+  }
   const style = {
-    "--lib-w": `${widthA}px`,
-    "--insp-w": `${Math.min(budget-widthA,Math.floor(inspW*scale))}px`,
-    "--tl-h": `${Math.round(Math.min(tlH,viewport.h*.49))}px`,
-    "--agent-w": `${chat}px`,
+    "--rail-w": `${rail}px`,
+    "--lib-w": `${lib}px`,
+    "--dock-w": `${dock}px`,
+    "--dock-float-w": `${Math.min(384, viewport.w - 24)}px`,
+    "--tl-h": `${Math.round(Math.min(tlH, viewport.h * 0.49))}px`,
   } as React.CSSProperties;
+  const mode: DockTab = s.agentTab;
 
   return (
     <div className="editor" style={style}>
       <TitleBar
         right={
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {liveClients.length > 0 && (
-          <span className="chip cy" title="正在通过 MCP 连接的编程工具"><i className="dot" /> {liveClients.slice(0, 2).join(" · ")}</span>
-        )}
-        <button className={`btn ${s.agentOpen ? "on" : ""}`} data-cut-entry="top.agent" title="粗剪与对话" onClick={() => s.setAgentOpen(!s.agentOpen)}>
-          <Bot /> 粗剪 / 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
-        </button>
-        <ExportQueue />
-        <button
-          data-cut-entry="top.export" className="btn btn-glow export-btn"
-          style={{ marginRight: 6 }}
-          onClick={(e) => {
-            burst(e.clientX, e.clientY, 14);
-            setExporting(true);
-          }}
-        >
-          <Download /> 导出
-        </button>
-        <AvatarMenu />
+          <div className="tb-right">
+            <LocalStatus />
+            <PointsPill />
+            <McpButton />
+            <ExportQueue />
+            <Button
+              data-cut-entry="top.export" variant="primary" icon={<Download />} className="export-btn"
+              title="导出成片  Ctrl+E"
+              onClick={(e) => {
+                burst(e.clientX, e.clientY, 14);
+                setExporting(true);
+              }}
+            >
+              导出
+            </Button>
+            <AvatarMenu />
           </div>
         }
       >
-        <button className="btn ghost icon" title="首页" onClick={s.goHome}><ChevronLeft /></button>
-        <Logo />
-        <input
-          className="namebox"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== p.name && s.apply([{ type: "set_project", args: { name } }], "重命名")}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-        />
+        <IconButton label="返回首页" icon={<ChevronLeft />} onClick={s.goHome} />
+        <Logo size={30} />
+        <div className="tb-title">
+          <input
+            className="namebox"
+            aria-label="草稿名称"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => name.trim() && name !== p.name && s.apply([{ type: "set_project", args: { name } }], "重命名")}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          />
+          <span className="tb-save">
+            <Dot tone={s.saving ? "warning" : "success"} />
+            {s.saving ? "正在保存" : "已自动保存"} · {p.ratio === "original" ? "原始比例" : p.ratio} · {p.width}×{p.height} · {p.fps}fps
+          </span>
+        </div>
+        <div className="drag" onMouseDown={(e) => e.button === 0 && e.detail === 1 && native.windowAction("drag")} onDoubleClick={() => native.windowAction("max")} />
+        {/* 模式切换：切的是右侧停靠面板的标签（data-cut-entry 对应后台「粗剪 / 对话」入口） */}
+        <div className="tb-modes" data-cut-entry="top.agent" title="切换右侧面板：剪辑属性 / AI 助手 / 粗剪向导">
+          <Seg<DockTab>
+            aria-label="工作模式"
+            value={mode}
+            onChange={(v) => s.setAgentTab(v)}
+            options={[
+              { value: "props", label: "剪辑", icon: <Scissors /> },
+              { value: "chat", label: "AI 助手", icon: <Sparkles />, count: pendingPlans || undefined },
+              { value: "rough", label: "粗剪向导", icon: <ListChecks /> },
+            ]}
+          />
+        </div>
       </TitleBar>
 
-      <div className={overlay?"upper agent-overlay":"upper"}>
+      <div className={`upper ${narrow ? "is-narrow" : ""} ${dockOpen ? "" : "dock-closed"}`}>
         <Rail />
         <Library />
-        <Splitter dir="v" onDrag={(d) => setLibW(Math.min(560, Math.max(220, libW + d)))} />
+        <Splitter dir="v" onDrag={(d) => setLibW(Math.min(560, Math.max(240, libW + d)))} />
         <Player />
-        <Splitter dir="v" onDrag={(d) => setInspW(Math.min(520, Math.max(240, inspW - d)))} />
-        <Inspector />
-        {s.agentOpen ? <AgentPanel /> : <div />}
+        <Splitter dir="v" onDrag={(d) => dockOpen && !narrow && setDockW(Math.min(520, Math.max(320, wantDock - d)))} />
+        <Dock />
       </div>
       <Splitter dir="h" onDrag={(d) => setTlH(Math.min(window.innerHeight - 260, Math.max(170, tlH - d)))} />
       <Timeline />
