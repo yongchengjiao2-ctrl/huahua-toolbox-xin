@@ -91,12 +91,15 @@ with sync_playwright() as pw:
     # UI-03: the confirm button reads 「应用」 (secondary); its title keeps 「确认应用到时间线」.
     expect(button("应用")).to_have_attribute("title", "确认应用到时间线")
     button("应用").click()
-    # UI-03 renamed both undo buttons to 「撤销整组」; the confirmed-task one sits in the round card (.chat-round).
-    undo = panel.locator(".chat-round").get_by_role("button",name="撤销整组",exact=True)
+    # UI-07a: one undo entry per round. The applied dialog edit is a plan on top of the undo stack,
+    # so 「撤销整组」 sits on its plan card and the round card no longer repeats it.
+    undo = button("撤销整组")
+    expect(undo).to_have_count(1)
     expect(undo).to_be_visible()
+    expect(panel.locator(".chat-round").get_by_role("button",name="撤销整组",exact=True)).to_have_count(0)
     assert check(1000000) == rev+1
     undo.click()
-    expect(page.get_by_text("已撤销本次修改",exact=False)).to_be_visible()
+    expect(page.get_by_text("已撤销这一轮",exact=False)).to_be_visible()
     assert sum("/task-confirmations" in r for r in routes) == 1
     assert sum("/task-run" in r for r in routes) == 1
     assert check(3000000) == rev+2
