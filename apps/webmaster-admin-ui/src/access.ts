@@ -23,7 +23,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 const DUTIES: Record<Exclude<Role, "super">, Partial<Record<PageKey, string[] | undefined>>> = {
   // support: ['support','users','bugs','contact']
   support: { overview: undefined, users: undefined, support: ["chat", "bugs", "contact", "tickets"] },
-  // finance: ['plans','users','features','cutBilling','businessReport']（plans 含会员档位与积分流水）
+  // finance: ['plans','users','features','cutBilling','businessReport']（plans 含会员档位与积分流水）；收款渠道、收费上线检查读站长专用接口，只对站长
   finance: { overview: undefined, users: undefined, orders: undefined, ledger: undefined, pricing: undefined, report: undefined, features: ["models"] },
   // content: ['announcements','media','contact']（contact 里只看对外联系方式，看不到留言）
   content: { overview: undefined, website: ["announcements", "media"], support: ["contact", "profile"] },
@@ -111,7 +111,7 @@ const LEGACY: Record<string, Route> = {
 };
 
 /** 已在新版实现的页面（UI-05 的财务页合入前仍回旧版） */
-export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "channels", "website", "system"]);
+export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch"]);
 
 /** 旧版 tab 名（可带 ?featureId=&routeId=）→ 新版路由；不认识的返回 null */
 export function mapLegacy(tab: string, params?: URLSearchParams): Route | null {

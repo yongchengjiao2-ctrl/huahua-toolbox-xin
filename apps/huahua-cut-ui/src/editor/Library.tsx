@@ -77,7 +77,7 @@ function MediaCard({ m }: { m: Media }) {
       onDoubleClick={() => apply([{ type: "add_clip", args: { mediaId: m.id } }], "添加素材")}
     >
       {m.kind === "audio" ? (
-        <div className="ph" style={{ background: "linear-gradient(135deg,#123d3a,#1d6b62)" }}><Music /></div>
+        <div className="ph ph-audio"><Music /></div>
       ) : (
         <img src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 160)} alt="" loading="lazy" draggable={false} />
       )}
@@ -321,7 +321,7 @@ function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: str
       <div className="preset-grid">
         {items.map((it) => (
           <div key={it.id} className="preset" style={{ opacity: target ? 1 : 0.5 }} onClick={(e) => { if (!target) return; burst(e.clientX, e.clientY, 10); onApply(it.id); }}>
-            <div className="sw" style={{ background: "linear-gradient(135deg,#ff5fa2,#7c5cff 60%,#22d3ee)", ...(preview?.(it.id) || {}) }} />
+            <div className="sw sw-sample" style={{ ...(preview?.(it.id) || {}) }} />
             {it.name}
           </div>
         ))}

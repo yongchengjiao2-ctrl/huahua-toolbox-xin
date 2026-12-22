@@ -36,7 +36,7 @@
 .sound-nav button[aria-pressed=true] {background:linear-gradient(155deg,#462339,#282137);border-color:#985777;color:#ffd7ee}
 .sound-nav small {font-size:10px;opacity:.8}
 .sound-subnav {order:-3;border-bottom:1px solid var(--line-2)}
-.sound-subnav button[aria-pressed=true] {color:#ffbada;border-bottom:2px solid var(--pink)}
+.sound-subnav button[aria-pressed=true] {color:var(--hh-accent-text);border-bottom:2px solid var(--pink)}
 .sound-folder,.sound-hints {flex-wrap:wrap}
 .sound-folder .btn:first-child {flex:1;justify-content:center}
 .sound-folder small,.music-tab small {color:var(--text-2);font-size:11px;line-height:1.55}
@@ -54,7 +54,7 @@
 .picture-grid button {grid-column:span 2}
 .picture-grid button:nth-child(n+4) {grid-column:span 3}
 .picture-studio .picture-grid button {flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:4px;padding:7px 1px;background:var(--panel-2);border-radius:9px;color:var(--text-2)}
-.picture-studio .picture-grid button[aria-pressed=true]:enabled {background:#382238;border-color:#965078;color:#ffbada}
+.picture-studio .picture-grid button[aria-pressed=true]:enabled {background:#382238;border-color:#965078;color:var(--hh-accent-text)}
 .sound-brief {padding:10px;border:1px solid var(--line-2);border-radius:12px;background:#0c0b13}
 .sound-brief:focus-within {border-color:#965078}
 .picture-studio .sound-brief textarea {display:block;width:100%;min-height:48px;padding:7px 0;resize:vertical;background:none;border:none;outline:none;line-height:1.6}
@@ -69,7 +69,7 @@
 .lx-destination {margin-bottom:10px;padding:9px 0;border-bottom:1px solid var(--line-2);font-size:12px}
 .lx-destination div {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .lx-destination strong {margin-right:auto}
-.lx-destination button {font-size:11px;color:#ffbada;cursor:pointer;border:0;background:transparent}
+.lx-destination button {font-size:11px;color:var(--hh-accent-text);cursor:pointer;border:0;background:transparent}
 .lx-destination small {display:block;margin-top:4px;overflow-wrap:anywhere;user-select:text}
 .music-tab .sound-nav button {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;padding:8px 1px}
 .music-tab .sound-nav small {width:100%}

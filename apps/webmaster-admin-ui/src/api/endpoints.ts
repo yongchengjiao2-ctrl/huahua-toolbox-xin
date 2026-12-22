@@ -5,6 +5,29 @@
 import { download, request } from "./client";
 import type {
   AccessResponse,
+  AntibotConfig,
+  ApplicationItem,
+  CatalogPlan,
+  CatalogProduct,
+  ConfigRelease,
+  CutBillingRow,
+  CutOrderDetail,
+  CutOrderList,
+  DiagnoseResult,
+  EmailConfig,
+  EntitlementRule,
+  FeatureItem,
+  LedgerReport,
+  ManualReview,
+  PaymentNotification,
+  PaymentProvidersResponse,
+  PriceConfig,
+  PriceRule,
+  ReviewResult,
+  WalletChangeInput,
+  WalletChangeResponse,
+  WalletSourcesResponse,
+  WorkflowList,
   AdminWallet,
   BusinessReport,
   CatalogResponse,
@@ -62,16 +85,19 @@ export const ENDPOINTS: EndpointInfo[] = [
   { path: "/api/v1/webmaster/contact/tickets", methods: "GET POST", use: "联系工单；summaryUserId 用于用户抽屉", page: "用户抽屉、客服与反馈", owner: "UI-04", typed: true },
   { path: "/api/v1/cut/admin-ui/", methods: "GET", use: "剪辑接口管理页（消费明细交接，sessionStorage cut.admin.token）", page: "用户抽屉「查看消费明细」", owner: "UI-04", typed: true },
   // UI-05 财务
-  { path: "/api/v1/webmaster/wallet/changes", methods: "GET POST", use: "赠分、调整、退分、冲正、现金退款登记", page: "积分账本", owner: "UI-05" },
-  { path: "/api/v1/webmaster/cut-billing", methods: "GET", use: "剪辑结算与对账", page: "积分账本", owner: "UI-05" },
-  { path: "/api/v1/webmaster/cut-orders", methods: "GET", use: "剪辑消费订单（按用户或编号）", page: "订单与充值、用户抽屉", owner: "UI-05" },
-  { path: "/api/v1/webmaster/feature-prices", methods: "GET PUT", use: "功能单价", page: "价格中心", owner: "UI-05" },
-  { path: "/api/v1/admin/entitlement/rules", methods: "GET POST", use: "工具收费规则", page: "价格中心", owner: "UI-05" },
-  { path: "/api/v1/admin/entitlement/rules/batch", methods: "POST", use: "批量设置工具档位", page: "价格中心", owner: "UI-05" },
-  { path: "/api/v1/admin/payment/providers", methods: "GET", use: "收款渠道列表", page: "收款渠道", owner: "UI-05" },
-  { path: "/api/v1/admin/payment/providers/save", methods: "POST", use: "保存收款渠道", page: "收款渠道", owner: "UI-05" },
-  { path: "/api/v1/admin/payment/sandbox", methods: "POST", use: "测试支付开关", page: "收款渠道", owner: "UI-05" },
-  { path: "/api/v1/payment/notify/", methods: "（不调用）", use: "回调地址展示", page: "收款渠道", owner: "UI-05" },
+  { path: "/api/v1/webmaster/wallet/changes", methods: "GET POST", use: "赠分、调整、退分、冲正、现金退款登记", page: "积分账本", owner: "UI-05", typed: true },
+  { path: "/api/v1/webmaster/cut-billing", methods: "GET", use: "剪辑结算与对账", page: "积分账本", owner: "UI-05", typed: true },
+  { path: "/api/v1/webmaster/cut-orders", methods: "GET", use: "剪辑消费订单（按用户或编号）", page: "订单与充值、用户抽屉", owner: "UI-05", typed: true },
+  { path: "/api/v1/webmaster/feature-prices", methods: "GET PUT", use: "功能单价", page: "价格中心", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/entitlement/rules", methods: "GET POST", use: "工具收费规则", page: "价格中心", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/entitlement/rules/batch", methods: "POST", use: "批量设置工具档位", page: "价格中心", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/payment/providers", methods: "GET", use: "收款渠道列表", page: "收款渠道", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/payment/providers/save", methods: "POST", use: "保存收款渠道", page: "收款渠道", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/payment/sandbox", methods: "POST", use: "测试支付开关", page: "收款渠道", owner: "UI-05", typed: true },
+  { path: "/api/v1/payment/notify/", methods: "（不调用）", use: "回调地址展示", page: "收款渠道", owner: "UI-05", typed: true },
+  // UI-05 新增使用（旧版 app.js 未直接调用，但接口已存在）
+  { path: "/api/v1/admin/payment/providers/{id}/diagnose", methods: "POST", use: "验证已保存配置（drill=1 为隔离环境协议演练，不入账）", page: "收款渠道、收费上线检查", owner: "UI-05", typed: true },
+  { path: "/api/v1/admin/payment/notifications", methods: "GET", use: "最近 50 条支付回调（最近一笔交易、异常判定）", page: "收款渠道", owner: "UI-05", typed: true },
   // UI-06 其余
   { path: "/api/v1/webmaster/", methods: "GET", use: "通用前缀（features/{id} 等拼接路径）", page: "功能与剪辑方案", owner: "UI-06" },
   { path: "/api/v1/webmaster/features", methods: "GET POST PUT", use: "功能目录与编辑器", page: "功能与剪辑方案", owner: "UI-06" },
@@ -121,8 +147,9 @@ export const api = {
   opsBoard: () =>
     request<OpsBoardResponse>("/api/v1/webmaster/ops-board").then((r) => ({ ...r, cards: (r.cards || []).map((c) => ({ ...c, Rows: c.Rows || [] })) })),
   // Go 的空切片会序列化成 null：列表字段统一补成 []
-  businessReport: (q: { from: string; to: string; page?: number }) =>
-    request<BusinessReport>("/api/v1/webmaster/business-report", { query: { page: 1, ...q } }).then((r) => ({ ...r, Rows: r.Rows || [] })),
+  /** groupBy=day（UI-05 增量）：一次请求同时返回整段合计和每天的 Days[] */
+  businessReport: (q: { from: string; to: string; page?: number; groupBy?: "day"; userId?: string }) =>
+    request<BusinessReport>("/api/v1/webmaster/business-report", { query: { page: 1, ...q } }).then((r) => ({ ...r, Rows: r.Rows || [], Days: r.Days || undefined })),
   exportLedgerCsv: (from: string, to: string) =>
     download("/api/v1/webmaster/business-report", { from, to, view: "ledger", page: 1, format: "csv" }, `花花账单_${from}_${to}.csv`),
   finance: (q: { page?: number; day?: string; user?: string; number?: string; channel?: string; kind?: string } = {}) =>
@@ -146,12 +173,87 @@ export const api = {
   conversations: (kind: "support/sessions" | "bugs" | "contact/tickets", userId: string) =>
     request<SummaryResponse>("/api/v1/webmaster/" + kind, { query: { summaryUserId: userId } }).then((r) => ({ items: r.items || [] })),
 
-  /** action：revoke 强制下线 · disable 禁用 · restore 恢复（与旧版相同的 reason） */
-  userControl: (userId: string, action: "revoke" | "disable" | "restore") =>
+  /** action：rotate_token 强制下线（账号保持正常）· disable 禁用 · restore 恢复 · revoke 撤销（旧版强制下线，需恢复）。reason 与旧版相同 */
+  userControl: (userId: string, action: "rotate_token" | "revoke" | "disable" | "restore") =>
     request<Record<string, unknown>>("/api/v1/admin/users/revoke", { json: { userId, action, reason: "站长后台管控操作" } }),
   /** 赠送一个月会员（旧版「手动发放」中的 month） */
   grantMonth: (userId: string, note: string) =>
     request<Record<string, unknown>>("/api/v1/portal/admin/membership/grant", { json: { userId, kind: "month", note } }),
+};
+
+/* ---------------- UI-05 财务接口 ---------------- */
+/** 每次提交生成新的操作编号；同一次提交重试时沿用，后端据此去重（与旧版 retryChange 相同） */
+export function operationId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+}
+
+export const finance = {
+  /** 核实到账 / 驳回 / 主动代充（补单）：POST recharge/reviews，后端写审计（ReceiptDiff） */
+  review: (body: Partial<ManualReview> & { action: ManualReview["action"] }) => request<ReviewResult>("/api/v1/webmaster/recharge/reviews", { json: body }),
+
+  /** 可退款 / 可扣回的原流水，以及钱包 */
+  walletSources: (userId: string) =>
+    request<WalletSourcesResponse>("/api/v1/webmaster/wallet/changes", { query: { userId } }).then((r) => ({ ...r, sources: r.sources || [] })),
+  /** 赠分、调整、退分、扣回、现金退款登记：POST wallet/changes，后端写审计（WalletDiff） */
+  walletChange: (body: WalletChangeInput) => request<WalletChangeResponse>("/api/v1/webmaster/wallet/changes", { json: body }),
+
+  cutOrders: (userId: string, page = 1) =>
+    request<CutOrderList>("/api/v1/webmaster/cut-orders", { query: { userId, page } }).then((r) => ({ ...r, rows: r.rows || [], names: r.names || {} })),
+  cutOrder: (id: string, userId = "") =>
+    request<CutOrderDetail>("/api/v1/webmaster/cut-orders", { query: { id, userId } }).then((r) => ({ ...r, events: r.events || [], calls: r.calls || [] })),
+  cutBilling: () => request<{ rows: CutBillingRow[] | null }>("/api/v1/webmaster/cut-billing").then((r) => (r.rows || []).map((x) => ({ ...x, reviews: x.reviews || [] }))),
+  cutBillingAction: (body: { userId: string; taskId: string; action: "retry" | "resolve"; reason: string; note: string }) =>
+    request<{ ok: boolean }>("/api/v1/webmaster/cut-billing", { json: body }),
+
+  /** 档位与套餐：PUT 只提交改动的部分（plans / products / settings），与旧版 saveBillingCatalog 相同 */
+  saveCatalog: (body: { plans?: CatalogPlan[]; products?: CatalogProduct[]; manualEnabled?: boolean; adminContact?: string; welcomePoints?: number; welcomeBonusFen?: number }) =>
+    request<CatalogResponse>("/api/v1/portal/admin/membership/catalog", { method: "PUT", json: body }),
+
+  entitlements: () => request<{ rules: EntitlementRule[] | null }>("/api/v1/admin/entitlement/rules").then((r) => r.rules || []),
+  saveEntitlements: (rules: Pick<EntitlementRule, "featureId" | "unlockTier" | "standaloneDownloadable" | "cloudCoreProtected">[]) =>
+    request<unknown>("/api/v1/admin/entitlement/rules/batch", { method: "PUT", json: { rules } }),
+
+  applications: () => request<{ items: ApplicationItem[] | null }>("/api/v1/webmaster/applications").then((r) => r.items || []),
+  features: (appId: string) => request<{ items: FeatureItem[] | null }>("/api/v1/webmaster/features", { query: { appId } }).then((r) => r.items || []),
+  price: (appId: string, featureId: string) => request<PriceConfig>("/api/v1/webmaster/feature-prices", { query: { appId, featureId } }),
+  /** 保存价格草稿：revision 不符时 409（他人已改） */
+  savePrice: (rule: PriceRule) =>
+    request<{ revision: number; draft: boolean }>("/api/v1/webmaster/feature-prices", {
+      method: "PUT",
+      json: {
+        appId: rule.appId,
+        featureId: rule.featureId,
+        revision: rule.revision,
+        unit: rule.unit,
+        baseMicros: rule.baseMicros,
+        serviceMicros: rule.serviceMicros || {},
+        schemeMicros: rule.schemeMicros || {},
+        memberMicros: rule.memberMicros || {},
+        promotion: rule.promotion,
+      },
+    }),
+  workflows: (featureId: string) => request<WorkflowList>("/api/v1/cut/admin/workflows", { query: { featureId } }).then((r) => ({ ...r, items: r.items || [], issues: r.issues || {} })),
+  configRelease: (featureId?: string) =>
+    request<ConfigRelease>("/api/v1/webmaster/config-release", { query: { featureId } }).then((r) => ({ ...r, DraftImpact: r.DraftImpact || [], Current: r.Current || [] })),
+
+  providers: () => request<PaymentProvidersResponse>("/api/v1/admin/payment/providers").then((r) => ({ ...r, providers: r.providers || [] })),
+  /** 只提交填写了的字段：密钥留空即保留原值（只写不回显） */
+  saveProvider: (providerId: string, enabled: boolean, config: Record<string, string>) =>
+    request<unknown>("/api/v1/admin/payment/providers/save", { json: { providerId, enabled, config } }),
+  diagnose: (providerId: string, drill: boolean) =>
+    request<{ ok: boolean; result: DiagnoseResult }>(`/api/v1/admin/payment/providers/${encodeURIComponent(providerId)}/diagnose`, { json: { drill } }).then((r) => r.result),
+  notifications: () => request<{ notifications: PaymentNotification[] | null }>("/api/v1/admin/payment/notifications").then((r) => r.notifications || []),
+  /** 测试支付开关（本机沙盒通道）：与旧版「沙盒测试」开关相同 */
+  sandbox: (enabled: boolean) => request<{ sandboxEnabled: boolean }>("/api/v1/admin/payment/sandbox", { json: { enabled } }),
+
+  /** 积分流水（财务明细）：search 匹配用户 ID / 账号 / 昵称；featureId 按功能 */
+  ledger: (q: { from: string; to: string; page?: number; userId?: string; search?: string; featureId?: string }) =>
+    request<LedgerReport>("/api/v1/webmaster/business-report", { query: { view: "ledger", page: 1, ...q } }).then((r) => ({ ...r, Rows: r.Rows || [] })),
+  exportLedger: (q: { from: string; to: string; search?: string }) =>
+    download("/api/v1/webmaster/business-report", { view: "ledger", format: "csv", page: 1, ...q }, `花花积分流水_${q.from}_${q.to}.csv`),
+
+  emailConfig: () => request<EmailConfig>("/api/v1/portal/admin/email-config"),
+  antibot: () => request<{ config: AntibotConfig | null }>("/api/v1/site-admin/antibot/config").then((r) => r.config),
 };
 
 /** 「查看消费明细」：与旧版 openModelConnections(user) 相同的同标签页交接 */

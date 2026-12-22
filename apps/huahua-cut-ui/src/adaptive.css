@@ -1,12 +1,8 @@
-:root { --r: 15px }
 .app { border-radius: 14px; overflow: hidden }
-.editor { grid-template-rows:44px minmax(0,1fr) 5px var(--tl-h) }
-.upper { position:relative;grid-template-columns:62px var(--lib-w) 5px minmax(0,1fr) 5px var(--insp-w) var(--agent-w) }
-.upper.agent-overlay .agent {position:absolute;inset:0 4px 0 auto;z-index:12;width:min(330px,50%);background:var(--panel-2);box-shadow:-8px 0 32px #0006;border-radius:16px}
 .rail {min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .rail button {flex:none;height:clamp(37px,5.4vh,51px);font-size:clamp(10px,.94vw,12px)}
 .rail button svg {flex:none}
-.panel,.mcard,.method-row,.timeline {border-radius:14px}
+.mcard,.method-row {border-radius:var(--hh-r-md)}
 .panel:has(.media-tab) .panel-body {overflow-x:hidden;container-type:inline-size}
 .media-tab {min-width:0;overflow-wrap:anywhere}
 .import-bar,.media-tab .seg,.ex-form .seg,.srow .seg,.srow .sr,.setc .hd {flex-wrap:wrap;max-width:100%}
@@ -36,12 +32,11 @@
 .skillcard .draft textarea {width:100%;height:clamp(150px,36vh,380px);resize:vertical;font-size:13px;line-height:1.65}
 .method-prompt .btn {white-space:normal;overflow-wrap:anywhere}
 .method-prompt .bd .btn {width:100%;margin-bottom:9px;height:auto;min-height:42px}
-@media(max-width:940px){.upper:not(.agent-overlay){grid-template-columns:54px var(--lib-w) 4px minmax(0,1fr) 4px var(--insp-w) 0}.panel-body{padding:7px}.panel-head{padding:6px}.setc-bd{padding:6px 14px 20px}.tl-tools{overflow-x:auto}.rail button{width:45px}}
+@media(max-width:940px){.panel-body{padding:7px}.panel-head{padding:6px}.setc-bd{padding:6px 14px 20px}.tl-tools{overflow-x:auto}.rail button{width:45px}}
 @media(max-width:720px){.ex-body{grid-template-columns:minmax(0,1fr)}.ex-cover{display:none}.setc{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.setc aside{flex-direction:row;flex-wrap:wrap;padding:6px}.setc-title{display:none}.setc aside button{height:30px;padding:0 7px;gap:5px}}
 
-.titlebar .namebox {min-width:0;max-width:clamp(75px,21vw,380px)}
 .titlebar .drag {min-width:0}
-@media(max-width:1000px){.titlebar .namebox{width:12vw}.titlebar .winbtns button{width:33px}.titlebar .btn{padding:0 7px}.titlebar .chip{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media(max-width:1000px){.titlebar .winbtns button{width:33px}.titlebar .btn{padding:0 7px}.titlebar .chip{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .rail button {white-space:nowrap}
 
 /* 根据面板高度切换标签，时间线拖高时仍可使用全部工具。 */

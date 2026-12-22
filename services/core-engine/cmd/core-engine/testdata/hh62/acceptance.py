@@ -105,7 +105,7 @@ def feature(fid):
 
 
 def navigate():
-    page.goto(base + "/admin/")
+    page.goto(base + "/admin/?legacy=1")
     page.fill("#gateUsername", "hh62_root")
     page.fill("#gatePassword", "Test#2026!")
     page.click("#gateLoginBtn")
@@ -128,7 +128,7 @@ def navigate():
     expect(embedded.get_by_role("button",name=re.compile("全部 Skill|全局 Skill"))).to_have_count(0)
     expect(embedded.locator('[data-channel="demo01"]')).to_contain_text(re.compile("仅本地校验|未开放在线探测"))
     layout("channels")
-    page.goto(base+"/admin/?tab=features&featureId=cut.title")
+    page.goto(base+"/admin/?legacy=1&tab=features&featureId=cut.title")
     expect(dialog).to_be_visible()
     expect(dialog.locator('[data-route="route.demo01"]:visible')).to_be_enabled()
     layout("deeplink")
@@ -292,7 +292,7 @@ with sync_playwright() as pw:
         if not page.locator('[data-pane="features"].active').count() or dialog.is_visible():
             if not page.locator("#gatePassword:visible").count():
                 shot("navigation-failure")
-            page.goto(base+"/admin/")
+            page.goto(base+"/admin/?legacy=1")
             page.wait_for_selector("#adminShell:visible")
             menu("features")
         page.locator('#aiNav [data-ai="models"]').click()

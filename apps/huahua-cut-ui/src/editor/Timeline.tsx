@@ -10,14 +10,14 @@ import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
 import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
-import { CLIP_COLORS, US } from "@/lib/util";
+import { US } from "@/lib/util";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, shotCuts, snap, snapPoints } from "./ops";
 
 const RULER = 26;
 const PAD = 14;
-const HEAD_W = 112;
+const HEAD_W = 140;
 const rowH = (t: Track) => (t.kind === "transition" ? 24 : t.kind === "text" || t.kind === "sticker" || t.kind === "effect" ? 32 : t.kind === "audio" ? 46 : t.main ? 66 : 52);
 
 /** 转场行：主轨每个入场转场画成一段（界面专用，点一下选中对应片段） */
@@ -33,6 +33,51 @@ const transRow = (p: Project): Track | undefined => {
 };
 
 interface Row { track: Track; y: number; h: number }
+
+// ---------- 轨道分类与配色（取自 @hh/ui 令牌：字幕紫、主轨白、配音绿、音乐蓝、音效金） ----------
+export type TrackCat = "subtitle" | "main" | "voice" | "music" | "sfx" | "other";
+export function trackCat(t: Track): TrackCat {
+  if (t.main) return "main";
+  if (t.kind === "text" || t.kind === "sticker") return "subtitle";
+  if (t.kind === "audio") {
+    const n = (t.name || "").toLowerCase();
+    if (t.audioRole === "music" || /音乐|配乐|bgm|music|伴奏/.test(n)) return "music";
+    if (t.audioRole === "sfx" || t.audioRole === "ambience" || /音效|环境|拟音|sfx/.test(n)) return "sfx";
+    return "voice";
+  }
+  return "other";
+}
+
+type Palette = Record<"accent" | "onAccent" | "info" | "text" | "text3" | "surface" | "surface2" | "subtitle" | "main" | "voice" | "music" | "sfx", string>;
+let PAL: Palette | undefined;
+/** 画布不能用 var()，第一次绘制时从文档读取令牌的实际色值 */
+function pal(): Palette {
+  if (PAL) return PAL;
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
+  PAL = {
+    accent: v("--hh-accent", "#fa9a1f"), onAccent: v("--hh-on-accent", "#241405"), info: v("--hh-info", "#3b82f6"),
+    text: v("--hh-text", "#f5f2eb"), text3: v("--hh-text-3", "#6f7588"), surface: v("--hh-surface", "#15181f"), surface2: v("--hh-surface-2", "#1b1f28"),
+    subtitle: v("--hh-track-subtitle", "#8b6cf6"), main: v("--hh-track-main", "#f5f2eb"), voice: v("--hh-track-voice", "#2aa876"),
+    music: v("--hh-track-music", "#3b82f6"), sfx: v("--hh-track-sfx", "#fa9a1f"),
+  };
+  return PAL;
+}
+/** #rrggbb / rgb(…) 加透明度 */
+function alpha(color: string, a: number): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+  }
+  const rgb = /rgba?\(([^)]+)\)/.exec(color);
+  if (rgb) {
+    const [r, g, b] = rgb[1].split(",").map((x) => x.trim());
+    return `rgba(${r},${g},${b},${a})`;
+  }
+  return color;
+}
+const catColor = (c: TrackCat, P: Palette) => (c === "other" ? P.text3 : P[c]);
 
 function layout(p: Project): Row[] {
   let y = RULER + 8;
@@ -280,12 +325,14 @@ export function Timeline() {
       const active = latest && p.tracks.find(t=>t.id===latest.trackId)?.clips.find(c=>c.startUs<=latest.atUs && latest.atUs<c.startUs+c.durationUs);
       if (active) sel.add(active.id);
       const drag = dragRef.current;
+      const P = pal();
+      const beatsOf = new Map((s.analysis?.media || []).filter((m) => m.beats?.length).map((m) => [m.mediaId, m.beats!]));
 
       // 轨道底
       ctx.save();
       ctx.translate(0, -view.st);
       for (const r of rowsNow) {
-        ctx.fillStyle = r.track.main ? "rgba(139,92,255,0.07)" : "rgba(255,255,255,0.025)";
+        ctx.fillStyle = alpha(P.text, r.track.main ? 0.03 : 0.015);
         ctx.fillRect(0, r.y, W, r.h);
       }
       const offsets = drag?.kind === "move" ? drag.group?.offsets : undefined;
@@ -300,7 +347,7 @@ export function Timeline() {
               start = drag.toUs;
             } else dur = drag.toUs - c.startUs;
           }
-          drawClip(ctx, p, c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), !!r.track.hidden || !!r.track.muted);
+          drawClip(ctx, p, c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), !!r.track.hidden || !!r.track.muted, c.mediaId ? beatsOf.get(c.mediaId) : undefined);
         }
       }
       // 镜头切点：片段上方一个小三角 + 细虚线（拖动播放头 / 片段时会吸到这里）
@@ -308,8 +355,8 @@ export function Timeline() {
       if (cuts.length) {
         const rowOf = new Map<string, Row>();
         for (const r of rowsNow) for (const c of r.track.clips) rowOf.set(c.id, r);
-        ctx.strokeStyle = "rgba(34,211,238,0.55)";
-        ctx.fillStyle = "#22d3ee";
+        ctx.strokeStyle = alpha(P.info, 0.6);
+        ctx.fillStyle = P.info;
         ctx.setLineDash([2, 3]);
         ctx.lineWidth = 1;
         for (const ct of cuts) {
@@ -332,16 +379,16 @@ export function Timeline() {
       // 移动中的幽灵片段
       if (drag && drag.kind === "move" && drag.moved && drag.newTrack) {
         const gy = drag.newTrack.y, gh = 44, gx = X(drag.ghostUs), gw = Math.max(40, drag.clip.durationUs * ppx2);
-        ctx.fillStyle = "rgba(139,92,255,0.12)";
+        ctx.fillStyle = alpha(P.accent, 0.06);
         ctx.fillRect(0, gy, W, gh);
-        ctx.fillStyle = "rgba(255,95,162,0.22)";
-        ctx.strokeStyle = "#ff5fa2";
+        ctx.fillStyle = alpha(P.accent, 0.2);
+        ctx.strokeStyle = P.accent;
         ctx.setLineDash([5, 4]);
         rr(ctx, gx, gy + 2, gw, gh - 4, 7);
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = P.text;
         ctx.font = "600 11px system-ui, sans-serif";
         ctx.textBaseline = "middle";
         ctx.fillText(drag.track.kind === "video" ? "＋ 新建画中画轨" : "＋ 新建轨道", gx + 8, gy + gh / 2);
@@ -357,8 +404,8 @@ export function Timeline() {
       const drop = dropRef.current;
       if (drop && drop.row) {
         const x = X(drop.us);
-        ctx.fillStyle = "rgba(255,95,162,0.18)";
-        ctx.strokeStyle = "#ff5fa2";
+        ctx.fillStyle = alpha(P.accent, 0.18);
+        ctx.strokeStyle = P.accent;
         ctx.setLineDash([5, 4]);
         rr(ctx, x, drop.row.y + 2, 120, drop.row.h - 4, 7);
         ctx.fill();
@@ -370,8 +417,8 @@ export function Timeline() {
       // 框选框
       if (drag && drag.kind === "box" && drag.moved) {
         const bx = Math.min(drag.x0, drag.x1), by = Math.min(drag.y0, drag.y1);
-        ctx.fillStyle = "rgba(255,95,162,0.1)";
-        ctx.strokeStyle = "rgba(255,95,162,0.85)";
+        ctx.fillStyle = alpha(P.accent, 0.08);
+        ctx.strokeStyle = alpha(P.accent, 0.85);
         ctx.lineWidth = 1;
         ctx.fillRect(bx, by, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
         ctx.strokeRect(bx + 0.5, by + 0.5, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
@@ -381,8 +428,8 @@ export function Timeline() {
       const snapAt = drag && (drag.kind === "move" || drag.kind === "trim" || drag.kind === "scrub") ? drag.snapAt : undefined;
       if (snapAt !== undefined) {
         const x = X(snapAt);
-        ctx.strokeStyle = "#22d3ee";
-        ctx.shadowColor = "#22d3ee";
+        ctx.strokeStyle = P.info;
+        ctx.shadowColor = P.info;
         ctx.shadowBlur = 10;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -393,9 +440,9 @@ export function Timeline() {
       }
 
       // 标尺
-      ctx.fillStyle = "rgba(14,12,22,0.96)";
+      ctx.fillStyle = P.surface;
       ctx.fillRect(0, 0, W, RULER);
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.strokeStyle = alpha(P.text, 0.08);
       ctx.beginPath();
       ctx.moveTo(0, RULER - 0.5);
       ctx.lineTo(W, RULER - 0.5);
@@ -408,19 +455,19 @@ export function Timeline() {
       for (let tt = Math.floor(t0 / minor) * minor; tt <= t1; tt += minor) {
         const x = Math.round(X(tt * US)) + 0.5;
         const isMajor = Math.abs(tt / major - Math.round(tt / major)) < 1e-6;
-        ctx.strokeStyle = isMajor ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.13)";
+        ctx.strokeStyle = alpha(P.text, isMajor ? 0.3 : 0.1);
         ctx.beginPath();
         ctx.moveTo(x, isMajor ? 12 : 18);
         ctx.lineTo(x, RULER - 1);
         ctx.stroke();
         if (isMajor) {
-          ctx.fillStyle = "rgba(255,255,255,0.5)";
+          ctx.fillStyle = P.text3;
           ctx.fillText(fmtRuler(tt), x + 4, 4);
         }
       }
       for (const m of p.markers) {
         const x = X(m.atUs);
-        ctx.fillStyle = m.color || "#ff5fa2";
+        ctx.fillStyle = m.color || P.accent;
         ctx.beginPath();
         ctx.moveTo(x - 5, 2);
         ctx.lineTo(x + 5, 2);
@@ -430,36 +477,31 @@ export function Timeline() {
         ctx.fill();
       }
 
-      // 播放头（霓虹 + 播放时拖尾）
+      // 播放头：花花金细线 + 顶部倒三角，播放时带一段拖尾
       const px = X(s.playheadUs);
       if (s.playing) {
         const g = ctx.createLinearGradient(px - 60, 0, px, 0);
-        g.addColorStop(0, "rgba(255,95,162,0)");
-        g.addColorStop(1, "rgba(255,95,162,0.22)");
+        g.addColorStop(0, alpha(P.accent, 0));
+        g.addColorStop(1, alpha(P.accent, 0.16));
         ctx.fillStyle = g;
         ctx.fillRect(px - 60, RULER, 60, H - RULER);
       }
-      const lg = ctx.createLinearGradient(0, 0, 0, H);
-      lg.addColorStop(0, "#ff5fa2");
-      lg.addColorStop(0.5, "#a35bff");
-      lg.addColorStop(1, "#ffb020");
-      ctx.strokeStyle = lg;
+      ctx.strokeStyle = P.accent;
       ctx.lineWidth = 2;
-      ctx.shadowColor = "#ff5fa2";
-      ctx.shadowBlur = 12;
+      ctx.shadowColor = P.accent;
+      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.moveTo(px, 6);
       ctx.lineTo(px, H);
       ctx.stroke();
       ctx.shadowBlur = 0;
-      ctx.fillStyle = "#fff";
-      rr(ctx, px - 6, 3, 12, 14, 3);
-      ctx.fill();
-      ctx.fillStyle = "#ff5fa2";
+      ctx.fillStyle = P.accent;
       ctx.beginPath();
-      ctx.moveTo(px - 6, 15);
-      ctx.lineTo(px + 6, 15);
-      ctx.lineTo(px, 21);
+      ctx.moveTo(px - 7, 2);
+      ctx.lineTo(px + 7, 2);
+      ctx.lineTo(px + 7, 10);
+      ctx.lineTo(px, 17);
+      ctx.lineTo(px - 7, 10);
       ctx.fill();
     };
     dirty.current = true;
@@ -793,50 +835,69 @@ export function Timeline() {
   };
   const tool = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
 
+  const selClips = sel.length ? displayed.tracks.flatMap((t) => t.clips).filter((c) => sel.includes(c.id)) : [];
+  const selInfo = selClips.length ? `选中 ${selClips.length} 个片段 · ${(selClips.reduce((n, c) => n + c.durationUs, 0) / US).toFixed(1)} 秒` : "";
+
   return (
     <div className="timeline">
       <div className="tl-tools">
-        <button className="btn ghost icon" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} onClick={() => st().undo()}><Undo2 /></button>
-        <button className="btn ghost icon" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={() => st().redo()}><Redo2 /></button>
+        {/* 撤销重做 */}
+        <div className="tl-group" role="group" aria-label="撤销重做">
+          <button className="btn ghost icon" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} onClick={() => st().undo()}><Undo2 /></button>
+          <button className="btn ghost icon" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={() => st().redo()}><Redo2 /></button>
+        </div>
         <div className="sep" />
-        <button className="btn ghost icon" data-cut-entry="timeline.split" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
-        <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
-          <span style={{ fontWeight: 800, fontSize: 12 }}>[</span>
-        </button>
-        <button className="btn ghost icon" title="向右裁剪 W" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}>
-          <span style={{ fontWeight: 800, fontSize: 12 }}>]</span>
-        </button>
-        <button className="btn ghost icon" title="删除 Delete" disabled={!sel.length} onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}><Trash2 /></button>
-        <button className="btn ghost icon" title="定格" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "freeze_frame", args: { clipId: sel[0], atUs: st().playheadUs } }], "定格")}><Snowflake /></button>
-        <button className="btn ghost icon" title="复制一份放在后面 Ctrl+D" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><CopyPlus /></button>
-        <button className="btn ghost icon" title="复制 Ctrl+C" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /></button>
-        <button className="btn ghost icon" title="粘贴到播放头 Ctrl+V" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /></button>
-        <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
-        <div className="sep" />
-        <button className="btn ghost tl-smart" data-cut-entry="timeline.scenes" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
-        <VoiceSplit />
-        <div className="sep" />
-        <button className={`btn ghost icon ${magnet ? "on" : ""}`} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
-        {mainTrack && (
-          <button className={`btn ghost icon ${mainTrack.free ? "" : "on"}`} title={mainTrack.free ? "主轨磁吸：关（片段之间可以留空）— 点一下打开" : "主轨磁吸：开（片段首尾自动相接）— 点一下关闭"}
-            onClick={() => st().apply([{ type: "set_track", args: { trackId: mainTrack.id, free: !mainTrack.free } }], mainTrack.free ? "打开主轨磁吸" : "关闭主轨磁吸")}>
-            {mainTrack.free ? <Unlink2 /> : <Link2 />}
+        {/* 剪切 / 复制 / 删除 */}
+        <div className="tl-group" role="group" aria-label="剪切复制删除">
+          <button className="btn ghost icon" data-cut-entry="timeline.split" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
+          <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
+            <span style={{ fontWeight: 800, fontSize: 12 }}>[</span>
           </button>
-        )}
-        <div className="tl-addtrack">
-          <button className={`btn ghost icon ${addOpen ? "on" : ""}`} title="新建轨道" onClick={() => setAddOpen(!addOpen)}><Plus /></button>
-          {addOpen && (
-            <div className="menu" onMouseLeave={() => setAddOpen(false)}>
-              {([["video", "画中画轨"], ["text", "文本轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
-                <button key={k} onClick={() => { st().apply([{ type: "add_track", args: { kind: k } }], `新建${n}`); setAddOpen(false); }}><Layers /> {n}</button>
-              ))}
-            </div>
+          <button className="btn ghost icon" title="向右裁剪 W" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}>
+            <span style={{ fontWeight: 800, fontSize: 12 }}>]</span>
+          </button>
+          <button className="btn ghost icon" title="复制一份放在后面 Ctrl+D" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><CopyPlus /></button>
+          <button className="btn ghost icon" title="复制 Ctrl+C" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /></button>
+          <button className="btn ghost icon" title="粘贴到播放头 Ctrl+V" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /></button>
+          <button className="btn ghost icon" title="定格" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "freeze_frame", args: { clipId: sel[0], atUs: st().playheadUs } }], "定格")}><Snowflake /></button>
+          <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
+          <button className="btn ghost icon" title="删除 Delete" disabled={!sel.length} onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}><Trash2 /></button>
+        </div>
+        <div className="sep" />
+        {/* 智能分割 */}
+        <div className="tl-group" role="group" aria-label="智能分割">
+          <button className="btn ghost tl-smart" data-cut-entry="timeline.scenes" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+          <VoiceSplit />
+        </div>
+        <div className="sep" />
+        {/* 吸附 / 联动 / 轨道 */}
+        <div className="tl-group" role="group" aria-label="吸附与联动">
+          <button className={`btn ghost icon ${magnet ? "on" : ""}`} aria-pressed={magnet} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
+          {mainTrack && (
+            <button className={`btn ghost icon ${mainTrack.free ? "" : "on"}`} aria-pressed={!mainTrack.free} title={mainTrack.free ? "主轨磁吸：关（片段之间可以留空）— 点一下打开" : "主轨磁吸：开（片段首尾自动相接）— 点一下关闭"}
+              onClick={() => st().apply([{ type: "set_track", args: { trackId: mainTrack.id, free: !mainTrack.free } }], mainTrack.free ? "打开主轨磁吸" : "关闭主轨磁吸")}>
+              {mainTrack.free ? <Unlink2 /> : <Link2 />}
+            </button>
           )}
+          <div className="tl-addtrack">
+            <button className={`btn ghost icon ${addOpen ? "on" : ""}`} title="新建轨道" onClick={() => setAddOpen(!addOpen)}><Plus /></button>
+            {addOpen && (
+              <div className="menu" onMouseLeave={() => setAddOpen(false)}>
+                {([["video", "画中画轨"], ["text", "文本轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
+                  <button key={k} onClick={() => { st().apply([{ type: "add_track", args: { kind: k } }], `新建${n}`); setAddOpen(false); }}><Layers /> {n}</button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         <div style={{flex:1}} />
-        <button className="btn ghost icon" title="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
-        <input type="range" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
-        <button className="btn ghost icon" title="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><ZoomIn /></button>
+        {selInfo && <span className="tl-selinfo" role="status">{selInfo}</span>}
+        {/* 缩放 */}
+        <div className="tl-group" role="group" aria-label="缩放">
+          <button className="btn ghost icon" title="缩小 Ctrl+−" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
+          <input type="range" aria-label="时间线缩放" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
+          <button className="btn ghost icon" title="放大 Ctrl+=" onClick={() => st().setZoom(pxPerSec * 1.25)}><ZoomIn /></button>
+        </div>
       </div>
       <div className="tl-main">
         <div className="tl-heads">
@@ -894,9 +955,9 @@ export function Timeline() {
           </div>
         ) : null}
         {batch && (
-          <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, cursor:"progress", border:"1px dashed #22d3ee", pointerEvents:"auto"}}
+          <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, cursor:"progress", border:"1px dashed var(--hh-info)", pointerEvents:"auto"}}
             onContextMenu={e => e.preventDefault()}>
-            <span role="status" style={{position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"#133347",color:"#a5f3fc"}}>
+            <span role="status" style={{position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"var(--hh-info-soft)",color:"var(--hh-info-text)"}}>
               临时预览 · {batch.index}/{batch.total}
               <button className="btn" onClick={() => st().planAction(batch.batch, paused ? "resume" : "pause")}>{paused ? "继续" : "暂停"}</button>
               <button className="btn" title="撤回整组临时预览" onClick={() => st().planAction(batch.batch, "stop")}>停止</button>
@@ -933,10 +994,11 @@ function TrackHead({ row, top }: { row: Row; top: number }) {
   const t = row.track;
   const set = (k: string, v: boolean, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
   if (t.id === TRANS_ROW) {
-    return <div className="tl-head lane" style={{ top, height: row.h }}><span className="nm">转场</span></div>;
+    return <div className="tl-head lane trk-other" style={{ top, height: row.h }}><span className="bar" /><span className="nm">转场</span></div>;
   }
   return (
-    <div className={`tl-head ${t.main ? "main" : ""}`} style={{ top, height: row.h, paddingInline: 3, gap: 0 }}>
+    <div className={`tl-head trk-${trackCat(t)} ${t.main ? "main" : ""}`} style={{ top, height: row.h }}>
+      <span className="bar" />
       <span className="nm" title={t.name}>{t.name}</span>
       {!t.main && <button title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={async()=>{
         const before=useCut.getState().project;
@@ -971,17 +1033,17 @@ function CursorSprite({ c, rows, x, scrollTop, stack }: { stack: number; c: Live
 }
 
 // ---------- 片段绘制 ----------
-function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x: number, w: number, selected: boolean, dim: boolean) {
+function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x: number, w: number, selected: boolean, dim: boolean, beats?: number[]) {
   const y = r.y + 2, h = r.h - 4;
   if (x > ctx.canvas.width || x + w < -10) return;
-  const [c0, c1] = CLIP_COLORS[c.kind] || CLIP_COLORS.video;
+  const P = pal();
+  const cat = r.track.id === TRANS_ROW ? "sfx" : trackCat(r.track);
+  const tint = catColor(cat, P);
+  const pictured = c.kind === "video" || c.kind === "image" || c.kind === "freeze";
   ctx.save();
   if (dim) ctx.globalAlpha *= 0.45;
   rr(ctx, x, y, w, h, 7);
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  g.addColorStop(0, c1);
-  g.addColorStop(1, c0);
-  ctx.fillStyle = c.kind === "solid" ? c.color || "#333" : g;
+  ctx.fillStyle = c.kind === "solid" ? c.color || P.surface2 : pictured && cat !== "voice" ? P.surface2 : alpha(tint, cat === "subtitle" ? 0.22 : cat === "other" ? 0.16 : 0.14);
   ctx.fill();
   ctx.save();
   ctx.clip();
@@ -1003,7 +1065,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   if (m && (c.kind === "audio" || (c.kind === "video" && m.hasAudio && r.track.kind === "audio"))) {
     const peaks = wave(p.id, m.id);
     if (peaks && peaks.length) {
-      ctx.fillStyle = "rgba(160,255,230,0.75)";
+      ctx.fillStyle = alpha(cat === "main" || cat === "other" || cat === "subtitle" ? P.voice : tint, 0.85);
       const mid = y + h / 2 + 4;
       const amp = (h - 14) / 2;
       for (let px = Math.max(0, Math.floor(-x)); px < w && x + px < ctx.canvas.width; px += 2) {
@@ -1014,8 +1076,20 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
       }
     }
   }
+  // 音乐轨：素材分析出的节拍点（片段顶部的小刻度）
+  if (beats && cat === "music" && !c.ramp && !c.reversed && w > 20) {
+    const sp = c.speed || 1;
+    ctx.fillStyle = alpha(P.text, 0.8);
+    for (const b of beats) {
+      const off = (b - c.inUs) / sp;
+      if (off < 0 || off > c.durationUs) continue;
+      const bx = x + off * ppx;
+      if (bx < 0 || bx > ctx.canvas.width) continue;
+      ctx.fillRect(Math.round(bx), y + 1, 2, 6);
+    }
+  }
   // 文字
-  ctx.font = '600 11px "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif';
+  ctx.font = '600 11px "Inter Variable","Noto Sans SC Variable","Microsoft YaHei UI",sans-serif';
   ctx.textBaseline = "top";
   const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : c.kind === "effect" || c.kind === "transition" ? `✦ ${c.name || ""}` : m?.name || c.name || "";
   ctx.fillStyle = "rgba(0,0,0,0.35)";
@@ -1024,7 +1098,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     rr(ctx, x + 4, y + 3, lw, 16, 4);
     ctx.fill();
   }
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = P.text;
   if (h >= 20) ctx.fillText(label, x + 9, y + (h > 26 ? 5 : (h - 11) / 2), Math.max(0, w - 16));
   // 角标：变速 / 倒放 / 特效
   const badges: string[] = [];
@@ -1034,15 +1108,15 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   if (c.grade?.look) badges.push("滤镜");
   if (c.effects?.length) badges.push("特效");
   if (badges.length && h > 40 && w > 60) {
-    ctx.font = '600 10px "HarmonyOS Sans SC",sans-serif';
+    ctx.font = '600 10px "Inter Variable","Noto Sans SC Variable",sans-serif';
     let bx = x + w - 6;
     for (const b of badges.reverse()) {
       const bw = ctx.measureText(b).width + 8;
       bx -= bw;
-      ctx.fillStyle = "rgba(255,95,162,0.85)";
+      ctx.fillStyle = alpha(P.accent, 0.9);
       rr(ctx, bx, y + h - 17, bw, 14, 4);
       ctx.fill();
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = P.onAccent;
       ctx.fillText(b, bx + 4, y + h - 15);
       bx -= 3;
     }
@@ -1067,8 +1141,8 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   // 关键帧：片段底部的小菱形（同一时刻多个属性只画一个）
   if (c.keyframes?.length && h > 24) {
     const ky = y + h - 6;
-    ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,0.75)";
-    ctx.strokeStyle = "rgba(255,95,162,0.95)";
+    ctx.fillStyle = selected ? P.text : alpha(P.text, 0.75);
+    ctx.strokeStyle = P.accent;
     ctx.lineWidth = 1;
     for (const at of new Set(c.keyframes.map((k) => k.atUs))) {
       const kx = x + at * ppx;
@@ -1087,27 +1161,25 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   // 边框
   rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 7);
   if (selected) {
-    ctx.strokeStyle = "#fff";
+    // 选中：花花金描边
+    ctx.strokeStyle = P.accent;
     ctx.lineWidth = 2;
-    ctx.shadowColor = "#ff5fa2";
-    ctx.shadowBlur = 14;
     ctx.stroke();
-    ctx.shadowBlur = 0;
     // 修剪把手
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = P.accent;
     rr(ctx, x + 1, y + h / 2 - 9, 4, 18, 2);
     ctx.fill();
     rr(ctx, x + w - 5, y + h / 2 - 9, 4, 18, 2);
     ctx.fill();
   } else {
-    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.strokeStyle = pictured && cat !== "voice" ? alpha(P.text, 0.12) : alpha(tint, 0.45);
     ctx.lineWidth = 1;
     ctx.stroke();
   }
   // 转场标记
   if (c.transitionIn && c.kind !== "transition") {
-    ctx.fillStyle = "#ffb020";
-    ctx.shadowColor = "#ffb020";
+    ctx.fillStyle = P.accent;
+    ctx.shadowColor = P.accent;
     ctx.shadowBlur = 8;
     ctx.beginPath();
     const cy = y + h / 2;

@@ -21,7 +21,7 @@
 .r17-wizard [role=alert] { font-weight:600 }
 
 
-.r17-agent.agent { background:radial-gradient(ellipse at 10% 0%,#25193088,transparent 54%),#100e18; container-type:size }
+.r17-agent.agent { background:radial-gradient(ellipse at 10% 0%,#25193088,transparent 54%),var(--hh-bg-2); container-type:size }
 .r17-agent .panel-head { gap:5px; padding:5px 10px }
 .r17-agent .seg.agent-tabs { flex:1 0 auto; padding:3px; border-radius:10px; background:#0c0a13; border:1px solid #ffffff13 }
 .r17-agent .seg.agent-tabs button { flex:1; min-height:28px; border-radius:7px; color:#bdb4ce }
@@ -43,7 +43,7 @@
 .r17-chat .chat-ctx { justify-content:space-between; overflow-wrap:anywhere; flex-wrap:wrap }
 .r17-chat .chat-in { flex:none }
 .r17-generate { display:grid; gap:6px; overflow-wrap:anywhere }
-.r17-wizard > .r17-generate { position:sticky; bottom:-12px; padding:8px 0 12px; background:#100e18; border-top:1px solid #ffffff18; box-shadow:0 -7px 12px #100e18da }
+.r17-wizard > .r17-generate { position:sticky; bottom:-12px; padding:8px 0 12px; background:var(--hh-bg-2); border-top:1px solid #ffffff18; box-shadow:0 -7px 12px #100e18da }
 .r17-agent .r17-generate .btn { min-height:34px; height:auto; white-space:normal; padding:7px 10px; border-radius:10px; background:linear-gradient(105deg,#dc448b,#8a51e1); color:white; font-size:13px; font-weight:600 }
 .r17-generate [role=alert] { color:#ffacd0 }
 @container (height < 420px) {

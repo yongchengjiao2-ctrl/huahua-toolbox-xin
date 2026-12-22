@@ -34,7 +34,15 @@ function toolboxSplash(): Plugin {
 
 export default defineConfig({
   plugins: [react(), toolboxSplash()],
-  resolve: { alias: { "@": path.resolve(here, "src") } },
+  resolve: {
+    alias: {
+      "@": path.resolve(here, "src"),
+      // 花花 UI 共享包（packages/huahua-ui）：纯源码引用，样式随组件自动带入
+      "@hh/ui": path.resolve(here, "../../packages/huahua-ui/src"),
+    },
+    // 包源码里的 react / lucide-react / 字体一律用本 app node_modules 里的那份，避免两份 React
+    dedupe: ["react", "react-dom", "lucide-react", "@fontsource-variable/inter", "@fontsource-variable/noto-sans-sc", "@fontsource/smiley-sans"],
+  },
   base: "./",
   server: { port: 5188, proxy: { "/api": { target: ENGINE, changeOrigin: false }, "/mcp": ENGINE } },
   build: {

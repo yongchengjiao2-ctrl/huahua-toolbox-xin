@@ -275,7 +275,7 @@ with sync_playwright() as pw:
         page.on("console", console)
         try:
             print("LOGIN",width,phase,flush=True)
-            page.goto(base + "/admin/")
+            page.goto(base + "/admin/?legacy=1")
             page.fill("#gateUsername", "hh39_root")
             page.fill("#gatePassword", "Test#2026!")
             page.click("#gateLoginBtn")
@@ -283,7 +283,7 @@ with sync_playwright() as pw:
             for check in (users, plans, feature, skill, channel, cross):
                 try:
                     if check in (channel, cross) or not page.locator("#adminShell").is_visible():
-                        page.goto(base + "/admin/")
+                        page.goto(base + "/admin/?legacy=1")
                     print("RUN",width,check.__name__,flush=True)
                     prior = len(failed)
                     check()
@@ -295,7 +295,7 @@ with sync_playwright() as pw:
                     if tb.tb_next:
                         tb = tb.tb_next
                     record(f"{width} {check.__name__} line {tb.tb_lineno} {type(err).__name__}", True)
-                    page.goto(base + "/admin/")
+                    page.goto(base + "/admin/?legacy=1")
         except Exception as err:
             record(f"{width} session {type(err).__name__}", True)
         finally:

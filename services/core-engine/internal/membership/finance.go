@@ -18,6 +18,20 @@ type FinanceRow struct {
 	UserID, OrderID, Merchant, Trade, Channel, Status, Product, Issue string
 	AmountFen                                                         int64
 	Ledger                                                            *LedgerEntry
+	// ProductID and ProductKind (membership / points_pack) come from the order;
+	// rows without an order leave them empty.
+	ProductID   string `json:",omitempty"`
+	ProductKind string `json:",omitempty"`
+}
+
+func productKind(o *RechargeOrder) string {
+	if o.ProductSnapshot != nil && o.ProductSnapshot.Kind != "" {
+		return o.ProductSnapshot.Kind
+	}
+	if o.PlanID != "" {
+		return "membership"
+	}
+	return "points_pack"
 }
 
 type FinanceResult struct {
@@ -141,6 +155,7 @@ func (e *Engine) financeLocked(f FinanceFilter) FinanceResult {
 			x.Merchant = o.MerchantOrderNo
 			x.Channel = receiptChannel(o)
 			x.Trade = o.ProviderTradeNo
+			x.ProductID, x.ProductKind = o.ProductID, productKind(o)
 		}
 		if receiptCandidate(l) || l.Type == "cash_refund" && (l.RefundFen <= 0 || o == nil || !credited(o) || o.UserID != l.UserID || receiptIssue(l.OrderID, o, receipts[l.OrderID], trades) != "") {
 			x.Issue = "missing_receipt"
@@ -151,7 +166,7 @@ func (e *Engine) financeLocked(f FinanceFilter) FinanceResult {
 		if o == nil {
 			continue
 		}
-		x := FinanceRow{At: o.CreatedAt, UserID: o.UserID, OrderID: id, Merchant: o.MerchantOrderNo, Trade: o.ProviderTradeNo, Channel: receiptChannel(o), Status: o.Status, Product: o.ProductName, AmountFen: o.AmountFen}
+		x := FinanceRow{At: o.CreatedAt, UserID: o.UserID, OrderID: id, Merchant: o.MerchantOrderNo, Trade: o.ProviderTradeNo, Channel: receiptChannel(o), Status: o.Status, Product: o.ProductName, AmountFen: o.AmountFen, ProductID: o.ProductID, ProductKind: productKind(o)}
 		if o.ReportedAt != nil && o.Status == "pending_review" {
 			x.At = *o.ReportedAt
 		}

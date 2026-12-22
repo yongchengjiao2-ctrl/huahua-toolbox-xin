@@ -45,7 +45,7 @@ with sync_playwright() as pw:
     a.context.set_offline(True)
 
     f = isolated()
-    f.goto(base + '/admin/?tab=plans')
+    f.goto(base + '/admin/?legacy=1&tab=plans')
     f.fill('#gateUsername', 'nav_finance')
     f.fill('#gatePassword', 'Test#2026!')
     f.click('#gateLoginBtn')

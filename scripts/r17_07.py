@@ -29,7 +29,7 @@ def run(browser):
     context.route("**/*", lambda r: r.continue_() if r.request.url.startswith((base+"/", desktop+"/")) else r.abort())
     context.set_default_timeout(6500)
     page = context.new_page()
-    page.goto(base + "/admin/")
+    page.goto(base + "/admin/?legacy=1")
     page.fill("#gateUsername", "r17_root")
     page.fill("#gatePassword", "Local#1707!")
     page.click("#gateLoginBtn")

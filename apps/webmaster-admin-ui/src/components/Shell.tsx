@@ -14,6 +14,13 @@ import { NoAccess, roleName } from "@/components/kit";
 import { UI06_PAGES } from "@/pages/registry";
 import { ScopedOverview } from "@/pages/scoped/ScopedOverview";
 import { activeChat, useSupportSocket, type SupportEvent } from "@/pages/support/socket";
+import { OrdersPage } from "@/pages/Orders";
+import { LedgerPage } from "@/pages/Ledger";
+import { PricingPage } from "@/pages/Pricing";
+import { PaymentsPage } from "@/pages/Payments";
+import { LaunchPage } from "@/pages/Launch";
+import { OrderDrawer } from "@/components/OrderDrawer";
+import { TaskDrawer } from "@/components/TaskDrawer";
 
 const MODE: Record<string, { label: string; badge?: string }> = {
   off: { label: "AI 已关闭", badge: "关闭" },
@@ -23,7 +30,7 @@ const MODE: Record<string, { label: string; badge?: string }> = {
 
 export function Shell() {
   const { user, logout, role } = useAuth();
-  const { page, go, dashboard, pendingReviews, runtime, loadBadges, navOpen, setNavOpen, setSearchOpen } = useApp();
+  const { page, go, dashboard, pendingReviews, runtime, loadBadges, navOpen, setNavOpen, setSearchOpen, launch, loadLaunch, orderId, task } = useApp();
   const toast = useToast();
 
   // 角标每 30 秒刷新一次（与旧版 WebSocket 推送前的轮询节奏一致）
@@ -32,6 +39,10 @@ export function Shell() {
     const t = setInterval(loadBadges, 30_000);
     return () => clearInterval(t);
   }, [loadBadges]);
+  // 收费上线检查角标：未就绪项数（60 秒内复用同一份检查结果）
+  useEffect(() => {
+    loadLaunch();
+  }, [loadLaunch, page]);
 
   // UI-06：站长连接实时客服通道（与旧版相同，岗位账号不连），任何页面都能收到新消息提醒
   const onLive = useCallback(
@@ -57,6 +68,7 @@ export function Shell() {
     // UI-06：客服与反馈合并了三页，角标是三者之和（与页内分栏计数一致）
     support: k ? (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0) : undefined,
     runtime: runtime ? MODE[runtime.mode]?.badge : undefined,
+    launch: launch && launch.ready < 7 ? 7 - launch.ready : undefined,
   };
   const version = dashboard?.runtime.version;
   const mode = runtime ? MODE[runtime.mode]?.label ?? runtime.mode : "";
@@ -144,12 +156,24 @@ export function Shell() {
           role === "super" ? <Overview /> : <ScopedOverview />
         ) : page === "users" ? (
           <UsersPage />
+        ) : page === "orders" ? (
+          <OrdersPage />
+        ) : page === "ledger" ? (
+          <LedgerPage />
+        ) : page === "pricing" ? (
+          <PricingPage />
+        ) : page === "payments" ? (
+          <PaymentsPage />
+        ) : page === "launch" ? (
+          <LaunchPage />
         ) : UI06_PAGES[page] ? (
           UI06_PAGES[page]!()
         ) : (
           <Placeholder page={current} />
         )}
       </main>
+      {orderId && <OrderDrawer />}
+      {task && <TaskDrawer />}
       <GlobalSearch />
     </div>
   );

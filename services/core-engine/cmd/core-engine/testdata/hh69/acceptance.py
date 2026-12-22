@@ -135,7 +135,7 @@ def workflow(fid, skill_id):
 
 
 def start():
-    page.goto(base+"/admin/")
+    page.goto(base+"/admin/?legacy=1")
     page.fill("#gateUsername","hh62_root")
     page.fill("#gatePassword","Test#2026!")
     page.click("#gateLoginBtn")
@@ -215,7 +215,7 @@ def channel_test(f):
         expect(f.locator("#customURL")).to_have_value("https://127.0.0.1:18469/v1")
         f.fill("#name","验收渠道69")
         save(f.locator("#save"),"channels")
-        page.goto(base+"/admin/")
+        page.goto(base+"/admin/?legacy=1")
         page.wait_for_selector("#adminShell:visible")
         f=channels()
     item=f.locator("article.provider").filter(has_text="验收渠道69")
@@ -292,7 +292,7 @@ def interaction(f):
     assert any(s["id"]==sid and s["prompt"]==revision for s in call(admin+"edit-skills")["skills"])
     dialog.locator("#featureClose").click()
     layout("models")
-    page.goto(base+"/admin/?tab=features&featureId=cut.copywrite")
+    page.goto(base+"/admin/?legacy=1&tab=features&featureId=cut.copywrite")
     expect(dialog).to_be_visible()
     expect(dialog.locator('[data-skill="legacy62"]')).to_contain_text(re.compile(r"2\s*人\s*/\s*3\s*次"))
     layout("legacy")

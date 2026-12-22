@@ -111,7 +111,8 @@ export function UserDrawer({
         await api.grantMonth(user.id, note.trim());
         toast.show({ tone: "success", title: "已赠送 30 天会员", description: `${displayName(user)} 的到期时间已顺延` });
       } else {
-        await api.userControl(user.id, confirm.kind);
+        // 强制下线发 rotate_token：只让已登录的 token 失效，账号保持正常（总控裁定，旧版发的是 revoke）
+        await api.userControl(user.id, confirm.kind === "revoke" ? "rotate_token" : confirm.kind);
         toast.show({ tone: "success", title: { revoke: "已强制下线", disable: "账号已禁用", restore: "账号已恢复" }[confirm.kind] });
       }
       setConfirm(null);
@@ -185,13 +186,14 @@ export function UserDrawer({
           <Card inset padding="sm" title="会员档位与到期">
             <div className="adm-kv">
               <Kv k="档位">{tierChip(user)}</Kv>
-              <Kv k={user.renewEstimated ? "到期（按注册时间预估）" : "到期 / 续费"}>
-                {user.renewAt ? (
-                  <>
-                    {fmtTime(user.renewAt).slice(0, 10)} <span className={renew.tone === "neutral" ? "hh-muted" : `hh-text--${renew.tone}`}>{renew.text}</span>
-                  </>
+              <Kv k="到期">
+                {user.renewAt && !isAdmin ? (
+                  <span className="adm-nowrap" title={user.renewEstimated ? "按注册时间预估（未开通付费会员）" : "会员到期 / 续费时间"}>
+                    {fmtTime(user.renewAt).slice(0, 10)}
+                    {user.renewEstimated && "（预估）"} <span className={renew.tone === "neutral" ? "hh-muted" : `hh-text--${renew.tone}`}>{renew.text}</span>
+                  </span>
                 ) : (
-                  renew.text
+                  <span className="adm-nowrap">{isAdmin ? "站长不计到期" : renew.text}</span>
                 )}
               </Kv>
               <Kv k="累计付费">¥{Number(user.paidTotalYuan || 0).toFixed(2)}</Kv>
@@ -205,18 +207,21 @@ export function UserDrawer({
             ) : (
               <div className="adm-buckets">
                 <div className="adm-bucket">
-                  <small>实付桶 · 充值积分</small>
-                  <b>{points(wallet.topupMicros)} 积分</b>
+                  <small>实付积分 · 剩余</small>
+                  <b>{points(wallet.paidMicros)} 积分</b>
                   <span>
                     累计实收 {yuan(wallet.reconciliation?.receivedFen || 0, true)} · 已退 {yuan(wallet.reconciliation?.refundedFen || 0, true)}
                   </span>
                 </div>
                 <div className="adm-bucket is-gift">
-                  <small>赠送桶 · 会员与赠送积分</small>
-                  <b>{points(wallet.subscriptionMicros)} 积分</b>
+                  <small>赠送积分 · 剩余</small>
+                  <b>{points(wallet.giftMicros)} 积分</b>
                   <span>赠金 {yuan(wallet.giftFen, true)}</span>
                 </div>
-                <p className="adm-bucket__note">充值积分来自积分包（含套餐加赠）；会员与赠送积分来自会员发放、注册和活动赠送。</p>
+                <p className="adm-bucket__note">
+                  实付＝来自已到账且有实收的订单（不含加赠）；赠送＝加赠、会员发放、注册与活动赠送。两者合计 {points(wallet.paidMicros + wallet.giftMicros + (wallet.unattributedMicros || 0))}，与钱包可用（会员桶 {points(wallet.subscriptionMicros)} + 充值桶 {points(wallet.topupMicros)}）一致。
+                  {wallet.unattributedMicros ? ` 其中 ${points(wallet.unattributedMicros)} 积分是旧数据，无法区分来源。` : ""}
+                </p>
                 {wallet.reservedMicros > 0 && <p className="adm-bucket__frozen">冻结中 {points(wallet.reservedMicros)} 积分（任务进行中，结算或失败后释放）</p>}
               </div>
             )}
@@ -257,8 +262,8 @@ export function UserDrawer({
           </>
         ) : (
           <p className="adm-dialog__text">
-            {confirm?.kind === "revoke" && "与旧版「强制下线」相同：该用户在所有设备上的登录立即失效，账号状态变为「已撤销登录」，之后需要在这里点「恢复账号」才能再次登录。余额和订单不受影响。"}
-            {confirm?.kind === "disable" && "禁用后该用户无法登录，已登录的设备会被下线。余额和订单保留，之后可以恢复。"}
+            {confirm?.kind === "revoke" && "该用户在所有设备上的登录立即失效，需要重新登录。账号保持正常，可以马上再登录。余额和订单不受影响。"}
+            {confirm?.kind === "disable" && "禁用后该用户无法登录，已登录的设备会被下线。之后需要在这里点「恢复账号」才能再次登录。余额和订单保留。"}
             {confirm?.kind === "restore" && "恢复后该用户可以重新登录（适用于已禁用和已撤销登录的账号）。"}
           </p>
         )}
