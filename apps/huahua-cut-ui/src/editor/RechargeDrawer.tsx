@@ -247,7 +247,7 @@ export function RechargeDrawer() {
       settle({ ...reply, ...r });
     } catch (e) {
       const m = (e as Error).message;
-      setErr(action === "confirm" ? `沙盒支付没有完成：${m}` : action === "report" ? `申报没有提交：${m}。请稍后再点一次。` : `取消没有成功：${m}`);
+      setErr(action === "confirm" ? `沙盒支付没有完成：${m}。测试支付只用于站长联调，没有扣款；请点「换个套餐或收款方式」改用其他收款方式。` : action === "report" ? `申报没有提交：${m}。请稍后再点一次。` : `取消没有成功：${m}`);
     } finally {
       setBusy("");
     }
