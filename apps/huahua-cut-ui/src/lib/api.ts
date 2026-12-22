@@ -21,6 +21,16 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
+export type CloudProduct = { id: string; name: string; kind: "membership" | "points_pack" | string; amountFen: number; points: number; bonusPoints?: number; badge?: string; durationDays?: number; enabled?: boolean };
+export type CloudProvider = { id: string; name?: string; badge?: string; checkoutMode?: string; configured?: boolean; enabled?: boolean; version?: number };
+export type CloudMembership = { products?: CloudProduct[]; providers?: CloudProvider[]; rechargeSettings?: { manualEnabled?: boolean; adminContact?: string }; sandboxEnabled?: boolean; scale?: number };
+export type CloudOrder = {
+  id: string; merchantOrderNo: string; productId?: string; productName: string; provider: string; amountFen: number; grantMicros?: number;
+  status: string; payCodeUrl?: string; checkoutMode?: string; expiresAt?: string; creditedAt?: string; createdAt?: string;
+  adminContact?: string; reportedAt?: string; rejectionReason?: string; lastError?: string;
+};
+export type CloudOrderReply = { order: CloudOrder; qrSvg?: string; scanShortUrl?: string; syncError?: string; scanTask?: { status?: string; lastError?: string; qrSvg?: string; scanShortUrl?: string } };
+
 type ProjectReply = { project: Project; history: HistoryInfo };
 
 export type Receipt = {
@@ -173,6 +183,11 @@ export const api = {
   openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
   cloudLogout: () => req("POST", "/api/cut/cloud/logout"),
+  // 就地充值：剪辑引擎只转发到云端，价格、渠道、订单状态都以云端为准
+  cloudMembership: () => req<CloudMembership>("GET", "/api/cut/cloud/membership"),
+  cloudOrder: (body: { productId: string; provider: string; requestId: string; subPayType?: string }) => req<CloudOrderReply>("POST", "/api/cut/cloud/orders", body),
+  cloudOrderStatus: (id: string, sync = false) => req<CloudOrderReply>("GET", `/api/cut/cloud/orders/${encodeURIComponent(id)}${sync ? "?sync=1" : ""}`),
+  cloudOrderAction: (id: string, action: "report" | "cancel" | "confirm") => req<CloudOrderReply>("POST", `/api/cut/cloud/orders/${encodeURIComponent(id)}/${action}`),
   exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
   exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
   exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),

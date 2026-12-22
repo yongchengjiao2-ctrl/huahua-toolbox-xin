@@ -5,13 +5,12 @@ import { requestRecharge } from "./TopBar";
 
 /**
  * 不可用时的「下一步」：站长看到「去后台发布」，普通用户看到「联系站长」。
- * 剪辑引擎的云端账号里没有角色字段（CloudUser 只有 id / username / displayName），
- * 这里用目录里的 testAccess（后台把这个账号设为测试账号）当作站长的信号；
- * 判断不出时两个都给，「联系站长」在前。
+ * 身份读登录态里的 role（剪辑引擎从云端 /api/v1/auth/me 取得，只读）：admin＝站长。
+ * 旧云端不带 role 时判断不出，两个都给，「联系站长」在前。
  */
 export function useSiteAdmin(): boolean | undefined {
-  const test = useCut((s) => s.catalog?.testAccess);
-  return test ? true : undefined;
+  const role = useCut((s) => (s.cloud.loggedIn ? s.cloud.user?.role : undefined));
+  return role ? role === "admin" : undefined;
 }
 
 /** 打开本机云端后台（站长发布方案、配置价格的地方）。在宿主里由系统浏览器打开。 */
@@ -64,7 +63,7 @@ export function NextSteps({ what, membership }: { what: string; membership?: boo
           开通会员
         </Button>
       )}
-      {admin ? publish : [contact, publish]}
+      {admin ? publish : admin === false ? contact : [contact, publish]}
     </>
   );
 }
