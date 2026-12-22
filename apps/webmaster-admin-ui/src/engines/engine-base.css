@@ -167,3 +167,9 @@ dialog.eng::backdrop {
 #featureDialog .btn.btn-primary:not(:disabled):hover {
   filter: brightness(1.05);
 }
+/* 引擎打开时把焦点给标题（读屏用），不显示焦点框 */
+#featureDialog #featureTitle:focus,
+#featureDialog #featureTitle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
