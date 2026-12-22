@@ -14,6 +14,7 @@ import { Library, Rail } from "./Library";
 import { SHORTCUTS_EVENT } from "./Shortcuts";
 import { LocalStatus, McpButton, PointsPill } from "./TopBar";
 import { Player } from "./Player";
+import { RechargeDrawer } from "./RechargeDrawer";
 import { Timeline } from "./Timeline";
 import { clipsAt, keyOps } from "./ops";
 import { native } from "@/lib/native";
@@ -55,6 +56,55 @@ function Splitter({ dir, onDrag }: { dir: "v" | "h"; onDrag: (delta: number) => 
   );
 }
 
+/** 预览与时间线之间的分隔条：默认 300，最小 220，最大为窗口高度的 55%；高度写入 localStorage（cut-tl-h） */
+export const TL_DEFAULT = 300;
+export const TL_MIN = 220;
+export const tlMax = (viewportH: number) => Math.max(TL_MIN, Math.round(viewportH * 0.55));
+export const clampTl = (h: number, viewportH: number) => Math.round(Math.min(tlMax(viewportH), Math.max(TL_MIN, h)));
+
+function TimelineSplitter({ height, viewportH, onChange }: { height: number; viewportH: number; onChange: (h: number) => void }) {
+  const [drag, setDrag] = useState(false);
+  const set = (h: number) => onChange(clampTl(h, viewportH));
+  return (
+    <div
+      className={`splitter h tl-splitter ${drag ? "drag" : ""}`}
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="拖动调整预览与时间线高度"
+      aria-valuemin={TL_MIN}
+      aria-valuemax={tlMax(viewportH)}
+      aria-valuenow={height}
+      tabIndex={0}
+      title="拖动调整时间线高度 · 双击恢复默认"
+      onDoubleClick={() => set(TL_DEFAULT)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 64 : 16;
+        const next = e.key === "ArrowUp" ? height + step : e.key === "ArrowDown" ? height - step : e.key === "Home" ? tlMax(viewportH) : e.key === "End" ? TL_MIN : NaN;
+        if (Number.isNaN(next)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        set(next);
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        setDrag(true);
+        const y0 = e.clientY, h0 = height;
+        const move = (ev: PointerEvent) => set(h0 - (ev.clientY - y0));
+        const up = () => {
+          setDrag(false);
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+    >
+      <span className="tl-splitter__grip" aria-hidden />
+    </div>
+  );
+}
+
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
   const s = useCut(
@@ -72,7 +122,7 @@ export function Editor() {
   },[]);
   const [libW, setLibW] = useStoredSize("cut-lib-w2", 330);
   const [dockW, setDockW] = useStoredSize("cut-dock-w", 384);
-  const [tlH, setTlH] = useStoredSize("cut-tl-h", 300);
+  const [tlH, setTlH] = useStoredSize("cut-tl-h", TL_DEFAULT);
   const [name, setName] = useState(p.name);
   const [exporting, setExporting] = useState(false);
   // Only focus a newly pending decision once. A refresh or an unrelated
@@ -181,7 +231,7 @@ export function Editor() {
     "--lib-w": `${lib}px`,
     "--dock-w": `${dock}px`,
     "--dock-float-w": `${Math.min(384, viewport.w - 24)}px`,
-    "--tl-h": `${Math.round(Math.min(tlH, viewport.h * 0.49))}px`,
+    "--tl-h": `${clampTl(tlH, viewport.h)}px`,
   } as React.CSSProperties;
   const mode: DockTab = s.agentTab;
 
@@ -248,10 +298,11 @@ export function Editor() {
         <Splitter dir="v" onDrag={(d) => dockOpen && !narrow && setDockW(Math.min(520, Math.max(320, wantDock - d)))} />
         <Dock />
       </div>
-      <Splitter dir="h" onDrag={(d) => setTlH(Math.min(window.innerHeight - 260, Math.max(170, tlH - d)))} />
+      <TimelineSplitter height={clampTl(tlH, viewport.h)} viewportH={viewport.h} onChange={setTlH} />
       <Timeline />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {s.storyboardOpen && <StoryboardPanel />}
+      <RechargeDrawer />
     </div>
   );
 }

@@ -1,0 +1,26 @@
+/* UI-03 · 花花剪辑 AI 面板：声音设计、AI 助手、粗剪、AI 工具、就地充值、时间线分隔条。
+   只用 --hh-* 令牌（含 color-mix），不写 hex / rgba。在 shell.css 之后加载。 */
+
+/* ---------- 预览 / 时间线分隔条 ---------- */
+.tl-splitter { display: grid; place-items: center; outline: none; }
+.tl-splitter__grip { position: relative; z-index: 1; width: 44px; height: 4px; border-radius: var(--hh-r-full); background: var(--hh-border-strong); transition: background var(--hh-dur-fast) var(--hh-ease), width var(--hh-dur-fast) var(--hh-ease); }
+.tl-splitter:hover .tl-splitter__grip, .tl-splitter.drag .tl-splitter__grip, .tl-splitter:focus-visible .tl-splitter__grip { width: 72px; background: var(--hh-accent); }
+.tl-splitter:focus-visible::after { background: var(--hh-accent); opacity: .35; }
+
+/* ---------- 通用 ---------- */
+.link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--hh-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn:hover { color: var(--hh-accent); }
+
+/* ---------- 就地充值 Drawer ---------- */
+.cut-recharge .hh-drawer__body { display: flex; flex-direction: column; gap: var(--hh-sp-3); }
+.rc-wallet__row { display: flex; align-items: center; gap: var(--hh-sp-3); }
+.rc-wallet__ic { width: 40px; height: 40px; border-radius: var(--hh-r-sm); display: grid; place-items: center; background: var(--hh-accent-soft); color: var(--hh-accent); flex: none; }
+.rc-wallet__main { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
+.rc-wallet__main small { flex-basis: 100%; color: var(--hh-text-3); font-size: var(--hh-fs-12); }
+.rc-wallet__main b { font-size: var(--hh-fs-24); font-weight: var(--hh-fw-heavy); }
+.rc-wallet__main span { color: var(--hh-text-2); font-size: var(--hh-fs-12); }
+.rc-wallet__need { margin-top: var(--hh-sp-3); padding-top: var(--hh-sp-3); border-top: 1px solid var(--hh-border); font-size: var(--hh-fs-13); color: var(--hh-text-2); }
+.rc-wallet__need b { color: var(--hh-text); }
+.rc-wallet__need .rc-short { color: var(--hh-danger-text); }
+.rc-section { font-size: var(--hh-fs-12); font-weight: var(--hh-fw-bold); color: var(--hh-text-2); margin-top: var(--hh-sp-2); }
+.rc-note { display: flex; align-items: center; gap: var(--hh-sp-2); font-size: var(--hh-fs-12); color: var(--hh-text-2); }

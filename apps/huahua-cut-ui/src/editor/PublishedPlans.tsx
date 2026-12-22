@@ -6,6 +6,7 @@ import { useAccountBalance, refreshAccountBalance } from "@/lib/balance";
 import type { ClientPlan } from "@/lib/types";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChatSend } from "./ChatSend";
+import { requestRecharge } from "./TopBar";
 import { planPrice,testPlan } from "./releasePrice";
 import { create } from "zustand";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
@@ -205,7 +206,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     (amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分");
   if(agent)return <div className="r17-generate" data-quote-ready={amount!=null}>
     {error&&<small role="alert">{["已算出本次费用，请核对后再点击","价格已变化，请核对后再点击","运行模式已变化，请刷新后核对价格","上次确认结果未知，请先核对钱包流水及任务记录"].includes(error)?error:chatReason(error)}</small>}
-    {low&&!disabled&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
+    {low&&!disabled&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge(agent?"chat":"generate",amount)}>去充值</button></small>}
     <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={test?"测试0积分":display.replace(" 积分","积分")} onSend={start}
       reason={reason||(disabled?"当前账号暂不可用":busy?"正在处理上一条指令":!ready?"请输入改片指令":low?"积分不足，请先充值":"")}/>
   </div>;
@@ -213,7 +214,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     <small>{scope}{test&&" 测试不扣积分，供应商可能计费。"}</small>
     {disabled?<small role="status">登录、网络或计费受限，暂不可用</small>:<>
       {error&&<small role="alert">{error}</small>}
-      {low&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
+      {low&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge("generate",amount)}>去充值</button></small>}
       <button type="button" className="btn btn-glow" disabled={!ready||busy||low} onClick={start}>
         {busy?"处理中…":label} · {display}
       </button>

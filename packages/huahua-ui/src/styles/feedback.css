@@ -37,7 +37,9 @@
 .hh-costbar__refund { display: inline-flex; align-items: center; gap: 4px; color: var(--hh-text-3); }
 .hh-costbar__refund svg.lucide { width: 13px; height: 13px; color: var(--hh-success-text); }
 .hh-costbar__reason { font-size: var(--hh-fs-12); color: var(--hh-warning-text); background: var(--hh-warning-soft); border-radius: 8px; padding: 6px 10px; }
-.hh-costbar .hh-btn { margin-top: 6px; }
+.hh-costbar > .hh-btn { margin-top: 6px; }
+.hh-costbar__unknown { color: var(--hh-text-3); }
+.hh-costbar__reason.has-action { display: flex; align-items: center; justify-content: space-between; gap: var(--hh-sp-2); }
 
 /* ---------------------------------------------------------------- Timeline */
 .hh-timeline { list-style: none; margin: 0; padding: 0 0 0 26px; position: relative; display: flex; flex-direction: column; gap: 12px; }
