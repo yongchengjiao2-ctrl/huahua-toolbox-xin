@@ -110,6 +110,30 @@ type businessSummary struct {
 	IncomeFen, CostFen, GrossFen                                              *int64
 	Rows                                                                      []businessRow
 	Total, Page                                                               int
+	// Days is only present with groupBy=day; older callers see the same JSON.
+	Days []businessDay `json:",omitempty"`
+}
+
+// businessDay is one Beijing calendar day of the same totals, computed by the
+// unchanged businessReport over [day, day+1). Read-only, no new accounting.
+type businessDay struct {
+	Day                                       string
+	ReceivedFen, RefundFen, Charged, Returned int64
+	Calls                                     int
+	IncomeFen, CostFen, GrossFen              *int64
+}
+
+const maxReportDays = 366
+
+func businessDays(f businessFilter, entries []membership.ReportEntry, calls []cutgw.ReportCall) []businessDay {
+	days := []businessDay{}
+	for d := f.start; d.Before(f.end) && len(days) < maxReportDays; d = d.AddDate(0, 0, 1) {
+		one := f
+		one.start, one.end, one.page = d, d.AddDate(0, 0, 1), 1
+		s := businessReport(one, entries, calls)
+		days = append(days, businessDay{Day: d.Format(time.DateOnly), ReceivedFen: s.ReceivedFen, RefundFen: s.RefundFen, Charged: s.Charged, Returned: s.Returned, Calls: s.Calls, IncomeFen: s.IncomeFen, CostFen: s.CostFen, GrossFen: s.GrossFen})
+	}
+	return days
 }
 
 type businessFilter struct {
@@ -286,6 +310,16 @@ func registerBusinessReport(mux *http.ServeMux, p pricing.Service) {
 			serveLedger(w, r, p, f, calls)
 			return
 		}
-		writeJSON(w, 200, businessReport(f, p.Members.ReportEntries(f.user), calls))
+		group := q.Get("groupBy")
+		if group != "" && (group != "day" || end.Sub(start) >= maxReportDays*24*time.Hour) {
+			writeErr(w, 400, "groupBy 仅支持 day，且最多 366 天")
+			return
+		}
+		entries := p.Members.ReportEntries(f.user)
+		out := businessReport(f, entries, calls)
+		if group == "day" {
+			out.Days = businessDays(f, entries, calls)
+		}
+		writeJSON(w, 200, out)
 	})
 }

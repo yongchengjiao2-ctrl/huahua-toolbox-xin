@@ -54,6 +54,26 @@ type AdminWallet struct {
 	Topup          int64        `json:"topupMicros"`
 	Reserved       int64        `json:"reservedMicros"`
 	GiftFen        int64        `json:"giftFen"`
+	// Paid and Gift split the remaining available points (Subscription+Topup)
+	// by where each lot came from. Read-only projection; buckets are unchanged.
+	Paid int64 `json:"paidMicros"`
+	Gift int64 `json:"giftMicros"`
+	// Unattributed covers legacy balances kept without lots (no source known).
+	Unattributed int64 `json:"unattributedMicros,omitempty"`
+}
+
+// lotPaidLocked returns the cash-backed part of a lot's remaining points.
+// A lot is paid only when it came from a credited order with a real receipt;
+// that order's bonus points are gift. Within a lot the split is pro rata,
+// because consumption records the lot, not which part of it was used.
+func (e *Engine) lotPaidLocked(uid string, lot *CreditLot) int64 {
+	o := e.data.Orders[lot.SourceOrderID]
+	if lot.SourceOrderID == "" || o == nil || o.UserID != uid || !credited(o) || receiptFen(o) <= 0 || o.GrantMicros <= 0 || lot.InitialMicros <= 0 {
+		return 0
+	}
+	base := min(max(o.GrantMicros-o.GiftMicros, 0), lot.InitialMicros)
+	paid := int64(float64(lot.RemainingMicros) * float64(base) / float64(lot.InitialMicros))
+	return min(max(paid, 0), lot.RemainingMicros)
 }
 
 func (e *Engine) AdminWallet(id string) *AdminWallet {
@@ -66,6 +86,7 @@ func (e *Engine) AdminWallet(id string) *AdminWallet {
 	w := &AdminWallet{Reconciliation: e.reconcileLocked(u), Reserved: u.ReservedMicros, GiftFen: u.GiftBalanceFen}
 	if len(u.Lots) == 0 {
 		w.Subscription, w.Topup = u.SubAvailableMicros, u.TopupAvailableMicros
+		w.Unattributed = w.Subscription + w.Topup
 		return w
 	}
 	now := e.now()
@@ -78,6 +99,9 @@ func (e *Engine) AdminWallet(id string) *AdminWallet {
 		} else {
 			w.Topup += lot.RemainingMicros
 		}
+		paid := e.lotPaidLocked(id, lot)
+		w.Paid += paid
+		w.Gift += lot.RemainingMicros - paid
 	}
 	return w
 }
