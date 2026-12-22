@@ -1,0 +1,186 @@
+/* ==========================================================================
+   花花 UI · 设计令牌（花花剪辑 / 站长后台 / 工具箱 共用）
+   来源：docs/ui-refactor/mockups/hh.css；命名对照 apps/workspace-ui/src/styles/tokens.css，统一加 --hh- 前缀。
+   外观：在任意容器（通常是 <html> 或 <body>）上加 .hh-dark 或 .hh-light。
+   字体文件不在这里加载：需要时另外 import "@hh/ui/fonts.css"。
+   ========================================================================== */
+
+:root,
+.hh-dark,
+.hh-light {
+  /* ---- 字体 ---- */
+  --hh-font-sans: "Inter Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --hh-font-display: "Smiley Sans", "Noto Sans SC Variable", "PingFang SC", sans-serif;
+  --hh-font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", ui-monospace, "SFMono-Regular", monospace;
+
+  --hh-fs-11: 11px;
+  --hh-fs-12: 12px;
+  --hh-fs-13: 13px;
+  --hh-fs-14: 14px;
+  --hh-fs-15: 15px;
+  --hh-fs-16: 16px;
+  --hh-fs-18: 18px;
+  --hh-fs-20: 20px;
+  --hh-fs-24: 24px;
+  --hh-fs-28: 28px;
+  --hh-fw-medium: 500;
+  --hh-fw-semibold: 600;
+  --hh-fw-bold: 700;
+  --hh-fw-heavy: 800;
+  --hh-lh: 1.45;
+
+  /* ---- 品牌色：花花金 ---- */
+  --hh-accent: #fa9a1f;
+  --hh-accent-2: #ff7b3d;
+  --hh-accent-hover: #ef8c10;
+  --hh-accent-active: #dd7e08;
+  --hh-accent-grad: linear-gradient(135deg, #ffb23f 0%, #fa9a1f 45%, #ff7b3d 100%);
+  --hh-on-accent: #241405; /* 金色底上的文字 */
+  --hh-on-solid: #ffffff; /* 实心语义色底（角标）上的文字 */
+
+  /* ---- 语义色（基色，soft / text 变体随外观变化） ---- */
+  --hh-success: #2aa876; /* 绿：成功 / 已到账 */
+  --hh-warning: #f0a020; /* 黄：待处理 */
+  --hh-danger: #ec5b5b; /* 红：失败 / 退款 */
+  --hh-info: #3b82f6; /* 蓝：信息 */
+  --hh-violet: #8b6cf6; /* 仅用于字幕轨标识，不做按钮或渐变 */
+
+  /* ---- 时间线轨道色 ---- */
+  --hh-track-subtitle: var(--hh-violet);
+  --hh-track-main: #f5f2eb;
+  --hh-track-voice: var(--hh-success);
+  --hh-track-music: var(--hh-info);
+  --hh-track-sfx: var(--hh-accent);
+
+  /* ---- 圆角 ---- */
+  --hh-r-xs: 6px;
+  --hh-r-sm: 9px;
+  --hh-r-md: 14px;
+  --hh-r-lg: 18px;
+  --hh-r-full: 999px;
+
+  /* ---- 间距（4 的倍数） ---- */
+  --hh-sp-1: 4px;
+  --hh-sp-2: 8px;
+  --hh-sp-3: 12px;
+  --hh-sp-4: 16px;
+  --hh-sp-5: 20px;
+  --hh-sp-6: 24px;
+  --hh-sp-8: 32px;
+  --hh-sp-10: 40px;
+
+  /* ---- 控件高度 ---- */
+  --hh-h-sm: 26px;
+  --hh-h-md: 32px;
+  --hh-h-lg: 40px;
+
+  /* ---- 动效 ---- */
+  --hh-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --hh-dur-fast: 150ms;
+  --hh-dur-mid: 180ms;
+  --hh-dur-slow: 220ms;
+
+  /* ---- 层级 ---- */
+  --hh-z-dropdown: 1000;
+  --hh-z-drawer: 1100;
+  --hh-z-dialog: 1200;
+  --hh-z-toast: 1300;
+  --hh-z-tooltip: 1400;
+
+  /* ---- 焦点环 ---- */
+  --hh-focus-ring: 0 0 0 2px var(--hh-bg), 0 0 0 4px rgba(250, 154, 31, 0.6);
+
+  --hh-shadow-accent: 0 4px 14px rgba(250, 154, 31, 0.28);
+}
+
+/* ---------------------------------------------------------------- 深色：曜石黑（花花剪辑） */
+.hh-dark {
+  --hh-bg: #0b0c10;
+  --hh-bg-2: #101218;
+  --hh-surface: #15181f;
+  --hh-surface-2: #1b1f28;
+  --hh-surface-3: #232835;
+  --hh-surface-hover: #202532;
+  --hh-overlay: rgba(4, 5, 10, 0.62);
+
+  --hh-border: rgba(255, 235, 200, 0.075);
+  --hh-border-strong: rgba(255, 235, 200, 0.14);
+
+  --hh-text: #f5f2eb;
+  --hh-text-2: #aeb3c2;
+  --hh-text-3: #6f7588;
+
+  --hh-accent-soft: rgba(250, 154, 31, 0.14);
+  --hh-accent-text: #ffb85c;
+
+  --hh-success-soft: rgba(52, 199, 138, 0.14);
+  --hh-success-text: #5fdca6;
+  --hh-warning-soft: rgba(245, 174, 56, 0.15);
+  --hh-warning-text: #ffc96b;
+  --hh-danger-soft: rgba(242, 107, 107, 0.15);
+  --hh-danger-text: #ff9494;
+  --hh-info-soft: rgba(59, 130, 246, 0.16);
+  --hh-info-text: #8abaff;
+
+  --hh-shadow-1: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --hh-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --hh-shadow-3: 0 30px 68px -18px rgba(0, 0, 0, 0.82), 0 8px 20px rgba(0, 0, 0, 0.45);
+  --hh-shadow-drawer: -20px 0 60px rgba(0, 0, 0, 0.5);
+
+  --hh-seg-on-bg: var(--hh-surface-3);
+  --hh-seg-on-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 2px 6px rgba(0, 0, 0, 0.2);
+  --hh-scrollbar: rgba(255, 232, 195, 0.18);
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------- 浅色：暖白（站长后台） */
+.hh-light {
+  --hh-bg: #fbf8f3;
+  --hh-bg-2: #f6f1e8;
+  --hh-surface: #ffffff;
+  --hh-surface-2: #fffaf2;
+  --hh-surface-3: #fff4e4;
+  --hh-surface-hover: #fff7ec;
+  --hh-overlay: rgba(43, 33, 23, 0.18);
+
+  --hh-border: rgba(150, 100, 40, 0.11);
+  --hh-border-strong: rgba(150, 100, 40, 0.2);
+
+  --hh-text: #2b2117;
+  --hh-text-2: #6a5a48;
+  --hh-text-3: #a3927e;
+
+  --hh-accent-soft: #fff1dc;
+  --hh-accent-text: #c46a00;
+
+  --hh-success-soft: #e6f6ee;
+  --hh-success-text: #157f55;
+  --hh-warning-soft: #fff3dc;
+  --hh-warning-text: #9b6206;
+  --hh-danger-soft: #fdecec;
+  --hh-danger-text: #c13d3d;
+  --hh-info-soft: #e9f2ff;
+  --hh-info-text: #2a66c8;
+
+  --hh-track-main: #2b2117;
+
+  --hh-shadow-1: 0 1px 2px rgba(80, 50, 10, 0.06);
+  --hh-shadow: 0 1px 2px rgba(80, 50, 10, 0.05), 0 8px 24px rgba(80, 50, 10, 0.06);
+  --hh-shadow-3: 0 28px 64px -18px rgba(150, 95, 25, 0.3), 0 8px 18px rgba(140, 90, 30, 0.08);
+  --hh-shadow-drawer: -20px 0 60px rgba(80, 50, 10, 0.16);
+
+  --hh-seg-on-bg: #ffffff;
+  --hh-seg-on-shadow: 0 1px 3px rgba(80, 50, 10, 0.12);
+  --hh-scrollbar: rgba(150, 100, 40, 0.2);
+  color-scheme: light;
+}
+
+/* 外观容器的基础排版 */
+.hh-dark,
+.hh-light {
+  font: var(--hh-fs-13) / var(--hh-lh) var(--hh-font-sans);
+  color: var(--hh-text);
+  background: var(--hh-bg);
+  -webkit-font-smoothing: antialiased;
+}

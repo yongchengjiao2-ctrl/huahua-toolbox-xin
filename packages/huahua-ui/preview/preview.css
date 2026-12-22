@@ -1,0 +1,57 @@
+/* 预览页自身的版式（不属于组件库） */
+body { margin: 0; }
+.pv-section { padding: 28px 32px 40px; }
+.pv-head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+.pv-head h1 { margin: 0; font: 800 22px var(--hh-font-sans); }
+.pv-head p { margin: 0; color: var(--hh-text-3); font-size: 12.5px; }
+.pv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pv-grid > .pv-wide { grid-column: 1 / -1; }
+.pv-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pv-col { display: flex; flex-direction: column; gap: 12px; }
+.pv-label { font-size: 11px; font-weight: 700; color: var(--hh-text-3); letter-spacing: 0.04em; margin: 4px 0 -2px; }
+.pv-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.pv-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pv-stage { position: relative; height: 560px; border-radius: var(--hh-r-lg); overflow: hidden; border: 1px solid var(--hh-border); background: var(--hh-bg-2); }
+.pv-stage--sm { height: 300px; }
+.pv-fake { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.pv-fake i { display: block; height: 12px; border-radius: 6px; background: var(--hh-surface-3); }
+.pv-navdemo { display: flex; height: 560px; border-radius: var(--hh-r-lg); overflow: hidden; border: 1px solid var(--hh-border); background: var(--hh-bg); }
+.pv-buckets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pv-bucket { border-radius: 12px; padding: 12px 14px; border: 1px solid var(--hh-border); display: flex; flex-direction: column; gap: 8px; }
+.pv-bucket small { color: var(--hh-text-3); font-size: 11.5px; }
+.pv-bucket b { font-size: 20px; font-weight: 800; }
+.pv-bucket b span { font-size: 12px; font-weight: 500; color: var(--hh-text-3); }
+.pv-sound { width: 320px; border-radius: var(--hh-r-lg); border: 1px solid var(--hh-border); background: var(--hh-surface); overflow: hidden; }
+.pv-sound__body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.pv-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pv-swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.pv-sw { border-radius: 10px; border: 1px solid var(--hh-border); overflow: hidden; font-size: 11px; }
+.pv-sw div { height: 40px; }
+.pv-sw span { display: block; padding: 5px 7px; color: var(--hh-text-2); font-family: var(--hh-font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-user { display: flex; gap: 9px; align-items: center; }
+.pv-user small { display: block; color: var(--hh-text-3); font-size: 11.5px; }
+.pv-me { display: flex; gap: 9px; align-items: center; padding: 10px; border-radius: 12px; background: var(--hh-surface); border: 1px solid var(--hh-border); }
+.pv-me small { display: block; color: var(--hh-text-3); font-size: 11.5px; }
+.pv-tracks { display: flex; flex-direction: column; gap: 6px; }
+.pv-track { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--hh-surface-2); font-weight: 600; font-size: 12.5px; }
+.pv-track i { width: 3px; height: 18px; border-radius: 2px; }
+.pv-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 32px; position: sticky; top: 0; z-index: 5; background: var(--hh-bg); color: var(--hh-text-2); font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--hh-border); }
+.pv-bar a { color: var(--hh-accent-text); margin-left: 14px; text-decoration: none; }
+
+.pv-menurow { align-items: flex-start; gap: 24px; min-height: 290px; padding: 40px 0 0 70px; }
+
+/* 窄屏：单列，组件自身不产生横向溢出 */
+@media (max-width: 1100px) {
+  .pv-grid { grid-template-columns: minmax(0, 1fr); }
+  .pv-kpis, .pv-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .pv-section { padding: 20px 14px 32px; }
+  .pv-head { flex-wrap: wrap; }
+  .pv-kpis, .pv-sum { grid-template-columns: minmax(0, 1fr); }
+  .pv-swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pv-navdemo { overflow-x: auto; }
+  .pv-sound { width: 100%; }
+  .pv-bar { padding: 10px 14px; flex-wrap: wrap; }
+  .pv-menurow { flex-direction: column; padding-left: 0; min-height: 420px; }
+}
