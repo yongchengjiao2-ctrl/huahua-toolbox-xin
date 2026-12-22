@@ -61,6 +61,8 @@ function Runtime() {
   const [active, setActive] = useState<RuntimeState | null>(null);
   const [draft, setDraft] = useState<Mode | null>(null);
   const [member, setMember] = useState<Member | null>(null);
+  /** 已保存的测试会员（反查到的名字），与正在选择的 member 分开 */
+  const [tester, setTester] = useState<Member | null>(null);
   const [waiting, setWaiting] = useState(true);
   const [note, setNote] = useState("");
   const [query, setQuery] = useState("");
@@ -83,10 +85,17 @@ function Runtime() {
       setDraft(data.mode);
       const saved = data.mode === "test" ? { id: data.testerId } : null;
       setMember(saved);
+      setTester(saved);
       // 只有 ID 时反查补全名字，不阻塞切换
       if (saved)
         runtimeUsers(data.testerId)
-          .then((rows) => ticket === seq.current && setMember((m) => (m?.id === saved.id ? rows.find((u) => u.id === saved.id) || m : m)))
+          .then((rows) => {
+            if (ticket !== seq.current) return;
+            const found = rows.find((u) => u.id === saved.id);
+            if (!found) return;
+            setTester(found);
+            setMember((m) => (m?.id === saved.id ? found : m));
+          })
           .catch(() => undefined);
       setNote(msg);
     } catch (e) {
@@ -131,7 +140,7 @@ function Runtime() {
     if (!editable || draft === m || !active) return;
     setQuery("");
     setDraft(m);
-    setMember(m === "test" && active.mode === "test" ? { id: active.testerId } : null);
+    setMember(m === "test" && active.mode === "test" ? tester || { id: active.testerId } : null);
   };
 
   const apply = async () => {
@@ -165,7 +174,7 @@ function Runtime() {
     }
   };
 
-  const current = active ? `当前 · ${LABELS[active.mode]}${active.mode === "test" ? " · " + (member?.id === active.testerId ? memberLabel(member) : active.testerId) : ""}` : waiting ? "正在读取…" : "状态未知";
+  const current = active ? `当前 · ${LABELS[active.mode]}${active.mode === "test" ? " · " + (tester?.id === active.testerId ? memberLabel(tester) : active.testerId) : ""}` : waiting ? "正在读取…" : "状态未知";
 
   return (
     <div className="adm-page">
