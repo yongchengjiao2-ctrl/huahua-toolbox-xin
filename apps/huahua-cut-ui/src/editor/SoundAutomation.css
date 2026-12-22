@@ -1,0 +1,16 @@
+.music-tab:has(.sound-auto) { display: flex; flex-direction: column; align-items: stretch; }
+.music-tab:has(.sound-auto) > .seg { align-self: flex-start; order: -2; }
+.music-tab > .sound-auto { order: -1; margin: 0 0 10px; }
+.sound-tabs { display: grid; grid-template-columns: 1.2fr 1fr; gap: 4px; padding: 4px; }
+.sound-tabs button { display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 600; }
+.sound-tabs svg { flex: none; color: var(--pink); }
+.sound-tabs button[aria-expanded=true] { background: var(--grad-soft); border-color: var(--pink); }
+.sound-auto .sound-primary { background: var(--grad); color: white; font-weight: 600; flex: auto; }
+.sound-auto .sound-sources { max-height: 20vh; overflow-y: auto; }
+.sound-sources > div { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.sound-auto .sound-risk { color: var(--amber); }
+.sound-auto .sound-stop { position: sticky; top: 38px; z-index: 2; width: 100%; border-color: var(--amber); }
+.sound-auto [role=status] { max-height: 90px; overflow-y: auto; }
+.sound-auto label { min-width: 0; }
+.sound-auto input[type=checkbox] { margin-right: 5px; }
+.sound-auto [hidden] { display: none; }

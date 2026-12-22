@@ -1079,18 +1079,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                                   >
                                     花花剪辑
                                   </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    icon={<Sparkles size={12} />}
-                                    onClick={() =>
-                                      navigate("drama-roughcut", {
-                                        sub: activeDlJob.destDir ? { dir: activeDlJob.destDir } : undefined,
-                                      })
-                                    }
-                                  >
-                                    粗剪
-                                  </Button>
+
                                 </div>
                               )}
                             </div>

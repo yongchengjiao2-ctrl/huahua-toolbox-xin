@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/licensing"
 	"huahua-toolbox/core-engine/internal/membership"
@@ -28,8 +29,11 @@ import (
 // Service orchestrates open user registration, multi-DB persistence, WeChat QR login with
 // mandatory phone binding, Web+App unified checkout, and US-server test portal pages.
 type Service struct {
-	cfg               Config
-	media             mediaSettings
+	cfg           Config
+	media         mediaSettings
+	mediaChangeMu sync.Mutex
+	// Optional core-engine resource graph, installed once before serving requests.
+	MediaImpact       func([]MediaSource) (any, error)
 	mail              emailService
 	smsMu             sync.RWMutex
 	sms               Config
@@ -1155,12 +1159,13 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		writeAnyErr(w, err)
 		return
 	}
-	if s.cfg.Payment == nil || s.cfg.Membership == nil {
+	if s.cfg.Membership == nil {
 		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "支付网关服务尚未挂载", nil))
 		return
 	}
 
 	var req struct {
+		RequestID     string `json:"requestId"`
 		ProductID     string `json:"productId"`
 		Channel       string `json:"channel"`
 		Provider      string `json:"provider"`
@@ -1198,6 +1203,23 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerID := firstNonEmpty(req.Channel, req.Provider)
+	if providerID == membership.ManualProvider {
+		if req.TargetTeamID != "" {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "人工充值仅支持个人账户", nil))
+			return
+		}
+		o, err := s.cfg.Membership.CreateManualOrder(u.ID, req.ProductID, clientCh, req.RequestID)
+		if err != nil {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, err.Error(), nil))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "orderId": o.ID, "orderNo": o.MerchantOrderNo, "amountFen": o.AmountFen, "amountCents": o.AmountFen, "adminContact": o.AdminContact, "status": o.Status, "order": o})
+		return
+	}
+	if s.cfg.Payment == nil {
+		writePortalErr(w, newPortalError(503, ErrCodePaymentUnavailable, "支付网关服务尚未挂载", nil))
+		return
+	}
 	origin := s.resolvePublicOrigin(r)
 	outcome, err := s.cfg.Payment.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
 		UserID:       u.ID,
@@ -1288,13 +1310,17 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 或 POST 请求", nil))
 		return
 	}
 	u, err := s.authenticateStrict(r)
 	if err != nil {
 		writeAnyErr(w, err)
+		return
+	}
+	if r.Method == http.MethodPost {
+		HandleManualAction(w, r, s.cfg.Membership, u.ID)
 		return
 	}
 	orderNo := strings.TrimSpace(r.URL.Query().Get("orderNo"))
@@ -1323,6 +1349,14 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if liveOrd != nil && liveOrd.Provider == membership.ManualProvider {
+		if liveOrd.UserID != u.ID {
+			writePortalErr(w, newPortalError(404, ErrCodeOrderNotFound, "订单不存在", nil))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "order": mergeOrderView(liveOrd, nil), "wallet": s.buildWalletSummary(u.ID)})
+		return
+	}
 	var meta *PortalOrderMeta
 	if orderNo != "" {
 		meta, _, _ = s.store.GetOrderMetaByOrderNo(r.Context(), orderNo)
@@ -1398,7 +1432,7 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilter string) ([]*PortalOrderMeta, []membership.LedgerEntry, map[string]any) {
+func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilter string) ([]*PortalOrderMeta, []membership.LedgerEntry, map[string]any, map[string]any) {
 	byOrderNo := make(map[string]*PortalOrderMeta)
 	if metas, _, err := s.store.ListOrderMetasByUser(ctx, userID, "", 0, 500); err == nil {
 		for _, m := range metas {
@@ -1408,8 +1442,12 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	}
 	var ledgers []membership.LedgerEntry
 	var giftBalanceFen int64
+	var wallet map[string]any
+	var report membership.LedgerReport
 	if s.cfg.Membership != nil {
-		st, _, rawLedgers, liveOrders := s.cfg.Membership.GetState(userID)
+		st, plan, rawLedgers, liveOrders, r := s.cfg.Membership.BillingState(userID)
+		wallet = walletSummary(st, plan)
+		report = r
 		if st != nil {
 			giftBalanceFen = st.GiftBalanceFen
 		}
@@ -1458,6 +1496,7 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	}
 
 	summary := map[string]any{
+		"receivedFen": report.ReceivedFen, "refundedFen": report.RefundedFen, "netReceivedFen": report.NetReceivedFen,
 		"totalOrders":      totalOrders,
 		"paidOrders":       paidOrders,
 		"webOrders":        webOrders,
@@ -1473,7 +1512,7 @@ func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilt
 	if ledgers == nil {
 		ledgers = []membership.LedgerEntry{}
 	}
-	return all, ledgers, summary
+	return all, ledgers, summary, wallet
 }
 
 func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
@@ -1497,7 +1536,7 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
 
-	all, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
+	all, ledgers, summary, wallet := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
 
 	total := len(all)
 	offset := (page - 1) * pageSize
@@ -1518,7 +1557,7 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 		"orders":   paged,
 		"ledgers":  ledgers,
 		"summary":  summary,
-		"wallet":   s.buildWalletSummary(u.ID),
+		"wallet":   wallet,
 	})
 }
 
@@ -1533,12 +1572,12 @@ func (s *Service) handleBillingStatement(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
-	orders, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
+	orders, ledgers, summary, wallet := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"unified": true,
 		"user":    u.PublicView(true),
-		"wallet":  s.buildWalletSummary(u.ID),
+		"wallet":  wallet,
 		"summary": summary,
 		"orders":  orders,
 		"ledgers": ledgers,
@@ -1554,6 +1593,10 @@ func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *Port
 		*out = *meta
 	}
 	if live != nil {
+		out.AdminContact = live.AdminContact
+		out.RejectionReason = live.RejectionReason
+		out.ReportedAt = live.ReportedAt
+		out.CancelledAt = live.CancelledAt
 		out.OrderID = live.ID
 		out.MerchantOrderNo = live.MerchantOrderNo
 		out.UserID = live.UserID
@@ -1730,10 +1773,17 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 		writeAnyErr(w, err)
 		return
 	}
-	cur, _ := s.store.GetSiteConfig(r.Context())
+	s.mediaChangeMu.Lock()
+	defer s.mediaChangeMu.Unlock()
+	cur, err := s.store.GetSiteConfig(r.Context())
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
 	if cur == nil {
 		cur = DefaultSiteConfig(s.now())
 	}
+	previous := *cur
 	var req struct {
 		FilmSources            *string `json:"filmSources"`
 		MusicSources           *string `json:"musicSources"`
@@ -1829,6 +1879,13 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.RequireWeChatPhoneBind != nil {
 		cur.RequireWeChatPhoneBind = *req.RequireWeChatPhoneBind
+	}
+	if s.MediaImpact != nil && (req.MusicSources != nil || req.FilmSources != nil) {
+		old := s.siteSources(&previous)
+		next := s.siteSources(cur)
+		if !s.confirmMediaRemoval(w, r, old, next) {
+			return
+		}
 	}
 	if err := s.store.SaveSiteConfig(r.Context(), cur); err != nil {
 		writeAnyErr(w, err)
@@ -1934,7 +1991,7 @@ func (s *Service) requireAdmin(r *http.Request) (*PortalUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.Role != "admin" {
+	if u.Role != "admin" && !adminaccess.Granted(r, u.ID) {
 		return nil, newPortalError(http.StatusForbidden, ErrCodeForbidden, "需要管理员权限访问后台管理门户", nil)
 	}
 	return u, nil
@@ -2070,7 +2127,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writeAnyErr(w, err)
 		return
 	}
-	if s.cfg.Membership == nil {
+	if s.cfg.Membership == nil || s.cfg.Auth == nil {
 		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "会员积分引擎尚未挂载", nil))
 		return
 	}
@@ -2102,7 +2159,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 	}
 	var st *membership.UserMembershipState
 	target, found := s.cfg.Auth.FindUser(targetID)
-	if !found || target == nil {
+	if !found || target == nil || target.ID != targetID {
 		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "用户不存在", nil))
 		return
 	}
@@ -2112,13 +2169,13 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "会员不能与积分或金额同时发放", nil))
 			return
 		}
-		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.Username, target.CreatedAt)
+		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.ID, target.CreatedAt)
 	case "points", "":
 		if req.Points > 100000000 || (req.Kind == "points" && req.BonusFen != 0) {
 			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "积分发放参数无效", nil))
 			return
 		}
-		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.ID)
 	default:
 		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "发放类型无效", nil))
 		return
@@ -2127,6 +2184,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
 		return
 	}
+	adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, req.Kind == "month")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"user":   st,
@@ -2139,6 +2197,9 @@ func (s *Service) buildWalletSummary(userID string) map[string]any {
 		return nil
 	}
 	st, plan, _, _ := s.cfg.Membership.GetState(userID)
+	return walletSummary(st, plan)
+}
+func walletSummary(st *membership.UserMembershipState, plan membership.MembershipPlan) map[string]any {
 	if st == nil {
 		return nil
 	}
@@ -2147,6 +2208,7 @@ func (s *Service) buildWalletSummary(userID string) map[string]any {
 		"currentTier":     st.CurrentTier,
 		"planName":        plan.Name,
 		"tierExpiresAt":   st.TierExpiresAt,
+		"reservedPoints":  float64(st.ReservedMicros) / scale,
 		"subPoints":       float64(st.SubAvailableMicros) / scale,
 		"topupPoints":     float64(st.TopupAvailableMicros) / scale,
 		"totalPoints":     float64(st.TotalAvailableMicros()) / scale,
@@ -2320,4 +2382,34 @@ func (s *Service) SyncSiteAnnouncement(ctx context.Context, text string) {
 	cur.Announcement = trimmed
 	cur.UpdatedAt = s.now()
 	_ = s.store.SaveSiteConfig(ctx, cur)
+}
+
+// HandleManualAction uses the caller identity from the authenticated route only.
+func HandleManualAction(w http.ResponseWriter, r *http.Request, engine *membership.Engine, uid string) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(405, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	if engine == nil || uid == "" {
+		writePortalErr(w, newPortalError(403, ErrCodeOrderForbidden, "账户不可用", nil))
+		return
+	}
+	var req struct {
+		OrderID string `json:"orderId"`
+		Action  string `json:"action"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "订单参数无效", nil))
+		return
+	}
+	o, err := engine.ApplyManualAction(uid, req.OrderID, req.Action)
+	if err == membership.ErrManualOrderMissing {
+		writePortalErr(w, newPortalError(404, ErrCodeOrderNotFound, err.Error(), nil))
+		return
+	}
+	if err != nil {
+		writePortalErr(w, newPortalError(409, ErrCodeInvalidRequest, err.Error(), nil))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "order": o, "status": o.Status})
 }

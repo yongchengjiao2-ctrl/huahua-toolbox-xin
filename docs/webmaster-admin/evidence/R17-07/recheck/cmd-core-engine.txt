@@ -1,0 +1,33 @@
+=== RUN   TestHH27Execution
+    hh27_execution_test.go:205: in-flight copywrite-old, new task copywrite-new
+    hh27_execution_test.go:435: unexpected EOF: one attempt, balance and frozen deltas zero
+    hh27_execution_test.go:435: context deadline exceeded: one attempt, balance and frozen deltas zero
+=== RUN   TestHH27Execution/R17RoughAudio
+--- PASS: TestHH27Execution (4.08s)
+    --- PASS: TestHH27Execution/R17RoughAudio (0.15s)
+=== RUN   TestR17Browser07
+R305 PASS
+R306 PASS
+R307 PASS
+R309 PASS
+R315 PASS
+R310 PASS
+R311 PASS
+R316 PASS
+R312 PASS
+R313 client-config pricing {'unit': 'call', 'points': 17, 'basis': 'input', 'rounding': 'ceil'} UI 新版粗剪
+自由 · 17 积分/次
+新版介绍
+R313 PASS
+R314 PASS
+R317 PASS
+R313 wizard 新版粗剪
+自由 · 17 积分/次
+新版介绍
+R313-wizard PASS
+R318-input PASS
+--- PASS: TestR17Browser07 (7.74s)
+=== RUN   TestR17PublishedSound
+--- PASS: TestR17PublishedSound (6.19s)
+PASS
+ok  	huahua-toolbox/core-engine/cmd/core-engine	18.290s

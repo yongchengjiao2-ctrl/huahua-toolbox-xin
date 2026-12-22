@@ -1,0 +1,63 @@
+import type { Grade } from "@/lib/types";
+
+/** 内置滤镜：名称 → 预览用 CSS filter（导出时由引擎换成等效 FFmpeg 滤镜 / LUT） */
+export const LOOKS: { id: string; name: string; css: string }[] = [
+  { id: "clear", name: "清透", css: "brightness(1.06) contrast(1.05) saturate(1.15)" },
+  { id: "film", name: "胶片", css: "sepia(0.25) contrast(1.1) saturate(0.9)" },
+  { id: "cyber", name: "赛博", css: "hue-rotate(-25deg) saturate(1.5) contrast(1.15)" },
+  { id: "warm", name: "暖阳", css: "sepia(0.18) saturate(1.25) brightness(1.04)" },
+  { id: "cool", name: "冷蓝", css: "hue-rotate(15deg) saturate(0.95) brightness(1.02)" },
+  { id: "mono", name: "黑白", css: "grayscale(1) contrast(1.15)" },
+  { id: "retro", name: "复古", css: "sepia(0.45) hue-rotate(-12deg) contrast(0.95)" },
+  { id: "sakura", name: "樱花", css: "hue-rotate(-12deg) saturate(1.2) brightness(1.06)" },
+  { id: "noir", name: "暗调", css: "brightness(0.85) contrast(1.35) saturate(0.7)" },
+];
+
+export const TRANSITIONS = [
+  { id: "dissolve", name: "叠化" },
+  { id: "fade_black", name: "闪黑" },
+  { id: "flash", name: "闪白" },
+  { id: "wipe_left", name: "左擦除" },
+  { id: "wipe_right", name: "右擦除" },
+  { id: "zoom", name: "拉近" },
+  { id: "glitch", name: "故障" },
+];
+
+export const EFFECTS = [
+  { id: "shake", name: "抖动" },
+  { id: "blur", name: "模糊" },
+  { id: "glow", name: "光晕" },
+  { id: "glitch", name: "故障" },
+  { id: "vignette", name: "暗角" },
+  { id: "pulse", name: "心跳" },
+  { id: "rgb", name: "RGB 分离" },
+  { id: "grain", name: "颗粒" },
+];
+
+export const TEXT_PRESETS = [
+  { name: "默认", style: { size: 0.055, color: "#FFFFFF", stroke: "#000000", strokeWidth: 0.12, bold: true } },
+  { name: "霓虹", style: { size: 0.065, color: "#FFFFFF", stroke: "#FF5FA2", strokeWidth: 0.16, bold: true, animation: "pop" } },
+  { name: "金字", style: { size: 0.07, color: "#FFD27A", stroke: "#5A2A00", strokeWidth: 0.16, bold: true, animation: "bounce" } },
+  { name: "综艺", style: { size: 0.075, color: "#FFF04D", stroke: "#1A1A1A", strokeWidth: 0.2, bold: true, animation: "pop" } },
+  { name: "清新", style: { size: 0.05, color: "#E7FFF6", stroke: "#0E6B57", strokeWidth: 0.1, bold: false, animation: "fade" } },
+  { name: "打字机", style: { size: 0.05, color: "#FFFFFF", background: "rgba(0,0,0,.55)", bold: false, animation: "typewriter" } },
+  { name: "卡拉OK", style: { size: 0.06, color: "#FFFFFF", stroke: "#000000", strokeWidth: 0.12, bold: true, animation: "karaoke", highlight: "#FF5FA2" } },
+  { name: "电影", style: { size: 0.042, color: "#F2F2F2", bold: false, animation: "fade" } },
+];
+
+export const STICKERS = ["✨", "💥", "❤️", "🔥", "😂", "😱", "👍", "🎉", "⭐", "💯", "👀", "⚡"];
+
+export function gradeCss(g?: Grade): string {
+  if (!g) return "";
+  const parts: string[] = [];
+  const look = LOOKS.find((l) => l.id === g.look);
+  if (look && g.intensity > 0) parts.push(look.css);
+  if (g.exposure) parts.push(`brightness(${1 + g.exposure * 0.6})`);
+  if (g.contrast) parts.push(`contrast(${1 + g.contrast * 0.6})`);
+  if (g.saturation) parts.push(`saturate(${1 + g.saturation})`);
+  if (g.temperature) parts.push(`sepia(${Math.max(0, g.temperature) * 0.35}) hue-rotate(${-g.temperature * 12}deg)`);
+  if (g.tint) parts.push(`hue-rotate(${g.tint * 25}deg)`);
+  return parts.join(" ");
+}
+
+export const DEFAULT_GRADE: Grade = { intensity: 1, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 };

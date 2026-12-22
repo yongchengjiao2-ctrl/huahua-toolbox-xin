@@ -1,0 +1,485 @@
+import { PublishedPlans } from "./PublishedPlans";
+import {
+  ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { burst } from "@/fx/fx";
+import { ask } from "@/fx/confirm";
+import { CapIcon } from "@/fx/icons";
+import { api, thumbUrl } from "@/lib/api";
+import { native } from "@/lib/native";
+import { findClip, useCut, type LeftTab } from "@/lib/store";
+import type { AIInput, Clip, Media, Op } from "@/lib/types";
+import { CloudBar, CloudCapCard, priceText, TaskList } from "./AIGen";
+import { shortDur, US } from "@/lib/util";
+import { AdjustFields } from "./Inspector";
+import { MusicTab } from "./MusicTab";
+import { DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
+
+const TABS: { id: LeftTab; name: string; icon: typeof Film }[] = [
+  { id: "media", name: "素材", icon: Clapperboard },
+  { id: "music", name: "音乐音效", icon: Music },
+  { id: "text", name: "文本", icon: Type },
+  { id: "sticker", name: "贴纸", icon: Smile },
+  { id: "effect", name: "特效", icon: Sparkles },
+  { id: "transition", name: "转场", icon: ArrowLeftRight },
+  { id: "filter", name: "滤镜", icon: Film },
+  { id: "adjust", name: "调节", icon: SlidersHorizontal },
+  { id: "ai", name: "AI", icon: Wand2 },
+];
+
+export function Rail() {
+  const leftTab = useCut((s) => s.leftTab);
+  const setLeftTab = useCut((s) => s.setLeftTab);
+  return (
+    <div className="rail">
+      {TABS.map((t) => (
+        <button data-cut-entry={"left.tab." + t.id} key={t.id} title={t.name} aria-label={t.name} aria-pressed={leftTab === t.id} className={leftTab === t.id ? "on" : ""} onClick={() => setLeftTab(t.id)}>
+          <t.icon />
+          <span>{t.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 当前操作对象：选中的片段，否则主轨播放头下的片段 */
+function useTargetClip() {
+  const project = useCut((s) => s.project);
+  const selection = useCut((s) => s.selection);
+  // 播放头只取到「在哪个片段上」这一级，避免每帧重渲染
+  const playheadUs = useCut((s) => {
+    if (!s.project || s.selection.length) return 0;
+    const main = s.project.tracks.find((t) => t.main);
+    return main?.clips.find((c) => s.playheadUs >= c.startUs && s.playheadUs < c.startUs + c.durationUs)?.startUs ?? -1;
+  });
+  if (!project) return undefined;
+  if (selection.length) return findClip(project, selection[0])?.clip;
+  const main = project.tracks.find((t) => t.main);
+  return main?.clips.find((c) => playheadUs >= c.startUs && playheadUs < c.startUs + c.durationUs);
+}
+
+function MediaCard({ m }: { m: Media }) {
+  const project = useCut((s) => s.project);
+  const apply = useCut((s) => s.apply);
+  const [hover, setHover] = useState(false);
+  const pid = project!.id;
+  return (
+    <div
+      className="mcard"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("application/x-cut-media", m.id);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onDoubleClick={() => apply([{ type: "add_clip", args: { mediaId: m.id } }], "添加素材")}
+    >
+      {m.kind === "audio" ? (
+        <div className="ph" style={{ background: "linear-gradient(135deg,#123d3a,#1d6b62)" }}><Music /></div>
+      ) : (
+        <img src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 160)} alt="" loading="lazy" draggable={false} />
+      )}
+      <div className="nm">{m.name}</div>
+      {m.kind !== "image" && <span className="dur">{shortDur(m.durationUs)}</span>}
+      <button
+        className="add"
+        title="添加到轨道"
+        onClick={(e) => {
+          e.stopPropagation();
+          burst(e.clientX, e.clientY, 10);
+          apply([{ type: "add_clip", args: { mediaId: m.id } }], "添加素材");
+        }}
+      >
+        <Plus />
+      </button>
+    </div>
+  );
+}
+
+const FORMATS = "视频：mp4 mov m4v mkv webm avi ts\n图片：jpg png webp bmp gif\n音频：mp3 wav m4a aac flac ogg";
+
+/** 文件夹卡片：点一下进入；把素材拖到上面就移进去；悬停出现重命名 / 删除 */
+function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { path: string; count: number; renaming: boolean; onOpen: () => void; onRename: () => void; onRenamed: () => void }) {
+  const apply = useCut((s) => s.apply);
+  const [over, setOver] = useState(false);
+  const name = path.split("/").pop()!;
+  const [val, setVal] = useState(name);
+  useEffect(() => setVal(name), [name, renaming]);
+  const commit = () => {
+    const v = val.trim();
+    if (v && v !== name) apply([{ type: "rename_folder", args: { path, name: v } }], "重命名文件夹");
+    onRenamed();
+  };
+  return (
+    <div
+      draggable={!renaming}
+      onDragStart={e=>{e.dataTransfer.setData("application/x-cut-folder",path); e.dataTransfer.effectAllowed="copy";}}
+      className={`mfolder ${over ? "over" : ""}`}
+      onClick={() => !renaming && onOpen()}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-cut-media")) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const id = e.dataTransfer.getData("application/x-cut-media");
+        if (!id) return;
+        e.preventDefault();
+        e.stopPropagation();
+        apply([{ type: "move_media", args: { mediaIds: [id], folder: path } }], "移到文件夹");
+      }}
+    >
+      <div className="fic"><Folder /></div>
+      {renaming ? (
+        <input autoFocus className="fname-in" value={val} onClick={(e) => e.stopPropagation()} onChange={(e) => setVal(e.target.value)}
+          onFocus={(e) => e.target.select()} onBlur={commit}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setVal(name); onRenamed(); } }} />
+      ) : (
+        <div className="fname" title={path}>{name}</div>
+      )}
+      <span className="fcount">{count} 项</span>
+      {!renaming && (
+        <div className="facts" onClick={(e) => e.stopPropagation()}>
+          <button title="重命名" onClick={onRename}><Pencil /></button>
+          <button title="删除文件夹（里面的素材移到上一级）" onClick={async () => {
+            if (await ask({ title: `删除文件夹「${name}」？`, body: "只删除这个分组，里面的素材会移到上一级，电脑上的文件不受影响。", ok: "删除", danger: true }))
+              apply([{ type: "delete_folder", args: { path } }], "删除文件夹");
+          }}><Trash2 /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 素材：视频 / 图片 / 音频合在一起，可以分文件夹。导入条很小，拖文件或文件夹到这一栏任意位置也能导入 */
+function MediaTab() {
+  const p = useCut((s) => s.project)!;
+  const importPaths = useCut((s) => s.importPaths);
+  const apply = useCut((s) => s.apply);
+  const busy = useCut((s) => s.busy);
+  const [sub, setSub] = useState<"all" | "video" | "image" | "audio">("all");
+  const [over, setOver] = useState(false);
+  const [dir, setDir] = useState("");
+  const [renaming, setRenaming] = useState("");
+  const dirRef = useRef(dir);
+  dirRef.current = dir;
+  const folders = p.folders || [];
+  // 当前文件夹被删 / 改名后回到最外层
+  useEffect(() => { if (dir && !folders.includes(dir)) setDir(""); }, [folders.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onFiles = (e: Event) => {
+      if (useCut.getState().wizard) return; // 新建向导打开时文件归向导
+      importPaths((e as CustomEvent).detail as string[], dirRef.current);
+    };
+    window.addEventListener("cut-files", onFiles);
+    return () => window.removeEventListener("cut-files", onFiles);
+  }, [importPaths]);
+  const here = p.media.filter((m) => (m.folder || "") === dir);
+  const count = (k: string) => here.filter((m) => m.kind === k).length;
+  const list = here.filter((m) => sub === "all" || m.kind === sub);
+  const children = folders.filter((f) => f.startsWith(dir ? dir + "/" : "") && !f.slice(dir ? dir.length + 1 : 0).includes("/") && f !== dir);
+  const itemsIn = (f: string) => p.media.filter((m) => (m.folder || "") === f).length + folders.filter((x) => x.startsWith(f + "/") && !x.slice(f.length + 1).includes("/")).length;
+  const crumbs = dir ? dir.split("/") : [];
+  const newFolder = () => {
+    let name = "新建文件夹";
+    for (let i = 2; folders.includes(dir ? `${dir}/${name}` : name); i++) name = `新建文件夹 ${i}`;
+    apply([{ type: "create_folder", args: { parent: dir, name } }], "新建文件夹").then((ok) => ok && setRenaming(dir ? `${dir}/${name}` : name));
+  };
+  const dropOnCrumb = (e: React.DragEvent, target: string) => {
+    const id = e.dataTransfer.getData("application/x-cut-media");
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    apply([{ type: "move_media", args: { mediaIds: [id], folder: target } }], "移到文件夹");
+  };
+  const allowMedia = (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-cut-media")) e.preventDefault(); };
+  return (
+    <div
+      className={`media-tab ${over ? "over" : ""}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(false);
+        // WebView2：把 File 对象交给宿主换成本机路径（文件夹也可以）
+        const wv = (window as any).chrome?.webview;
+        if (wv?.postMessageWithAdditionalObjects && e.dataTransfer.files.length) wv.postMessageWithAdditionalObjects("files-dropped", e.dataTransfer.files);
+      }}
+    >
+      <div className="import-bar">
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFiles("media"), dir)}><Upload /> {busy ? "导入中…" : "导入文件"}</button>
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFolders(), dir)}><FolderInput /> 导入文件夹</button>
+        <button className="btn icon" title="新建文件夹" onClick={newFolder}><FolderPlus /></button>
+        <span className="fmt" title={FORMATS}>视频 · 图片 · 音频</span>
+      </div>
+      <div className="mcrumbs">
+        <button className={dir ? "" : "on"} onClick={() => setDir("")} onDragOver={allowMedia} onDrop={(e) => dropOnCrumb(e, "")}><Clapperboard /> 全部素材</button>
+        {crumbs.map((c, i) => {
+          const path = crumbs.slice(0, i + 1).join("/");
+          return (
+            <span key={path}>
+              <ChevronRight />
+              <button className={path === dir ? "on" : ""} onClick={() => setDir(path)} onDragOver={allowMedia} onDrop={(e) => dropOnCrumb(e, path)}>{c}</button>
+            </span>
+          );
+        })}
+      </div>
+      <div className="seg" style={{ marginBottom: 10 }}>
+        {(["all", "video", "image", "audio"] as const).map((k) => (
+          <button key={k} className={sub === k ? "on" : ""} onClick={() => setSub(k)}>
+            {{ all: "全部", video: "视频", image: "图片", audio: "音频" }[k]}{k !== "all" && count(k) > 0 ? ` ${count(k)}` : ""}
+          </button>
+        ))}
+      </div>
+      {p.media.length === 0 && folders.length === 0 ? (
+        <div className="media-empty">
+          <Upload />
+          <b>把文件或文件夹拖到这里</b>
+          <span>{FORMATS.split("\n").map((l) => <em key={l}>{l}</em>)}</span>
+        </div>
+      ) : (
+        <div className="mgrid">
+          {children.map((f) => (
+            <FolderCard key={f} path={f} count={itemsIn(f)} renaming={renaming === f} onOpen={() => setDir(f)} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
+          ))}
+          {list.map((m) => <MediaCard key={m.id} m={m} />)}
+          {!children.length && !list.length && <div className="mfolder-empty">这个文件夹是空的：点「导入文件」放进来，或把素材拖到上面的路径上</div>}
+        </div>
+      )}
+      {over && <div className="media-drop"><Upload /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
+    </div>
+  );
+}
+
+function TextTab() {
+  const apply = useCut((s) => s.apply);
+  const playheadUs = () => useCut.getState().playheadUs;
+  return (
+    <>
+      <div className="subhead">花字</div>
+      <div className="preset-grid">
+        {TEXT_PRESETS.map((t) => (
+          <div key={t.name} className="preset" onClick={(e) => { burst(e.clientX, e.clientY, 10); apply([{ type: "add_text", args: { text: t.name === "默认" ? "默认文本" : t.name, startUs: playheadUs(), style: { align: "center", ...t.style } } }], "添加文本"); }}>
+            <div className="sw" style={{ color: t.style.color, WebkitTextStroke: t.style.stroke ? `1px ${t.style.stroke}` : undefined, background: (t.style as any).background || "rgba(255,255,255,.04)", textShadow: t.name === "霓虹" ? "0 0 10px #ff5fa2" : undefined }}>T</div>
+            {t.name}
+          </div>
+        ))}
+      </div>
+      <div className="subhead">字幕</div>
+      <button className="btn" style={{ width: "100%", justifyContent: "center" }} data-cut-entry="left.text.asr" onClick={() => useCut.getState().setLeftTab("ai")}><Wand2 /> 识别字幕 / 文稿匹配</button>
+    </>
+  );
+}
+
+function StickerTab() {
+  const apply = useCut((s) => s.apply);
+  return (
+    <>
+    <div className="lib-hint">点一下加到播放头位置的贴纸轨</div>
+    <div className="preset-grid">
+      {STICKERS.map((s) => (
+        <div key={s} className="preset" style={{ fontSize: 30 }} onClick={() => apply([{ type: "add_text", args: { text: s, sticker: true, startUs: useCut.getState().playheadUs, durationUs: 2 * US, y: 0.2, style: { size: 0.12, color: "#FFFFFF", animation: "bounce" } } }], "贴纸")}>
+          {s}
+        </div>
+      ))}
+    </div>
+    </>
+  );
+}
+
+/** 特效：加到特效轨（作用于下面所有画面）；选中片段时也可只给这一段加 */
+function EffectTab({ target, setClip }: { target?: Clip; setClip: (patch: Record<string, unknown>, label: string) => void }) {
+  const apply = useCut((s) => s.apply);
+  const add = (id: string) => apply([{ type: "add_effect", args: { effect: id, startUs: useCut.getState().playheadUs, durationUs: 2 * US } }], "特效");
+  const canClip = target && target.kind !== "effect" && target.kind !== "audio";
+  return (
+    <>
+      <div className="lib-hint">点一下加到播放头位置的特效轨，作用于下面的整个画面</div>
+      <div className="preset-grid">
+        {EFFECTS.map((it) => (
+          <div key={it.id} className="preset" onClick={(e) => { burst(e.clientX, e.clientY, 10); add(it.id); }}>
+            <div className={`sw fxsw fx-${it.id}`} />
+            {it.name}
+            {canClip && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); setClip({ effects: Array.from(new Set([...(target!.effects || []), it.id])) }, "片段特效"); }}>仅此段</button>}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: string }[]; onApply: (id: string) => void; preview?: (id: string) => React.CSSProperties }) {
+  const target = useTargetClip();
+  return (
+    <>
+      {!target && <div className="subhead">先选中片段</div>}
+      <div className="preset-grid">
+        {items.map((it) => (
+          <div key={it.id} className="preset" style={{ opacity: target ? 1 : 0.5 }} onClick={(e) => { if (!target) return; burst(e.clientX, e.clientY, 10); onApply(it.id); }}>
+            <div className="sw" style={{ background: "linear-gradient(135deg,#ff5fa2,#7c5cff 60%,#22d3ee)", ...(preview?.(it.id) || {}) }} />
+            {it.name}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** 每个 AI 功能做什么（本机 = 免费、在这台电脑上跑；云端 = 按次扣积分，模型由后台配置） */
+const CAP_NOTES: Record<string, string> = {
+  copywrite: "按主题写一段口播 / 带货文案，可直接上屏或拿去配音",
+  title: "按草稿内容起几个标题备选",
+  tts: "把文字念成配音放进音频轨，并生成同步字幕",
+  asr: "识别片段里的人声，生成字幕轨",
+  translate: "把字幕轨翻译成另一种语言，生成新字幕轨",
+  cover: "按描述生成封面图，放进素材库",
+  vision: "给素材里的镜头写画面描述，粗剪和对话找镜头时用",
+  beat: "检测配乐节拍：打上节拍标记，并把主轨切点收到最近的节拍上",
+  zoom: "给主轨画面交替加缓慢推近 / 拉远，已有动画的会跳过",
+  grade: "给主轨画面套滤镜，强度 80%，之后可在检查器里细调",
+  denoise: "给有声音的片段打开降噪和人声增强",
+  loudness: "量出每段的平均音量，调到同一水平",
+  autocut: "找出口播里的长停顿并剪掉",
+  scenes: "按镜头切换把长视频切成多段",
+};
+
+function AITab() {
+  const owner = useCut(s => s.cloud.loggedIn ? s.cloud.user?.id : undefined);
+  const project = useCut(s => s.project);
+  const catalog = useCut((s) => s.catalog);
+  const runAI = useCut((s) => s.runAI);
+  const selection = useCut((s) => s.selection);
+  const tasks = useCut((s) => s.tasks);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, AIInput>>({ translate: { lang: "英语" } });
+  const groups = (catalog?.groups || []).filter((g) => g.id !== "roughcut");
+  const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
+  if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
+  const useDraft = (cap: string, input: AIInput) => {
+    setDrafts((d) => ({ ...d, [cap]: { ...d[cap], ...input } }));
+    document.getElementById(`cap-${cap}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  return (
+    <>
+      <CloudBar />
+      <TaskList onUse={useDraft} />
+      <PublishedPlans owner={owner} api={api} catalog={catalog} project={project}
+        refresh={() => useCut.getState().refreshCatalog(true)} />
+      {groups.map((g) => {
+        // Published cards carry the immutable plan and quote. Do not offer
+        // the legacy one-click cloud route alongside them.
+        const caps = catalog.capabilities.filter(c => c.group === g.id)
+          .map(c => catalog.release ? { ...c, services: c.services.filter(s => s.local || s.skill) } : c)
+          .filter(c => c.services.length);
+        if (!caps.length) return null;
+        return (
+          <div key={g.id}>
+            <div className="subhead">{g.name}</div>
+            {caps.map((c) => {
+              const sel = c.services.find(s => s.id === picked[c.id])?.id || c.services.find((s) => s.default)?.id || c.services[0]?.id;
+              const svc = c.services.find((s) => s.id === sel);
+              // 对话改片在右侧 AI 对话里
+              if (c.id === "agent" || c.group === "roughcut") return null;
+              if (svc?.cloud) {
+                return (
+                  <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
+                    <div className="top"><div className="ic"><CapIcon name={c.icon} /></div><b>{c.name}</b></div>
+                    {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}</div>}
+                    <CloudCapCard cap={c} svc={svc} services={c.services} pick={(id) => setPicked({ ...picked, [c.id]: id })}
+                      draft={drafts[c.id] || {}} setDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))} />
+                  </div>
+                );
+              }
+              const busy = running.some((t) => t.capability === c.id);
+              return (
+                <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
+                  <div className="top">
+                    <div className="ic"><CapIcon name={c.icon} /></div>
+                    <b>{c.name}</b>
+                    <button
+                      className="btn btn-glow"
+                      style={{ height: 26, padding: "0 10px" }}
+                      disabled={!svc?.available || busy}
+                      title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
+                      onClick={(e) => {
+                        burst(e.clientX, e.clientY, 12);
+                        if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
+                        runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}) });
+                      }}
+                    >
+                      {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
+                    </button>
+                  </div>
+                  <div className="svcs">
+                    {c.services.map((s) => (
+                      <span key={s.id} className={`svc ${s.id === sel ? "on" : ""} ${s.available || s.cloud ? "" : "off"}`} onClick={() => (s.available || s.cloud) && setPicked({ ...picked, [c.id]: s.id })} title={s.reason || ""}>
+                        {s.name}
+                        {s.tags?.slice(0, 1).map((t) => <span key={t} className={`chip ${t === "推荐" ? "hot" : ""}`} style={{ height: 16, fontSize: 10 }}>{t}</span>)}
+                        <small>{s.cloud ? priceText(s) : s.price > 0 ? `${s.price}/${s.unit}` : s.available ? "" : s.reason}</small>
+                      </span>
+                    ))}
+                  </div>
+                  {c.id === "grade" && svc?.local && (
+                    <div className="svcs">
+                      {LOOKS.map(({ id, name }) => (
+                        <span key={id} className={`svc ${(drafts.grade?.look || "clear") === id ? "on" : ""}`}
+                          onClick={() => setDrafts((d) => ({ ...d, grade: { ...(d.grade || {}), look: id } }))}>{name}</span>
+                      ))}
+                    </div>
+                  )}
+                  {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}{svc?.local && selection.length ? "（只处理选中的片段）" : ""}</div>}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+export function Library() {
+  const leftTab = useCut((s) => s.leftTab);
+  const apply = useCut((s) => s.apply);
+  const target = useTargetClip();
+  const tab = TABS.find((t) => t.id === leftTab)!;
+  const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
+  return (
+    <div className="panel">
+      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b></div>
+      <div className="panel-body">
+        {leftTab === "media" && <MediaTab />}
+        {leftTab === "music" && <MusicTab />}
+        {leftTab === "text" && <TextTab />}
+        {leftTab === "sticker" && <StickerTab />}
+        {leftTab === "effect" && <EffectTab target={target} setClip={setClip} />}
+        {leftTab === "transition" && (
+          <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />
+        )}
+        {leftTab === "filter" && (
+          <ApplyGrid
+            items={LOOKS}
+            preview={(id) => ({ filter: LOOKS.find((l) => l.id === id)?.css, background: "linear-gradient(135deg,#ffb4a2,#e5989b 40%,#6d6875)" })}
+            onApply={(id) => setClip({ grade: { ...DEFAULT_GRADE, ...(target?.grade || {}), look: id, intensity: 1 } }, "滤镜")}
+          />
+        )}
+        {leftTab === "adjust" && (target ? <AdjustFields clip={target} /> : <div className="placeholder"><ImageIcon /> 先选中片段</div>)}
+        {leftTab === "ai" && <AITab />}
+      </div>
+    </div>
+  );
+}
+
+function copyPrompt(prompt: string) {
+  const done = () => useCut.getState().toast("已复制 · 粘贴到已连接花花剪辑 MCP 的编程工具", "ok");
+  navigator.clipboard?.writeText(prompt).then(done, () => {
+    const t = document.createElement("textarea");
+    t.value = prompt; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } finally { t.remove(); }
+  });
+}

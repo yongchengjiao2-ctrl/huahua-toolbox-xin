@@ -43,7 +43,7 @@ func registerPaymentScanRoutes(
 		if !ok {
 			ord, ok = memberEngine.GetOrder(orderNo)
 		}
-		if !ok || ord == nil {
+		if !ok || ord == nil || ord.Provider == membership.ManualProvider {
 			if r.URL.Query().Get("format") == "json" {
 				writeErr(w, http.StatusNotFound, "订单不存在")
 				return
@@ -149,6 +149,14 @@ func registerPaymentScanRoutes(
 		}
 
 		p := currentPrincipal(r)
+		if ord.Provider == membership.ManualProvider {
+			if p == nil || p.ID != ord.UserID {
+				writeErr(w, 404, "订单不存在")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"order": ord})
+			return
+		}
 		if mode == "server" && p != nil && p.Role != auth.RoleAdmin && ord.UserID != p.ID {
 			writeErr(w, http.StatusForbidden, "无权查看他人订单")
 			return

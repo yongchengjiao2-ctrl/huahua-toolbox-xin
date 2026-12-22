@@ -54,7 +54,7 @@ interface FeatureDef {
 
 const FEATURES: FeatureDef[] = [
   { title: "花花画布", desc: "深度打磨升级中 · 敬请期待", icon: Waypoints, c1: "#94a3b8", c2: "#cbd5e1", tag: "敬请期待", comingSoon: true, onOpen: () => navigate("yingce-collab-canvas") },
-  { title: "花花剪辑", desc: "主引擎深度打磨中 · 敬请期待", icon: Scissors, c1: "#94a3b8", c2: "#cbd5e1", tag: "敬请期待", comingSoon: true, onOpen: () => navigate("huahua-edit") },
+  { title: "花花剪辑", desc: "剧本剪辑 · 多轨精修", icon: Scissors, c1: "#ff5fa2", c2: "#a35bff", tag: "新版", onOpen: () => navigate("huahua-edit") },
   { title: "智能分集", desc: "严格步骤，分集混剪", icon: Clapperboard, c1: "#f6913a", c2: "#ffc98f", tag: "首月免费", onOpen: () => navigate("series-workflow") },
   { title: "剧查查热榜", desc: "TikTok 热榜与数据分析", icon: Globe, c1: "#ff7f8e", c2: "#ffb8b0", tag: "热门", onOpen: () => navigate("overseas-drama-ranking") },
   { title: "更多功能", desc: "探索全部首月免费工具", icon: LayoutGrid, c1: "#e0a24a", c2: "#f5d39a", onOpen: () => showDesk("all") },

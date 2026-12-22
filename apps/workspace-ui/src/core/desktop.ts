@@ -268,6 +268,7 @@ export function onDesktopMessage(type: string, handler: Handler): () => void {
 
 /** 在独立任务栏窗口打开工具（桌面壳）或新浏览器窗口（Web） */
 export function openDetachedTool(toolId: string, title: string, sub?: Record<string, string>) {
+  if (["huahua-edit","codex-edit","drama-roughcut"].includes(toolId) && isInDesktopShell()) { openHuahuaCut(); return; }
   const qs = new URLSearchParams();
   if (sub) {
     for (const [k, v] of Object.entries(sub)) {
@@ -473,6 +474,36 @@ export function hideEmbeddedOverlays(target: EmbeddedOverlayTarget = "all"): boo
   });
 }
 
+/** 启动独立软件「花花剪辑 (HuahuaCut.exe)」：独立进程、独立任务栏图标、带开屏动画 */
+export interface HuahuaCutSession {
+  mode: "local" | "remote";
+  apiBase: string;
+  token: string;
+  username: string;
+  displayName: string;
+}
+
+let huahuaCutSessionProvider: (() => HuahuaCutSession) | null = null;
+
+export function setHuahuaCutSessionProvider(fn: () => HuahuaCutSession) {
+  huahuaCutSessionProvider = fn;
+}
+
+/** 打开独立的花花剪辑，并把当前登录的账号同步过去（花花剪辑没有自己的登录界面） */
+export function openHuahuaCut(): boolean {
+  if (!isInDesktopShell()) return false;
+  const s = huahuaCutSessionProvider ? huahuaCutSessionProvider() : null;
+  return postDesktopShellMessage({
+    type: "open_huahua_cut",
+    action: "open_huahua_cut",
+    mode: s?.mode || "local",
+    apiBase: s?.apiBase || "",
+    token: s?.token || "",
+    username: s?.username || "",
+    displayName: s?.displayName || "",
+  });
+}
+
 /** 独立窗口启动原版「花花影视 (HuahuaFilm.exe)」 */
 export function openHuahuaFilm(): boolean {
   if (!isInDesktopShell()) return false;
@@ -527,16 +558,7 @@ export function openCodexEdit(
   el?: HTMLElement | null,
   extra?: { workDir?: string }
 ): boolean {
-  if (!isInDesktopShell()) return false;
-  const safeMode = mode === "window" ? "window" : "dock";
-  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
-  return postDesktopShellMessage({
-    type: "open_codex_edit",
-    action: "open_codex_edit",
-    mode: safeMode,
-    workDir: extra?.workDir || "",
-    bounds,
-  });
+  return openHuahuaCut();
 }
 
 /** 直接作为独立底部任务栏软件窗口打开「花花剪辑」（不遮挡主界面） */
@@ -550,28 +572,13 @@ export function openHuahuaWeftcut(opts?: {
   projectDir?: string;
   el?: HTMLElement | null;
 }): boolean {
-  if (!isInDesktopShell()) return false;
-  const safeMode = opts?.mode === "window" ? "window" : "dock";
-  const bounds = safeMode === "dock" && opts?.el ? measureElementBounds(opts.el) : null;
-  return postDesktopShellMessage({
-    type: "open_weftcut",
-    action: "open_weftcut",
-    mode: safeMode,
-    projectDir: opts?.projectDir || "",
-    bounds,
-  });
+  return openHuahuaCut();
 }
 export const openWeftcut = openHuahuaWeftcut;
 
 /** 打开独立 Codex 悬浮助手窗（快捷键 Ctrl+Shift+E） */
 export function openCodexFloating(opts?: { workDir?: string; prompt?: string }): boolean {
-  if (!isInDesktopShell()) return false;
-  return postDesktopShellMessage({
-    type: "float_codex_edit",
-    action: "float_codex_edit",
-    workDir: opts?.workDir || "",
-    prompt: opts?.prompt || "",
-  });
+  return openHuahuaCut();
 }
 export const floatCodexEdit = openCodexFloating;
 

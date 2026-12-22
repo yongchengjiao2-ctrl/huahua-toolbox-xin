@@ -23,6 +23,29 @@ func resolveCanonicalWebDir() string {
 	return filepath.Join("..", "..", "..", "..", "apps", "workspace-web")
 }
 
+// The two old editing URLs still resolve, but both use the huahua-edit workspace.
+func checkPublicToolIDs(t *testing.T, ids []string) {
+	t.Helper()
+	want := map[string]bool{}
+	for _, tool := range catalog.AllTools() {
+		want[tool.ID] = true
+	}
+	if len(want) != 45 || !want["drama-roughcut"] || !want["codex-edit"] || !want["huahua-edit"] {
+		t.Fatal("unexpected internal catalog", want)
+	}
+	delete(want, "drama-roughcut")
+	delete(want, "codex-edit")
+	for _, id := range ids {
+		if !want[id] {
+			t.Fatal("unexpected or duplicate public tool", id)
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 {
+		t.Fatal("missing public tools", want)
+	}
+}
+
 func TestM34_OfficialWarmFocusWebBundleContract(t *testing.T) {
 	t.Setenv("HUAHUA_LAN_DISCOVERY_PORT", "0")
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
@@ -86,7 +109,11 @@ func TestM34_OfficialWarmFocusWebBundleContract(t *testing.T) {
 		if assetPath == "/app.js" {
 			appJS := string(body)
 			for _, tool := range catalog.AllTools() {
-				if !strings.Contains(appJS, `"`+tool.ID+`"`) {
+				if tool.ID == "drama-roughcut" || tool.ID == "codex-edit" {
+					if !strings.Contains(appJS, "[`codex-edit`,`drama-roughcut`].includes(") || !strings.Contains(appJS, ")?`huahua-edit`:") {
+						t.Fatal("legacy editing routes must redirect to huahua-edit")
+					}
+				} else if !strings.Contains(appJS, `"`+tool.ID+`"`) {
 					t.Fatalf("/app.js missing tool route %q", tool.ID)
 				}
 			}

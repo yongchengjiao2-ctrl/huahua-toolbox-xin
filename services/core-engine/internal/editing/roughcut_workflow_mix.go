@@ -265,7 +265,7 @@ func (s *Service) runDramaRoughCutInternal(
 	var res *membership.BillingReservation
 	if s.membership != nil {
 		idemp := defaultText(req.IdempotencyKey, "rc_"+newHexID(8))
-		res, err = s.membership.ReserveCreditsForChannel(userID, "ai_roughcut", idemp, 0, req.UseBYOK)
+		res, err = s.membership.ReserveForApp("cut", userID, "", "ai_roughcut", idemp, 0, req.UseBYOK)
 		if err != nil {
 			return nil, err
 		}

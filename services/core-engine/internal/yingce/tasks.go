@@ -241,47 +241,48 @@ func parseLooseMediaInputs(v any, defaultRole string) []MediaInput {
 }
 
 type GenerationTask struct {
-	ID             string                `json:"id"`
-	UserID         string                `json:"userId"`
-	AccountScope   string                `json:"accountScope,omitempty"`
-	TeamID         string                `json:"teamId,omitempty"`
-	TeamName       string                `json:"teamName,omitempty"`
-	ActorName      string                `json:"actorName"`
-	RoomID         string                `json:"roomId,omitempty"`
-	NodeID         string                `json:"nodeId,omitempty"`
-	Title          string                `json:"title,omitempty"`
-	NodeKind       string                `json:"kind"`
-	GenMode        string                `json:"genMode,omitempty"`
-	AspectRatio    string                `json:"aspectRatio,omitempty"`
-	DurationSec    int                   `json:"durationSec,omitempty"`
-	Capability     Capability            `json:"capability"`
-	Prompt         string                `json:"prompt"`
-	SelectedModel  string                `json:"selectedModel"`         // 选用模型 (strictly aligned with CONTEXT.md)
-	ProducedModel  string                `json:"producedModel"`         // 产出模型 (only written upon success!)
-	OutputModel    string                `json:"outputModel,omitempty"` // Alias of producedModel (strictly empty until success)
-	ProviderID     string                `json:"providerId"`
-	ChannelID      string                `json:"channelId"`
-	ChannelScope   ChannelScope          `json:"channelScope"`
-	IsBYOK         bool                  `json:"isByok"`
-	BillingQuote   *PriceQuote           `json:"billingQuote,omitempty"`
-	ReservationID  string                `json:"reservationId"`
-	ReservedMicros int64                 `json:"reservedMicros"`
-	SettledMicros  int64                 `json:"settledMicros"`
-	RefundedMicros int64                 `json:"refundedMicros"`
-	Status         string                `json:"status"` // pending | generating | succeeded | failed | cancelled
-	Progress       int                   `json:"progress"`
-	MediaURL       string                `json:"mediaUrl,omitempty"`
-	ResultURL      string                `json:"resultUrl,omitempty"` // Alias of mediaUrl for frontend compatibility
-	TextContent    string                `json:"textContent,omitempty"`
-	OutputText     string                `json:"outputText,omitempty"` // Alias of textContent for frontend compatibility
-	MediaMeta      *MediaArtifactMeta    `json:"mediaMeta,omitempty"`
-	Outputs        []TaskMediaOutput     `json:"outputs,omitempty"`
-	SourceMeta     *TaskSourceMeta       `json:"sourceMeta,omitempty"`
-	UpstreamTaskID string                `json:"upstreamTaskId,omitempty"`
-	ErrorMessage   string                `json:"errorMessage,omitempty"`
-	Diagnostic     *ConnectionDiagnostic `json:"diagnostic,omitempty"`
-	CreatedAt      time.Time             `json:"createdAt"`
-	CompletedAt    *time.Time            `json:"completedAt,omitempty"`
+	UpstreamAttempt bool                  `json:"upstreamAttempt,omitempty"`
+	ID              string                `json:"id"`
+	UserID          string                `json:"userId"`
+	AccountScope    string                `json:"accountScope,omitempty"`
+	TeamID          string                `json:"teamId,omitempty"`
+	TeamName        string                `json:"teamName,omitempty"`
+	ActorName       string                `json:"actorName"`
+	RoomID          string                `json:"roomId,omitempty"`
+	NodeID          string                `json:"nodeId,omitempty"`
+	Title           string                `json:"title,omitempty"`
+	NodeKind        string                `json:"kind"`
+	GenMode         string                `json:"genMode,omitempty"`
+	AspectRatio     string                `json:"aspectRatio,omitempty"`
+	DurationSec     int                   `json:"durationSec,omitempty"`
+	Capability      Capability            `json:"capability"`
+	Prompt          string                `json:"prompt"`
+	SelectedModel   string                `json:"selectedModel"`         // 选用模型 (strictly aligned with CONTEXT.md)
+	ProducedModel   string                `json:"producedModel"`         // 产出模型 (only written upon success!)
+	OutputModel     string                `json:"outputModel,omitempty"` // Alias of producedModel (strictly empty until success)
+	ProviderID      string                `json:"providerId"`
+	ChannelID       string                `json:"channelId"`
+	ChannelScope    ChannelScope          `json:"channelScope"`
+	IsBYOK          bool                  `json:"isByok"`
+	BillingQuote    *PriceQuote           `json:"billingQuote,omitempty"`
+	ReservationID   string                `json:"reservationId"`
+	ReservedMicros  int64                 `json:"reservedMicros"`
+	SettledMicros   int64                 `json:"settledMicros"`
+	RefundedMicros  int64                 `json:"refundedMicros"`
+	Status          string                `json:"status"` // pending | generating | succeeded | failed | cancelled
+	Progress        int                   `json:"progress"`
+	MediaURL        string                `json:"mediaUrl,omitempty"`
+	ResultURL       string                `json:"resultUrl,omitempty"` // Alias of mediaUrl for frontend compatibility
+	TextContent     string                `json:"textContent,omitempty"`
+	OutputText      string                `json:"outputText,omitempty"` // Alias of textContent for frontend compatibility
+	MediaMeta       *MediaArtifactMeta    `json:"mediaMeta,omitempty"`
+	Outputs         []TaskMediaOutput     `json:"outputs,omitempty"`
+	SourceMeta      *TaskSourceMeta       `json:"sourceMeta,omitempty"`
+	UpstreamTaskID  string                `json:"upstreamTaskId,omitempty"`
+	ErrorMessage    string                `json:"errorMessage,omitempty"`
+	Diagnostic      *ConnectionDiagnostic `json:"diagnostic,omitempty"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	CompletedAt     *time.Time            `json:"completedAt,omitempty"`
 }
 
 type TaskManager struct {
@@ -854,6 +855,9 @@ func (tm *TaskManager) executeTask(ctx context.Context, task *GenerationTask, in
 	var execErr error
 
 	if chRec.ExecutionMode == "upstream" {
+		tm.mu.Lock()
+		task.UpstreamAttempt = true
+		tm.mu.Unlock()
 		mediaURL, textContent, meta, outputs, diag, execErr = tm.executeRealUpstream(ctx, task, in, chRec, creds)
 	} else {
 		mediaURL, textContent, meta, execErr = tm.executeLocalStudioSynth(ctx, task, in)

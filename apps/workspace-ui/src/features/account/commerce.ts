@@ -1,5 +1,5 @@
 import { api, errMsg } from "@/core/api";
-import { effectiveUserId } from "@/core/conn";
+import { cloudChatRoute, effectiveUserId, useConn } from "@/core/conn";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { toast } from "@/ui";
@@ -88,6 +88,8 @@ export interface SyncOrderResponse {
 }
 
 export interface RechargeOrder {
+  adminContact?: string;
+  reportedAt?: string;
   id: string;
   merchantOrderNo: string;
   productId?: string;
@@ -182,6 +184,7 @@ export interface TeamLedgerEntry {
 }
 
 export interface TopupProduct {
+  durationDays?: number;
   id: string;
   name: string;
   kind: "points_pack" | "membership" | string;
@@ -216,6 +219,8 @@ export interface CreditLot {
 }
 
 export interface LedgerEntry {
+  giftMicros?: number;
+  refundFen?: number;
   id: string;
   userId?: string;
   accountScope?: "personal" | "team" | string;
@@ -279,10 +284,12 @@ export interface MembershipUserState {
 }
 
 export interface MembershipState {
+  reconciliation?: { receivedFen: number; refundedFen: number; netReceivedFen: number } | null;
   user: MembershipUserState;
   plan: MembershipPlan;
   plans?: MembershipPlan[];
   products?: TopupProduct[];
+  rechargeSettings?: { adminContact?: string; manualEnabled: boolean };
   providers?: PaymentProvider[];
   sandboxEnabled?: boolean;
   ledgers?: LedgerEntry[];
@@ -335,6 +342,7 @@ export const FIVE_CHANNELS: Array<{ id: string; label: string; hint: string }> =
   { id: "wechat_native", label: "微信支付", hint: "微信 Native 扫码" },
   { id: "alipay", label: "支付宝", hint: "当面付扫码 / 网页" },
 ];
+export const MANUAL_CHANNEL = { id: "manual", label: "人工充值", hint: "联系管理员付款，申报后等待核实" };
 export const SANDBOX_CHANNEL = { id: "local_sandbox", label: "沙盒体验", hint: "仅测试，不产生真实扣款" };
 
 export const SUB_PAY_OPTIONS: Record<string, Array<{ value: SubPayType; label: string }>> = {
@@ -350,7 +358,7 @@ export const SUB_PAY_OPTIONS: Record<string, Array<{ value: SubPayType; label: s
 };
 
 const CHANNEL_LABELS: Record<string, string> = Object.fromEntries(
-  [...FIVE_CHANNELS, SANDBOX_CHANNEL].map((c) => [c.id, c.label])
+  [...FIVE_CHANNELS, MANUAL_CHANNEL, SANDBOX_CHANNEL].map((c) => [c.id, c.label])
 );
 export function providerLabel(id: string | undefined): string {
   if (!id) return "—";
@@ -398,6 +406,9 @@ export function discountLabel(bps: number | null | undefined): string {
 }
 
 export const ORDER_STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
+  pending_review: { label: "待核实", tone: "warning" },
+  rejected: { label: "已驳回", tone: "danger" },
+  cancelled: { label: "已取消", tone: "neutral" },
   pending: { label: "待支付", tone: "warning" },
   credited: { label: "已到账", tone: "success" },
   expired: { label: "已过期", tone: "neutral" },
@@ -537,4 +548,26 @@ export async function confirmSandboxOrder(orderId: string): Promise<RechargeOrde
     toast.error(errMsg(e));
     return null;
   }
+}
+
+// Use the same account endpoint as refreshMembership, including linked desktops.
+export async function manualOrderRequest(input: {productId: string; requestId: string} | {orderId: string; action: "report" | "cancel"}) {
+  const cloud = cloudChatRoute();
+  const token = useConn.getState().token;
+  const path = "/api/v1/membership/order/" + ("productId" in input ? "create" : "manual");
+  const body = { ...input, provider: "manual" };
+  let result: {order: RechargeOrder};
+  if (cloud) {
+    const response = await fetch(cloud.base + path, {
+      method: "POST", headers: {Authorization: "Bearer " + cloud.token, "Content-Type": "application/json"},
+      body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || data.error || "订单更新失败，请刷新订单");
+    result = data;
+  } else {
+    result = await api.post(path, body);
+  }
+  if (token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) throw new Error("账户已切换，请刷新订单");
+  return result.order;
 }

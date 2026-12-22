@@ -155,12 +155,12 @@ export function CanvasSettingsModal({
     }
   };
 
+  const readyProvider = FIVE_CHANNELS.find(ch => isProviderReady(membership?.providers?.find(p => p.id === ch.id)));
+  const chosenProvider = readyProvider?.id || (membership?.sandboxEnabled ? SANDBOX_CHANNEL.id : "");
   const handleQuickTopup = async (productId: string) => {
+    if (!chosenProvider) return;
     setBuyingProductId(productId);
     try {
-      const providers = membership?.providers || [];
-      const ready = FIVE_CHANNELS.find((ch) => isProviderReady(providers.find((p) => p.id === ch.id)));
-      const chosenProvider = ready ? ready.id : SANDBOX_CHANNEL.id;
       await createAndPayOrder(productId, chosenProvider);
       await Promise.all([useSession.getState().refreshMembership(), onRefreshBootstrap()]);
     } catch (e) {
@@ -767,10 +767,11 @@ export function CanvasSettingsModal({
                         <Button
                           size="sm"
                           variant="primary"
+                          disabled={!chosenProvider}
                           loading={buyingProductId === p.id}
                           onClick={() => void handleQuickTopup(p.id)}
                         >
-                          立即充值
+                          {readyProvider ? "立即充值" : chosenProvider ? "沙盒演练" : "暂不可支付"}
                         </Button>
                       </div>
                     </div>

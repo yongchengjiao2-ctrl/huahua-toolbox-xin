@@ -61,12 +61,13 @@ export function migrateLegacyPinnedTools() {
 
   const state = usePrefs.getState();
   const cur = state.pinned;
-  const needsCodexMigrate = cur.includes("codex-edit");
+  const aliases = cur.filter(id=>id==="codex-edit"||id==="drama-roughcut");
+  const needsCodexMigrate = aliases.length>0;
   const hasHidden = cur.some((id) => id !== "codex-edit" && Boolean(TOOL_DEF_MAP.get(id)?.hidden));
   if (!needsCodexMigrate && !hasHidden) return;
 
   if (needsCodexMigrate) {
-    state.togglePinned("codex-edit");
+    for(const id of aliases) state.togglePinned(id);
     if (!usePrefs.getState().pinned.includes("huahua-edit")) {
       usePrefs.getState().togglePinned("huahua-edit");
     }
@@ -83,7 +84,7 @@ migrateLegacyPinnedTools();
 
 /** 切换「我的常用」并静默同步服务端收藏接口 */
 export function togglePinnedSync(toolId: string, opts?: { notify?: boolean; toolName?: string }) {
-  const normalizedId = toolId === "codex-edit" ? "huahua-edit" : toolId;
+  const normalizedId = ["codex-edit", "drama-roughcut"].includes(toolId) ? "huahua-edit" : toolId;
   if (!normalizedId || normalizedId === "home") return;
   const def = TOOL_DEF_MAP.get(normalizedId);
   const wasPinned = usePrefs.getState().pinned.includes(normalizedId);

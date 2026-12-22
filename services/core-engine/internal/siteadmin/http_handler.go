@@ -9,6 +9,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"huahua-toolbox/core-engine/internal/adminaccess"
+	"huahua-toolbox/core-engine/internal/releaseblocks"
 )
 
 const (
@@ -469,6 +472,11 @@ func (s *Service) handleAdminReleases(w http.ResponseWriter, r *http.Request, op
 			writeAnyErr(w, err)
 			return
 		}
+		if rel.IsActive {
+			adminaccess.StateDiff(r, "active")
+		} else {
+			adminaccess.StateDiff(r, "inactive")
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"release": rel,
@@ -521,6 +529,11 @@ func (s *Service) handleAdminReleaseUpload(w http.ResponseWriter, r *http.Reques
 		writeAnyErr(w, err)
 		return
 	}
+	if rel.IsActive {
+		adminaccess.StateDiff(r, "active")
+	} else {
+		adminaccess.StateDiff(r, "inactive")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"release": rel,
@@ -561,6 +574,7 @@ func (s *Service) handlePublicInfo(w http.ResponseWriter, r *http.Request, opts 
 		writeSiteErr(w, newSiteError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	info := s.GetPublicSiteInfo(opts.LocalInstallerPath)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
@@ -648,7 +662,7 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 
 	var userID, username string
 	// 官网下载客户端（surface=website）始终要求登录统一账号，
-	// 不受发布记录 requireLoginToDownload 开关影响（启动同步会把该开关重置为 false）。
+	// 不受发布记录 requireLoginToDownload 开关影响。
 	websiteSurface := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("surface")), "website")
 	if rel.RequireLoginToDownload || websiteSurface {
 		uid, uname, _, ok := enforceAuth(w, r, opts)
@@ -708,6 +722,17 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 	}
 
 	surface := defaultNonEmpty(r.URL.Query().Get("surface"), SurfaceDownloadCenter)
+	verified, err := s.VerifiedRelease(channel, opts.LocalInstallerPath, false)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	q := r.URL.Query()
+	if rel.ID != verified.ID || !rel.UpdatedAt.Equal(verified.UpdatedAt) || q.Get("version") != "" && q.Get("version") != verified.Version || q.Get("sha256") != "" && !strings.EqualFold(q.Get("sha256"), verified.SHA256) {
+		writeAnyErr(w, mismatch("安装包清单已变化，请重新检查版本"))
+		return
+	}
+	rel = verified
 
 	if rel.DownloadMode == DownloadModeCDNRedirect {
 		safeURL, err := ValidateDownloadURL(rel.PrimaryDownloadURL, true)
@@ -747,27 +772,46 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 	defer f.Close()
-
+	if err := verifyStream(f, rel); err != nil {
+		writeAnyErr(w, err)
+		return
+	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
 		writeSiteErr(w, newSiteError(http.StatusNotFound, ErrCodeDownloadNotFound, "安装包目标无效", nil))
 		return
 	}
 
-	_, _ = s.RecordDownload(DownloadLog{
-		ReleaseID:     rel.ID,
-		Version:       rel.Version,
-		Channel:       rel.Channel,
-		FileName:      rel.FileName,
-		DownloadMode:  rel.DownloadMode,
-		UserID:        userID,
-		Username:      username,
-		IP:            clientIP,
-		UserAgent:     r.UserAgent(),
-		ClientSurface: surface,
-		HumanVerified: humanVerified,
-	})
+	if q.Get("blockmap") == "1" && rel.SHA256 != "" && strings.EqualFold(rel.SHA256, q.Get("sha256")) {
+		blocks, e := releaseblocks.Index(f)
+		if e != nil {
+			writeAnyErr(w, e)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha256": rel.SHA256, "blocks": blocks})
+		return
+	}
+	if rel.SHA256 != "" {
+		w.Header().Set("ETag", strconv.Quote(rel.SHA256))
+	}
+	if r.Method == "GET" && r.Header.Get("Range") == "" {
+		_, _ = s.RecordDownload(DownloadLog{
+			ReleaseID:     rel.ID,
+			Version:       rel.Version,
+			Channel:       rel.Channel,
+			FileName:      rel.FileName,
+			DownloadMode:  rel.DownloadMode,
+			UserID:        userID,
+			Username:      username,
+			IP:            clientIP,
+			UserAgent:     r.UserAgent(),
+			ClientSurface: surface,
+			HumanVerified: humanVerified,
+		})
 
+	}
 	safeFileName, _ := ValidateReleaseFileName(rel.FileName)
 	if safeFileName == "" {
 		safeFileName = "HuahuaToolbox-Setup.exe"

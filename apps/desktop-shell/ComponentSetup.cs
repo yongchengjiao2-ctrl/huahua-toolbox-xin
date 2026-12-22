@@ -13,7 +13,7 @@ namespace HuahuaToolboxV6
     internal sealed class ComponentSetup : Form
     {
         static readonly string[] Keys = { "ffmpeg", "drama-roughcut", "tts1", "tts2", "huahua-edit", "lx-music", "libvlc" };
-        static readonly string[] Names = { "音视频工具", "语音识别与粗剪", "配音 1", "配音 2", "花花剪辑", "洛雪音乐", "花花影视" };
+        static readonly string[] Names = { "音视频工具", "语音识别与粗剪", "配音 1", "配音 2", "旧工程兼容包", "洛雪音乐", "花花影视" };
         static readonly string[] Details = { "FFmpeg", "FunASR / Whisper", "Index-TTS2", "VoxCPM2", "AI 剪辑运行包", "桌面客户端", "LibVLC 解码器" };
         static readonly double[] Sizes = { 68,3025,12652,8520,388,181,50 };
         static readonly Color Ink = Color.FromArgb(58,42,29), Muted = Color.FromArgb(125,104,85),
@@ -245,7 +245,7 @@ namespace HuahuaToolboxV6
             if(rows.All(r=>r.State=="ready")){
                 try {
                     if(File.Exists(pending)){File.Delete(queue); File.Delete(pending);}
-                    File.WriteAllText(marker,"6.9.12");
+                    File.WriteAllText(marker,"6.9.21");
                     DialogResult=DialogResult.OK;
                 } catch(IOException ex){ status.Text=ex.Message; }
             }
@@ -262,7 +262,7 @@ namespace HuahuaToolboxV6
             install.Text="正在安装…";
             try
             {
-                File.WriteAllText(pending,"6.9.12");
+                File.WriteAllText(pending,"6.9.21");
                 File.WriteAllText(queue,"{\"components\":["+string.Join(",",keys)+"]}");
                 if(keys.Length>0)
                 {
@@ -277,7 +277,7 @@ namespace HuahuaToolboxV6
                 }
                 else File.Delete(queue);
                 if(File.Exists(queue))throw new IOException("组件尚未完成校验");
-                File.WriteAllText(marker,"6.9.12");
+                File.WriteAllText(marker,"6.9.21");
                 File.Delete(pending);
                 busy=false;
                 DialogResult=DialogResult.OK;

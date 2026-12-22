@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/studio"
 	"huahua-toolbox/core-engine/internal/ws"
 )
@@ -240,6 +242,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 				writeDomainErr(w, err)
 				return
 			}
+			if post.Published {
+				adminaccess.StateDiff(r, "published")
+			} else {
+				adminaccess.StateDiff(r, "draft")
+			}
 			if post.Published && post.ShowOnWebsite && opts.OnSyncSiteAnn != nil {
 				summary := post.Title
 				if post.MarqueeText != "" {
@@ -314,6 +321,19 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 		case http.MethodGet:
 			statusFilter := r.URL.Query().Get("status")
 			items := s.ListContactTickets(true, "", "", statusFilter)
+			if r.URL.Query().Has("summaryUserId") {
+				uid := r.URL.Query().Get("summaryUserId")
+				result := []conversationSummary{}
+				for _, item := range items {
+					if uid != "" && item != nil && item.UserID == uid {
+						result = append(result, conversationSummary{ID: item.ID, Title: item.Subject, Status: item.Status, UpdatedAt: item.UpdatedAt.UTC()})
+					}
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, 200, map[string]any{"items": result})
+				return
+			}
+
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":      true,
 				"tickets": items,
@@ -370,6 +390,19 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			reports, _, err := opts.Studio.ListBugReports(adminActor)
 			if err != nil {
 				writeDomainErr(w, err)
+				return
+			}
+
+			if r.URL.Query().Has("summaryUserId") {
+				uid := r.URL.Query().Get("summaryUserId")
+				result := []conversationSummary{}
+				for _, item := range reports {
+					if uid != "" && item != nil && item.AuthorID == uid {
+						result = append(result, conversationSummary{ID: item.ID, Title: item.Title, Status: item.Status, UpdatedAt: item.UpdatedAt.UTC()})
+					}
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, 200, map[string]any{"items": result})
 				return
 			}
 			openCnt, progCnt, fixedCnt := 0, 0, 0
@@ -430,6 +463,19 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 		}
 		q := r.URL.Query()
 		sessions := s.ListSupportSessions(q.Get("status"), q.Get("q"))
+		if r.URL.Query().Has("summaryUserId") {
+			uid := r.URL.Query().Get("summaryUserId")
+			result := []conversationSummary{}
+			for _, item := range sessions {
+				if uid != "" && item != nil && item.UserID == uid {
+					result = append(result, conversationSummary{ID: item.ID, Title: "客服会话", Status: item.Status, UpdatedAt: item.UpdatedAt.UTC()})
+				}
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, map[string]any{"items": result})
+			return
+		}
+
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":            true,
 			"sessions":      sessions,
@@ -492,6 +538,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeDomainErr(w, err)
 			return
 		}
+		adminaccess.StateDiff(r, sess.Status)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"session": sess,
@@ -520,6 +567,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeDomainErr(w, err)
 			return
 		}
+		adminaccess.StateDiff(r, sess.Status)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"session": sess,
@@ -1103,4 +1151,11 @@ func (s *Service) handleMultipartMediaUpload(w http.ResponseWriter, r *http.Requ
 		"ok":    true,
 		"media": meta,
 	})
+}
+
+type conversationSummary struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Status    string    `json:"status"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }

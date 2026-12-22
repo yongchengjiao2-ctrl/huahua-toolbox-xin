@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   CreditCard,
@@ -45,6 +45,8 @@ import {
   fen,
   FIVE_CHANNELS,
   isProviderReady,
+  MANUAL_CHANNEL,
+  manualOrderRequest,
   openOrderById,
   orderStatus,
   providerLabel,
@@ -61,7 +63,7 @@ import { openWebPortalEntry } from "@/features/account/portal";
 import s from "./accountPages.module.css";
 
 type ProductFilter = "all" | "membership" | "points_pack";
-type OrderFilter = "all" | "pending" | "credited" | "other";
+type OrderFilter = "pending_review" | "all" | "pending" | "credited" | "other";
 
 export default function RechargeCenter({ tool }: ToolPageProps) {
   const membership = useSession((st) => st.membership) as MembershipState | null;
@@ -107,7 +109,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     setError(null);
     try {
       await Promise.all([
-        useSession.getState().refreshMembership(),
+        useSession.getState().refreshMembership(true),
         useSession.getState().refreshLicense({ silent: true }),
       ]);
     } catch (e) {
@@ -120,22 +122,20 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   useEffect(() => {
     reload(Boolean(useSession.getState().membership));
+    const reconnect = () => void reload(true);
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
   }, [reload]);
 
   const providers = membership?.providers || [];
   const provMap = useMemo(() => new Map<string, PaymentProvider>(providers.map((p) => [p.id, p])), [providers]);
   const sandboxEnabled = Boolean(membership?.sandboxEnabled);
 
-  // 初始化默认选中的支付渠道：优先首个已启用渠道 > 沙盒（若开启）> 微信支付
-  useEffect(() => {
-    if (!membership || selectedChannel) return;
-    const firstReady = FIVE_CHANNELS.find((c) => isProviderReady(provMap.get(c.id)));
-    if (firstReady) setSelectedChannel(firstReady.id);
-    else if (sandboxEnabled) setSelectedChannel(SANDBOX_CHANNEL.id);
-    else setSelectedChannel(FIVE_CHANNELS[0].id);
-  }, [membership, provMap, sandboxEnabled, selectedChannel]);
-
-  const activeChannel = selectedChannel || FIVE_CHANNELS[0].id;
+  const readyChannels = FIVE_CHANNELS.filter(c => isProviderReady(provMap.get(c.id)));
+  const manualEnabled = !targetTeamId && membership?.rechargeSettings?.manualEnabled && membership.rechargeSettings.adminContact;
+  if (manualEnabled) readyChannels.push(MANUAL_CHANNEL);
+  if (sandboxEnabled) readyChannels.push(SANDBOX_CHANNEL);
+  const activeChannel = readyChannels.find(c => c.id === selectedChannel)?.id || readyChannels[0]?.id || "";
   const subOptions = SUB_PAY_OPTIONS[activeChannel] || [];
   const activeSubPayType: SubPayType = subOptions.length > 0 ? subPayTypes[activeChannel] || subOptions[0].value : "";
   const scale = membership?.scale || 1000000;
@@ -152,14 +152,53 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   const orders = membership?.orders || [];
   const filteredOrders = useMemo(() => {
     if (orderFilter === "all") return orders;
-    if (orderFilter === "other") return orders.filter((o) => o.status !== "pending" && o.status !== "credited");
+    if (orderFilter === "other") return orders.filter((o) => o.status !== "pending" && o.status !== "pending_review" && o.status !== "credited");
     return orders.filter((o) => o.status === orderFilter);
   }, [orders, orderFilter]);
 
+  const [manualId, setManualId] = useState("");
+  const [manualBusy, setManualBusy] = useState(false);
+  const retry = useRef(new Map<string, string>());
+  const currentManual = orders.find(o => o.id === manualId && o.provider === "manual");
+  const changeManual = async (orderId: string, action: "report" | "cancel") => {
+    if (manualBusy) return;
+    setManualBusy(true);
+    try {
+      const order = await manualOrderRequest({orderId, action});
+      setManualId(order.id);
+      toast.success(orderStatus(order.status).label);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      await reload(true);
+      setManualBusy(false);
+    }
+  };
+  const manualActions = (order: RechargeOrder) => order.status === "pending" ? (
+    <div className="hh-row-wrap hh-gap-1">
+      <Button size="sm" disabled={manualBusy} onClick={() => changeManual(order.id, "report")}>已付款，申报核实</Button>
+      <Button size="sm" variant="ghost" disabled={manualBusy} onClick={() => changeManual(order.id, "cancel")}>取消订单</Button>
+    </div>
+  ) : null;
+
   const handleOrder = async (product: TopupProduct) => {
+    if (!activeChannel || orderingId) return;
     setOrderingId(product.id);
     try {
+      if (activeChannel === "manual") {
+        const requestId = retry.current.get(product.id) || crypto.getRandomValues(new Uint32Array(4)).join("-");
+        retry.current.set(product.id, requestId);
+        const order = await manualOrderRequest({productId: product.id, requestId});
+        retry.current.delete(product.id);
+        setManualId(order.id);
+        setOrderFilter("all");
+        await reload(true);
+        toast.success("已生成订单，请按订单金额联系管理员付款");
+        return;
+      }
       await createAndPayOrder(product.id, activeChannel, activeSubPayType || undefined, targetTeamId || undefined);
+    } catch (err) {
+      toast.error(errMsg(err));
     } finally {
       setOrderingId(null);
     }
@@ -291,7 +330,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
       title: "收银台 / 查单 / 流水号",
       width: 260,
       render: (o) =>
-        o.status === "pending" ? (
+        o.provider === "manual" ? (
+          <div>{o.rejectionReason && <div>驳回原因　{o.rejectionReason}</div>}<div>管理员联系方式　{o.adminContact}</div>{manualActions(o)}</div>
+        ) : o.status === "pending" && readyChannels.some(c => c.id === o.provider) ? (
           <div className="hh-row-wrap hh-gap-1">
             <Button size="sm" icon={<QrCode />} onClick={() => openOrderById(o.id)}>
               查看支付码
@@ -325,7 +366,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     },
   ];
 
-  const allChannels = sandboxEnabled ? [...FIVE_CHANNELS, SANDBOX_CHANNEL] : FIVE_CHANNELS;
+  const allChannels = [...FIVE_CHANNELS];
+  if (manualEnabled) allChannels.push(MANUAL_CHANNEL);
+  if (sandboxEnabled) allChannels.push(SANDBOX_CHANNEL);
 
   return (
     <Page>
@@ -336,13 +379,13 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           membership ? (
             <span className="hh-row hh-gap-1">
               <Badge tone="accent" size="lg" icon={<Wallet />}>
-                可用 {fmtPoints(totalMicros, scale)} 积分
+                可用 {totalMicros / scale} 积分 · 冻结 {(membership.user.reservedMicros || 0) / scale}
               </Badge>
               {membership.plan?.name && <Badge tone="neutral">{membership.plan.name}</Badge>}
             </span>
           ) : undefined
         }
-        description="支持微信支付与支付宝直购会员套餐与永久积分包，或兑换卡密实时到账"
+        description="可选择已启用渠道购买会员套餐与积分包，或兑换卡密实时到账"
         actions={
           <>
             <Button icon={<Globe />} onClick={() => openWebPortalEntry("/portal")}>
@@ -415,7 +458,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                 />
                 {targetTeamId && (
                   <Badge tone="accent" size="lg">
-                    当前正在为小组共享算力池直充永久积分
+                    当前正在为小组共享算力池直充积分
                   </Badge>
                 )}
               </div>
@@ -425,7 +468,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           {/* 第一步：选择支付渠道 */}
           <Panel
             title="选择支付渠道"
-            subtitle="选中下方渠道后，点击任意套餐即可唤起收银台扫码或跳转支付"
+            subtitle="选择渠道和套餐，人工充值需在付款后申报"
             icon={<CreditCard />}
             actions={
               <Button size="sm" variant="ghost" icon={<Settings />} onClick={() => navigate("admin-settings")}>
@@ -437,7 +480,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
               {allChannels.map((ch) => {
                 const isSandbox = ch.id === SANDBOX_CHANNEL.id;
                 const info = provMap.get(ch.id);
-                const ready = isSandbox || isProviderReady(info);
+                const ready = readyChannels.some(c => c.id === ch.id);
                 const active = activeChannel === ch.id;
                 return (
                   <button
@@ -445,6 +488,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    disabled={!ready}
                     className={clsx(s.channelCard, active && s.channelCardActive)}
                     onClick={() => setSelectedChannel(ch.id)}
                   >
@@ -454,7 +498,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                     </div>
                     <div className={s.channelHint}>{ch.hint}</div>
                     <div>
-                      {isSandbox ? (
+                      {ch.id === "manual" ? <Badge tone="info">人工核实</Badge> : isSandbox ? (
                         <Badge tone="info" dot>
                           沙盒可用
                         </Badge>
@@ -464,7 +508,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                         </Badge>
                       ) : (
                         <Badge tone="warning" dot>
-                          待配置密钥
+                          暂不可用
                         </Badge>
                       )}
                     </div>
@@ -499,10 +543,16 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
             )}
           </Panel>
 
+          {currentManual && (
+            <Alert tone="accent" title={currentManual.productName + " · " + orderStatus(currentManual.status).label} actions={manualActions(currentManual)}>
+              订单号 {currentManual.merchantOrderNo}　实付 ¥{fen(currentManual.amountFen)}　管理员联系方式 {currentManual.adminContact}
+              {currentManual.status === "pending" && <div>请先联系管理员付款并注明订单号。申报后须等待核实，积分不会立即到账。</div>}
+            </Alert>
+          )}
           {/* 第二步：会员套餐与积分充值包 */}
           <Panel
             title="会员套餐与积分充值包"
-            subtitle={`当前支付方式：${providerLabel(activeChannel)}${
+            subtitle={!activeChannel ? "暂无可用在线收款渠道" : `当前支付方式：${providerLabel(activeChannel)}${
               activeSubPayType
                 ? ` · ${subOptions.find((o) => o.value === activeSubPayType)?.label || activeSubPayType}`
                 : ""
@@ -566,7 +616,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                           积分
                         </div>
                         <div className="hh-subtle">
-                          {p.kind === "membership"
+                          {p.durationDays ? `到账后有效 ${p.durationDays} 天` : p.kind === "membership"
                             ? "支付后立即升级会员等级并享算力折扣权益"
                             : "计入充值永久积分桶，永不过期"}
                         </div>
@@ -576,10 +626,11 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                         variant={isHighlight ? "primary" : "soft"}
                         block
                         icon={activeChannel === SANDBOX_CHANNEL.id ? <FlaskConical /> : <CreditCard />}
+                        disabled={!activeChannel || !!orderingId}
                         loading={orderingId === p.id}
                         onClick={() => handleOrder(p)}
                       >
-                        使用 {providerLabel(activeChannel)} 支付
+                        {activeChannel === "manual" ? "创建人工充值订单" : activeChannel ? `使用 ${providerLabel(activeChannel)} 支付` : "暂不可支付"}
                       </Button>
                     </div>
                   );
@@ -610,6 +661,25 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
             </form>
           </Panel>
 
+          {membership.reconciliation && (
+            <Panel title="账户流水" icon={<ReceiptText />}
+              subtitle={`累计实付 ¥${(membership.reconciliation.receivedFen / 100).toFixed(2)} · 现金退款 ¥${(membership.reconciliation.refundedFen / 100).toFixed(2)} · 净实付 ¥${(membership.reconciliation.netReceivedFen / 100).toFixed(2)}`}>
+              <details>
+                <summary>查看 {membership.ledgers?.length || 0} 条流水</summary>
+                <div style={{ maxHeight: 320, overflow: "auto" }}>
+                  {membership.ledgers?.map(l => (
+                    <p key={l.id}>
+                      {new Date(l.createdAt).toLocaleString()} · {l.note || l.type} · {(l.teamDeltaMicros ?? l.deltaMicros) / scale} 积分
+                      {!!l.giftMicros && `（含赠分 ${l.giftMicros / scale}）`}
+                      {!!l.refundFen && ` · 退款 ¥${(l.refundFen / 100).toFixed(2)}`}
+                      {!l.teamId && ` · 可用 ${(l.subAfterMicros + l.topupAfterMicros) / scale}`}
+                    </p>
+                  ))}
+                </div>
+              </details>
+            </Panel>
+          )}
+
           {/* 第四步：充值订单与回调记录 */}
           <Panel
             title="充值订单与回调记录"
@@ -624,8 +694,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                   items={[
                     { value: "all", label: "全部" },
                     { value: "pending", label: "待支付" },
+                    { value: "pending_review", label: "待核实" },
                     { value: "credited", label: "已到账" },
-                    { value: "other", label: "已关闭/失败" },
+                    { value: "other", label: "其他" },
                   ]}
                 />
                 <Button size="sm" icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>

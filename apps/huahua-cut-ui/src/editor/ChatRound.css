@@ -1,0 +1,33 @@
+.agent .chat-body > * { flex-shrink:0; min-width:0 }
+.chat-round { display:flex; flex-direction:column; gap:7px; padding:3px 0 7px; font-size:13px; line-height:1.55; overflow-wrap:anywhere }
+.chat-round time { color:#b4a9c4; font-size:11px; align-self:flex-end; font-variant-numeric:tabular-nums }
+.chat-request { align-self:flex-end; max-width:94%; background:#39274e; color:#f9f3ff; padding:8px 12px; border-radius:13px 4px 13px 13px; white-space:pre-wrap }
+.chat-round [role=status] { display:flex; gap:6px; align-items:flex-start; color:#d1c7df }
+.chat-round [role=status] svg { flex:none; margin-top:3px }
+.chat-round .chat-success { color:#7be3bd }
+.chat-round .chat-failure { color:#ffacb6 }
+.chat-repair { display:flex; align-items:start; gap:8px; justify-content:space-between }
+.chat-repair summary { color:#d6c0ff; cursor:pointer; padding:5px 0; font-size:12px }
+.chat-repair p { margin:2px 0; color:#c5b9d1; font-size:12px }
+.chat-repair .btn { flex:none }
+.chat-round ol { margin:0; padding:9px 10px 9px 30px; background:#ffffff08; border-radius:10px }
+.chat-round > .btn { align-self:start }
+.chat-round .plan .ft { flex-wrap:wrap }
+.chat-round .plan { margin:0; min-width:0 }
+.local-examples {
+  color:#ede7f8; background:#211d2c; border:1px solid #ffffff22; border-radius:14px;
+  padding:14px; width:min(300px, calc(100vw - 32px)); box-sizing:border-box;
+  max-height:80vh; overflow:auto; margin:auto; font-size:13px; line-height:1.55;
+}
+.local-examples::backdrop { background:#09071055 }
+.local-examples p { color:#c6bcd7; margin:6px 0 12px; font-size:12px }
+.local-examples button { display:block; width:100%; text-align:left; padding:8px; border:0; border-radius:8px; color:inherit; background:#ffffff0a; margin-top:5px; cursor:pointer; white-space:normal }
+.local-examples button:is(:hover,:focus-visible) { background:#513962 }
+.audio-candidates { list-style:none; padding:0 9px; margin:0; background:#ffffff08; border-radius:10px }
+.audio-candidates li { display:flex; gap:8px; align-items:center; padding:6px 0 }
+.audio-candidates li+li { border-top:1px solid #ffffff10 }
+.audio-candidates li div { flex:1; min-width:0 }
+.audio-candidates b { font-weight:500; overflow-wrap:anywhere }
+.audio-candidates small { display:block; color:#c7bed5; font-variant-numeric:tabular-nums; font-size:12px }
+.audio-candidates [role=alert] { color:#ffacb6 }
+.audio-candidates button { flex:none; min-width:32px; min-height:32px }

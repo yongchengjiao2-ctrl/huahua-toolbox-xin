@@ -29,6 +29,9 @@ $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
     foreach ($entry in $zip.Entries) {
         if ($entry.FullName -notmatch '^(runtime|tools)[\\/]' -or !$entry.Name) { continue }
+        $relative = $entry.FullName.Replace('\','/')
+        if ($relative -match '^tools/proxy-clients/' -or $relative -match '\.(pdb|tmp|log)$') { continue }
+        if ($relative -eq 'runtime/yt-dlp/yt-dlp.exe' -and (Test-Path -LiteralPath (Join-Path $Destination '..\yt-dlp\yt-dlp.exe') -PathType Leaf)) { continue }
         $target = Join-Path $Destination $entry.FullName
         New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)

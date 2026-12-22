@@ -27,6 +27,7 @@ func TestEmbeddedYingceCanvasSPAAndSidecarSSO(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp failed: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 	defer func() {

@@ -34,9 +34,9 @@ namespace TikTokDramaDownloader
     /// 1. Built-in Zero-Install Mihomo Meta Engine: users can directly paste ANY airport subscription URL,
     ///    local Clash .yaml file, or vless:// / vmess:// / trojan:// / ss:// / hy2:// / tuic:// / socks5:// node link
     ///    to connect to US TikTok immediately inside the app without installing external software.
-    /// 2. Mainstream Proxy Software Center: bundles offline Windows x64 installers for Clash Verge Rev, FlClash, and Karing
+    /// 2. Mainstream Proxy Software Center: downloads pinned installers only on request
     ///    (plus 1-click domestic-mirror download for v2rayN & Hiddify), detects installed clients, launches them,
-    ///    and pushes subscriptions/nodes into them via deep-link URL schemes (clash://, flclash://, karing://, hiddify://).
+    ///    and pushes subscriptions/nodes into them via deep-link URL schemes (flclash://, karing://, hiddify://).
     /// </summary>
     internal static class ProxyToolboxManager
     {
@@ -98,18 +98,6 @@ namespace TikTokDramaDownloader
                 Path.Combine(baseDir, "runtime", "mihomo", "Country.mmdb"),
                 Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "vendor", "proxy-bundle", "mihomo", "Country.mmdb")),
                 @"d:\花花工具箱重构\vendor\proxy-bundle\mihomo\Country.mmdb"
-            };
-            return candidates.FirstOrDefault(File.Exists) ?? "";
-        }
-
-        private static string ResolveBundledClientInstaller(string fileName)
-        {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidates = new[]
-            {
-                Path.Combine(baseDir, "tools", "proxy-clients", fileName),
-                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "vendor", "proxy-bundle", "clients", fileName)),
-                Path.Combine(@"d:\花花工具箱重构\vendor\proxy-bundle\clients", fileName)
             };
             return candidates.FirstOrDefault(File.Exists) ?? "";
         }
@@ -204,7 +192,7 @@ namespace TikTokDramaDownloader
                 {
                     var req = (HttpWebRequest)WebRequest.Create(subUrl);
                     req.Method = "GET";
-                    req.UserAgent = "clash.meta/v1.19.33 ClashVerge/v2.5.10";
+                    req.UserAgent = "clash.meta/v1.19.33";
                     req.Timeout = 9000;
                     req.ReadWriteTimeout = 10000;
                     req.Proxy = px;
@@ -419,22 +407,10 @@ namespace TikTokDramaDownloader
         }
 
         /// <summary>
-        /// Lists the 5 mainstream Windows node-importing proxy clients with live installation & offline-bundle detection.
+        /// Lists installed clients and optional downloads.
         /// </summary>
         public static List<ProxyClientCatalogItem> GetMainstreamProxyClients()
         {
-            string cvInstaller = ResolveBundledClientInstaller("ClashVergeRev-2.5.10-x64-Setup.exe");
-            string cvExe = DetectInstalledClientExe(
-                processNames: new[] { "clash-verge" },
-                knownRelativePaths: new[]
-                {
-                    @"Clash Verge\clash-verge.exe",
-                    @"Programs\Clash Verge\clash-verge.exe"
-                },
-                extraExactPaths: new[] { @"D:\clash\Clash Verge\clash-verge.exe" },
-                uninstallKeyword: "Clash Verge");
-
-            string flInstaller = ResolveBundledClientInstaller("FlClash-0.9.5-windows-x64-Setup.exe");
             string flExe = DetectInstalledClientExe(
                 processNames: new[] { "FlClash" },
                 knownRelativePaths: new[]
@@ -445,7 +421,6 @@ namespace TikTokDramaDownloader
                 extraExactPaths: new string[0],
                 uninstallKeyword: "FlClash");
 
-            string krInstaller = ResolveBundledClientInstaller("Karing-1.2.27-windows-x64-Setup.exe");
             string krExe = DetectInstalledClientExe(
                 processNames: new[] { "karing" },
                 knownRelativePaths: new[]
@@ -473,28 +448,13 @@ namespace TikTokDramaDownloader
             {
                 new ProxyClientCatalogItem
                 {
-                    Id = "clash-verge",
-                    Name = "Clash Verge Rev",
-                    Version = "v2.5.10",
-                    Badge = !string.IsNullOrEmpty(cvInstaller) ? "随包内置 · 离线秒装" : "主流首选",
-                    Protocols = "机场订阅 / YAML / 全协议",
-                    Description = "目前最主流的 Clash 桌面端，界面直观、支持 TUN 虚拟网卡与系统代理，本软件可自动操控其锁定美国节点。",
-                    IsBundledOffline = !string.IsNullOrEmpty(cvInstaller),
-                    BundledInstallerPath = cvInstaller,
-                    IsInstalled = !string.IsNullOrEmpty(cvExe),
-                    InstalledExePath = cvExe,
-                    SupportsOneClickProtocolImport = true
-                },
-                new ProxyClientCatalogItem
-                {
                     Id = "flclash",
                     Name = "FlClash",
                     Version = "v0.9.5",
-                    Badge = !string.IsNullOrEmpty(flInstaller) ? "随包内置 · 离线秒装" : "轻量高颜值",
+                    Badge = "按需下载 · SHA-256 校验",
                     Protocols = "机场订阅 / YAML / Mihomo",
                     Description = "新一代高颜值跨平台 Clash 客户端，内存占用极低，支持一键导入机场订阅链接并自动测速分流。",
-                    IsBundledOffline = !string.IsNullOrEmpty(flInstaller),
-                    BundledInstallerPath = flInstaller,
+                    IsBundledOffline = false,
                     IsInstalled = !string.IsNullOrEmpty(flExe),
                     InstalledExePath = flExe,
                     SupportsOneClickProtocolImport = true
@@ -504,11 +464,10 @@ namespace TikTokDramaDownloader
                     Id = "karing",
                     Name = "Karing (全能通吃版)",
                     Version = "v1.2.27",
-                    Badge = !string.IsNullOrEmpty(krInstaller) ? "随包内置 · 离线秒装" : "新手傻瓜式",
+                    Badge = "按需下载 · SHA-256 校验",
                     Protocols = "Clash订阅 + vless/vmess/hy2/ss",
                     Description = "既支持机场订阅链接，又支持直接导入 vless / vmess / trojan / hysteria2 单节点链接，适合新手一键连接。",
-                    IsBundledOffline = !string.IsNullOrEmpty(krInstaller),
-                    BundledInstallerPath = krInstaller,
+                    IsBundledOffline = false,
                     IsInstalled = !string.IsNullOrEmpty(krExe),
                     InstalledExePath = krExe,
                     SupportsOneClickProtocolImport = true
@@ -587,7 +546,7 @@ namespace TikTokDramaDownloader
                 }
             }
 
-            // Check Windows Uninstall registry for custom install locations (e.g. D:\clash\Clash Verge)
+            // Check Windows Uninstall registry for custom install locations
             string[] regPaths = new[]
             {
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -659,119 +618,50 @@ namespace TikTokDramaDownloader
                 return (true, "已为您启动本机 " + item.Name + "！");
             }
 
-            if (item.IsBundledOffline && File.Exists(item.BundledInstallerPath))
+            if (item.Id != "flclash" && item.Id != "karing")
             {
-                onProgress?.Invoke("正在启动随包内置的 " + item.Name + " 官方离线安装程序…");
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = item.BundledInstallerPath,
-                    UseShellExecute = true
-                });
-                return (true, "已打开随包附带的 " + item.Name + " 离线安装向导（免联网下载），按提示完成安装即可！");
+                string project = item.Id == "v2rayn" ? "2dust/v2rayN" : "hiddify/hiddify-app";
+                Process.Start(new ProcessStartInfo("https://github.com/" + project + "/releases") { UseShellExecute = true });
+                return (true, "已打开正式发布页，请核对版本后手动安装。");
             }
-
-            // Download via accelerated domestic mirrors + direct GitHub fallback
-            string dlCacheDir = Path.Combine(AppSettings.GetUserDataRoot(), "ProxyClients", item.Id);
-            Directory.CreateDirectory(dlCacheDir);
-
-            string githubAssetUrl;
-            string outFileName;
-            bool isZipPortable = false;
-
-            if (item.Id == "v2rayn")
+            bool fl = item.Id == "flclash";
+            string url = fl
+                ? "https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-windows-amd64-setup.exe"
+                : "https://github.com/KaringX/karing/releases/download/v1.2.27.3006/karing_1.2.27.3006_windows_x64.exe";
+            string expected = fl
+                ? "ca4b2f19edba609bf961d01db17661eae710ff5ffec4beaa8dc5e685a9622a63"
+                : "617113ae935bcc21582d42255cee1aa9ecd08efe9ec7735113ec9801d228c2dd";
+            var cache = Path.Combine(AppSettings.GetUserDataRoot(), "ProxyClients", item.Id);
+            Directory.CreateDirectory(cache);
+            string part = Path.Combine(cache, Guid.NewGuid().ToString("N") + ".part");
+            string exe = Path.ChangeExtension(part, ".exe");
+            try
             {
-                githubAssetUrl = "https://github.com/2dust/v2rayN/releases/download/7.25.6/v2rayN-windows-64-desktop.zip";
-                outFileName = "v2rayN-windows-64-desktop.zip";
-                isZipPortable = true;
-            }
-            else if (item.Id == "hiddify")
-            {
-                githubAssetUrl = "https://github.com/hiddify/hiddify-app/releases/download/v6.0.0/Hiddify-Windows-Setup-x64.exe";
-                outFileName = "Hiddify-Windows-Setup-x64.exe";
-            }
-            else if (item.Id == "clash-verge")
-            {
-                githubAssetUrl = "https://github.com/clash-verge-rev/clash-verge-rev/releases/download/v2.5.10/Clash.Verge_2.5.10_x64-setup.exe";
-                outFileName = "ClashVergeRev-Setup.exe";
-            }
-            else if (item.Id == "flclash")
-            {
-                githubAssetUrl = "https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-windows-amd64-setup.exe";
-                outFileName = "FlClash-Setup.exe";
-            }
-            else
-            {
-                githubAssetUrl = "https://github.com/KaringX/karing/releases/download/v1.2.27.3006/karing_1.2.27.3006_windows_x64.exe";
-                outFileName = "Karing-Setup.exe";
-            }
-
-            string targetDownloadPath = Path.Combine(dlCacheDir, outFileName);
-            string[] candidateUrls = new[]
-            {
-                "https://gh-proxy.com/" + githubAssetUrl,
-                "https://ghfast.top/" + githubAssetUrl,
-                githubAssetUrl
-            };
-
-            bool downloaded = false;
-            foreach (string url in candidateUrls)
-            {
+                await DownloadFileWithProgressAsync(url, part, fallbackProxyUrl, pct =>
+                    onProgress?.Invoke("正在下载 " + item.Name + " " + pct + "%"), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                try
+                File.Move(part, exe);
+                using (var input = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    onProgress?.Invoke("正在高速获取 " + item.Name + " 官方包…");
-                    await DownloadFileWithProgressAsync(url, targetDownloadPath, fallbackProxyUrl, pct =>
-                    {
-                        onProgress?.Invoke(string.Format("正在下载 {0} ({1}%)…", item.Name, pct));
-                    }, ct).ConfigureAwait(false);
-
-                    if (File.Exists(targetDownloadPath) && new FileInfo(targetDownloadPath).Length > 5 * 1024 * 1024)
-                    {
-                        downloaded = true;
-                        break;
-                    }
+                    if (!VerifiedInstaller(input, expected))
+                        throw new InvalidDataException("安装文件校验失败，已阻止启动。");
+                    ct.ThrowIfCancellationRequested();
+                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
                 }
-                catch
-                {
-                    try { if (File.Exists(targetDownloadPath)) File.Delete(targetDownloadPath); } catch { }
-                }
+                return (true, "校验通过，已打开安装向导。");
             }
-
-            if (!downloaded)
-                return (false, "下载 " + item.Name + " 超时，建议优先安装上方【随包内置·离线秒装】的 Clash Verge Rev / FlClash / Karing！");
-
-            if (isZipPortable)
+            catch
             {
-                onProgress?.Invoke("正在解压绿色版 " + item.Name + "…");
-                string extractRoot = Path.Combine(AppSettings.GetUserDataRoot(), "ProxyClients");
-                await Task.Run(() =>
-                {
-                    using (var za = ZipFile.OpenRead(targetDownloadPath))
-                    {
-                        foreach (ZipArchiveEntry entry in za.Entries)
-                        {
-                            if (string.IsNullOrEmpty(entry.Name)) continue;
-                            // Strip leading v2rayN-windows-64-desktop/ folder into v2rayN/
-                            string norm = entry.FullName.Replace('\\', '/');
-                            int slash = norm.IndexOf('/');
-                            string subRel = slash > 0 ? norm.Substring(slash + 1) : norm;
-                            string dest = Path.Combine(extractRoot, "v2rayN", subRel.Replace('/', Path.DirectorySeparatorChar));
-                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                            entry.ExtractToFile(dest, overwrite: true);
-                        }
-                    }
-                }, ct).ConfigureAwait(false);
-
-                string exe = Path.Combine(extractRoot, "v2rayN", "v2rayN.exe");
-                if (File.Exists(exe))
-                {
-                    Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true });
-                    return (true, "✓ v2rayN 绿色免安装版已自动解压并启动！");
-                }
+                try { File.Delete(exe); } catch { }
+                throw;
             }
+            finally { try { File.Delete(part); } catch { } }
+        }
 
-            Process.Start(new ProcessStartInfo { FileName = targetDownloadPath, UseShellExecute = true });
-            return (true, "✓ 已下载并打开 " + item.Name + " 安装向导！");
+        internal static bool VerifiedInstaller(Stream input, string expected)
+        {
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return string.Equals(BitConverter.ToString(hash.ComputeHash(input)).Replace("-", ""), expected, StringComparison.OrdinalIgnoreCase);
         }
 
         private static async Task DownloadFileWithProgressAsync(
@@ -793,8 +683,10 @@ namespace TikTokDramaDownloader
             using (ct.Register(() => { try { req.Abort(); } catch { } }))
             using (var resp = (HttpWebResponse)await req.GetResponseAsync().ConfigureAwait(false))
             using (Stream ns = resp.GetResponseStream())
-            using (var fs = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            using (var fs = new FileStream(destFile, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
             {
+                if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || resp.StatusCode != HttpStatusCode.OK)
+                    throw new InvalidDataException("安装下载地址无效");
                 long total = resp.ContentLength;
                 long rec = 0;
                 int lastPct = -1;
@@ -805,6 +697,7 @@ namespace TikTokDramaDownloader
                     if (r <= 0) break;
                     await fs.WriteAsync(buf, 0, r, ct).ConfigureAwait(false);
                     rec += r;
+                    if (rec > 100L * 1024 * 1024) throw new InvalidDataException("安装包超过大小限制");
                     if (total > 0)
                     {
                         int pct = (int)(rec * 100L / total);
@@ -816,7 +709,7 @@ namespace TikTokDramaDownloader
 
         /// <summary>
         /// Pushes a subscription URL or raw node share links into an external client via deep-link protocol
-        /// (clash://, flclash://, karing://, hiddify://) or clipboard for v2rayN.
+        /// (flclash://, karing://, hiddify://) or clipboard for v2rayN.
         /// </summary>
         public static (bool Ok, string Message) PushNodeToExternalClient(string clientId, string rawNodeOrSubInput)
         {
@@ -839,15 +732,12 @@ namespace TikTokDramaDownloader
                              !text.Contains("\n") && !text.Contains(" ");
 
             // If user pasted raw share links (vless://, trojan://...) or YAML text instead of an http(s) URL,
-            // spin up a temporary 127.0.0.1 subscription endpoint so Clash Verge / FlClash / Karing can still 1-click import it!
+            // spin up a temporary 127.0.0.1 subscription endpoint so FlClash / Karing can still 1-click import it!
             string subUrlForScheme = isHttpUrl ? text : StartTempLocalSubscriptionEndpoint(text);
 
             string schemeUrl;
             switch ((clientId ?? "").ToLowerInvariant())
             {
-                case "clash-verge":
-                    schemeUrl = "clash://install-config?url=" + Uri.EscapeDataString(subUrlForScheme) + "&name=TikTok-US";
-                    break;
                 case "flclash":
                     schemeUrl = "flclash://install-config?url=" + Uri.EscapeDataString(subUrlForScheme);
                     break;

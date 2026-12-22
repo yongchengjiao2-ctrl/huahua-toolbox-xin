@@ -33,6 +33,7 @@ func TestM6_CloudToLocal_OfflineLease_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build server app: %v", err)
 	}
+	t.Cleanup(serverApp.Shutdown)
 	cloudSrv := httptest.NewServer(serverApp.Handler)
 	defer cloudSrv.Close()
 
@@ -43,6 +44,7 @@ func TestM6_CloudToLocal_OfflineLease_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build local app: %v", err)
 	}
+	t.Cleanup(localApp.Shutdown)
 	localSrv := httptest.NewServer(localApp.Handler)
 	defer localSrv.Close()
 
@@ -223,6 +225,7 @@ func TestM6_OfflineLease_AllThreeAdversarialVectorsReturn403(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build cloud app: %v", err)
 	}
+	t.Cleanup(cloudApp.Shutdown)
 	cloudSrv := httptest.NewServer(cloudApp.Handler)
 	defer cloudSrv.Close()
 
@@ -233,6 +236,7 @@ func TestM6_OfflineLease_AllThreeAdversarialVectorsReturn403(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build local app: %v", err)
 	}
+	t.Cleanup(localApp.Shutdown)
 	localSrv := httptest.NewServer(localApp.Handler)
 	defer localSrv.Close()
 
@@ -364,6 +368,7 @@ func TestM6_OfflineLease_AllThreeAdversarialVectorsReturn403(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build env-pinned local app: %v", err)
 	}
+	t.Cleanup(envPinnedApp.Shutdown)
 	envSrv := httptest.NewServer(envPinnedApp.Handler)
 	defer envSrv.Close()
 

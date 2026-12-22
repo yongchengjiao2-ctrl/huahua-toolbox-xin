@@ -1,0 +1,136 @@
+9da01a25 baseline (failure names only)
+--- FAIL: TestM10M11LocalModeIntegrationAndAssets (2.19s)
+--- FAIL: TestM10M11ServerModeAuthAndPortalEndToEnd (2.29s)
+--- FAIL: TestM26_UnifiedMergeIntegration_M22_M23_M24_M25_AndWebsiteHosting (1.63s)
+--- FAIL: TestM34_OfficialWarmFocusWebBundleContract (0.44s)
+--- FAIL: TestM5ServerModeMultiTenantSecurity831DocxAndSandbox (2.56s)
+--- FAIL: TestM6_CloudToLocal_OfflineLease_EndToEnd (2.30s)
+--- FAIL: TestM6_OfflineLease_AllThreeAdversarialVectorsReturn403 (3.16s)
+--- FAIL: TestM8FullParityEndpointsChatRulesAndZeroHostPaths (45.94s)
+--- FAIL: TestServerModeAuthGuardWebSocketRevocationAndPublicWebhook (2.18s)
+--- FAIL: TestLocalModeZeroFrictionDefault (2.09s)
+--- FAIL: TestServerModeM2CollabInvitesSnapshotsAndNodeGenerationBroadcast (2.43s)
+--- FAIL: TestServerModeEditingHTTP403IsolationAndSandboxEnforcement (2.20s)
+--- FAIL: TestPetAgent_OneSentenceEditingAndMultiDomainExecution (50.77s)
+--- FAIL: TestServerModeRejectsDirectRegister (1.74s)
+--- FAIL: TestServerModeDesktopGooglePollIsPublic (2.30s)
+--- FAIL: TestV63_ReviewPinsDocFaststartStreamExport_JianyingMigrateDeleteOpen_AndTTSAutostart (0.63s)
+--- FAIL: TestEmbeddedYingceCanvasSPAAndSidecarSSO (1.97s)
+--- FAIL: TestAll11EditingToolsEndToEndWithRealFFmpeg (3.31s)
+--- FAIL: TestProductionWorkflowManualFirstEpisode (0.02s)
+
+hh35.ps1 (exit 0)
+ok  	huahua-toolbox/core-engine/cmd/core-engine	84.184s
+?   	huahua-toolbox/core-engine/cmd/cut-engine	[no test files]
+?   	huahua-toolbox/core-engine/internal/adminaccess	[no test files]
+ok  	huahua-toolbox/core-engine/internal/admincontract	3.500s
+ok  	huahua-toolbox/core-engine/internal/assethub	5.338s
+ok  	huahua-toolbox/core-engine/internal/assistant831	20.960s
+ok  	huahua-toolbox/core-engine/internal/auth	3.958s
+ok  	huahua-toolbox/core-engine/internal/catalog	2.934s
+ok  	huahua-toolbox/core-engine/internal/chat	3.239s
+ok  	huahua-toolbox/core-engine/internal/chatarchive	4.745s
+ok  	huahua-toolbox/core-engine/internal/collab	4.579s
+ok  	huahua-toolbox/core-engine/internal/configdraft	7.541s
+ok  	huahua-toolbox/core-engine/internal/creation	14.934s
+ok  	huahua-toolbox/core-engine/internal/cut	86.068s
+ok  	huahua-toolbox/core-engine/internal/cutgw	10.625s
+?   	huahua-toolbox/core-engine/internal/cutjob	[no test files]
+ok  	huahua-toolbox/core-engine/internal/dramaintel	7.763s
+ok  	huahua-toolbox/core-engine/internal/ecosystem	10.781s
+ok  	huahua-toolbox/core-engine/internal/editing	30.109s
+ok  	huahua-toolbox/core-engine/internal/entitlement	6.694s
+ok  	huahua-toolbox/core-engine/internal/licensing	7.303s
+ok  	huahua-toolbox/core-engine/internal/membership	5.651s
+ok  	huahua-toolbox/core-engine/internal/overseasrank	1.920s
+ok  	huahua-toolbox/core-engine/internal/payment	4.266s
+ok  	huahua-toolbox/core-engine/internal/petagent	0.370s
+ok  	huahua-toolbox/core-engine/internal/pricing	2.016s
+ok  	huahua-toolbox/core-engine/internal/runtimehub	8.632s
+ok  	huahua-toolbox/core-engine/internal/sfxseed	2.413s
+ok  	huahua-toolbox/core-engine/internal/siteadmin	4.892s
+ok  	huahua-toolbox/core-engine/internal/skillhub	4.672s
+ok  	huahua-toolbox/core-engine/internal/studio	5.700s
+ok  	huahua-toolbox/core-engine/internal/team	3.529s
+ok  	huahua-toolbox/core-engine/internal/timeline	2.184s
+ok  	huahua-toolbox/core-engine/internal/ttsruntime	6.642s
+ok  	huahua-toolbox/core-engine/internal/updater	1.602s
+ok  	huahua-toolbox/core-engine/internal/usportal	3.120s
+ok  	huahua-toolbox/core-engine/internal/webmaster	5.402s
+ok  	huahua-toolbox/core-engine/internal/ws	3.447s
+ok  	huahua-toolbox/core-engine/internal/yingce	2.456s
+
+hh35.ps1 -Browser (exit 0, HH top-level tests and selected checks)
+    hh02_restore_integration_test.go:129: empty server healthy, synthetic records persisted
+    hh02_restore_integration_test.go:105: asset deltas: topup=0 subscription=0 reserved=0 giftFen=0 entries=0
+    hh02_restore_integration_test.go:159: legacy site v1 upgraded to v2, six domains verified
+    hh02_restore_integration_test.go:105: asset deltas: topup=0 subscription=0 reserved=0 giftFen=0 entries=0
+    hh02_restore_integration_test.go:105: asset deltas: topup=0 subscription=0 reserved=0 giftFen=0 entries=0
+    hh02_restore_integration_test.go:171: restored into fresh root, restart verified, backup unchanged
+--- PASS: TestHH02ColdRestore (8.54s)
+--- PASS: TestHH03EventLinks (1.39s)
+--- PASS: TestHH04ScopedAdmin (1.97s)
+--- PASS: TestHH05Browser (12.18s)
+--- PASS: TestHH06Workspace (8.27s)
+--- PASS: TestHH09ManualWallet (0.48s)
+    hh10_reviews_test.go:97: receivedFen=3000 giftFen=300 creditedMicros=330000000 after replay
+--- PASS: TestHH10ReviewPermissions (0.66s)
+--- PASS: TestHH11WalletAudit (0.69s)
+--- PASS: TestHH12Browser (13.41s)
+--- PASS: TestHH13Applications (0.71s)
+--- PASS: TestHH14FeatureRoutes (0.54s)
+--- PASS: TestHH15FeatureEditor (5.13s)
+--- PASS: TestHH16Pricing (4.82s)
+--- PASS: TestHH17Resources (8.08s)
+    hh18_canvas_test.go:179: cut=6000000 canvas=2000000 shared wallet delta=0 frozen=0
+--- PASS: TestHH18Canvas (8.73s)
+--- PASS: TestHH24Compiler (0.98s)
+--- PASS: TestHH25Release (0.55s)
+--- PASS: TestHH26Quotes (0.58s)
+    hh27_execution_test.go:200: in-flight copywrite-old, new task copywrite-new
+    hh27_execution_test.go:430: unexpected EOF: one attempt, balance and frozen deltas zero
+    hh27_execution_test.go:430: context deadline exceeded: one attempt, balance and frozen deltas zero
+--- PASS: TestHH27Execution (1.83s)
+HH30 browser OK: 50 + 20 + 15 + 15 = 100; lookup, ledger, orders, timeline, calls, snapshot
+    hh30_orders_test.go:169: historical charges=100000000 calls=4 costFen=10
+--- PASS: TestHH30Orders (5.94s)
+--- PASS: TestHH31Release (1.24s)
+--- PASS: TestHH32Versions (0.52s)
+--- PASS: TestHH33BusinessReport (0.57s)
+HH34 browser OK: 12 details, 5 scoped roles, pending review and refresh, 390px
+--- PASS: TestHH34Ops (6.09s)
+--- PASS: TestHH03Contract (0.00s)
+--- PASS: TestHH13LegacyEntryMigration (0.10s)
+    hh14_features_test.go:66: 36 features, 49 controls, 11 cloud bindings
+--- PASS: TestHH14FeatureBindings (0.01s)
+--- PASS: TestHH15ConcurrentDrafts (0.07s)
+--- PASS: TestHH28Checkpoints (0.13s)
+--- PASS: TestHH29Recovery (0.87s)
+--- PASS: TestHH25Cache (0.12s)
+--- PASS: TestHH27Timeline (2.63s)
+--- PASS: TestHH14ServiceFeatureIDs (0.20s)
+--- PASS: TestHH23RouteHealth (0.39s)
+--- PASS: TestHH22Workflow (0.12s)
+--- PASS: TestHH22Locked (0.05s)
+--- PASS: TestHH22SharedAccount (0.12s)
+--- PASS: TestHH03LedgerLinks (0.00s)
+--- PASS: TestHH06BoardAndSettlement (0.00s)
+--- PASS: TestHH08Snapshot (0.06s)
+--- PASS: TestHH12Finance (0.20s)
+--- PASS: TestHH16ReadOnlyAccount (0.01s)
+--- PASS: TestHH26AtomicFailure (0.01s)
+--- PASS: TestHH29AtomicPosting (0.03s)
+--- PASS: TestHH07Cutover (0.02s)
+--- PASS: TestHH07Movements (0.04s)
+--- PASS: TestHH07CorruptSnapshot (0.00s)
+--- PASS: TestHH07ReceiptScope (0.04s)
+--- PASS: TestHH10ConcurrentReceipts (0.05s)
+--- PASS: TestHH10ReviewValidationAndRollback (0.01s)
+--- PASS: TestHH09ReplayAndRestart (0.06s)
+--- PASS: TestHH11ManualRefundCap (0.03s)
+--- PASS: TestHH11GiftsAdjustmentsAndReturns (0.03s)
+--- PASS: TestHH11OrderReversal (0.02s)
+--- PASS: TestHH08MerchantReadiness (0.04s)
+--- PASS: TestHH35MediaPathIntent (0.00s)
+--- PASS: TestHH16Rules (0.00s)
+--- PASS: TestHH32ClientChecks (0.10s)

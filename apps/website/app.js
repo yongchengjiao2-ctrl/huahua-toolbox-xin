@@ -380,12 +380,16 @@
     if (!site) return;
     backend.siteInfo = site;
     const rel = site.latestRelease;
-    if (rel) {
-      if (rel.fileName) HH.mainPackage.file = rel.fileName;
-      if (rel.version) HH.mainPackage.ver = rel.version;
-      if (rel.sizeBytes > 0) HH.mainPackage.size = fmtBytes(rel.sizeBytes);
-      if (rel.sha256) HH.mainPackage.sha256 = rel.sha256;
-    }
+    const valid = rel?.version && rel.sizeBytes > 0 && /^[a-f0-9]{64}$/i.test(rel.sha256);
+    const label = valid ? 'v' + rel.version : '版本待核对';
+    document.querySelectorAll('[data-download-version]').forEach(el => { el.textContent = label; });
+    document.title = '花花工具箱 ' + label + ' · 短剧与 AI 漫剧工业化生产工作台';
+    Object.assign(HH.mainPackage, {
+      ver: valid ? rel.version : '', file: valid ? rel.fileName : '暂无已核对安装包',
+      size: valid ? fmtBytes(rel.sizeBytes) : '待核对', sizeBytes: valid ? rel.sizeBytes : 0,
+      sha256: valid ? rel.sha256 : ''
+    });
+    renderTimeline(valid ? rel : null);
     updateMainPackageMeta();
   }
 
@@ -403,7 +407,7 @@
       if (p.sha256) {
         shaShort.textContent = p.sha256.length > 16 ? `${p.sha256.slice(0, 8)}…${p.sha256.slice(-8)}` : p.sha256;
       } else {
-        shaShort.textContent = backend.connected ? '服务端实时校验就绪' : '连接后端动态获取';
+        shaShort.textContent = backend.connected ? '清单待核对' : '连接后端动态获取';
       }
     }
   }
@@ -512,6 +516,7 @@
       const sp = pl.productId ? byProdId[pl.productId] : null;
       const tierMeta = pl.planTier ? byPlanId[pl.planTier] : null;
       if (sp && Number(sp.amountFen) > 0) {
+        pl.durationDays = sp.durationDays;
         pl.price = Number((Number(sp.amountFen) / 100).toFixed(2));
         pl.bonusFen = 0;
       }
@@ -523,8 +528,9 @@
 
     // Sync recharge topup packs dynamically from server catalog ("points_pack" | "topup")
     const topups = products.filter(p => (p.kind === 'points_pack' || p.kind === 'topup') && p.enabled !== false);
-    if (topups.length) {
+    if (Array.isArray(cat.products)) {
       HH.packs = topups.map(p => ({
+        durationDays: Number(p.durationDays || 0),
         id: p.id,
         name: p.name,
         price: Number((Number(p.amountFen || 0) / 100).toFixed(2)),
@@ -532,7 +538,7 @@
         bonusPoints: Number(p.bonusPoints || 0),
         bonus: Number(p.bonusPoints || 0) > 0 ? `+${Number(p.bonusPoints).toLocaleString('zh-CN')} 积分` : `${Number(p.points || 0).toLocaleString('zh-CN')} 积分`,
         bonusFen: Number(p.bonusFen || 0),
-        badge: p.badge || (Number(p.bonusFen || 0) > 0 ? `赠 ¥${fmtYuan(p.bonusFen)}` : '永久有效')
+        badge: p.badge || (Number(p.bonusFen || 0) > 0 ? `赠 ¥${fmtYuan(p.bonusFen)}` : p.durationDays ? p.durationDays + ' 天有效' : '永久有效')
       }));
     }
 
@@ -696,7 +702,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 ${esc(HH.brand.version || '6.9')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 <span data-download-version></span></b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
   const heroTrack = $('#heroTrack');
   if (heroTrack) {
@@ -828,7 +834,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.9'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），内置 1,019 部爆款拉片解析、333 种动画视觉提示词与全链路实战 Skills 测评库，网页与客户端实时同步。`;
+      metaDesc.content = `花花工具箱：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），内置 1,019 部爆款拉片解析、333 种动画视觉提示词与全链路实战 Skills 测评库，网页与客户端实时同步。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;
@@ -1055,11 +1061,18 @@
   });
 
   const tlEl = $('#timeline'), tlMore = $('#timelineMore');
-  tlEl.innerHTML = HH.changelog.map((c, idx) =>
-    `<li class="tl-item reveal${idx >= 3 ? ' tl-old' : ''}"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
+  function renderTimeline(rel) {
+    const records = rel ? [
+      {ver: rel.version, date: (rel.publishedAt || '').slice(0, 10), title: '当前正式版', items: [rel.releaseNotes || '暂无变更说明']},
+      ...HH.changelog.filter(c => c.ver.localeCompare(rel.version, 'en', {numeric:true}) < 0)
+    ] : HH.changelog;
+    if (tlMore) tlMore.parentElement.hidden = records.length <= 3;
+    tlEl.innerHTML = records.map((c, idx) =>
+    `<li class="tl-item reveal in${idx >= 3 ? ' tl-old' : ''}"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
   ).join('');
+  }
+  renderTimeline(null);
   if (tlMore) {
-    if (HH.changelog.length <= 3) tlMore.parentElement.hidden = true;
     tlMore.addEventListener('click', () => {
       const open = tlEl.classList.toggle('tl-all');
       tlMore.textContent = open ? '收起历史版本 ↑' : '查看全部历史版本 ↓';
@@ -1226,6 +1239,72 @@
     }
   }
 
+  // Resume only the exact same manifest and account in the current tab.
+  let partialInstaller = null;
+  async function fetchInstaller(url, options, release, owner, progress) {
+    const key = JSON.stringify([owner, url, release.version, release.sha256, release.sizeBytes]);
+    if (partialInstaller?.busy) throw Error('busy');
+    if (partialInstaller?.key !== key) partialInstaller = { key, parts: [], bytes: 0 };
+    const file = partialInstaller;
+    file.busy = true;
+    const reset = () => { file.parts = []; file.bytes = 0; };
+    const total = release.sizeBytes;
+    try {
+      for (let round = 0; round < 4; round++) {
+        const controller = new AbortController();
+        let timer;
+        function arm() {
+          clearTimeout(timer);
+          timer = setTimeout(() => controller.abort(), 15000);
+        }
+        try {
+          const headers = { ...options.headers };
+          if (file.bytes) headers.Range = 'bytes=' + file.bytes + '-';
+          arm();
+          const response = await fetch(url, { ...options, headers, signal: controller.signal });
+          if (response.status === 416) { reset(); continue; }
+          if (!response.ok) return { response };
+          const version = response.headers.get('X-Huahua-Release-Version');
+          const digest = response.headers.get('X-Huahua-SHA256');
+          if ((version && version !== release.version) || (digest && digest.toLowerCase() !== release.sha256.toLowerCase())) {
+            reset(); controller.abort(); throw Error('identity');
+          }
+          if (response.status === 200) reset();
+          else if (response.status !== 206 || !file.bytes || response.headers.get('Content-Range') !== 'bytes ' + file.bytes + '-' + (total - 1) + '/' + total) {
+            controller.abort(); reset(); continue;
+          }
+          let sample = Date.now(), prev = file.bytes;
+          const read = response.body?.getReader();
+          while (true) {
+            const {done, value} = read ? await read.read() : {value:new Uint8Array(await response.arrayBuffer())};
+            if (done) break;
+            if (file.bytes + value.byteLength > total) { reset(); controller.abort(); throw Error('identity'); }
+            file.parts.push(value);
+            file.bytes += value.byteLength;
+            arm();
+            const elapsed = Date.now() - sample;
+            if (elapsed >= 300 || file.bytes === total) {
+              progress(file.bytes, (file.bytes - prev) * 1000 / Math.max(1, elapsed));
+              prev = file.bytes; sample = Date.now();
+            }
+            if (!read) break;
+          }
+          if (file.bytes !== total) continue;
+          const blob = new Blob(file.parts, {type:'application/octet-stream'});
+          const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
+          reset();
+          if (sha === release.sha256.toLowerCase()) return { response, blob };
+          if (round === 3) throw Error('identity');
+        } catch (e) {
+          if (round === 3 || e.message === 'identity') throw e;
+          await new Promise(resolve => setTimeout(resolve, 300 * (round + 1)));
+        } finally { clearTimeout(timer); }
+      }
+      throw Error('incomplete');
+    } finally { file.busy = false; }
+  }
+
   async function downloadMain(humanPassToken = '') {
     const p = HH.mainPackage;
 
@@ -1243,6 +1322,13 @@
 
     // 实时后端模式：走真实 /api/v1/site/download/latest（遵守登录门控 & 反机器人保护）
     if (backend.connected) {
+      const current = await apiFetch('/api/v1/site/public-info?t=' + Date.now(), { timeoutMs: 8000 });
+      const release = current.data?.site?.latestRelease;
+      if (!current.ok || !release?.version || !release.sizeBytes || !/^[a-f0-9]{64}$/i.test(release.sha256)) {
+        toast('暂时无法核对安装包版本，请稍后重试', '⚠', 4200);
+        return;
+      }
+      applyPublicSiteInfo(current.data.site);
       if (backend.siteInfo?.requireLoginToDownload && !auth.token) {
         pendingDownloads.afterLogin = true;
         toast('管理员已开启「登录下载」，请先登录或注册统一账号（一次注册全端通用）', '🔑', 3800);
@@ -1260,8 +1346,14 @@
         const headers = {};
         if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
         if (humanPassToken) headers['X-Human-Pass-Token'] = humanPassToken;
-        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website';
-        const res = await fetch(url, { method: 'GET', headers, credentials: backend.apiBase ? 'omit' : 'same-origin' });
+        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website&version=' + encodeURIComponent(release.version) + '&sha256=' + encodeURIComponent(release.sha256);
+        const {response:res, blob} = await fetchInstaller(url,
+          {headers,credentials:backend.apiBase?'omit':'same-origin'}, release, auth.user.id || auth.user.username,
+          (received, speed) => {
+            k.p = Math.min(99, Math.round(received / release.sizeBytes * 100));
+            k.size = fmtBytes(received) + ' / ' + fmtBytes(release.sizeBytes) + ' · ' + fmtBytes(speed) + '/s · 剩余 ' + Math.ceil((release.sizeBytes-received)/Math.max(1,speed)) + ' 秒';
+            renderTasks();
+          });
         if (res.status === 401) {
           tasks.shift(); renderTasks();
           pendingDownloads.afterLogin = true;
@@ -1280,43 +1372,24 @@
           toast((errJson && errJson.error) || `下载失败 (HTTP ${res.status})`, '⚠', 4000);
           return;
         }
-        const totalBytes = Number(res.headers.get('content-length') || 0) || Number(p.sizeBytes || 0);
-        let blob;
-        if (res.body && typeof res.body.getReader === 'function' && totalBytes > 0) {
-          const reader = res.body.getReader();
-          const chunks = [];
-          let received = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) {
-              chunks.push(value);
-              received += value.byteLength;
-              k.p = Math.min(99, Math.max(5, Math.round((received / totalBytes) * 100)));
-              k.size = `${fmtBytes(received)} / ${fmtBytes(totalBytes)}`;
-              renderTasks();
-            }
-          }
-          blob = new Blob(chunks, { type: 'application/octet-stream' });
-          k.size = fmtBytes(blob.size);
-        } else {
-          k.p = 70; renderTasks();
-          blob = await res.blob();
-          if (blob.size > 0) k.size = fmtBytes(blob.size);
-        }
+        k.size = fmtBytes(blob.size);
         const blobUrl = URL.createObjectURL(blob);
-        triggerBrowserDownload(blobUrl, p.file);
+        triggerBrowserDownload(blobUrl, release.fileName);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
         k.p = 100; k.done = true; renderTasks();
         recordDownloadHistory({ toolId: '__main__', name: p.name, icon: '🐱', file: p.file, size: k.size, sha256: p.sha256 || '' });
         toast(`下载完成：${p.file}（${k.size}），请双击运行安装向导`, '✅', 4200);
       } catch (err) {
         tasks.shift(); renderTasks();
-        toast('下载请求被中断，请检查网络连接后重试', '⚠');
+        toast(err.message === 'identity' ? '安装包与发布清单不一致，已阻止下载' : err.message === 'busy' ? '已有下载任务' : '传输中断，本页再次下载可续传', '⚠');
       }
       return;
     }
 
+    if (location.protocol !== 'file:') {
+      toast('官网未连接版本服务，已暂停下载', '⚠');
+      return;
+    }
     // 离线静态预览模式：直接下载本地 build/dist 真实安装器
     const k = { id: 'main-' + Date.now(), name: p.name, icon: '🐱', file: p.file, size: p.size, p: 0, done: false, demo: false };
     let ok = false;
@@ -1564,6 +1637,7 @@
     renderAuthModal();
     authModal.classList.add('show');
     syncBodyLock();
+    if (auth.user && auth.token && backend.connected) loadAccountOrders();
   }
 
   function closeAuthModal() {
@@ -1572,8 +1646,18 @@
     syncBodyLock();
   }
 
+  let statementVersion = 0;
+  window.addEventListener('online', async () => {
+    if (!auth.token) return;
+    if (!backend.connected) await probeAndSync(false);
+    if (auth.token) await loadAccountOrders();
+  });
+
   async function loadAccountOrders() {
-    if (!backend.connected || !auth.token) {
+    const version = ++statementVersion;
+    const accountToken = auth.token;
+    if (!backend.connected && auth.token) return;
+    if (!auth.token) {
       authUI.orders = [];
       authUI.ledgers = [];
       authUI.billSummary = null;
@@ -1586,7 +1670,13 @@
     if (!res.ok && res.status === 404) {
       res = await apiFetch('/api/v1/portal/pay/orders?page=1&pageSize=30', { timeoutMs: 5000 });
     }
+    if (accountToken !== auth.token || version !== statementVersion) return;
     authUI.ordersLoading = false;
+    if (!res.ok) {
+      renderAuthModal();
+      toast('账单同步失败，请联网后刷新');
+      return;
+    }
     authUI.orders = (res.ok && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
     authUI.ledgers = (res.ok && res.data && Array.isArray(res.data.ledgers)) ? res.data.ledgers : [];
     authUI.billSummary = (res.ok && res.data && res.data.summary) ? res.data.summary : null;
@@ -1617,7 +1707,7 @@
       const adm = isAdminUser();
       const tierMap = { free: '免费体验版', pro_monthly: '个人专业 · 月卡', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员', studio: '团队旗舰' };
       const curTier = auth.wallet?.currentTier || auth.demoMember || 'free';
-      const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 100;
+      const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 0;
       const topPts = auth.wallet && typeof auth.wallet.topupPoints === 'number' ? auth.wallet.topupPoints : 0;
       const giftFen = auth.wallet && typeof auth.wallet.giftBalanceFen === 'number' ? auth.wallet.giftBalanceFen : 0;
       const atab = authUI.accountTab || 'overview';
@@ -1628,9 +1718,10 @@
           <div class="acc-wallet">
             <div class="acc-wallet-top">
               <small>${esc(tierMap[curTier] || curTier)} · Web + App 同账同步</small>
-              <b>${subPts + topPts} 积分</b>
+              <b>${Number((subPts + topPts).toFixed(6))} 积分</b>
             </div>
             <div class="acc-buckets">
+              <div>冻结积分<b>${Number(auth.wallet?.reservedPoints || 0)}</b></div>
               <div>会员桶积分<b>${subPts}</b></div>
               <div>永久桶积分<b>${topPts}</b></div>
               <div>赠送金额<b>¥${esc((giftFen / 100).toFixed(2))}</b></div>
@@ -1648,13 +1739,13 @@
             </div>
           </div>`;
       } else if (atab === 'orders') {
-        const stLabel = s => ({ paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
+        const stLabel = s => ({ rejected: '已驳回', pending_review: '待核实', cancelled: '已取消', paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
         const chTag = ch => ch === 'web'
           ? '<span class="ch-pill web">🌐 网页</span>'
           : (ch === 'desktop_app' ? '<span class="ch-pill app">🖥 App</span>' : '<span class="ch-pill sys">🎁 系统</span>');
         const bf = authUI.billFilter || 'all';
         const sum = authUI.billSummary || {};
-        const paidYuan = (Number(sum.totalPaidFen || 0) / 100).toFixed(2);
+        const paidYuan = (Number(sum.receivedFen ?? sum.totalPaidFen ?? 0) / 100).toFixed(2);
         const bonusYuan = (Number(sum.totalBonusFen || giftFen || 0) / 100).toFixed(2);
         const webCnt = Number(sum.webOrders || 0);
         const appCnt = Number(sum.appOrders || 0);
@@ -1664,6 +1755,8 @@
         } else {
           const summaryHTML = `<div class="bill-summary">
             <div class="bill-kpi"><small>累计实付</small><b>¥${esc(paidYuan)}</b></div>
+            <div class="bill-kpi"><small>现金退款</small><b>¥${(Number(sum.refundedFen || 0)/100).toFixed(2)}</b></div>
+            <div class="bill-kpi"><small>净实付</small><b>¥${(Number(sum.netReceivedFen ?? sum.totalPaidFen ?? 0)/100).toFixed(2)}</b></div>
             <div class="bill-kpi gift"><small>累计获赠金额</small><b>¥${esc(bonusYuan)}</b></div>
             <div class="bill-kpi"><small>双端订单数</small><b>网页 ${webCnt} · App ${appCnt}</b></div>
           </div>
@@ -1681,13 +1774,13 @@
             const ledList = Array.isArray(authUI.ledgers) ? authUI.ledgers : [];
             tabBody = summaryHTML + (ledList.length
               ? `<div class="acc-list">${ledList.map(le => {
-                  const pts = Math.round(Number(le.deltaMicros || 0) / 1000000);
-                  const balPts = Math.round((Number(le.subAfterMicros || 0) + Number(le.topupAfterMicros || 0)) / 1000000);
+                  const pts = Number(le.deltaMicros || 0) / 1000000;
+                  const balPts = (Number(le.subAfterMicros || 0) + Number(le.topupAfterMicros || 0)) / 1000000;
                   const bFen = Number(le.deltaBonusFen || 0);
                   const bAfter = Number(le.bonusFenAfter || 0);
                   const ptsStr = pts !== 0 ? `${pts > 0 ? '+' : ''}${pts} 积分` : '';
                   const bonusStr = bFen !== 0 ? `${bFen > 0 ? '+' : ''}赠金 ¥${(bFen / 100).toFixed(2)}` : '';
-                  const rightTop = [ptsStr, bonusStr].filter(Boolean).join(' · ') || '记录';
+                  const rightTop = [ptsStr, bonusStr, le.refundFen ? '退款 ¥' + fmtYuan(le.refundFen) : ''].filter(Boolean).join(' · ') || '记录';
                   const rightSub = `余额 ${balPts} 分` + (bAfter > 0 ? ` · 赠金 ¥${(bAfter / 100).toFixed(2)}` : '');
                   const tStr = le.createdAt ? new Date(le.createdAt).toLocaleString('zh-CN', { hour12: false }) : '';
                   return `<div class="acc-item">
@@ -1702,7 +1795,8 @@
               ? `<div class="acc-list">${list.map(o => {
                   const bfTag = Number(o.bonusFen || 0) > 0 ? `<span class="pack-gift">+赠 ¥${esc(fmtYuan(o.bonusFen))}</span>` : '';
                   return `<div class="acc-item">
-                    <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || o.channel || '')}</small></div>
+                    <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.channel === 'manual' ? '人工充值' : o.provider || o.channel || '')}</small>
+                    ${o.channel === 'manual' ? `<small>管理员联系方式　${esc(o.adminContact)}</small>${o.rejectionReason ? `<small>驳回原因　${esc(o.rejectionReason)}</small>` : ""}${manualButtons(o)}` : ''}</div>
                     <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
                   </div>`;
                 }).join('')}</div>`
@@ -1848,6 +1942,13 @@
     }
   });
   async function finishAuthLogin(token, user) {
+    if (auth.token !== token) {
+      authUI.orders = null;
+      authUI.ledgers = [];
+      authUI.billSummary = null;
+      authUI.ordersLoading = false;
+      authUI.accountTab = 'overview';
+    }
     auth.token = token;
     auth.user = user;
     storeSet('hh-auth-token', token);
@@ -1878,10 +1979,12 @@
     if (accTabBtn) {
       authUI.accountTab = accTabBtn.dataset.accTab;
       renderAuthModal();
-      if (authUI.accountTab === 'orders' && authUI.orders === null) loadAccountOrders();
+      if (authUI.accountTab === 'orders') loadAccountOrders();
       if (authUI.accountTab === 'lease' && !authUI.leaseData && !authUI.leaseErr) loadAccountLease();
       return;
     }
+    const manual = e.target.closest('[data-manual-action]');
+    if (manual) { updateManual(manual, false); return; }
     if (e.target.closest('#accRefreshOrders')) { loadAccountOrders(); return; }
     if (e.target.closest('#accRefreshLease')) { loadAccountLease(); return; }
     if (e.target.closest('#accCopyLease') && authUI.leaseData?.token) {
@@ -1901,11 +2004,11 @@
     }
 
     if (e.target.closest('#quickGoogleLoginBtn')) { startGoogleLogin(); return; }
-    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout('pro_m_auto', null); return; }
+    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout(getCheckoutItems().find(x => x.kind === 'pack')?.key || 'pro_m_auto', null); return; }
 
     if (e.target.closest('#authLogoutBtn')) {
       auth.token = ''; auth.user = null; auth.wallet = null; auth.demoMember = '';
-      authUI.orders = null; authUI.ledgers = []; authUI.billSummary = null;
+      manualRetries.clear(); authUI.orders = null; authUI.ledgers = []; authUI.billSummary = null;
       storeDel('hh-auth-token'); storeDel('hh-demo-user'); storeDel('hh-member');
       syncPortalCookie('');
       renderAuthButton();
@@ -1955,8 +2058,8 @@
     const planItems = HH.plans.filter(p => p.price > 0).map(p => ({
       key: p.id,
       productId: p.productId,
-      name: p.name,
-      sub: p.points,
+      name: backend.catalog?.products?.find(item => item.id === p.productId)?.name || p.name,
+      sub: p.durationDays ? p.durationDays + " 天有效" : p.points,
       price: p.price,
       bonusFen: Number(p.bonusFen || 0),
       hot: !!p.hot,
@@ -1966,13 +2069,15 @@
       key: p.id,
       productId: p.id,
       name: p.name,
-      sub: `永久有效 · ${p.bonus}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''}`,
+      sub: `${p.durationDays ? p.durationDays + " 天有效" : "永久有效"} · ${p.bonus}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''}`,
       price: p.price,
       bonusFen: Number(p.bonusFen || 0),
       hot: false,
       kind: 'pack'
     }));
-    return [...planItems, ...packItems];
+    const items = [...planItems, ...packItems];
+    if (!backend.connected) return items;
+    return items.filter(x => backend.catalog?.products?.some(p => p.id === x.productId && p.enabled !== false));
   }
 
   function clearCheckoutTimers() {
@@ -1982,30 +2087,37 @@
     co.pollTimer = null;
   }
 
-  function demoQrHTML() {
-    const n = 21, cells = [];
-    const s = (co.itemKey + co.pay).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    let seed = s;
-    const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-    const finder = (x, y) => {
-      for (const [fx, fy] of [[0, 0], [n - 7, 0], [0, n - 7]]) {
-        const dx = x - fx, dy = y - fy;
-        if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) {
-          return (dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx > 1 && dx < 5 && dy > 1 && dy < 5)) ? 1 : 0;
-        }
-      }
-      return -1;
-    };
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const f = finder(x, y);
-        cells.push(`<i${(f === -1 ? r() > .5 : f) ? '' : ' class="o"'}></i>`);
-      }
-    }
-    return cells.join('');
+  function manualReady() {
+    const settings = backend.catalog?.settings;
+    return Boolean(backend.connected && settings?.manualEnabled && settings.adminContact);
+  }
+
+  function manualButtons(order) {
+    if (order.status !== 'pending') return '';
+    const id = esc(order.orderId || order.id);
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button type="button" class="btn btn-accent btn-xs" data-manual-action="report" data-order-id="${id}">已付款，申报核实</button>
+      <button type="button" class="btn btn-ghost btn-xs" data-manual-action="cancel" data-order-id="${id}">取消订单</button>
+    </div>`;
+  }
+
+  async function updateManual(button, inCheckout) {
+    const { orderId, manualAction: action } = button.dataset;
+    const owner = auth.token;
+    button.disabled = true;
+    const res = await apiFetch('/api/v1/portal/pay/order', { json: { orderId, action } });
+    if (owner !== auth.token) return;
+    button.disabled = false;
+    if (!res.ok) toast(res.error || '操作失败，请刷新订单');
+    if (inCheckout && co.liveOrder?.id === orderId) {
+      if (res.ok) co.liveOrder = res.data.order;
+      renderCheckout();
+      authUI.orders = null;
+    } else if (!inCheckout) await loadAccountOrders();
   }
 
   function getLiveProviderMeta(channelId) {
+    if (channelId === 'manual' && manualReady()) return { id: 'manual', enabled: true, configured: true };
     const list = backend.catalog && Array.isArray(backend.catalog.providers) ? backend.catalog.providers : null;
     if (!list) return null;
     return list.find(p => p.id === channelId) || null;
@@ -2013,16 +2125,36 @@
 
   function renderCheckout() {
     const allItems = getCheckoutItems();
-    const isPack = co.itemKey.startsWith('pack_');
-    const items = allItems.filter(x => isPack ? x.kind === 'pack' : x.kind === 'membership');
+    const items = co.tool ? allItems.filter(x => x.kind === 'membership') : allItems;
     const cur = allItems.find(x => x.key === co.itemKey) || items[0];
-    const ch = HH.payChannels.find(c => c.id === co.pay) || HH.payChannels[0];
+    if (!cur) {
+      card.innerHTML = '<button type="button" data-co-close>关闭</button><p>暂无上架套餐</p>';
+      return;
+    }
+    co.itemKey = cur.key;
+    const channels = manualReady() ? [...HH.payChannels, {id:'manual', name:'人工充值', color:'var(--accent)'}] : HH.payChannels;
+    const ch = channels.find(c => c.id === co.pay) || channels[0];
     const live = backend.connected;
     const chMeta = live ? getLiveProviderMeta(ch.id) : null;
-    const chReady = !chMeta || (chMeta.configured && chMeta.enabled);
+    const chReady = Boolean(chMeta?.configured && chMeta.enabled);
 
     let qrBlock = '';
-    if (live && co.liveOrder) {
+    if (co.pay === 'manual' && live && manualReady()) {
+      const o = co.liveOrder;
+      const status = {pending:'待付款',rejected:'已驳回',pending_review:'待核实',cancelled:'已取消',credited:'已到账'};
+      qrBlock = o ? `<div class="co-qr-info">
+        <b>${esc(o.productName)} · 实付 ¥${(o.amountFen / 100).toFixed(2)}</b>
+        <p>订单号 ${esc(o.merchantOrderNo)} · ${esc(status[o.status] || o.status)}</p>
+        <p>管理员联系方式　${esc(o.adminContact)}</p>
+        ${o.status === 'pending' ? '<p>请联系管理员付款并注明订单号。申报后须等待核实，积分不会立即到账。</p>' : ''}
+        ${manualButtons(o)}
+      </div>` : `<p>管理员联系方式　${esc(backend.catalog.settings.adminContact)}</p>
+        ${co.err ? `<p class="auth-err">${esc(co.err)}</p>` : ''}
+        <button type="button" class="btn btn-accent" id="${auth.token ? 'createLiveOrderBtn':'coNeedLoginBtn'}" ${co.creating?'disabled':''}>
+        ${auth.token ? '创建人工充值订单' : '登录后创建订单'} · ¥${Number(cur.price).toFixed(2)}</button>`;
+    } else if (live && !chReady) {
+      qrBlock = `<p class="co-note">此渠道暂不可用，请选择已启用渠道。</p><button type="button" class="btn btn-ghost" id="coGoRedeemBtn">改用卡密兑换</button>`;
+    } else if (live && co.liveOrder) {
       const ord = co.liveOrder;
       const qrSrc = ord.qrSvg
         ? svgToSafeImgSrc(ord.qrSvg)
@@ -2050,25 +2182,18 @@
           ${curBonusLine}
         </div>
       </div>
-      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : (!chReady ? `<div class="auth-hint" style="margin-bottom:12px">「${esc(ch.name)}」收款通道尚未启用，可切换其他已启用渠道或使用 <b>卡密兑换</b> 开通会员。</div>` : '')}
+      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : ''}
       ${auth.token
-        ? (chReady
-          ? `<button type="button" class="btn btn-accent" style="width:100%" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>${co.creating ? '正在创建订单并生成二维码…' : `生成 ${esc(ch.name)} 实时可扫二维码`}</button>`
-          : `<div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost" style="flex:1" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>重新校验渠道</button><button type="button" class="btn btn-accent" style="flex:1" id="coGoRedeemBtn">改用卡密兑换 →</button></div>`)
+        ? `<button type="button" class="btn btn-accent" style="width:100%" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>${co.creating ? '正在创建订单并生成二维码…' : `生成 ${esc(ch.name)} 实时可扫二维码`}</button>`
         : `<button type="button" class="btn btn-accent" style="width:100%" id="coNeedLoginBtn">先登录统一账号，再生成支付二维码</button>`}
-      <p class="co-note">支付成功后积分与赠送金额自动入账，网页端与 Windows 客户端同一份账单秒级同步。</p>`;
+      <p class="co-note">支付成功后积分与赠送金额自动入账，网页端与 Windows 客户端权益同步。</p>`;
     } else {
-      qrBlock = `<div class="co-qr">
-        <div class="qr" style="--c:${ch.color}">${demoQrHTML()}</div>
-        <div class="co-qr-info"><small>${esc(ch.name)}预览码</small><b>¥${Number(cur.price).toFixed(2)}</b><small>${esc(cur.name)}</small><div class="timer" id="coTimer">订单有效期 15:00</div></div>
-      </div>
-      <button type="button" class="btn btn-accent" style="width:100%" data-co-demo-pay>演示开通成功</button>
-      <p class="co-note">当前为本地预览演示，不会产生实际扣款。</p>`;
+      qrBlock = '<p class="co-note">尚未连接收款服务，暂不可支付。</p>';
     }
 
     card.innerHTML = `<button type="button" class="icon-btn drawer-close" data-co-close aria-label="关闭">✕</button>
       <div class="co-head">
-        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : (isPack ? '购买永久积分加油包' : '开通花花工具箱会员')}</h3>
+        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : '会员与积分充值'}</h3>
         <p>${co.tool ? '开通会员后立即解锁客户端内全部付费专享创作模块，网页与桌面端同步生效。' : '统一账号支付，官网与 Windows 客户端权益实时互通。'}</p>
       </div>
       <div class="co-plans">${items.map(x => {
@@ -2080,38 +2205,52 @@
         </button>`;
       }).join('')}</div>
       <div class="co-label">支付渠道</div>
-      <div class="co-pay">${HH.payChannels.map(c => {
+      <div class="co-pay">${channels.map(c => {
         const meta = live ? getLiveProviderMeta(c.id) : null;
-        const ready = !meta || (meta.configured && meta.enabled);
+        const ready = Boolean(meta?.configured && meta.enabled);
         const stTag = live && meta ? `<span class="ch-st${ready ? ' on' : ''}">${ready ? '可用' : '未配'}</span>` : '';
-        return `<button type="button" class="${c.id === co.pay ? 'active' : ''}${live && meta && !ready ? ' ch-off' : ''}" data-pay="${esc(c.id)}" style="--c:${c.color}"><i></i>${esc(c.name)}${stTag}</button>`;
+        return `<button type="button" class="${ready && c.id === co.pay ? 'active' : ''}${live && meta && !ready ? ' ch-off' : ''}" data-pay="${esc(c.id)}" ${ready ? "" : "disabled"} style="--c:${c.color}"><i></i>${esc(c.name)}${stTag}</button>`;
       }).join('')}</div>
       ${qrBlock}`;
 
-    if (!live) {
-      clearCheckoutTimers();
-      let left = 900;
-      co.timer = setInterval(() => {
-        left--;
-        const el = $('#coTimer');
-        if (!el) return clearCheckoutTimers();
-        el.textContent = `订单有效期 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
-      }, 1000);
-    }
   }
 
+  const manualRetries = new Map();
   async function createLiveOrder() {
+    if (co.creating) return;
     const allItems = getCheckoutItems();
-    const cur = allItems.find(x => x.key === co.itemKey) || allItems[0];
+    const cur = allItems.find(x => x.key === co.itemKey);
+    const channel = getLiveProviderMeta(co.pay);
+    if (!backend.connected || !cur || !channel?.configured || !channel.enabled) return;
+    const owner = auth.token;
+    const manual = co.pay === 'manual';
+    const checkoutKey = co.itemKey, selectedPay = co.pay;
+    let requestId;
+    if (manual) {
+      requestId = manualRetries.get(cur.productId) || crypto.getRandomValues(new Uint32Array(4)).join('-');
+      manualRetries.set(cur.productId, requestId);
+    }
     co.creating = true;
     co.err = '';
     co.liveOrder = null;
     renderCheckout();
 
     const res = await apiFetch('/api/v1/portal/pay/create', {
-      json: { productId: cur.productId, channel: co.pay, clientChannel: 'web' }
+      json: { productId: cur.productId, channel: co.pay, clientChannel: 'web', requestId }
     });
     co.creating = false;
+    if (owner !== auth.token) return;
+    if (checkoutKey !== co.itemKey || selectedPay !== co.pay || !checkout.classList.contains('show')) {
+      if (manual && res.ok) authUI.orders = null;
+      return;
+    }
+    if (manual && res.ok) {
+      manualRetries.delete(cur.productId);
+      authUI.orders = null;
+      co.liveOrder = res.data.order;
+      renderCheckout();
+      return;
+    }
     if (!res.ok || !res.data || !res.data.orderNo) {
       co.err = res.error || '创建订单失败，请确认管理员已在后台启用该支付渠道';
       renderCheckout();
@@ -2155,9 +2294,9 @@
     co.liveOrder = null;
     co.creating = false;
     co.err = '';
-    if (backend.connected && backend.catalog && Array.isArray(backend.catalog.providers)) {
-      const enabled = backend.catalog.providers.find(p => p.configured && p.enabled && HH.payChannels.some(c => c.id === p.id));
-      if (enabled) co.pay = enabled.id;
+    if (backend.connected && backend.catalog) {
+      const enabled = (backend.catalog.providers || []).find(p => p.configured && p.enabled && HH.payChannels.some(c => c.id === p.id));
+      co.pay = enabled?.id || (manualReady() ? 'manual' : HH.payChannels[0].id);
     }
     renderCheckout();
     checkout.classList.add('show');
@@ -2172,10 +2311,13 @@
 
   checkout.addEventListener('click', e => {
     if (e.target.closest('[data-co-close]')) return closeCheckout();
+    const manual = e.target.closest('[data-manual-action]');
+    if (manual) { updateManual(manual, true); return; }
+    if (co.creating) return;
     const pl = e.target.closest('[data-plan]');
     if (pl && !pl.disabled) { co.itemKey = pl.dataset.plan; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     const py = e.target.closest('[data-pay]');
-    if (py) { co.pay = py.dataset.pay; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
+    if (py && !py.disabled) { co.pay = py.dataset.pay; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     if (e.target.closest('#coNeedLoginBtn')) { closeCheckout(); openAuthModal('login'); return; }
     if (e.target.closest('#coGoRedeemBtn')) {
       closeCheckout();
@@ -2184,16 +2326,6 @@
       return;
     }
     if (e.target.closest('#createLiveOrderBtn')) { createLiveOrder(); return; }
-    if (e.target.closest('[data-co-demo-pay]')) {
-      clearCheckoutTimers();
-      auth.demoMember = co.itemKey === 'studio' ? 'studio' : 'pro';
-      storeSet('hh-member', auth.demoMember);
-      refreshAllViews();
-      const cur = getCheckoutItems().find(x => x.key === co.itemKey);
-      showCheckoutSuccess(cur ? cur.name : '会员', '离线预览会员权益已生效，付费专享模块已解锁');
-      toast('离线预览会员已开通，全部内置模块已解锁', '🔓', 3600);
-      return;
-    }
   });
 
   /* ───────── 双模架构 ───────── */

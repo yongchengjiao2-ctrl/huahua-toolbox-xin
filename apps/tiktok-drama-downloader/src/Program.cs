@@ -188,8 +188,8 @@ namespace TikTokDramaDownloader
                 if (string.IsNullOrEmpty(mihomoExe) || !File.Exists(mihomoExe))
                     throw new FileNotFoundException("Bundled Mihomo engine missing");
                 var proxyClients = ProxyToolboxManager.GetMainstreamProxyClients();
-                if (proxyClients.Count < 5)
-                    throw new InvalidOperationException("Expected 5 mainstream proxy clients in toolbox");
+                if (proxyClients.Count != 4 || proxyClients.Exists(c => c.IsBundledOffline) || !proxyClients.Exists(c => c.Id == "flclash") || !proxyClients.Exists(c => c.Id == "karing"))
+                    throw new InvalidOperationException("Invalid optional client catalog");
 
                 // 5c. Verify Multi-Platform Engines (yt-dlp + QuickJS + 6-platform auto-detector)
                 string ytdlpExe = YtDlpRunner.ResolveYtDlpPath();

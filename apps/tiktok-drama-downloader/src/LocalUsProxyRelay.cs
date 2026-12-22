@@ -12,7 +12,7 @@ namespace TikTokDramaDownloader
     /// Universal hot-swappable local 127.0.0.1 HTTP + HTTPS CONNECT proxy relay:
     /// 1. Supports authenticated dedicated US proxies (http://user:pass@us-ip:port or ip:port:user:pass)
     ///    with automatic Proxy-Authorization header injection (zero WebView2 auth popups).
-    /// 2. Supports unauthenticated local proxies (Clash Verge 7897, Clash 7890, v2rayN 10809, etc.).
+    /// 2. Supports unauthenticated local proxies (Clash 7890, v2rayN 10809, etc.).
     /// 3. Supports direct TCP tunnel fallback when no local HTTP proxy port is open (e.g. TUN-only VPN).
     /// 4. Hot-swaps upstream proxy targets at runtime without changing LocalPort, so WebView2 never needs restarting.
     /// </summary>

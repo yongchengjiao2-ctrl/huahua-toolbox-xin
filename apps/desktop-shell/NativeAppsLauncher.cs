@@ -772,6 +772,98 @@ namespace HuahuaToolboxV6
             }
         }
 
+        /// <summary>花花剪辑独立程序路径：安装目录 / tools\huahua-cut / 开发构建目录。</summary>
+        public static string ResolveHuahuaCutExe(string baseDir)
+        {
+            string direct = Path.Combine(baseDir ?? "", "HuahuaCut.exe");
+            if (File.Exists(direct)) return direct;
+            string inTools = Path.Combine(baseDir ?? "", "tools", "huahua-cut", "HuahuaCut.exe");
+            if (File.Exists(inTools)) return inTools;
+            string cur = baseDir;
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
+            {
+                string devRel = Path.Combine(cur, "apps", "huahua-cut", "bin", "Release", "net48", "HuahuaCut.exe");
+                if (File.Exists(devRel)) return devRel;
+                string buildBin = Path.Combine(cur, "build", "bin", "HuahuaCut.exe");
+                if (File.Exists(buildBin)) return buildBin;
+                cur = Path.GetDirectoryName(cur);
+            }
+            return "";
+        }
+
+        /// <summary>
+        /// 把工具箱当前登录的账号交给花花剪辑：写到 %LOCALAPPDATA%\HuahuaCut\toolbox-session.json，
+        /// 花花剪辑引擎启动时 / 查询账号时读取并立即删除（令牌之后只存在它自己的 cloud-session.json）。
+        /// mode=remote 时 apiBase 是云端地址，令牌可用于云端 AI；mode=local 只同步用户名。
+        /// </summary>
+        public static void WriteHuahuaCutSession(string mode, string apiBase, string token, string username, string displayName)
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaCut");
+                Directory.CreateDirectory(dir);
+                var user = new Dictionary<string, object>();
+                user["username"] = username ?? "";
+                user["displayName"] = displayName ?? "";
+                var map = new Dictionary<string, object>();
+                map["mode"] = string.Equals(mode, "remote", StringComparison.OrdinalIgnoreCase) ? "remote" : "local";
+                map["url"] = apiBase ?? "";
+                map["token"] = token ?? "";
+                map["user"] = user;
+                string file = Path.Combine(dir, "toolbox-session.json");
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(map), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+            }
+            catch { }
+        }
+
+        /// <summary>启动或聚焦独立的花花剪辑（HuahuaCut.exe，独立进程与任务栏图标，自带开屏动画）。</summary>
+        public static NativeLaunchResult LaunchHuahuaCut(IWin32Window owner, string baseDir)
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("HuahuaCut"))
+                {
+                    try
+                    {
+                        if (!p.HasExited && p.MainWindowHandle != IntPtr.Zero)
+                        {
+                            ShowWindow(p.MainWindowHandle, SW_RESTORE);
+                            SetForegroundWindow(p.MainWindowHandle);
+                            return new NativeLaunchResult { Ok = true, Path = "", Error = "" };
+                        }
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+            catch { }
+
+            string exe = ResolveHuahuaCutExe(baseDir);
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+            {
+                string msg = "未找到花花剪辑程序（HuahuaCut.exe）。请确认已完整安装花花工具箱。";
+                if (owner != null) MessageBox.Show(owner, msg, "花花剪辑", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return new NativeLaunchResult { Ok = false, Path = "", Error = msg };
+            }
+            try
+            {
+                var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) };
+                using (Process launched = Process.Start(psi))
+                {
+                    if (launched == null) return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起 HuahuaCut.exe 进程" };
+                }
+                return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
+            }
+            catch (Exception ex)
+            {
+                if (owner != null) MessageBox.Show(owner, "启动花花剪辑失败：" + ex.Message, "花花剪辑", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return new NativeLaunchResult { Ok = false, Path = exe, Error = ex.Message };
+            }
+        }
+
         public static NativeLaunchResult RestoreHuahuaFilm(IWin32Window owner, string baseDir)
         {
             try
@@ -2916,7 +3008,7 @@ namespace HuahuaToolboxV6
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.9.12";
+            caps["shellVersion"] = "6.9.21";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;

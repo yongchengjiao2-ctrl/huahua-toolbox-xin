@@ -237,8 +237,8 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   },
   {
     key: "huahua-edit",
-    title: "花花剪辑 (AI 剪辑增强运行包)",
-    subtitle: "AI 语音精准对齐、智能粗剪/去气口、字幕擦除与花花剪辑桌面工作台增强运行包",
+    title: "旧工程兼容运行包",
+    subtitle: "新版花花剪辑随工具箱安装，此项供旧工程使用",
     icon: <Scissors size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\huahua-edit 或 tools\\huahua-edit 目录",
     mirrorPlaceholder: "粘贴花花剪辑增强运行包 ZIP 镜像地址",
@@ -246,7 +246,7 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   {
     key: "drama-roughcut",
     title: "语音识别粗剪包",
-    subtitle: "剧集粗剪用的本地语音识别：FunASR 中文 + Whisper 英文（含 runtime、models、roughcut.py）",
+    subtitle: "本地语音识别：FunASR 中文 + Whisper 英文（含 runtime、models、roughcut.py）",
     icon: <Scissors size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\drama-roughcut（含 roughcut.py）",
     mirrorPlaceholder: "留空使用官方默认下载源，或粘贴自定义 ZIP 下载地址",

@@ -1,0 +1,90 @@
+/* Prompt preferences live inside the shared AI settings panel. */
+#aiPreferences {min-width:0;container-type:inline-size}
+#aiPreferences .hpp {
+  --ink:#1e2028;--muted:#717581;--edge:#e8e8ed;--sub:#f1f1f3;--accent:#514dd6;
+  color:var(--ink);background:#fff;min-width:0;padding:22px 24px;
+  font:400 13px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;
+}
+.hpp * {box-sizing:border-box;min-width:0}
+.hpp [hidden] {display:none!important}
+.hpp h3,.hpp h4,.hpp p,.hpp pre {padding:0;margin:0;letter-spacing:normal}
+.hpp h3 {font-size:16px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.hpp h4 {font-size:14px;font-weight:600}
+.hpp p,.hpp small,.hpp label,.hpp-footer span {font-size:12px;font-weight:400;color:var(--muted);overflow-wrap:anywhere}
+.hpp button,.hpp select {font:inherit;font-size:13px;box-shadow:none;border:0;cursor:pointer;color:var(--ink);margin:0}
+.hpp button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  background:#f6f6f8;padding:8px 14px;border-radius:10px;white-space:nowrap;min-height:36px;
+}
+.hpp button:enabled:hover {background:#ebebf0}
+.hpp button:disabled,.hpp select:disabled {cursor:default;opacity:.45}
+.hpp button.hpp-save {background:linear-gradient(110deg,#5855df,#386ac8);color:white}
+.hpp button.hpp-save:enabled:hover {background:linear-gradient(110deg,#4540ce,#2a59b2)}
+.hpp :is(button,textarea,select,pre):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.hpp-top,.hpp-summary,.hpp-buttons,.hpp-info,.hpp-heading,.hpp-footer,.hpp-tabs,.hpp-segment {display:flex;align-items:center;gap:8px}
+.hpp button.hpp-icon {width:38px;height:38px;flex:none;padding:0}
+.hpp .hpp-icon svg {width:17px;height:17px}
+.hpp-top {align-items:flex-end;flex-wrap:wrap;gap:12px}
+.hpp-top label {display:grid;gap:5px;flex:1 1 172px;max-width:235px;margin:0}
+.hpp-top label:nth-child(2) {flex:1.6 1 220px;max-width:410px}
+.hpp select {
+  display:block;appearance:none;width:100%;height:37px;padding:0 34px 0 14px;text-overflow:ellipsis;
+  background:var(--sub) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' stroke='%23757984' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;border-radius:10px;
+}
+.hpp-buttons {margin-left:auto;flex-wrap:wrap}
+.hpp-summary {align-items:flex-start;justify-content:space-between;gap:15px;margin-top:18px;flex-wrap:wrap}
+.hpp-info {flex-wrap:wrap}
+.hpp-info>span {border-radius:7px;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#565966;background:#f4f4f6;padding:2px 8px}
+.hpp-summary p,.hpp-left p {margin-top:6px}
+.hpp-segment {gap:2px;background:#f4f4f6;border-radius:9px;padding:3px}
+.hpp-segment button {background:transparent;font-size:12px;min-height:27px;padding:4px 12px;border-radius:7px}
+.hpp-segment button[aria-pressed=true] {background:white;box-shadow:0 1px 4px #17173112;font-weight:500}
+.hpp-columns {display:grid;grid-template-columns:minmax(0,2fr) minmax(265px,1fr);gap:clamp(20px,3cqw,46px);margin-top:34px}
+.hpp-heading,.hpp-footer {justify-content:space-between;flex-wrap:wrap}
+.hpp-left,.hpp-right {display:flex;flex-direction:column}
+.hpp-editor {display:grid;grid-template-columns:39px minmax(0,1fr);margin-top:17px;height:clamp(300px,46vh,700px);border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:white}
+.hpp-editor:focus-within {border-color:#7877d9;box-shadow:0 0 0 2px #5752d512}
+.hpp-gutter {background:#f4f4f6;position:relative;overflow:hidden;user-select:none}
+.hpp-editor textarea,.hpp-gutter>div {
+  display:block;box-sizing:border-box;border:0;padding:13px 14px;margin:0;font:400 13px/22px Consolas,"Microsoft YaHei",monospace;
+  white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere;tab-size:4;letter-spacing:0;
+}
+.hpp-gutter>div {position:absolute;left:39px;top:0;visibility:hidden;pointer-events:none}
+.hpp-gutter>div>div {position:relative}
+.hpp-gutter>div>div::before {content:attr(data-number);visibility:visible;position:absolute;right:calc(100% + 19px);top:0;color:#757986;font-size:11px}
+.hpp .hpp-editor textarea {width:100%;height:100%;max-height:none;resize:none;overflow:auto;background:white;color:var(--ink);border-radius:0;outline:0;box-shadow:none}
+.hpp-tabs {gap:clamp(12px,2cqw,27px);border-bottom:1px solid var(--edge)}
+.hpp-tabs button {background:none;padding:6px 0;border-radius:0;min-height:34px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.hpp-tabs button[aria-pressed=true] {border-bottom-color:#252631;font-weight:500}
+.hpp-tabs button:enabled:hover {color:var(--accent);background:none}
+.hpp-right p {margin:12px 0 8px}
+.hpp-right pre {
+  display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#494d5b;
+  background:none;border:0;overflow:auto;font:400 13px/1.9 "Segoe UI","Microsoft YaHei",sans-serif;
+  max-height:clamp(300px,46vh,700px);padding-right:9px;
+}
+.hpp :is(pre,textarea) {scrollbar-width:thin;scrollbar-color:#c7c7ce transparent}
+.hpp-empty {padding:58px 10px;color:var(--muted);display:grid;justify-items:center;gap:14px}
+.hpp-footer {justify-content:flex-end;margin-top:22px;padding-top:16px;border-top:1px solid var(--edge)}
+.hpp-footer .hpp-error {color:#ac3838}
+@container (max-width:790px) {
+  #aiPreferences .hpp {padding:18px 16px}
+  .hpp-buttons {margin-left:0}
+  .hpp-top label,.hpp-top label:nth-child(2) {max-width:none}
+  .hpp-columns {grid-template-columns:1fr;margin-top:22px}
+  .hpp-editor {height:310px}
+  .hpp-right pre {max-height:280px}
+}
+@container (max-width:480px) {
+  .hpp-buttons,.hpp-segment,.hpp-tabs {width:100%;gap:4px}
+  .hpp-buttons button,.hpp-segment button,.hpp-tabs button {flex:auto;font-size:12px;padding:6px 5px}
+  .hpp-top label {flex:1 1 140px}
+  .hpp-top label:nth-child(2) {flex:1 1 100%}
+  .hpp-buttons .hpp-icon {flex:none}
+  .hpp-buttons .hpp-save {flex:1}
+  .hpp-info {gap:5px}
+  .hpp-editor {grid-template-columns:33px minmax(0,1fr)}
+  .hpp-gutter>div {left:33px}
+  .hpp-editor textarea,.hpp-gutter>div {padding:10px}
+}
+

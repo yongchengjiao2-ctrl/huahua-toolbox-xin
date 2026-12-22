@@ -54,7 +54,7 @@ func TestM5Catalog37ZeroPlaceholderAudit(t *testing.T) {
 
 	for _, tool := range tools {
 		quoted := `"` + tool.ID + `"`
-		if !strings.Contains(jsText, quoted) {
+		if !strings.Contains(jsText, quoted) && !strings.Contains(jsText, "`"+tool.ID+"`") {
 			t.Fatalf("tool ID %q (%s) is missing explicit routing in apps/workspace-web/app.js!", tool.ID, tool.Name)
 		}
 	}
@@ -70,6 +70,7 @@ func TestM5ServerModeMultiTenantSecurity831DocxAndSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

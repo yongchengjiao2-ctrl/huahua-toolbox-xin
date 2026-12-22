@@ -43,6 +43,7 @@ func TestM8FullParityEndpointsChatRulesAndZeroHostPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -491,15 +492,17 @@ func TestM8FullParityEndpointsChatRulesAndZeroHostPaths(t *testing.T) {
 		t.Fatalf("expected popupOnBoot=false when popupEnabled=false, got %v", aliceSilentAnn)
 	}
 
-	// [Vector 6] GET /api/v1/catalog/tools route alias returns all 45 tools (including M10 overseas-drama-ranking & M14 skill-hub)
+	// [Vector 6] GET /api/v1/catalog/tools route alias returns all 43 public tools (including M10 overseas-drama-ranking & M14 skill-hub)
 	resp, catToolsAlias, _ := doJSON("GET", "/api/v1/catalog/tools", aliceTok, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/v1/catalog/tools failed: %d", resp.StatusCode)
 	}
 	toolsArr, _ := catToolsAlias["tools"].([]any)
-	if len(toolsArr) != 45 {
-		t.Fatalf("expected 45 tools from /api/v1/catalog/tools, got %d", len(toolsArr))
+	var ids []string
+	for _, tool := range toolsArr {
+		ids = append(ids, tool.(map[string]any)["id"].(string))
 	}
+	checkPublicToolIDs(t, ids)
 	foundOverseas := false
 	foundSkillHub := false
 	for _, item := range toolsArr {

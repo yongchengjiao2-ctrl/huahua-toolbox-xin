@@ -34,6 +34,7 @@ func TestServerModeAuthGuardWebSocketRevocationAndPublicWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server) failed: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -298,6 +299,7 @@ func TestLocalModeZeroFrictionDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(local) failed: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -319,6 +321,7 @@ func TestServerModeM2CollabInvitesSnapshotsAndNodeGenerationBroadcast(t *testing
 	if err != nil {
 		t.Fatalf("BuildApp(server) failed: %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -1281,6 +1284,7 @@ func TestServerModeEditingHTTP403IsolationAndSandboxEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

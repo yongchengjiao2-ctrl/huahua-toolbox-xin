@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/assethub"
 	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/auth"
@@ -28,6 +29,7 @@ import (
 	"huahua-toolbox/core-engine/internal/chat"
 	"huahua-toolbox/core-engine/internal/collab"
 	"huahua-toolbox/core-engine/internal/creation"
+	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/dramaintel"
 	"huahua-toolbox/core-engine/internal/ecosystem"
 	"huahua-toolbox/core-engine/internal/editing"
@@ -37,6 +39,7 @@ import (
 	"huahua-toolbox/core-engine/internal/overseasrank"
 	"huahua-toolbox/core-engine/internal/payment"
 	"huahua-toolbox/core-engine/internal/petagent"
+	"huahua-toolbox/core-engine/internal/pricing"
 	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
@@ -52,7 +55,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.12"
+var buildVersion = "6.9.21"
 
 type ctxKey int
 
@@ -74,6 +77,9 @@ type AppConfig struct {
 }
 
 type AppComponents struct {
+	applications   *catalog.Registry
+	adminAccess    *adminaccess.Store
+	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
 	Auth           *auth.Service
 	Membership     *membership.Engine
@@ -108,6 +114,15 @@ type AppComponents struct {
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.applications != nil {
+		_ = a.applications.Close()
+	}
+	if a.adminAccess != nil {
+		_ = a.adminAccess.Close()
+	}
+	if a.CutGateway != nil {
+		_ = a.CutGateway.Close()
 	}
 	if a.Updater != nil {
 		a.Updater.CancelDownload()
@@ -605,10 +620,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init siteadmin service: %w", err)
 	}
-	if flag.Lookup("test.v") == nil {
+	// Server upgrades never infer a desktop release. Only seed an explicit client manifest.
+	if clientVersion := strings.TrimSpace(os.Getenv("HUAHUA_SITE_CLIENT_VERSION")); flag.Lookup("test.v") == nil && clientVersion != "" {
 		cdnReleaseURL := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_URL"))
 		if cdnReleaseURL == "" {
-			cdnReleaseURL = fmt.Sprintf("https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v%s/HuahuaToolbox-Setup-x64.exe", strings.TrimPrefix(buildVersion, "v"))
+			cdnReleaseURL = fmt.Sprintf("https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v%s/HuahuaToolbox-Setup-x64.exe", strings.TrimPrefix(clientVersion, "v"))
 		}
 		var envDlSize int64
 		if rawSz := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_SIZE")); rawSz != "" {
@@ -617,7 +633,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			}
 		}
 		siteAdminSvc.EnsureMinimumRelease(
-			buildVersion,
+			clientVersion,
 			resolveLocalInstallerPath(),
 			cdnReleaseURL,
 			os.Getenv("HUAHUA_SITE_DOWNLOAD_SHA256"),
@@ -661,7 +677,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		PublicURL:            cfg.PublicURL,
 		DefaultServerURL:     defaultUpdateServer,
 		EnableGitHubFallback: enableGHFallback,
-		HTTPClient:           cfg.HTTPClient,
+		HTTPClient:           updateClient(cfg.HTTPClient, mode),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init updater manager: %w", err)
@@ -1156,8 +1172,15 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// 4. Full 45-Tool Catalog (+ /api/v1/catalog/tools alias)
 	// =========================================================================
 	serveCatalog := func(w http.ResponseWriter, r *http.Request) {
+		tools := catalog.AllTools()
+		visible := tools[:0:0]
+		for _, tool := range tools {
+			if tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
+				visible = append(visible, tool)
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"tools": catalog.AllTools(),
+			"tools": visible,
 		})
 	}
 	mux.HandleFunc("/api/v1/catalog", serveCatalog)
@@ -1169,13 +1192,36 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	mux.HandleFunc("/api/v1/membership/state", func(w http.ResponseWriter, r *http.Request) {
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
 		_, _, trialActive := memberEngine.TrialStatus(userID) // 首次查询即开始首月免费计时
-		state, plan, ledgers, orders := memberEngine.GetState(userID)
+		var state *membership.UserMembershipState
+		var plan membership.MembershipPlan
+		var ledgers []membership.LedgerEntry
+		var orders []*membership.RechargeOrder
+		var report *membership.LedgerReport
+		if p := currentPrincipal(r); p != nil && p.ID == userID && r.URL.Query().Get("history") == "1" {
+			var snapshot membership.LedgerReport
+			state, plan, ledgers, orders, snapshot = memberEngine.BillingState(userID)
+			report = &snapshot
+		} else {
+			state, plan, ledgers, orders = memberEngine.GetState(userID)
+		}
+		if p := currentPrincipal(r); p == nil || p.ID != userID {
+			visible := orders[:0]
+			for _, o := range orders {
+				if o.Provider != membership.ManualProvider {
+					visible = append(visible, o)
+				}
+			}
+			orders = visible
+		}
 		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
+		settings := memberEngine.CatalogSettingsSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
+			"reconciliation":        report,
 			"user":                  state,
 			"plan":                  plan,
 			"plans":                 memberEngine.Plans(),
 			"products":              memberEngine.Products(),
+			"rechargeSettings":      map[string]any{"adminContact": settings.AdminContact, "manualEnabled": settings.ManualEnabled},
 			"providers":             paymentGw.ListProvidersPublic(),
 			"sandboxEnabled":        paymentGw.IsSandboxAllowed(),
 			"ledgers":               ledgers,
@@ -1322,12 +1368,21 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		writeJSON(w, http.StatusOK, map[string]any{"user": st, "officialApiOnly": true})
 	})
 
+	mux.HandleFunc("/api/v1/membership/order/manual", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		if p == nil {
+			writeErr(w, 401, "请登录")
+			return
+		}
+		usportal.HandleManualAction(w, r, memberEngine, p.ID)
+	})
 	mux.HandleFunc("/api/v1/membership/order/create", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
 		var req struct {
+			RequestID     string `json:"requestId"`
 			UserID        string `json:"userId"`
 			TargetTeamID  string `json:"targetTeamId"`
 			ProductID     string `json:"productId"`
@@ -1336,7 +1391,28 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			ClientChannel string `json:"clientChannel"`
 			MachineID     string `json:"machineId"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, 400, "订单参数无效")
+			return
+		}
+		if strings.TrimSpace(req.Provider) == membership.ManualProvider {
+			p := currentPrincipal(r)
+			if p == nil {
+				writeErr(w, 401, "请登录")
+				return
+			}
+			if req.TargetTeamID != "" {
+				writeErr(w, 400, "人工充值仅支持个人账户")
+				return
+			}
+			o, err := memberEngine.CreateManualOrder(p.ID, req.ProductID, usportal.ClientChannelDesktopApp, req.RequestID)
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"order": o})
+			return
+		}
 		userID := resolveUserID(r, req.UserID, mode)
 		origin := resolvePublicOrigin(r, cfg.PublicURL)
 		outcome, err := paymentGw.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
@@ -1443,6 +1519,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		var req struct {
+			Kind     string `json:"kind"`
 			UserID   string `json:"userId"`
 			Username string `json:"username"`
 			Points   int64  `json:"points"`
@@ -1463,15 +1540,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusBadRequest, "请提供目标 userId 或 username")
 			return
 		}
-		actor := "admin"
-		if p := currentPrincipal(r); p != nil {
-			actor = p.Username
-		}
-		st, err := memberEngine.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, actor)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+		target, found := authSvc.FindUser(targetID)
+		if !found || target.ID != targetID || (req.Kind != "" && req.Kind != "points") {
+			writeErr(w, 400, "账户不存在或发放类型无效")
 			return
 		}
+		st, err := memberEngine.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, currentPrincipal(r).ID)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, false)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":   true,
 			"user": st,
@@ -1595,6 +1674,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		yingceTasks.SetPricingStore(yingcePricing)
 	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
+	// 花花剪辑 AI 网关：OpenAI 兼容、第三方按次付费 API、每次调用扣积分（/api/v1/cut/*）
+	var cutGateway *cutgw.Gateway
+	if mode == "server" {
+		cutGateway, err = cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine)
+		if err == nil {
+			cutGateway.CanvasRows = yingceTasks.OperationsRows
+		}
+		if err != nil {
+			return nil, fmt.Errorf("启动剪辑模型管控失败，保留原存储并检查配置: %w", err)
+		}
+	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
 	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
@@ -2588,8 +2678,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	requireAdminIdentity := func(w http.ResponseWriter, r *http.Request) (userID, username string, ok bool) {
 		if mode == "local" {
 			if p := currentPrincipal(r); p != nil {
-				if p.Role != auth.RoleAdmin {
-					writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+				if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
+					adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 					return "", "", false
 				}
 				return p.ID, p.Username, true
@@ -2601,12 +2691,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			var aErr error
 			p, aErr = authSvc.AuthenticateRequest(r)
 			if aErr != nil || p == nil {
-				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+				adminAuthError(w, r, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 				return "", "", false
 			}
 		}
-		if p.Role != auth.RoleAdmin {
-			writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+		if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
+			adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 			return "", "", false
 		}
 		return p.ID, p.Username, true
@@ -3132,6 +3222,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init webmaster service: %w", err)
 	}
 	clientVersionSink = webmasterSvc
+	registerAdminEvents(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
+	registerUserWorkspace(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
+	registerManualReviews(mux, authSvc, memberEngine)
+	registerWalletChanges(mux, authSvc, memberEngine)
 	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,
@@ -3158,10 +3252,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			users := authSvc.ListUsers()
 			activeUsers, disabledUsers := 0, 0
 			tierCounts := map[string]int{}
-			totalOrders, paidOrders, pendingOrders := 0, 0, 0
-			var totalRevFen, todayRevFen, totalGrantBonusFen int64
-			nowLocal := time.Now()
-			todayKey := nowLocal.Format("2006-01-02")
+			money := memberEngine.Finance(membership.FinanceFilter{})
+			totalOrders, paidOrders, pendingOrders := money.Orders, money.Paid, money.Pending+money.Unpaid
+			totalRevFen, todayRevFen := money.ReceivedFen, money.TodayFen
+			var totalGrantBonusFen int64
 
 			var extActivities []webmaster.ActivityFeedItem
 			for _, u := range users {
@@ -3170,7 +3264,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				} else {
 					disabledUsers++
 				}
-				memState, effPlan, _, orders := memberEngine.GetState(u.ID)
+				memState, effPlan, _, orders := memberEngine.ExistingState(u.ID)
 				planKey := defaultStr(string(effPlan.ID), "free")
 				tierCounts[planKey]++
 				if memState != nil && memState.GiftBalanceFen > 0 {
@@ -3180,17 +3274,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 					if ord == nil {
 						continue
 					}
-					totalOrders++
 					stLower := strings.ToLower(strings.TrimSpace(ord.Status))
-					if stLower == "paid" || stLower == "succeeded" || stLower == "credited" {
-						paidOrders++
-						totalRevFen += ord.AmountFen
-						if ord.CreatedAt.In(nowLocal.Location()).Format("2006-01-02") == todayKey {
-							todayRevFen += ord.AmountFen
-						}
-					} else if stLower == "pending" || stLower == "created" {
-						pendingOrders++
-					}
 					extActivities = append(extActivities, webmaster.ActivityFeedItem{
 						ID:        "act_ord_" + ord.ID,
 						Kind:      "order",
@@ -3285,7 +3369,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			sched := dramaIntelSvc.SchedulerStatus()
 			allBugs, _, _ := studioSvc.ListBugReports(studio.Actor{UserID: "local-admin", IsAdmin: true})
 
-			latestVer := siteOv.ReleaseStats.LatestStableVersion
+			latestVer := ""
 			latestFile := ""
 			latestSha := ""
 			if pubSite.LatestRelease != nil {
@@ -3295,19 +3379,9 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				latestFile = pubSite.LatestRelease.FileName
 				latestSha = pubSite.LatestRelease.SHA256
 			}
-			if latestVer == "" {
-				latestVer = buildVersion
-			}
 
 			totalPaidYuan := float64(totalRevFen) / 100.0
-			if siteOv.PaymentStats.TotalPaidYuan > totalPaidYuan {
-				totalPaidYuan = siteOv.PaymentStats.TotalPaidYuan
-			}
 			todayPaidYuan := float64(todayRevFen) / 100.0
-			if siteOv.PaymentStats.TodayPaidYuan > todayPaidYuan {
-				todayPaidYuan = siteOv.PaymentStats.TodayPaidYuan
-			}
-
 			return webmaster.ExternalTelemetry{
 				RuntimeMode:            mode,
 				ServerVersion:          buildVersion,
@@ -3668,8 +3742,31 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	}
 
-	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
-	return &AppComponents{
+	access, err := adminaccess.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init admin access: %w", err)
+	}
+	apps, err := catalog.OpenRegistry(cfg.DataDir)
+	if err != nil {
+		_ = access.Close()
+		return nil, fmt.Errorf("init applications: %w", err)
+	}
+	registerApplications(mux, apps, memberEngine)
+	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
+	registerOpsBoard(mux, apps, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
+ registerResources(mux,apps,portalSvc,cutGateway)
+	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
+	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
+		if p := currentPrincipal(r); p != nil {
+			return p.ID, p.Role == auth.RoleAdmin
+		}
+		if id, ok, admin := portalSvc.CheckAdminStatus(r); ok {
+			return id, admin
+		}
+		return "", false
+	}, authSvc)
+	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, secured))))
+	return &AppComponents{applications: apps, CutGateway: cutGateway, adminAccess: access,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,
@@ -3786,7 +3883,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
+	case publicFeatures, publicApplications, "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/cut/edit-skills", "/api/v1/cut/admin-ui/", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",
@@ -3905,7 +4002,7 @@ func authGuardMiddleware(authSvc *auth.Service, next http.Handler) http.Handler 
 		}
 		principal, err := authSvc.AuthenticateRequest(r)
 		if err != nil {
-			writeErr(w, http.StatusUnauthorized, err.Error())
+			adminAuthError(w, r, http.StatusUnauthorized, err.Error())
 			return
 		}
 		if hasTraversal {
@@ -3931,7 +4028,7 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 		writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 		return false
 	}
-	if p.Role != auth.RoleAdmin {
+	if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
 		writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
 		return false
 	}
@@ -4030,7 +4127,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			if isAllowedCORSOrigin(origin, r) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token, X-Admin-Reason")
 				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, X-Huahua-SHA256, X-Huahua-Release-Version, Content-Disposition, Accept-Ranges, Content-Range, Content-Length")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)

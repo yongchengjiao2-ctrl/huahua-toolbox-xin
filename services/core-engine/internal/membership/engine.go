@@ -60,19 +60,22 @@ type MembershipPlan struct {
 }
 
 type TopupProduct struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"` // "points_pack" | "membership"
-	PlanID      string `json:"planId,omitempty"`
-	AmountFen   int64  `json:"amountFen"`
-	BonusFen    int64  `json:"bonusFen,omitempty"` // 赠送金额（分），例如 500 = 赠 ¥5.00
-	Points      int64  `json:"points"`
-	BonusPoints int64  `json:"bonusPoints"`
-	Badge       string `json:"badge,omitempty"`
-	Enabled     bool   `json:"enabled"`
+	DurationDays int    `json:"durationDays"` // 0: permanent pack or inherit membership duration
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"` // "points_pack" | "membership"
+	PlanID       string `json:"planId,omitempty"`
+	AmountFen    int64  `json:"amountFen"`
+	BonusFen     int64  `json:"bonusFen,omitempty"` // 赠送金额（分），例如 500 = 赠 ¥5.00
+	Points       int64  `json:"points"`
+	BonusPoints  int64  `json:"bonusPoints"`
+	Badge        string `json:"badge,omitempty"`
+	Enabled      bool   `json:"enabled"`
 }
 
 type CatalogSettings struct {
+	AdminContact    string     `json:"adminContact,omitempty"`
+	ManualEnabled   bool       `json:"manualEnabled"`
 	WelcomePoints   int64      `json:"welcomePoints"`
 	WelcomeBonusFen int64      `json:"welcomeBonusFen"`
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
@@ -87,6 +90,7 @@ const (
 )
 
 type CreditLot struct {
+	SourceOrderID     string     `json:"sourceOrderId,omitempty"`
 	ID                string     `json:"id"`
 	Bucket            BucketType `json:"bucket"`
 	InitialMicros     int64      `json:"initialMicros"`
@@ -125,6 +129,7 @@ func (u *UserMembershipState) TotalAvailableMicros() int64 {
 }
 
 type LedgerEntry struct {
+	Posting
 	ID              string    `json:"id"`
 	UserID          string    `json:"userId"`
 	AccountScope    string    `json:"accountScope,omitempty"` // "personal" | "team"
@@ -160,6 +165,7 @@ type LotAllocation struct {
 }
 
 type BillingReservation struct {
+	AppID            string            `json:"appId,omitempty"`
 	ID               string            `json:"id"`
 	UserID           string            `json:"userId"`
 	AccountScope     string            `json:"accountScope,omitempty"` // "personal" | "team"
@@ -181,29 +187,37 @@ type BillingReservation struct {
 }
 
 type RechargeOrder struct {
-	ID                    string     `json:"id"`
-	MerchantOrderNo       string     `json:"merchantOrderNo"`
-	UserID                string     `json:"userId"`
-	TargetTeamID          string     `json:"targetTeamId,omitempty"` // When set, order credits directly into the TeamGroup shared pool!
-	TargetTeamName        string     `json:"targetTeamName,omitempty"`
-	ProductID             string     `json:"productId"`
-	ProductName           string     `json:"productName"`
-	Provider              string     `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
-	ProviderConfigID      string     `json:"providerConfigId,omitempty"`
-	ProviderConfigVersion int64      `json:"providerConfigVersion,omitempty"`
-	CheckoutMode          string     `json:"checkoutMode,omitempty"`  // qr_code | redirect | sandbox
-	ClientChannel         string     `json:"clientChannel,omitempty"` // web | desktop_app
-	AmountFen             int64      `json:"amountFen"`
-	BonusFen              int64      `json:"bonusFen,omitempty"`
-	GrantMicros           int64      `json:"grantMicros"`
-	PlanID                string     `json:"planId,omitempty"`
-	Status                string     `json:"status"` // pending | credited | closed | create_failed
-	PayCodeURL            string     `json:"payCodeUrl"`
-	ProviderTradeNo       string     `json:"providerTradeNo,omitempty"`
-	LastError             string     `json:"lastError,omitempty"`
-	ExpiresAt             *time.Time `json:"expiresAt,omitempty"`
-	CreditedAt            *time.Time `json:"creditedAt,omitempty"`
-	CreatedAt             time.Time  `json:"createdAt"`
+	ReceiptChannel        string        `json:"receiptChannel,omitempty"`
+	RejectionReason       string        `json:"rejectionReason,omitempty"`
+	RequestID             string        `json:"requestId,omitempty"`
+	ReportedAt            *time.Time    `json:"reportedAt,omitempty"`
+	CancelledAt           *time.Time    `json:"cancelledAt,omitempty"`
+	ProductSnapshot       *TopupProduct `json:"productSnapshot,omitempty"`
+	AdminContact          string        `json:"adminContact,omitempty"`
+	GiftMicros            int64         `json:"giftMicros,omitempty"`
+	ID                    string        `json:"id"`
+	MerchantOrderNo       string        `json:"merchantOrderNo"`
+	UserID                string        `json:"userId"`
+	TargetTeamID          string        `json:"targetTeamId,omitempty"` // When set, order credits directly into the TeamGroup shared pool!
+	TargetTeamName        string        `json:"targetTeamName,omitempty"`
+	ProductID             string        `json:"productId"`
+	ProductName           string        `json:"productName"`
+	Provider              string        `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
+	ProviderConfigID      string        `json:"providerConfigId,omitempty"`
+	ProviderConfigVersion int64         `json:"providerConfigVersion,omitempty"`
+	CheckoutMode          string        `json:"checkoutMode,omitempty"`  // qr_code | redirect | sandbox
+	ClientChannel         string        `json:"clientChannel,omitempty"` // web | desktop_app
+	AmountFen             int64         `json:"amountFen"`
+	BonusFen              int64         `json:"bonusFen,omitempty"`
+	GrantMicros           int64         `json:"grantMicros"`
+	PlanID                string        `json:"planId,omitempty"`
+	Status                string        `json:"status"` // pending | credited | closed | create_failed
+	PayCodeURL            string        `json:"payCodeUrl"`
+	ProviderTradeNo       string        `json:"providerTradeNo,omitempty"`
+	LastError             string        `json:"lastError,omitempty"`
+	ExpiresAt             *time.Time    `json:"expiresAt,omitempty"`
+	CreditedAt            *time.Time    `json:"creditedAt,omitempty"`
+	CreatedAt             time.Time     `json:"createdAt"`
 }
 
 type RedeemCard struct {
@@ -218,6 +232,10 @@ type RedeemCard struct {
 }
 
 type persistentSnapshot struct {
+	CutTasks               map[string]CutTaskBinding       `json:"cutTasks,omitempty"`
+	WalletRecords          map[string]WalletRecord         `json:"walletRecords,omitempty"`
+	ManualReviews          map[string]ManualReview         `json:"manualReviews,omitempty"`
+	Cutover                *LedgerCutover                  `json:"ledgerCutover,omitempty"`
 	Users                  map[string]*UserMembershipState `json:"users"`
 	Teams                  map[string]*TeamGroup           `json:"teams,omitempty"`
 	Reservations           map[string]*BillingReservation  `json:"reservations"`
@@ -337,7 +355,9 @@ func NewEngine(dataDir string) (*Engine, error) {
 			ScenePricing:      defaultScenePricingPoints(),
 		},
 	}
-	_ = e.load()
+	if err := e.load(); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("load membership ledger: %w", err)
+	}
 	e.ensureTeamMapsLocked()
 	e.hydrateCatalogFromDataLocked()
 	e.hydrateScenePricingLocked()
@@ -384,6 +404,9 @@ func NewEngine(dataDir string) (*Engine, error) {
 	}
 	if envSecret := strings.TrimSpace(os.Getenv("HUAHUA_LEASE_SECRET")); envSecret != "" {
 		e.leaseSharedSecret = []byte(envSecret)
+	}
+	if err := e.migrateLedger(); err != nil {
+		return nil, err
 	}
 	e.ensureDefaultLocalUser()
 	return e, nil
@@ -500,15 +523,42 @@ func (e *Engine) AllProductsAdmin() []TopupProduct {
 }
 
 func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
+	return e.accountState(userID, true)
+}
+
+// ExistingState keeps dashboard reads from creating an empty wallet.
+func (e *Engine) ExistingState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
+	return e.accountState(userID, false)
+}
+
+func (e *Engine) accountState(userID string, create bool) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.accountStateLocked(userID, create, false)
+}
+
+// BillingState reads wallet, full history and reconciliation at the same version.
+func (e *Engine) BillingState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder, LedgerReport) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u, plan, rows, orders := e.accountStateLocked(userID, true, true)
+	return u, plan, rows, orders, e.reconcileLocked(u)
+}
+
+func (e *Engine) accountStateLocked(userID string, create, full bool) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
 	now := e.now()
-	u := e.getOrCreateUserLocked(userID)
+	u := e.data.Users[userID]
+	if create {
+		u = e.getOrCreateUserLocked(userID)
+	}
+	if u == nil {
+		return nil, e.plans[TierFree], nil, nil
+	}
 	e.purgeExpiredLotsLocked(u, now)
 
 	plan, activeLease := e.effectivePlanForUserLocked(u, now)
 	var recent []LedgerEntry
-	for i := len(e.data.Ledgers) - 1; i >= 0 && len(recent) < 30; i-- {
+	for i := len(e.data.Ledgers) - 1; i >= 0 && (full || len(recent) < 30); i-- {
 		if e.data.Ledgers[i].UserID == userID {
 			recent = append(recent, e.data.Ledgers[i])
 		}
@@ -520,8 +570,19 @@ func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, 
 		}
 	}
 	sort.Slice(orders, func(i, j int) bool { return orders[i].CreatedAt.After(orders[j].CreatedAt) })
-	if len(orders) > 20 {
-		orders = orders[:20]
+	// The portal has no duplicate store for manual orders. Keep their full
+	// history, including outstanding actions older than the recent online page.
+	if !full && len(orders) > 20 {
+		recentOrders := orders[:20]
+		for _, o := range orders[20:] {
+			if o.Provider == ManualProvider {
+				recentOrders = append(recentOrders, o)
+			}
+		}
+		orders = recentOrders
+	}
+	for i, o := range orders {
+		orders[i] = cloneOrder(o)
 	}
 	return cloneUserWithLease(u, plan, activeLease), plan, recent, orders
 }
@@ -552,16 +613,43 @@ func (e *Engine) CreateRechargeOrderForChannel(userID, productID, provider, clie
 
 // CreateRechargeOrderForTarget creates a server-priced order for either a user's personal account or a TeamGroup shared pool (leader only).
 func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clientChannel, targetTeamID string) (*RechargeOrder, error) {
+	return e.createOrder(userID, productID, provider, clientChannel, targetTeamID, "")
+}
+
+func (e *Engine) createOrder(userID, productID, provider, clientChannel, targetTeamID, requestID string) (*RechargeOrder, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ensureTeamMapsLocked()
 
+	if provider == ManualProvider {
+		if strings.TrimSpace(userID) == "" || targetTeamID != "" || len(requestID) > 128 {
+			return nil, errors.New("人工充值参数无效，仅支持个人账户")
+		}
+		if requestID != "" {
+			for _, o := range e.data.Orders {
+				if o.Provider == ManualProvider && o.UserID == userID && o.RequestID == requestID {
+					if o.ProductID != productID {
+						return nil, errors.New("同一请求不能更换套餐")
+					}
+					return cloneOrder(o), nil
+				}
+			}
+		}
+	}
 	prod, ok := e.products[productID]
 	if !ok {
 		return nil, fmt.Errorf("无效的充值商品: %s", productID)
 	}
-	if !prod.Enabled {
+	prod = e.effectiveProductLocked(prod)
+	if !prod.Enabled || prod.AmountFen <= 0 {
 		return nil, fmt.Errorf("该充值商品已下架: %s", prod.Name)
+	}
+	contact := ""
+	if cfg := e.data.CatalogSettings; cfg != nil {
+		contact = cfg.AdminContact
+	}
+	if provider == ManualProvider && (contact == "" || !e.data.CatalogSettings.ManualEnabled) {
+		return nil, errors.New("人工收款未启用")
 	}
 	if provider == "" {
 		provider = "wechat_native"
@@ -584,6 +672,19 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		targetTeamName = team.Name
 	}
 
+	order, err := e.buildOrderLocked(userID, prod, provider, clientChannel, cleanTeamID, targetTeamName, requestID, contact)
+	if err != nil {
+		return nil, err
+	}
+	e.data.Orders[order.ID] = order
+	if err := e.saveLocked(); err != nil {
+		delete(e.data.Orders, order.ID)
+		return nil, err
+	}
+	return cloneOrder(order), nil
+}
+
+func (e *Engine) buildOrderLocked(userID string, prod TopupProduct, provider, clientChannel, cleanTeamID, targetTeamName, requestID, contact string) (*RechargeOrder, error) {
 	orderNo := fmt.Sprintf("HH%s%s", time.Now().Format("20060102150405"), strings.ToUpper(newID("")[:6]))
 	totalPoints := prod.Points + prod.BonusPoints
 	prodDisplayName := prod.Name
@@ -591,6 +692,8 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		prodDisplayName = fmt.Sprintf("【小组池·%s】%s", targetTeamName, prod.Name)
 	}
 	order := &RechargeOrder{
+		ProductSnapshot: &prod,
+		AdminContact:    contact,
 		ID:              newID("ord"),
 		MerchantOrderNo: orderNo,
 		UserID:          userID,
@@ -602,15 +705,27 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		ClientChannel:   strings.TrimSpace(clientChannel),
 		AmountFen:       prod.AmountFen,
 		BonusFen:        prod.BonusFen,
+		GiftMicros:      prod.BonusPoints * MicrocreditScale,
 		GrantMicros:     totalPoints * MicrocreditScale,
 		PlanID:          prod.PlanID,
 		Status:          "pending",
-		PayCodeURL:      fmt.Sprintf("huahua-pay://%s/qr?order=%s&fen=%d", provider, orderNo, prod.AmountFen),
-		CreatedAt:       time.Now(),
+		CreatedAt:       e.now(),
 	}
-	e.data.Orders[order.ID] = order
-	_ = e.saveLocked()
-	return cloneOrder(order), nil
+	// Only a successful gateway checkout can supply a payment URL.
+	if provider == ManualProvider {
+		order.RequestID = requestID
+		order.CheckoutMode = ManualProvider
+		order.MerchantOrderNo = "HHM" + strings.ToUpper(newID(""))
+		for _, o := range e.data.Orders {
+			if o.MerchantOrderNo == order.MerchantOrderNo {
+				return nil, errors.New("订单编号冲突，请重试")
+			}
+		}
+	}
+	if e.data.Orders[order.ID] != nil {
+		return nil, errors.New("订单编号冲突，请重试")
+	}
+	return order, nil
 }
 
 // EnsureUserAccount initializes a newly registered account with welcome experience credits & bonus amount if not yet present.
@@ -810,32 +925,96 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	if !ok {
 		return nil, nil, errors.New("充值订单不存在")
 	}
-	u := e.getOrCreateUserLocked(order.UserID)
+	if order.Provider == ManualProvider {
+		return nil, nil, errors.New("人工充值需管理员核实")
+	}
+	providerTradeNo = strings.TrimSpace(providerTradeNo)
 	if order.Status == "credited" {
 		// Idempotent replay safety: never double-credit!
-		return cloneOrder(order), cloneUser(u), nil
+		return cloneOrder(order), cloneUser(e.data.Users[order.UserID]), nil
 	}
 	if order.Status != "pending" {
 		return nil, nil, fmt.Errorf("订单当前状态不可入账: %s", order.Status)
 	}
 
-	now := e.now()
+	return e.creditLocked(cloneOrder(order), providerTradeNo, &postNotify)
+}
+
+// creditLocked is shared by verified gateway payments and manual reviews.
+// Stage account changes and publish the observer only after the snapshot is durable.
+func (e *Engine) creditLocked(order *RechargeOrder, providerTradeNo string, postNotify *func()) (_ *RechargeOrder, _ *UserMembershipState, err error) {
 	if providerTradeNo == "" {
-		providerTradeNo = "TRD-" + strings.ToUpper(newID("")[:10])
+		return nil, nil, errors.New("缺少外部流水号")
 	}
+	if e.tradeOwnerLocked(receiptChannel(order), providerTradeNo) != nil {
+		return nil, nil, errors.New("此渠道流水号已入账")
+	}
+	oldOrder, oldUser, oldTeam := e.data.Orders[order.ID], e.data.Users[order.UserID], e.data.Teams[order.TargetTeamID]
+	ledgerLen, teamLen := len(e.data.Ledgers), len(e.data.TeamLedgers)
+	if order.TargetTeamID != "" {
+		if oldTeam == nil {
+			return nil, nil, errors.New("充值小组不存在")
+		}
+		team := *oldTeam
+		team.Lots = make([]*CreditLot, len(oldTeam.Lots))
+		for i, l := range oldTeam.Lots {
+			if l != nil {
+				lot := *l
+				team.Lots[i] = &lot
+			}
+		}
+		e.data.Teams[order.TargetTeamID] = &team
+	}
+	if oldUser != nil {
+		e.data.Users[order.UserID] = cloneUser(oldUser)
+	}
+	e.data.Orders[order.ID] = order
+	defer func() {
+		if err == nil {
+			return
+		}
+		if oldOrder == nil {
+			delete(e.data.Orders, order.ID)
+		} else {
+			e.data.Orders[order.ID] = oldOrder
+		}
+		if oldUser == nil {
+			delete(e.data.Users, order.UserID)
+		} else {
+			e.data.Users[order.UserID] = oldUser
+		}
+		if oldTeam != nil {
+			e.data.Teams[order.TargetTeamID] = oldTeam
+		}
+		e.data.Ledgers = e.data.Ledgers[:ledgerLen]
+		e.data.TeamLedgers = e.data.TeamLedgers[:teamLen]
+	}()
+	u := e.getOrCreateUserLocked(order.UserID)
+	now := e.now()
 	order.Status = "credited"
 	order.ProviderTradeNo = providerTradeNo
 	order.CreditedAt = &now
 
+	// Legacy orders predate SKU duration snapshots.
+	days := e.plans[PlanTier(order.PlanID)].DurationDays
+	if order.ProductSnapshot != nil {
+		days = order.ProductSnapshot.DurationDays
+	}
+	var packExpiry *time.Time
+	if order.PlanID == "" && days > 0 {
+		exp := now.Add(time.Duration(days) * 24 * time.Hour)
+		packExpiry = &exp
+	}
+
 	// Direct Team Shared Pool recharge when TargetTeamID is set (and team still exists)
 	if strings.TrimSpace(order.TargetTeamID) != "" {
 		if team, tOk := e.data.Teams[strings.TrimSpace(order.TargetTeamID)]; tOk && team != nil {
-			var lotExp *time.Time
+			lotExp := packExpiry
 			bucket := BucketTopup
 			if order.PlanID != "" {
 				tier := PlanTier(order.PlanID)
 				if plan, pOk := e.plans[tier]; pOk {
-					exp := now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+					exp := now.Add(time.Duration(days) * 24 * time.Hour)
 					lotExp = &exp
 					bucket = BucketSubscription
 					if plan.DiscountBps > 0 && (team.DiscountBps <= 0 || plan.DiscountBps < team.DiscountBps) {
@@ -866,9 +1045,12 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			}
 			e.appendTeamLedgerLocked(team, u.UserID, u.DisplayName, "recharge", order.GrantMicros, order.BonusFen, "team_recharge", order.MerchantOrderNo, note, now)
 			e.appendLedgerWithTeamLocked(u, "team_recharge", 0, order.GrantMicros, team.ID, team.Name, "team_recharge", order.MerchantOrderNo, note)
+			e.data.Ledgers[len(e.data.Ledgers)-1].attachReceipt(order)
 			u.Version++
 			u.UpdatedAt = now
-			_ = e.saveLocked()
+			if err := e.saveLocked(); err != nil {
+				return nil, nil, err
+			}
 			if obs := e.spendObserver; obs != nil {
 				ev := SpendEvent{
 					UserID:             order.UserID,
@@ -881,7 +1063,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 					Note:               note,
 					OccurredAt:         now,
 				}
-				postNotify = func() { obs(ev) }
+				*postNotify = func() { obs(ev) }
 			}
 			return cloneOrder(order), cloneUser(u), nil
 		}
@@ -901,13 +1083,14 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 		} else if u.TierSourceLicenseCode == "" && u.CurrentTier == tier && u.TierExpiresAt != nil && u.TierExpiresAt.After(now) {
 			base = *u.TierExpiresAt
 		}
-		exp := base.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+		exp := base.Add(time.Duration(days) * 24 * time.Hour)
 		u.PaidTier = tier
 		u.PaidTierExpiresAt = &exp
 		u.CurrentTier = tier
 		u.TierExpiresAt = &exp
 		u.TierSourceLicenseCode = ""
 		u.Lots = append(u.Lots, &CreditLot{
+			SourceOrderID:   order.ID,
 			ID:              newID("lot"),
 			Bucket:          BucketSubscription,
 			InitialMicros:   order.GrantMicros,
@@ -927,11 +1110,12 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 		e.appendLedgerFullLocked(u, "grant_sub", order.GrantMicros, order.BonusFen, order.ClientChannel, "membership_purchase", order.MerchantOrderNo, note)
 	} else {
 		u.Lots = append(u.Lots, &CreditLot{
+			SourceOrderID:   order.ID,
 			ID:              newID("lot"),
 			Bucket:          BucketTopup,
 			InitialMicros:   order.GrantMicros,
 			RemainingMicros: order.GrantMicros,
-			ExpiresAt:       nil, // Permanent!
+			ExpiresAt:       packExpiry,
 			SourceNote:      order.ProductName,
 			CreatedAt:       now,
 		})
@@ -939,16 +1123,19 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			u.GiftBalanceFen += order.BonusFen
 		}
 		e.recomputeBalancesLocked(u)
-		note := fmt.Sprintf("充值【%s】到账 %d 永久积分", order.ProductName, order.GrantMicros/MicrocreditScale)
+		note := fmt.Sprintf("充值【%s】到账 %d 积分", order.ProductName, order.GrantMicros/MicrocreditScale)
 		if order.BonusFen > 0 {
 			note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(order.BonusFen)/100.0)
 		}
 		e.appendLedgerFullLocked(u, "topup", order.GrantMicros, order.BonusFen, order.ClientChannel, "points_recharge", order.MerchantOrderNo, note)
 	}
+	e.data.Ledgers[len(e.data.Ledgers)-1].attachReceipt(order)
 
 	u.Version++
 	u.UpdatedAt = now
-	_ = e.saveLocked()
+	if err := e.saveLocked(); err != nil {
+		return nil, nil, err
+	}
 	if obs := e.spendObserver; obs != nil {
 		ev := SpendEvent{
 			UserID:             order.UserID,
@@ -961,7 +1148,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			Note:               fmt.Sprintf("充值到账【%s】¥%.2f", order.ProductName, float64(order.AmountFen)/100.0),
 			OccurredAt:         now,
 		}
-		postNotify = func() { obs(ev) }
+		*postNotify = func() { obs(ev) }
 	}
 	return cloneOrder(order), cloneUser(u), nil
 }
@@ -1358,7 +1545,7 @@ func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, sc
 	if byokChannel {
 		return base, 0, discountBps
 	}
-	return base, (base * discountBps) / 10000, discountBps
+	return base, DiscountedMicros(base, discountBps), discountBps
 }
 
 // ReserveCredits freezes credits BEFORE dispatching an AI/tool job on platform/system channels.
@@ -1375,6 +1562,14 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 
 // ReserveCreditsWithTeam freezes credits with optional explicitTeamID override.
 func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	return e.ReserveForApp("toolbox", userID, explicitTeamID, scene, idempotencyKey, customBaseMicros, byokChannel)
+}
+
+// ReserveForApp records a service-assigned origin. Wallet selection and idempotency stay account-wide.
+func (e *Engine) ReserveForApp(appID, userID, explicitTeamID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	if appID == "" {
+		return nil, errors.New("missing application")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ensureTeamMapsLocked()
@@ -1382,6 +1577,9 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 	if idempotencyKey != "" {
 		for _, r := range e.data.Reservations {
 			if r.UserID == userID && r.IdempotencyKey == idempotencyKey {
+				if r.AppID != "" && r.AppID != appID {
+					return nil, errors.New("reservation belongs to another application")
+				}
 				return cloneReservation(r), nil
 			}
 		}
@@ -1405,7 +1603,7 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 		if targetTeamID != "" {
 			team := e.data.Teams[targetTeamID]
 			if team != nil && team.Members[u.UserID] != nil {
-				teamRes, teamErr := e.tryReserveFromTeamLocked(u, team, scene, idempotencyKey, customBaseMicros, now)
+				teamRes, teamErr := e.tryReserveFromTeamLocked(u, team, appID, scene, idempotencyKey, customBaseMicros, now)
 				if teamErr == nil {
 					return teamRes, nil
 				}
@@ -1433,6 +1631,38 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 			float64(u.TotalAvailableMicros())/float64(MicrocreditScale))
 	}
 
+	allocs, _ := allocatePersonal(u, required)
+	u.ReservedMicros += required
+	e.recomputeBalancesLocked(u)
+	u.Version++
+	u.UpdatedAt = now
+
+	res := &BillingReservation{
+		AppID:          appID,
+		ID:             newID("res"),
+		UserID:         userID,
+		AccountScope:   AccountScopePersonal,
+		IdempotencyKey: idempotencyKey,
+		Scene:          scene,
+		BaseMicros:     base,
+		DiscountBps:    discountBps,
+		ReservedMicros: required,
+		Allocations:    allocs,
+		Status:         ReservationActive,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	e.data.Reservations[res.ID] = res
+	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (官方通道 · 会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
+	if byokChannel {
+		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (已验证专用通道)", scene)
+	}
+	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
+	_ = e.saveLocked()
+	return cloneReservation(res), nil
+}
+
+func allocatePersonal(u *UserMembershipState, required int64) ([]LotAllocation, int64) {
 	// Sort candidate lots: subscription lots ordered by earliest expiry first, then permanent topup lots FIFO.
 	candidates := make([]*CreditLot, 0, len(u.Lots))
 	for _, lot := range u.Lots {
@@ -1470,33 +1700,7 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 		})
 	}
 
-	u.ReservedMicros += required
-	e.recomputeBalancesLocked(u)
-	u.Version++
-	u.UpdatedAt = now
-
-	res := &BillingReservation{
-		ID:             newID("res"),
-		UserID:         userID,
-		AccountScope:   AccountScopePersonal,
-		IdempotencyKey: idempotencyKey,
-		Scene:          scene,
-		BaseMicros:     base,
-		DiscountBps:    discountBps,
-		ReservedMicros: required,
-		Allocations:    allocs,
-		Status:         ReservationActive,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}
-	e.data.Reservations[res.ID] = res
-	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (官方通道 · 会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
-	if byokChannel {
-		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (已验证专用通道)", scene)
-	}
-	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
-	_ = e.saveLocked()
-	return cloneReservation(res), nil
+	return allocs, remainingToFreeze
 }
 
 // SettleReservation finalizes an active reservation with actual usage (<= reserved) and refunds any unused surplus.
@@ -1518,6 +1722,9 @@ func (e *Engine) settleReservation(ctx context.Context, reservationID string, ac
 	res, ok := e.data.Reservations[reservationID]
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
+	}
+	if e.boundCutLocked(res) {
+		return nil, nil, ErrCutConflict
 	}
 	u := e.getOrCreateUserLocked(res.UserID)
 	if res.Status == ReservationSettled {
@@ -1608,7 +1815,7 @@ func (e *Engine) settleReservation(ctx context.Context, reservationID string, ac
 	res.Status = ReservationSettled
 	res.UpdatedAt = now
 
-	e.appendLedgerLocked(u, "settle", 0, res.Scene, res.ID,
+	e.appendLedgerLocked(u, "settle", surplus, res.Scene, res.ID,
 		fmt.Sprintf("任务结算完成 [%s]：实扣 %.2f 积分，退回余量 %.2f 积分",
 			res.Scene, float64(actualMicros)/float64(MicrocreditScale), float64(surplus)/float64(MicrocreditScale)))
 	_ = e.saveLocked()
@@ -1649,6 +1856,9 @@ func (e *Engine) refundReservation(ctx context.Context, reservationID, reason st
 	res, ok := e.data.Reservations[reservationID]
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
+	}
+	if e.boundCutLocked(res) {
+		return nil, nil, ErrCutConflict
 	}
 	u := e.getOrCreateUserLocked(res.UserID)
 	if res.Status == ReservationRefunded {
@@ -1772,7 +1982,7 @@ func (e *Engine) returnToLotsLocked(u *UserMembershipState, allocs []LotAllocati
 	}
 }
 
-func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
+func expireTiers(u *UserMembershipState, now time.Time) bool {
 	changed := false
 	if u.PaidTier != "" && u.PaidTier != TierFree && u.PaidTierExpiresAt != nil && !now.Before(*u.PaidTierExpiresAt) {
 		u.PaidTier = TierFree
@@ -1790,6 +2000,11 @@ func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
 		}
 		changed = true
 	}
+	return changed
+}
+
+func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
+	changed := expireTiers(u, now)
 	for _, lot := range u.Lots {
 		if lot.ExpiresAt != nil && now.After(*lot.ExpiresAt) && lot.RemainingMicros > 0 {
 			lot.RemainingMicros = 0
@@ -1797,7 +2012,11 @@ func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
 		}
 	}
 	if changed {
+		before := u.TotalAvailableMicros()
 		e.recomputeBalancesLocked(u)
+		if delta := u.TotalAvailableMicros() - before; delta != 0 {
+			e.appendLedgerLocked(u, "expire", delta, "expiration", "", "积分批次到期")
+		}
 		_ = e.saveLocked()
 	}
 }
@@ -1866,6 +2085,7 @@ func (e *Engine) appendLedgerFullLocked(u *UserMembershipState, entryType string
 	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
 		ID:              newID("led"),
 		UserID:          u.UserID,
+		Posting:         e.postingLocked(u.UserID, entryType, deltaMicros, ref),
 		AccountScope:    AccountScopePersonal,
 		Type:            entryType,
 		DeltaMicros:     deltaMicros,

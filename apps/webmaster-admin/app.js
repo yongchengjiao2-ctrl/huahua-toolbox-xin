@@ -68,10 +68,10 @@
 
   function surfaceLabel(sf) {
     const k = String(sf || '').toLowerCase();
-    if (k === 'desktop_app' || k === 'desktop' || k === 'app') return '🖥 桌面客户端';
-    if (k === 'workspace_web' || k === 'workspace') return '☁ 云端工作台';
+    if (k === 'desktop_app' || k === 'desktop' || k === 'app') return '桌面客户端';
+    if (k === 'workspace_web' || k === 'workspace') return '云端工作台';
     if (k === 'download_center') return '⬇ 下载中心';
-    return '🌐 官网网页端';
+    return '官网网页端';
   }
 
   function toast(msg, ms = 3200) {
@@ -108,14 +108,14 @@
   const state = {
     apiBase: init.apiBase,
     token: init.token,
-    theme: localStorage.getItem('hh-admin-theme') || 'day',
+
     tab: (params.get('tab') || location.hash.replace(/^#/, '') || 'overview').trim() || 'overview',
     adminUser: null,
     dashboard: null,
     userBoard: null,
     userBoardAt: 0,
     userFilter: 'all',
-    openUserId: '',
+    userPage: 1,
     tierSel: 'trial',
     catalogPlans: [],
     oauth: {},
@@ -162,7 +162,13 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
-    if(!state.token) clearChannels();
+    if(!state.token) {
+      resetAI();
+      clearChannels();
+      resourceRows = [];
+      $('#resourceRows').replaceChildren();
+      $('#resourceSearch').value = $('#resourceKind').value = '';
+    }
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -196,6 +202,9 @@
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(opts.json);
     }
+    if (state.role && (body || opts.method === 'DELETE')) {
+      headers['X-Admin-Reason'] = duties[state.role]?.[1] || 'maintenance';
+    }
     const res = await fetch(url, {
       method: opts.method || (body ? 'POST' : 'GET'),
       headers,
@@ -206,8 +215,12 @@
       data = await res.json();
     } catch (_) {}
     if (!res.ok) {
-      const err = new Error(data.error || data.message || `请求失败 (${res.status})`);
+      const err = new Error(data.error?.message || data.error || data.message || `请求失败 (${res.status})`);
       err.status = res.status;
+      if (res.status === 409 && Array.isArray(data.impact) && data.impactRevision) {
+        err.impact = data.impact;
+        err.impactRevision = data.impactRevision;
+      }
       throw err;
     }
     return data;
@@ -217,24 +230,55 @@
   const TAB_META = {
     overview: { title: '总览' },
     users: { title: '用户' },
-    plans: { title: '会员档位' },
+    plans: { title: '会员与充值' },
     entitlements:{title:'工具收费设置'},
     support: { title: '用户沟通' },
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
+    features: { title: 'AI 设置' },
+    businessReport: { title: '经营与财务报表' },
+    cutBilling: { title: '剪辑结算与对账' },
+    cutProgress: { title: '任务进度' },
+    applications: { title: '应用与前端位置' },
+    configRelease: { title: '配置发布中心' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
-    payments: { title: '支付与登录' }
+    payments: { title: '收款渠道' },
+    login: { title: '登录与注册' }
   };
-  const TAB_ALIAS = {};
+  const TAB_ALIAS = { members:'plans', ledger:'plans', calls:'features', cutProgress:'features', skills:'features', apiLibrary:'features', models:'features', prompts:'features', cutServices:'features', modelConnections:'features', channels:'features', bills:'cutBilling', oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
+  const duties = {
+    support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
+    finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling', 'businessReport']],
+    content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
+    release: ['发布', 'publishing', ['website', 'applications', 'configRelease']],
+    ai: ['AI', 'configuration', ['features', 'cutProgress']]
+  };
 
-  function applyTheme(theme) {
-    state.theme = theme === 'day' ? 'day' : 'night';
-    document.documentElement.setAttribute('data-theme', state.theme);
-    localStorage.setItem('hh-admin-theme', state.theme);
-    const btn = $('#themeToggleBtn');
-    if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
+  function applyAccess(role) {
+    state.role = role;
+    const scoped = role !== 'super';
+    state.allowed = scoped ? [...duties[role][2], 'overview'] : Object.keys(TAB_META);
+    $('#providerBills').hidden = scoped;
+    $('#superOverview').classList.toggle('hidden', scoped);
+    $('#opsBoard').replaceChildren();
+    $$('#mainNav .nav-item').forEach(b => {
+      const tab = b.dataset.tab;
+      const allowed = ['channels','cutProgress'].includes(tab) ? canManageAI() : state.allowed.includes(TAB_ALIAS[tab] || tab);
+      b.classList.toggle('hidden', !allowed);
+    });
+    $$('.nav-section').forEach(section =>
+      section.classList.toggle('hidden', !section.querySelector('.nav-item:not(.hidden)')));
+    for (const id of ['saveSiteCfgBtn', 'saveAntiBotBtn']) {
+      $('#' + id).closest('.panel').classList.toggle('hidden', scoped);
+    }
+    $('#saveContactCfgBtn').closest('.panel').classList.toggle('hidden', role === 'support');
+    $('#ticketFilterSeg').closest('.panel').classList.toggle('hidden', role === 'content');
+    if (scoped) {
+      $('#runtimeBadgeText').textContent = duties[role][0] + '岗位';
+      $('#wsStatusLabel').textContent = '手动刷新';
+    }
   }
 
   $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
@@ -299,8 +343,53 @@
     music.forEach(id=>addRow('music',id));films.forEach(item=>addRow('film',item));
     loaded=true;updateRows(false);
   }
+  let resourceRows = [], resourceRequest = 0;
+  function renderResources() {
+    const filter = $('#resourceSearch').value.trim().toLowerCase();
+    const kind = $('#resourceKind').value;
+    const matches = resourceRows.filter(r => (!kind || r.kind === kind) &&
+      JSON.stringify([r.resourceId,r.name,r.origin,r.references,r.skills]).toLowerCase().includes(filter));
+    $('#resourceCount').textContent = matches.length + ' / ' + resourceRows.length;
+    const billing = {free:'免费',tool:'工具权限',gateway:'云端报价'};
+    $('#resourceRows').innerHTML = matches.map(r => {
+      const refs = r.references.map(f => '<button type="button" class="link-btn" data-resource-ref="' +
+        esc(f.featureId) + '">' + esc(f.name) + '</button><br><code>' + esc(f.featureId) + '</code>').join('<br>');
+      const entries = [...new Set(r.references.flatMap(f => f.entryIds))];
+      const skills = (r.skills || []).map(s => esc(s.name + ' · ' + s.id + (s.enabled ? '' : '（已停用）')));
+      return '<tr><td><b>' + esc(r.name) + '</b><br><code>' + esc(r.resourceId) + '</code><br>' +
+        esc(r.origin) + '</td><td>' + billing[r.billing] + '</td><td>' + refs +
+        '</td><td><details><summary>查看影响 · ' + r.references.length + ' 项功能</summary><p>' +
+        esc(r.impact) + '</p>入口<br>' + esc(entries.join('、')) +
+        (skills.length ? '<p>关联 Skill<br>' + skills.join('<br>') + '</p>' : '') + '</details></td></tr>';
+    }).join('');
+  }
+  async function loadResources() {
+    const ticket = ++resourceRequest, token = state.token;
+    resourceRows = [];
+    $('#resourceRows').replaceChildren();
+    $('#resourceCount').textContent = '读取中…';
+    try {
+      const data = await api('/api/v1/webmaster/resources');
+      if (ticket !== resourceRequest || token !== state.token) return;
+      resourceRows = data.items;
+      renderResources();
+    } catch (e) {
+      if (ticket === resourceRequest) $('#resourceCount').textContent = e.message;
+    }
+  }
+  $('#resourceKind').onchange = $('#resourceSearch').oninput = renderResources;
+  $('#refreshResources').onclick = loadResources;
+  $('#resourceRows').onclick = e => {
+    if (!e.target.dataset.resourceRef) return;
+    $('#resourceKind').value = '';
+    $('#resourceSearch').value = e.target.dataset.resourceRef;
+    renderResources();
+  };
   async function loadMedia(force=false){
-    if(dirty&&!force)return;
+    form.classList.toggle('hidden',state.role!=='super');
+    const session = state.token;
+    await loadResources();
+    if(!session || session !== state.token || state.role!=='super'||(dirty&&!force))return;
     clearChannels();updateRows(false);summary.textContent='加载中…';
     const ticket=generation;
     try{
@@ -322,37 +411,392 @@
     const ticket=generation;
     form.inert=true;summary.textContent='正在保存…';
     try{
-      const data=await api('/api/v1/portal/admin/site-config',{method:'PUT',json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}});
+      const save = headers => api('/api/v1/portal/admin/site-config',{
+        headers, method:'PUT', json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}
+      });
+      let data;
+      try {
+        data = await save();
+      } catch (err) {
+        if (!err.impactRevision || generation !== ticket) throw err;
+        const impact = err.impact.map(r => r.name + ' → ' +
+          r.references.map(f => f.name + ' (' + f.featureId + ')').join('、') + '\n' + r.impact);
+        if (!confirm(impact.join('\n\n') + '\n\n确认移除以上资源并保存？')) {
+          summary.textContent = '已取消，原资源未变';
+          return;
+        }
+        data = await save({'X-Media-Impact':err.impactRevision});
+      }
+      if (ticket === generation) loadResources();
       if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已保存到云端';toast('渠道已保存');}
     }catch(e){summary.textContent='保存失败，请检查后重试';toast(e.message);}
     finally{form.inert=false;}
   };
 
-  function switchTab(tabKey) {
-    tabKey = TAB_ALIAS[tabKey] || tabKey;
-    const key = TAB_META[tabKey] ? tabKey : 'overview';
-    state.tab = key;
-    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
-    $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
-    $('#pageTitle').textContent = TAB_META[key].title;
-    $('#sidebar').classList.remove('open');
-    try { history.replaceState({}, document.title, '#' + key); } catch (_) {}
+  let cutGeneration = 0;
+  function openCutOrders(userId, id='') {
+    if (!state.allowed.includes('cutBilling') || $('#cfgModal').open) return;
+    const root = document.createElement('div');
+    root.id = 'workspaceRecords';
+    root.className = 'cut-orders';
+    $('#cfgModalBody').replaceChildren(root);
+    showDrawer('剪辑消费订单', '按确认时的方案和价格查询');
+    window.mountCutOrders(root,{api,esc,userId,id});
+  }
+  let businessRequest = 0;
+  function loadBusinessReport() {
+    const form = $('#businessFilters'), box = $('#businessResults');
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    form.elements.from.value ||= today.slice(0, 8) + '01';
+    form.elements.to.value ||= today;
+    const money = fen => fen == null ? '未知' : '¥' + (fen / 100).toFixed(2);
+    const points = n => (n / 1e6).toLocaleString('zh-CN', {maximumFractionDigits:6});
+    const types = {balance:'当前余额',call:'调用',settle:'个人结算',team_settle:'小组结算',points_refund:'退分',cash_refund:'现金退款',credited:'到账',promotion:'活动赠送',admin_grant:'后台赠送',grant_sub:'订阅赠送',membership_gift:'会员赠送',support_compensation:'客服补偿'};
+    const read = async (params, page) => {
+      const ticket = ++businessRequest;
+      params.set('page', page);
+      box.textContent = '正在核对收款、积分和调用回执…';
+      try {
+        const s = await api('/api/v1/webmaster/business-report?' + params);
+        if (ticket !== businessRequest || state.tab !== 'businessReport') return;
+        const pages = Math.max(1,Math.ceil(s.Total / 50));
+        const metrics = entries => '<dl class="report-metrics">' + entries.map(([label,value]) =>
+          `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>';
+        const financial = metrics([
+          ['消费收入',money(s.IncomeFen)], ['实际成本',money(s.CostFen)],
+          ['估算毛利',money(s.GrossFen)], ['调用',s.Calls+' 次']
+        ]);
+        const wallet = s.WalletIncluded ? metrics([
+          ['实收',money(s.ReceivedFen)], ['现金退款',money(s.RefundFen)], ['赠金',money(s.GiftFen)], ['赠送积分',points(s.GiftMicros)],
+          ['未消耗积分',points(s.Available+s.Frozen)], ['可用积分',points(s.Available)], ['冻结积分',points(s.Frozen)]
+        ]) : '<p class="muted">应用或模型筛选下不分摊账户级收款、现金退款、赠送及余额。</p>';
+        const reconciliation = metrics([
+          ['实扣积分',points(s.Charged)], ['退分',points(s.Returned)], ['净消耗积分',points(s.NetMicros)], ['异常',s.Issues+' 笔'],
+          ['已核收入',money(s.KnownIncomeFen)], ['未核收入',s.MissingIncome+' 笔'],
+          ['已核成本',money(s.KnownCostFen)], ['未核成本',s.MissingCost+' 笔']
+        ]);
+        const rows = s.Rows.map(r => {
+          const at = new Date(r.At).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+          const refs = [r.Order,r.Ledger,r.Source,r.Receipt,r.Reservation,r.ExtraReservation].filter(Boolean).map(esc).join('<br>');
+          const order = r.Task ? `<br><button class="link-btn" data-task="${esc(r.Task)}">${esc(r.Task)} →</button>` : '';
+          const amounts = [
+            r.ReceivedFen && '收款 ' + money(r.ReceivedFen), r.RefundFen && '退款 ' + money(r.RefundFen),
+            r.GiftFen && '赠金 ' + money(r.GiftFen), r.GiftMicros && '赠分 ' + points(r.GiftMicros),
+            r.Charged && '消耗 ' + points(r.Charged), r.Returned && '退分 ' + points(r.Returned),
+            r.Kind === 'balance' && '可用 ' + points(r.Available) + ' · 冻结 ' + points(r.Frozen)
+          ].filter(Boolean).join('<br>');
+          return `<tr><td>${esc(types[r.Kind] || r.Kind)}<br>${esc(at)}</td>
+            <td>${esc(r.User)}<br>${esc(r.Team)}</td><td>${[r.App,r.Model,r.Channel].filter(Boolean).map(esc).join('<br>') || '—'}</td>
+            <td>${amounts || '—'}</td><td>${r.Kind === 'call' ? money(r.IncomeFen) + ' / ' + money(r.CostFen) : '—'}<br>${esc(r.Issue || r.Status)}</td>
+            <td>${refs}${order}</td></tr>`;
+        }).join('');
+        box.innerHTML = `${financial}${wallet}${reconciliation}
+          <div class="table-wrap" tabindex="0" role="region" aria-label="收支明细，可横向滚动"><table><thead><tr><th>类型 / 时间</th><th>用户 / 小组</th><th>应用 / 模型 / 渠道</th><th>资金与积分</th><th>收入 / 成本</th><th>订单、流水、回执与任务</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="6">没有匹配记录</td></tr>'}</tbody></table></div>
+          <button class="btn" id="businessPrev" ${page === 1 ? 'disabled' : ''}>上一页</button>
+          ${page} / ${pages} · 共 ${s.Total} 条
+          <button class="btn" id="businessNext" ${page >= pages ? 'disabled' : ''}>下一页</button>`;
+        $('#businessPrev').onclick = () => read(params,page-1);
+        $('#businessNext').onclick = () => read(params,page+1);
+        $$('[data-task]',box).forEach(b => b.onclick = () => openCutOrders('',b.dataset.task));
+      } catch (err) { if (ticket === businessRequest) box.textContent = err.message; }
+    };
+    const query = () => read(new URLSearchParams(new FormData(form)),1);
+    form.onsubmit = e => { e.preventDefault(); query(); };
+    return query();
+  }
 
-    if (key === 'overview') loadUserBoard().then(renderOverviewUsers).catch(() => {});
-    else if (key === 'users') loadUserBoard().then(renderUsersTable).catch(e => toast(e.message));
-    else if (key === 'plans') loadPlans();
-    else if(key==='entitlements') loadTools();
-    else if (key === 'announcements') loadAnnouncements();
-    else if (key === 'website') loadWebsiteAndSecurity();
-    else if (key === 'support') loadSupportSessions();
-    else if (key === 'bugs') loadAdminBugs();
-    else if (key === 'contact') loadContactAndTickets();
-    else if (key === 'payments') loadPaymentsAndOAuth();
-    else if(key==='media') loadMedia();
+  async function loadCutBills() {
+    $('#cutOrderFind').onsubmit = e => {
+      e.preventDefault();
+      const key = e.target.querySelector('input').value.trim();
+      if (key) openCutOrders('',key);
+    };
+    try {
+      const fromBills = sessionStorage.getItem('cut.orders.owner');
+      sessionStorage.removeItem('cut.orders.owner');
+      if (fromBills) openCutOrders(fromBills);
+    } catch (_) { /* Manual search remains available without session storage. */ }
+    const path = '/api/v1/webmaster/cut-billing';
+    const body = $('#cutBillRows');
+    const generation = cutGeneration;
+    $('#refreshCutBills').onclick = loadCutBills;
+    body.replaceChildren();
+    try {
+      const {rows} = await api(path);
+      if (generation !== cutGeneration || state.tab !== 'cutBilling') return;
+      const labels = {applied:'已应用',failed:'失败',cancelled:'已取消',interrupted:'中断',expired:'过期',timed_out:'超时'};
+      const date = t => esc(new Date(t).toLocaleString());
+      body.innerHTML = rows.map((r,i) => {
+        const b = r.bill;
+        const reviews = (r.reviews || []).map((v,j) =>
+          `<div>${esc(v.reason)} · ${date(v.opened)}<br>${v.handled
+            ? esc(v.actor) + ' · ' + date(v.handled) + ' · ' + esc(v.note)
+            : `<button class="btn" data-row="${i}" data-review="${j}" data-action="retry">重试</button>
+              <button class="btn" data-row="${i}" data-review="${j}" data-action="resolve" ${b.ledgerId?'':'disabled'}>核销</button>`}</div>`).join('');
+        return `<tr><td>${esc(r.userId)} · ${esc(r.featureId)}<br>${esc(r.taskId)}</td>
+          <td>${r.held/1e6} 积分 · ${date(r.confirmedAt)}<br><button class="link-btn" data-cut-order="${esc(r.reservationId)}">订单 ${esc(r.reservationId)} →</button></td>
+          <td>${b.ledgerId ? `${esc(labels[b.outcome])} · 实扣 ${b.chargedMicros/1e6} · 解冻 ${b.releasedMicros/1e6}<br>${esc(b.ledgerId)} · ${date(b.at)}` : '待结算'}</td>
+          <td>${reviews || '—'}</td></tr>`;
+      }).join('') || '<tr><td colspan="4">暂无剪辑任务</td></tr>';
+      body.onclick = async event => {
+        const link = event.target.closest('[data-cut-order]');
+        if (link) return openCutOrders('',link.dataset.cutOrder);
+        const button = event.target.closest('button[data-review]');
+        if (!button) return;
+        const {row,review,action} = button.dataset;
+        const {userId,taskId,reviews} = rows[row];
+        const note = action === 'resolve' ? prompt('填写核对说明（最多 200 字，不含用户素材或密钥）')?.trim() : '';
+        if (action === 'resolve' && !note) return;
+        button.disabled = true;
+        try {
+          await api(path,{json:{userId,taskId,action,note,reason:reviews[review].reason}});
+          if (generation === cutGeneration) await loadCutBills();
+        } catch (err) { toast(err.message); button.disabled = false; }
+      };
+    } catch (err) { toast(err.message); }
+  }
+  let syncGeneration = 0;
+  function showDevices(host) {
+    host.append($('#devicePanel'));
+    const generation = ++syncGeneration;
+    const reasons = {network:'连接中断',server:'配置服务不可用',auth:'登录失效',cache:'缓存写入失败',invalid:'配置校验失败'};
+    async function refresh() {
+      const summary = $('#syncSummary');
+      if (generation !== syncGeneration || !$('#devicePanel').open) return;
+      summary.textContent = '读取回执…';
+      try {
+        const {items} = await api('/api/v1/webmaster/sync-devices');
+        if (generation !== syncGeneration) return;
+        summary.textContent = items.length ? items.filter(d=>d.online).length+' 台在线 · 最近 24 小时 '+items.length+' 台' : '暂无设备回执';
+        $('#syncRows').innerHTML = items.map(d=>`<tr><td>${esc(d.device.slice(0,10))}</td>
+          <td>${esc(d.client)}</td><td>${d.version ? 'v'+d.revision+' · '+esc(d.version.slice(0,10)) : '未记录'}</td>
+          <td>${d.online?'在线':'离线'} · ${reasons[d.failure] || (!d.version?'待同步':d.target!==d.revision?'版本落后 · 目标 v'+d.target:'已同步')}</td>
+          <td>${esc(fmtTime(d.seen))}</td><td>${reasons[d.lastFailure]||'—'}</td></tr>`).join('');
+      } catch(err) {
+        if (generation === syncGeneration) { summary.textContent = err.message; $('#syncRows').replaceChildren(); }
+      }
+    }
+    $('#devicePanel').ontoggle = refresh;
+    $('#syncRefresh').onclick = refresh;
+    refresh();
+    const tick = () => {
+      if (generation !== syncGeneration) return;
+      if (!document.hidden) refresh();
+      setTimeout(tick,15000);
+    };
+    setTimeout(tick,15000);
+  }
+
+  function stopCutProgress() {
+    syncGeneration++;
+    $('#syncRows').replaceChildren();
+    $('#syncSummary').textContent = '';
+    $('#cutBillRows').replaceChildren();
+    $('#cutBillRows').onclick = null;
+    cutGeneration++;
+    $('#cutProgressRows').replaceChildren();
+  }
+  function watchCutProgress() {
+    const generation = cutGeneration;
+    showDevices($('#aiCalls'));
+    const current = () => generation === cutGeneration && state.tab === 'features' && aiPage === 'calls';
+    const status = $('#cutProgressStatus');
+    const tasks = new Map();
+    const phases = {confirmed:'等待执行',queued:'排队中',running:'执行中',step_started:'步骤执行中',
+      step_done:'步骤完成',attempt_failed:'调用失败',retry:'正在重试',failed:'执行失败',
+      cancelled:'已取消',ready:'等待应用',applied:'已应用',expired:'结果已过期',interrupted:'中断',timed_out:'超时',released:'已解冻',settled:'已结算'};
+    let cursor = 0;
+    status.textContent = '正在读取…';
+    async function poll() {
+      if (!current()) return;
+      let delay = 1000;
+      try {
+        const page = await api('/api/v1/webmaster/cut-progress?after=' + cursor);
+        if (!current()) return;
+        for (const e of page.events) {
+          if ((tasks.get(e.taskId)?.seq || 0) < e.seq) tasks.set(e.taskId, e);
+        }
+        cursor = page.cursor;
+        if (page.more) delay = 0;
+        status.textContent = page.more ? '同步中…' : tasks.size ? '自动更新 · ' + tasks.size + ' 个任务' : '暂无任务';
+        if (page.events.length) {
+          const priority = e => ['queued','running'].includes(e.state) ? 1 : 0;
+          $('#cutProgressRows').innerHTML = [...tasks.values()].sort((a,b) => priority(b)-priority(a) || b.seq-a.seq)
+            .map(e => `<tr><td>${esc(e.taskId)}<br>${esc(e.featureId || '未记录')}</td>
+              <td>${esc(phases[e.state] && ['released','settled'].includes(e.phase) ? phases[e.state] + ' · ' + phases[e.phase] : phases[e.phase] || e.phase || phases[e.state] || '未记录')}<br>${esc(e.step || '')}</td>
+              <td>${e.total ? e.done + ' / ' + e.total : '—'}</td>
+              <td>${e.elapsedMs == null ? '未记录' : (e.elapsedMs / 1000).toFixed(1)+' 秒'}${e.stepMs ? '<br>本步 ' + e.stepMs + ' 毫秒' : ''}</td>
+              <td>${e.retries}</td><td>${esc(e.error || '—')}</td><td>${esc(new Date(e.at).toLocaleString())}</td></tr>`).join('');
+        }
+      } catch (err) {
+        if (!current()) return;
+        if ([401,403].includes(err.status)) { stopCutProgress(); status.textContent = '请重新登录或核对权限'; return; }
+        delay = 2500;
+        status.textContent = '进度连接中断，正在重连…';
+      }
+      if (current()) setTimeout(poll, delay);
+    }
+    return poll();
+  }
+
+  const positions = new Map();
+  async function loadConfigRelease() {
+    showDevices($('[data-pane=configRelease]'));
+    const path = '/api/v1/webmaster/config-release';
+    const box = $('#configRelease');
+    box.textContent = '正在读取剪辑配置…';
+    const data = await api(path);
+    const { Live: live, History: history, Preview: preview } = data;
+    const last = history[0];
+    const labels = {preview:'兼容检查与预览', pilot:'发布到测试账号', pass:'确认测试通过', full:'全量发布', rollback:'撤回灰度或恢复上一版'};
+    const pilot = ['pilot','pass'].includes(live.Action);
+    const next = preview && {preview:'pilot', pilot:'pass', pass:'full'}[last.Action];
+    const button = key => `<button type="button" class="btn btn-primary" data-release="${key}">${labels[key]}</button>`;
+    const keyOf = p => p.FeatureID + ' ' + p.PlanID;
+    const current = data.Current.map(keyOf).join('\n');
+    const draft = preview ? data.Impact.filter(p => p.Status !== '下线').map(keyOf).join('\n') : current;
+    box.innerHTML = `
+      <div class="panel-head"><h2>剪辑配置 · 修订 ${live.Revision}</h2><button class="btn btn-ghost" id="releaseRefresh">刷新</button></div>
+      <p>正式范围 · ${live.Legacy ? '沿用旧目录' : esc(current || '全部下线')} ｜ 客户端 ${esc(data.Client.version)} · 协议 ${data.Client.schema}</p>
+      <p class="muted">仅影响有权限的剪辑用户。已确认任务保留原快照，发布后未确认报价需要重新获取。</p>
+      ${pilot ? '' : `<p><label>测试账号用户 ID <input id="releaseTester" value="${esc(last?.Tester)}"></label></p>
+      <label>发布范围<select class="input" id="releaseScope">
+        <option value="">完整清单</option>
+        ${data.Client.features.map(id=>'<option value="'+esc(id)+'">'+esc(id)+'</option>').join('')}
+      </select></label>
+      <p class="muted" id="scopeHelp">每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。</p>
+      <label>方案清单
+      <textarea id="releasePlans" rows="5" style="width:100%" placeholder="cut.title talk-clear">${esc(draft)}</textarea></label>
+      ${button('preview')}`}
+      ${preview ? `<h3>兼容检查通过 · 测试账号 ${esc(last.Tester)}</h3>
+      <p>${preview.restricted ? '账号无权限' : '可见方案 ' + preview.plans.length} · 灰度仅对该账号生效，请在剪辑端同步并核对后验收。</p>
+      ${preview.plans.map(p => `<p>${esc(p.name)} / ${esc(p.planName)} · ${esc(p.rates.map(r => r.micros / 1e6 + ' 积分/' + r.unit).join('、'))}</p>`).join('')}
+      <h3>相对正式版的影响与差异</h3>
+      ${data.Impact.map(p => `<details><summary>${esc(p.Status + ' · ' + keyOf(p))}（${p.Changes?.length || 0}）</summary>
+      ${(p.Changes || []).map(c => `<p style="overflow-wrap:anywhere">${esc(c.field)}　${esc(c.before || '无')} → ${esc(c.after || '无')}</p>`).join('')}</details>`).join('')}
+      ${button(next)}` : ''}
+      ${pilot || live.CanRestore ? button('rollback') : ''}
+      <h3>最近 50 次发布操作</h3>
+      ${history.map(e => `<details><summary>#${e.Seq} · ${labels[e.Action]} · ${esc(new Date(e.At).toLocaleString())} · 操作人 ${esc(e.Actor)}</summary>
+      <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(e, null, 2))}</pre></details>`).join('') || '暂无记录'}`;
+    const scope = $('#releaseScope');
+    if (scope) {
+      const field = $('#releasePlans');
+      const drafts = new Map();
+      let active = preview ? last?.FeatureID || '' : '';
+      const list = id => draft.split('\n').filter(line=>!id || line.startsWith(id+' ')).join('\n');
+      const sync = () => {
+        scope.value = active;
+        field.value = drafts.get(active) ?? list(active);
+        $('#scopeHelp').textContent = active
+          ? '仅更新 '+active+'，其他功能保持正式快照。清空将下线该功能。'
+          : '每行填写功能 ID 和方案 ID，空格分隔。省略的线上方案将下线。';
+      };
+      sync();
+      scope.onchange = () => { drafts.set(active,field.value); active = scope.value; sync(); };
+    }
+    $('#releaseRefresh').onclick = () => loadConfigRelease().catch(err => toast(err.message));
+    box.oninput = () => {
+      const pilotButton = $('[data-release="pilot"]', box);
+      if (pilotButton) pilotButton.disabled = true;
+    };
+    $$('[data-release]', box).forEach(btn => btn.onclick = async () => {
+      const Action = btn.dataset.release;
+      const json = {Action, Revision:live.Revision, Seq:data.Seq};
+      if (Action === 'preview') {
+        json.Tester = $('#releaseTester').value.trim();
+        json.FeatureID = $('#releaseScope').value;
+        json.Plans = !$('#releasePlans').value.trim() ? [] : $('#releasePlans').value.trim().split(/\n+/).map(line => {
+          const [FeatureID, PlanID, extra] = line.trim().split(/\s+/);
+          return {FeatureID, PlanID: extra ? '' : PlanID};
+        });
+      } else if (!confirm('确认' + labels[Action] + '？当前修订 ' + live.Revision)) return;
+      btn.disabled = true;
+      try {
+        await api(path, {json});
+        await loadConfigRelease();
+        toast(labels[Action] + '成功');
+      } catch (err) { toast(err.message); btn.disabled = false; }
+    });
+  }
+
+  async function switchTab(tabKey, restore = false, request = {}) {
+    const requested = tabKey;
+    if (tabKey === 'modelConnections' && state.role === 'finance') tabKey = 'cutBilling';
+    tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
+    const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
+    runtimeControls.reset();
+    if ($('#canvasPriceDialog').open) $('#canvasPriceDialog').close();
+    if ($('#featureDialog').open) $('#featureDialog').close();
+    if (state.tab !== key && $('#cfgModal').open) closeCfgModal(false);
+    const scroll = $('#mainScroll');
+    const changed = state.tab !== key;
+    if (changed) positions.set(state.tab, scroll.scrollTop);
+    const top = changed ? positions.get(key) || 0 : scroll.scrollTop;
+    const url = new URL(location.href);
+    // Consume this navigation request before async loading. Refresh and Back
+    // should restore the list without opening the same editor again.
+    const featureId = tabKey === 'features' && key === 'features' ? url.searchParams.get('featureId') : null;
+    const routeId = url.searchParams.get('routeId');
+    url.searchParams.delete('routeId');
+    url.searchParams.delete('featureId');
+    url.searchParams.delete('tab');
+    url.searchParams.delete('skillChannel');
+    const page = !canManageAI() ? 'models'
+      : ['calls','cutProgress'].includes(requested) ? 'calls'
+      : ['skills','prompts'].includes(requested) ? 'prompts'
+      : featureId !== null || requested === 'models' ? 'models' : 'channels';
+    const detail = {...request};
+    if (featureId !== null) Object.assign(detail,{featureId,routeId});
+    if (requested === 'skills') {
+      detail.featureId ||= 'cut.copywrite';
+      detail.legacyChannel = params.get('skillChannel');
+    }
+    const aiChanged = key === 'features' && page !== aiPage;
+    const navKey = key === 'features' ? ({channels:'channels',calls:'cutProgress'}[page] || 'features') :
+      key === 'plans' && ['members','ledger'].includes(requested) ? requested : key;
+    const sectionChanged = key === 'plans' && location.hash.slice(1) !== navKey;
+    url.hash = key === 'features' ? (page === 'channels' ? 'features' : page) : navKey;
+    history[(changed || aiChanged || sectionChanged) && !restore ? 'pushState' : 'replaceState']({tab:key}, '', url);
+    stopCutProgress();
+    state.tab = key;
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === navKey));
+    $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
+    const activeNav = $('#mainNav .nav-item.active .nav-lbl');
+    $('#pageTitle').textContent = page==='prompts' && key==='features' ? '提示词偏好' : activeNav?.textContent || TAB_META[key].title;
+    if (key === 'plans') {
+      const panel = $('[data-pane=plans]');
+      const members = $('#tierGrid'), ledger = $('#financeForm').closest('section');
+      for (const child of panel.children) {
+        const membership = child === members || child.contains($('#tierMembersBody'));
+        child.classList.toggle('hidden',navKey === 'members' ? !membership : navKey === 'ledger' ? child!==ledger : false);
+      }
+    }
+    adminShellUI.selectTab();
+    $$('#mainNav [data-tab]').forEach(button => {
+      if (button.dataset.tab === navKey) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    const loaders = {
+      businessReport: loadBusinessReport,
+      cutBilling: loadCutBills,
+      configRelease: loadConfigRelease,
+      cutProgress: watchCutProgress,
+      overview: loadOpsOverview,
+      users: () => loadUserBoard().then(renderUsersTable),
+      plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
+      features: () => showAI(page, detail, request.refresh), applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
+      contact: loadContactAndTickets, payments: loadPaymentsAndOAuth, login: loadPaymentsAndOAuth,
+      media: loadMedia
+    };
+    try { await loaders[key](); } catch (err) { toast(err.message); }
+    if (state.tab === key) scroll.scrollTop = sectionChanged ? 0 : top;
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
   function showAuthGate(msg = '') {
+    stopCutProgress();
     const shell = $('#adminShell');
     if (shell) shell.classList.add('hidden');
     $('#authGate').classList.remove('hidden');
@@ -392,17 +836,9 @@
       }
       const tok = loginRes.token || loginRes.accessToken || '';
       if (!tok) throw new Error('未获取到有效登录凭证');
-      if (loginRes.user && String(loginRes.user.role || '').toLowerCase() !== 'admin') {
-        persistAuth('', base);
-        throw new Error('该账号不是站长管理员，无权查看后台');
-      }
       persistAuth(tok, base);
       await bootstrapAdmin();
-      if (!state.adminUser || String(state.adminUser.role || '').toLowerCase() !== 'admin') {
-        persistAuth('', base);
-        showAuthGate('该账号不是站长管理员，无权查看后台');
-        return;
-      }
+      if (!state.adminUser) return;
       toast('已登录');
     } catch (e) {
       showAuthGate(e.message || '登录失败，请确认管理员账号与密码');
@@ -420,7 +856,9 @@
   }
 
   async function loadDashboard() {
-    const res = await api('/api/v1/webmaster/dashboard');
+    if (state.role !== 'super') return;
+    const [res, count] = await Promise.all([api('/api/v1/webmaster/dashboard'), api(reviewPath + '?count=1').catch(() => null)]);
+    if (count) setBadge('badge-reviews', count.pending);
     const d = res.dashboard;
     state.dashboard = d;
     if (res.contactProfile) {
@@ -428,7 +866,7 @@
       state.cannedReplies = res.contactProfile.cannedReplies || [];
     }
 
-    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机离线微内核';
+    const modeTxt = d.runtime.mode === 'server' ? '云端生产服务模式' : '本机离线微内核';
     $('#runtimeBadgeText').textContent = `${modeTxt} · v${d.runtime.version}`;
 
     const k = d.kpis;
@@ -437,7 +875,6 @@
     setBadge('badge-bugs', (k.openBugs || 0) + (k.inProgressBugs || 0));
     setBadge('badge-contact', k.openContactTickets || 0);
 
-    renderOverviewKpis(d);
     renderMaintenanceList();
     renderWebsiteSummary(d);
     renderActivityFeed(d.recentActivities || []);
@@ -511,6 +948,22 @@
     if (!force && state.userBoard && Date.now() - (state.userBoardAt || 0) < 5000) return state.userBoard;
     const res = await api('/api/v1/webmaster/users/board');
     state.userBoard = res.users || [];
+    state.billSummary = null;
+    if (state.adminUser?.role === 'admin') {
+      try {
+        const data = await api('/api/v1/cut/admin/operations');
+        const summary = new Map();
+        for(const row of data.items || []) {
+          if(!row.inDay || !row.userId) continue;
+          const item=summary.get(row.userId)||{fen:0, pending:0, points:0,team:0};
+          if(row.money) item.fen+=row.money.netFen; else item.pending++;
+          if(row.payer==='personal')item.points+=row.points||0;
+          if(row.payer==='team')item.team+=row.points||0;
+          summary.set(row.userId,item);
+        }
+        state.billSummary=summary;
+      } catch (_) { /* Standalone admin can run against older servers. */ }
+    }
     state.userBoardAt = Date.now();
     refreshVersionOptions();
     return state.userBoard;
@@ -522,29 +975,98 @@
   }
 
   /* ─── 总览 ─── */
-  function renderOverviewKpis(d) {
-    const k = d.kpis;
-    const board = (state.userBoard || []).filter(u => u.tier !== 'admin');
-    const todayKey = fmtDate(new Date());
-    const newToday = board.filter(u => fmtDate(u.createdAt) === todayKey).length;
-    const paid = board.filter(u => isPaidTier(u.tier)).length;
-    const trial = board.filter(u => u.tier === 'trial').length;
-    const expired = board.filter(u => u.tier === 'expired').length;
-    const todo = (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0);
-    const cards = [
-      { label: '用户', val: String(state.userBoard ? board.length : Math.max(0, (k.totalUsers || 0) - 1)), foot: `今日新增 ${newToday} · 今日登录 ${k.todayLogins || 0}`, goto: 'users' },
-      { label: '付费会员', val: String(paid), foot: `首月免费 ${trial} · 已到期 ${expired}`, goto: 'plans' },
-      { label: '收入', val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`, foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders || 0} 单`, goto: 'plans', accent: true },
-      { label: '待回复', val: String(todo), foot: `沟通 ${k.waitingSupportSessions || 0} · Bug ${(k.openBugs || 0) + (k.inProgressBugs || 0)} · 留言 ${k.openContactTickets || 0}`, goto: (k.waitingSupportSessions || 0) > 0 ? 'support' : 'bugs', accent: todo > 0 },
-      { label: '下载', val: String(k.totalDownloads || 0), foot: `最新 v${esc(k.latestReleaseVersion || '-')}`, goto: 'website' }
-    ];
-    $('#overviewKpiGrid').innerHTML = cards.map(c => `
-      <div class="kpi-card" data-goto="${esc(c.goto)}">
-        <div class="kpi-head"><span>${esc(c.label)}</span></div>
-        <div class="kpi-val ${c.accent ? 'accent' : ''}">${esc(c.val)}</div>
-        <div class="kpi-foot">${esc(c.foot)}</div>
-      </div>
-    `).join('');
+  let opsGeneration = 0;
+  async function loadOpsOverview() {
+    const generation = ++opsGeneration;
+    const current = () => generation === opsGeneration && state.tab === 'overview';
+    const box = $('#opsBoard');
+    box.textContent = '正在读取运营数据…';
+    if (state.role === 'super') loadUserBoard(true).then(() => {
+      if (current()) renderOverviewUsers();
+    }).catch(err => toast(err.message));
+    let board;
+    try { board = await api('/api/v1/webmaster/ops-board'); }
+    catch (err) { if (current()) box.textContent = '看板读取失败 · ' + err.message; return; }
+    if (!current()) return;
+    const date = d => new Date(d).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false});
+    const stamp = date(board.at);
+    const yuan = n => '¥' + (n/100).toFixed(2);
+    const cards = board.cards;
+    const pending = cards.find(c => c.Key === 'pending');
+    if (pending) setBadge('badge-reviews',pending.Total);
+    const rowLabels = {user:'查看用户',review:'核实订单',cash:'核对流水',support:'进入会话',announcements:'查看公告',cutProgress:'查看进度',cutBilling:'进入对账',businessReport:'财务报表',configRelease:'配置发布',website:'版本管理'};
+    const terms = {failed:'失败',timed_out:'超时',interrupted:'中断',expired:'过期',confirmed:'待执行',running:'执行中',queued:'排队中',ready:'待应用',applied:'已应用',settled:'已结算',released:'已解冻',cancelled:'已取消',preview:'兼容预览',pilot:'灰度',pass:'验收',rollback:'撤回',full:'全量',stable:'正式版',beta:'测试版'};
+    const text = s => s.split(' · ').map(x => Object.hasOwn(terms, x) ? terms[x] : x).join(' · ');
+    const summary = () => {
+      $('#superOverview').classList.toggle('hidden', state.role !== 'super');
+      box.innerHTML = adminShellUI.overview(cards, stamp, esc, yuan);
+      if (pending?.Total) {
+        $('#opsFirst').onclick = () => act(pending.Rows.at(-1));
+      }
+      if ($('#opsPriorityAction')) $('#opsPriorityAction').onclick = () => details(cards.find(c => c.Todo && c.Total));
+      $$('[data-ops]',box).forEach(b => b.onclick = () => details(cards.find(c => c.Key === b.dataset.ops)));
+    };
+    const act = async row => {
+      if (!current()) return;
+      try {
+        if (row.Action === 'user') return showUser(row.ID);
+        if (row.Action === 'support') return jumpToConversation('support',row.ID);
+        if (row.Action === 'review') {
+          const [fresh] = await Promise.all([api(reviewPath),loadUserBoard(true)]);
+          if (!current() || $('#cfgModal').open) return;
+          const item = fresh.items.find(x => !x.review && x.order.id === row.ID && x.order.status === 'pending_review');
+          if (!item) { toast('订单状态已变化，正在刷新待办'); return loadOpsOverview(); }
+          reviewData = fresh;
+          return openReview(item.order);
+        }
+        if (row.Action === 'cash') {
+          $('#financeForm').reset();
+          $('#financeNumber').value = row.ID;
+          await switchTab('plans');
+          $('#financeForm').scrollIntoView({block:'center'});
+          return;
+        }
+        if (row.Action === 'businessReport') {
+          const f = $('#businessFilters').elements;
+          f.from.value = f.to.value = new Date(Date.parse(row.At)+28800000).toISOString().slice(0,10);
+          f.userId.value = row.Title;
+          f.model.value = f.appId.value = '';
+        }
+        await switchTab(row.Action);
+        if (row.Action === 'announcements') loadAnnIntoEditor(state.announcements.find(a => a.id === row.ID));
+        if (row.Action === 'cutProgress' || row.Action === 'cutBilling') {
+          const tr = $$(row.Action === 'cutProgress' ? '#cutProgressRows tr' : '#cutBillRows tr').find(el => el.textContent.includes(row.ID));
+          if (tr) { tr.scrollIntoView({block:'center'}); tr.classList.add('ops-highlight'); }
+        }
+      } catch (err) { toast(err.message); }
+    };
+    const details = c => {
+      $('#superOverview').classList.add('hidden');
+      box.innerHTML = `<div class="panel"><button class="btn btn-ghost" id="opsBack">← 返回总览</button>
+        <div class="ops-heading"><h2 id="opsDetailTitle">${esc(c.Title)} · ${c.Total} 条${c.Fen ? ' · '+yuan(c.Fen) : ''}</h2>
+        <span>${esc(c.Period)} · ${esc(stamp)}</span></div>
+        <input class="input" id="opsSearch" type="search" aria-label="筛选明细" placeholder="在当前明细中查找名称、编号或状态">
+        <div id="opsRows"></div><div id="opsPages" class="ops-heading"></div></div>`;
+      const render = (page=0) => {
+        const key = $('#opsSearch').value.trim().toLowerCase();
+        const rows = c.Rows.filter(r => [r.Title,r.ID,r.Detail,text(r.Detail)].join(' ').toLowerCase().includes(key));
+        const part = rows.slice(page*20,page*20+20);
+        $('#opsRows').innerHTML = part.map((r,i) => `<div class="ops-row"><div><b>${esc(r.Title)} ${r.Fen ? yuan(r.Fen) : ''}</b>
+          <div>${esc(text(r.Detail))}</div><small>${esc(date(r.At))} · ${esc(r.ID)}</small></div>
+          <button class="btn" data-ops-row="${i}">${rowLabels[r.Action]}</button></div>`).join('') || '<p class="muted">没有匹配记录</p>';
+        $$('[data-ops-row]',box).forEach(b => b.onclick = () => act(part[b.dataset.opsRow]));
+        $('#opsPages').innerHTML = `<button class="btn" id="opsPrev" ${page?'':'disabled'}>上一页</button>
+          匹配 ${rows.length} 条 · 第 ${page+1} 页<button class="btn" id="opsNext" ${(page+1)*20>=rows.length?'disabled':''}>下一页</button>`;
+        $('#opsPrev').onclick = () => render(page-1);
+        $('#opsNext').onclick = () => render(page+1);
+      };
+      $('#opsBack').focus();
+      $('#opsBack').onclick = () => { summary(); $('[data-ops="'+c.Key+'"]').focus(); };
+      $('#opsSearch').oninput = () => render();
+      render();
+      $('#mainScroll').scrollTop = 0;
+    };
+    summary();
   }
 
   function renderMaintenanceList() {
@@ -554,6 +1076,7 @@
     const todo = items.filter(m => m.severity === 'urgent' || m.severity === 'warning');
     const ok = items.filter(m => m.severity !== 'urgent' && m.severity !== 'warning');
     const box = $('#maintList');
+    $('#maintenanceCount').textContent = todo.length ? String(todo.length) : '';
     box.innerHTML = todo.length
       ? todo.map(m => `
         <div class="maint-item ${esc(m.severity)}">
@@ -566,7 +1089,7 @@
           </div>
           <button type="button" class="btn ${m.severity === 'urgent' ? 'btn-primary' : 'btn-ghost'} btn-sm" data-goto="${esc(m.targetTab)}">${esc(m.actionLabel || '处理')} →</button>
         </div>`).join('')
-      : `<div class="empty-box">✓ 没有需要处理的事</div>`;
+      : `<div class="empty-box">没有需要处理的事</div>`;
     $('#healthySummary').textContent = `运行正常（${ok.length}）`;
     $('#healthyList').innerHTML = ok.map(m => `
       <div class="healthy-row" data-goto="${esc(m.targetTab)}"><span class="ok-dot"></span>${esc(m.title)}</div>
@@ -583,7 +1106,7 @@
       ['数据存储', w.dbFallbackActive || !w.dbDriver || w.dbDriver === 'local_store' ? '本地存储 · 正常' : w.dbDriver],
       ['开放注册', w.allowFreeRegister ? '开' : '关'],
       ['收款', pays],
-      ['快捷登录', `Google ${w.googleOAuthReady ? '✓' : '✗'}`],
+      ['快捷登录', `Google ${w.googleOAuthReady ? '已配置' : '未配置'}`],
       ['客服微信', w.supportWeChat || '-']
     ];
     $('#websiteSummaryKv').innerHTML = rows.map(([k, v]) =>
@@ -608,7 +1131,6 @@
 
   function renderOverviewUsers() {
     const board = state.userBoard || [];
-    if (state.dashboard) renderOverviewKpis(state.dashboard);
     const latest = latestVersion();
     const rows = board.filter(u => u.tier !== 'admin').slice(0, 6);
     $('#recentUsersBody').innerHTML = rows.length
@@ -690,10 +1212,10 @@
 
     $('#previewClientModal').innerHTML = `
       <div class="row-inline" style="justify-content:space-between;margin-bottom:8px">
-        <span class="pill ${popup ? 'ok' : ''}">${popup ? '🖥 下次启动主动弹窗' : '🔔 仅静默收入通知中心'}</span>
+        <span class="pill ${popup ? 'ok' : ''}">${popup ? '下次启动主动弹窗' : '仅静默收入通知中心'}</span>
         <span class="muted">发布人：站长</span>
       </div>
-      <h4>📢 ${esc(title)}</h4>
+      <h4>${esc(title)}</h4>
       <div class="ann-pre-body">${esc(content)}</div>
     `;
   }
@@ -779,7 +1301,18 @@
       toast('请填写标题和正文');
       return;
     }
-    const btn = $('#annPublishBtn');
+    updateAnnLivePreview();
+    const preview = ['previewWebBanner','previewClientModal'].map(id => {
+      const block = $('#' + id).cloneNode(true);
+      block.removeAttribute('id');
+      return block;
+    });
+    $('#cfgModalBody').replaceChildren(...preview);
+    showDrawer('公告发布预览', '确认后将按所选渠道发布公告。', '确认发布', () => submitAnnouncement(title, content));
+  }
+
+  async function submitAnnouncement(title, content) {
+    const btn = $('#cfgModalSave');
     btn.disabled = true;
     try {
       const res = await api('/api/v1/webmaster/announcements', {
@@ -801,22 +1334,600 @@
       state.announcements = res.announcements || [];
       if (res.announcement) loadAnnIntoEditor(res.announcement);
       renderAnnHistory();
+      btn.disabled = false;
+      closeCfgModal();
       toast('公告已发布');
       loadDashboard().catch(() => {});
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
   }
 
   /* ═════════ 5. 网站信息、安装包分发与安全门控 (website) ═════════ */
+  const registryPath = '/api/v1/webmaster/applications';
+  let registryGeneration = 0;
+  let aiPage = 'channels';
+  const canManageAI = () => !!state.token && ['ai','super'].includes(state.role);
+  const runtimeControls=window.createRuntimeControls({
+    api,state,openFeature:editFeature,refresh:()=>loadFeatures(++registryGeneration)
+  });
+  function resetAI() {
+    runtimeControls.reset();
+    ++registryGeneration;
+    $('#aiChannels').replaceChildren();
+    $('#aiPreferences').replaceChildren();
+    clearCutAdminToken();
+    try {
+      sessionStorage.removeItem('cut.bill.user');
+      sessionStorage.removeItem('cut.orders.owner');
+    } catch (_) {}
+  }
+  function mountChannels(refresh) {
+    const host = $('#aiChannels');
+    if (!canManageAI()) return;
+    if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== location.origin)) {
+      host.textContent = '请在目标服务器的 /admin/ 页面登录后管理渠道。';
+      return;
+    }
+    if (host.querySelector('iframe') && !refresh) return;
+    try {
+      sessionStorage.setItem('cut.admin.token', state.token);
+      const frame = document.createElement('iframe');
+      frame.title = '渠道管理';
+      frame.src = '/api/v1/cut/admin-ui/?embed=1';
+      frame.onload = () => {
+        if (host.contains(frame)) clearCutAdminToken();
+      };
+      host.replaceChildren(frame);
+    } catch (_) {
+      clearCutAdminToken();
+      host.textContent = '请允许同源会话存储后刷新。';
+    }
+  }
+  async function showAI(page, detail, refresh) {
+    aiPage = page;
+    const generation = ++registryGeneration;
+    for (const pane of $$('[data-ai-page]')) pane.hidden = pane.dataset.aiPage !== page;
+    if (page === 'models') return loadFeatures(generation, detail);
+    if (!canManageAI()) return;
+    if (page === 'calls') return watchCutProgress();
+    if (page === 'channels') return mountChannels(refresh);
+    if (detail.legacyChannel) {
+      const plans = await api('/api/v1/cut/admin/edit-skills');
+      if (generation !== registryGeneration || state.tab !== 'features') return;
+      const plan = plans.skills?.find(s => s.channelId === detail.legacyChannel);
+      if (plan) detail = {featureId:plan.featureId || 'cut.copywrite',skillId:plan.id};
+    }
+    if (refresh || detail.featureId || !$('#aiPreferences').childElementCount)
+      window.dispatchEvent(new CustomEvent('hh:preferences',{detail}));
+  }
+  function navigateAI(page, data) {
+    if (!canManageAI() || !['features','applications'].includes(state.tab)) return;
+    const detail = {};
+    for (const key of ['featureId','routeId','skillId','modelId','channelId']) {
+      const value = data?.[key] ?? '';
+      if (typeof value !== 'string' || value.length > 256) return;
+      detail[key] = value;
+    }
+    switchTab(page,false,detail);
+  }
+  window.addEventListener('message', e => {
+    const frame = $('#aiChannels iframe');
+    if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow ||
+        state.tab !== 'features' || aiPage !== 'channels' || e.data?.type !== 'hh:configure') return;
+    navigateAI('models',e.data);
+  });
+  window.addEventListener('hh:prompts', e => navigateAI('prompts',e.detail));
+  window.addEventListener('hh:models', e => navigateAI('models',e.detail));
+  $('#providerBills').onclick = () => openModelConnections(null,false,true);
+  $('#featureLibrary').onclick = () => switchTab('channels');
+
+  let cutFeatures = [];
+  let featureUsage = new Map(), skillTerms = new Map(), usageMessage = '';
+  let modelOptions = new Map(), modelStatus = '';
+  const unavailableModels = new Map(), routeProblems = new Map(), savedRoutes = new Map();
+  const modelFeatures = new Set(['cut.copywrite','cut.agent','cut.title','cut.translate','cut.vision','cut.tts','cut.asr','cut.sfx.text','cut.sfx.video']);
+  // Match the channel picker's saved-route checks. These are candidates only.
+  function listCandidates(routes, health, channels) {
+    const result = new Map();
+    for(const id of modelFeatures) {
+      const choices=[], seen=new Set();
+      for(const r of window.hhModelChoices(id,channels,routes)){
+        if(!r.catalog || !r.channelId)continue;
+        const key=JSON.stringify([r.channelId,r.model]);
+        if(seen.has(key))continue;
+        seen.add(key);
+        if(r.reason){
+          routeProblems.set(r.id,r.reason);
+          if(!unavailableModels.has(id))unavailableModels.set(id,new Set());
+          unavailableModels.get(id).add(r.reason);
+          continue;
+        }
+        const h=health?.find(x=>x.id===r.id&&x.model===r.model);
+        const warning=r.binding?.routeId?'已停用，可重选后启用':
+          ['拒绝','缺少可用凭据'].includes(h?.auth)?'最近鉴权失败':
+          h?.permission==='模型不匹配'||['配置不匹配','模型不匹配','响应不匹配'].includes(h?.protocol)?'请核对模型权限与协议':'';
+        if(warning)routeProblems.set(r.id,warning);
+        choices.push({id:r.id,model:r.model,disabled:!!warning,label:r.source+' · '+r.model+(r.voice?' · '+r.voice:'')+(warning?' · '+warning:'')});
+      }
+      if(choices.length)result.set(id,choices);
+    }
+    return result;
+  }
+  const quickFeatures = [
+    ['cut.agent','对话改片'], ['cut.copywrite','剧本粗剪'], ['cut.vision','视频分析'],
+    ['cut.sfx.text','文字音效'], ['cut.music.plan','音乐生成']
+  ];
+  function selectFeatureApp(canvas) {
+    $('#cutFeatureList').hidden = canvas;
+    $('#canvasReserve').hidden = !canvas;
+    $('#localSkillPreview').hidden = canvas || !canManageAI();
+    for (const [id,active] of [['featureCanvas',canvas],['featureCut',!canvas]]) {
+      $('#'+id).setAttribute('aria-pressed',String(active));
+      $('#'+id).classList.toggle('active',active);
+    }
+  }
+  $('#featureCanvas').onclick = () => selectFeatureApp(true);
+  $('#featureCut').onclick = () => selectFeatureApp(false);
+  $('#canvasRegistry').onclick = async () => {
+    await switchTab('applications');
+    if (state.tab==='applications' && !$('#canvasPlan').hidden) $('#canvasPlan').scrollIntoView({block:'start'});
+  };
+  const rankUsage = (a,b) => b.users-a.users || b.calls-a.calls || a.featureId.localeCompare(b.featureId) || a.skillId.localeCompare(b.skillId);
+  const usageLabel = s => esc(s.name || s.skillId)+' · '+esc(s.users)+' 人 / '+esc(s.calls)+' 次';
+  const readiness = new Map();
+  let skillRecords = [], checking = false, plansLoaded = false, releaseView;
+  const selectedPlans = id => skillRecords.filter(s => (s.featureId || 'cut.copywrite') === id && s.enabled !== false && s.selected !== false);
+  function draftPrice(f) {
+    if (f.billing === 'free') return '免费';
+    if (f.billing === 'account') return '查询不扣费';
+    if (!plansLoaded || f.category !== 'ai') return '待核验';
+    const ids=readiness.get(f.featureId)?.planIds;
+    const labels = selectedPlans(f.featureId).filter(s=>!ids||ids.includes(s.id)).map(({pricing:p,name}) => {
+      if (!p) return '原价待核验';
+      const unit = {call:'次', minute:'分钟'}[p.unit];
+      const base = p.unit==='second' && p.secondMicros>0 ? p.secondMicros/1e6+' 积分/秒' : p.unit==='free' ? '免费' : unit && Number.isInteger(p.points) && p.points>0 ? p.points+' 积分/'+unit : '待核验';
+      return [p.unit==='second'?name:'',base,p.ttsExtraPoints?'配音 +'+p.ttsExtraPoints:'',p.sfxExtraPoints?'音效 +'+p.sfxExtraPoints:''].filter(Boolean).join(' · ');
+    });
+    return [...new Set(labels)].join('、') || '未设置';
+  }
+  function publication(f) {
+    if (f.category !== 'ai' || !modelFeatures.has(f.featureId)) return '不适用';
+    if (!releaseView?.Live || !Array.isArray(releaseView.Current)) return '待核验';
+    const live = releaseView.Current.some(p => p.FeatureID === f.featureId);
+    const stable = releaseView.Live.Legacy ? '旧版待核验' : live ? '已发布' : '未发布';
+    const last = releaseView.History?.[0];
+    const testing = ['pilot','pass'].includes(releaseView.Live.Action) && last?.FeatureID === f.featureId;
+    return stable + (testing ? ' · 灰度中' : '');
+  }
+  const canCheck = () => state.tab === 'features' && aiPage === 'models' && canManageAI();
+  function checkedTargets() {
+    return cutFeatures.filter(f => f.hidden && readiness.get(f.featureId)?.compiled &&
+      $('#featureRows').querySelector('[data-feature-id="'+CSS.escape(f.featureId)+'"]'));
+  }
+  function updateBatch() {
+    const count = checkedTargets().length;
+    $('#checkReady').disabled = checking;
+    $('#enableReady').disabled = checking || !count;
+    $('#enableReady').textContent = count ? '启用已就绪项（'+count+'）' : '启用已就绪项';
+  }
+  // Workflow checks resolve saved pins, not just a matching model name.
+  async function inspectFeature(f, client) {
+    if (!modelFeatures.has(f.featureId)) return {reason:'当前客户端不支持云端执行'};
+    if (!plansLoaded) return {reason:'配置待核验'};
+    const rough = f.featureId === 'cut.copywrite';
+    let selected = selectedPlans(f.featureId);
+    if (!selected.length) return {reason:rough ? '尚未选用 Skill' :
+      skillRecords.some(s=>s.featureId===f.featureId) ? '模型配置未启用' : '模型未设置'};
+    const flows = await api('/api/v1/cut/admin/workflows?featureId='+encodeURIComponent(f.featureId));
+    // Older templates with no saved steps are not included by the publisher.
+    selected = selected.filter(s=>s.selected===true || flows.items.some(x=>x.planId===s.id));
+    if(!selected.length)return {reason:rough?'尚未配置粗剪方案':'模型未设置',planIds:[]};
+    const issues = [], bindings = [], internals = new Set();
+    for (const skill of selected) {
+      const flow = flows.items.find(x=>x.planId === skill.id);
+      const prefix = rough ? skill.name+' · ' : '';
+      if (!flow?.steps?.length) { issues.push(rough ? prefix+'未配置步骤' : '模型未配置'); continue; }
+      const steps = flow.steps.filter(s=>s.enabled!==false);
+      for (const step of steps) {
+        if (step.featureId!==f.featureId) internals.add(step.featureId);
+        for (const pin of [step.primary,step.backup].filter(Boolean)) {
+          const r=savedRoutes.get(pin.routeId);
+          if (!r || r.featureId!==step.featureId || r.model!==pin.model || routeProblems.has(pin.routeId)) {
+            issues.push(prefix+step.id+' · '+(routeProblems.get(pin.routeId)||'模型已变更或不可用'));
+          }
+        }
+      }
+      if (flows.issues?.[skill.id]) { issues.push(prefix+flows.issues[skill.id]); continue; }
+      const pin = steps.find(s=>s.featureId === f.featureId)?.primary;
+      if (pin) {
+        const r=savedRoutes.get(pin.routeId);
+        bindings.push(r&&!r.useChannelKey ? (r.name||r.model)+'（旧配置）' : pin.model);
+      }
+      else issues.push(prefix+'未选择主模型');
+      if (client) {
+        try {
+          await api('/api/v1/webmaster/config-drafts/compile',{json:{appId:f.appId,featureId:f.featureId,planId:skill.id,client}});
+        } catch(err) { issues.push(prefix+err.message); }
+      }
+    }
+    return {planIds:selected.map(s=>s.id),reason:issues.join('；'),compiled:!!client && !issues.length, bindings:[...new Set(bindings)],internals:[...internals]};
+  }
+  async function inspectList(generation, items, client) {
+    for (const f of items) {
+      if (generation !== registryGeneration || !canCheck()) return;
+      let result;
+      try {result = await inspectFeature(f,client);}
+      catch(err) {result = {reason:'检查失败 · '+err.message};}
+      if (generation !== registryGeneration || !canCheck()) return;
+      readiness.set(f.featureId,result);
+    }
+    renderFeatures();
+  }
+  async function checkFeatures(enable) {
+    if (checking || !canCheck()) return;
+    const targets = enable ? checkedTargets() : cutFeatures.filter(f=>f.category==='ai' &&
+      $('#featureRows').querySelector('[data-feature-id="'+CSS.escape(f.featureId)+'"]'));
+    if (!targets.length) return toast('当前筛选没有可检查的 AI 功能');
+    if (enable && !confirm('仅启用以下功能草稿，正式配置不变。\n'+targets.map(f=>f.name).join('、'))) return;
+    const generation = ++registryGeneration;
+    const current = () => generation === registryGeneration && canCheck();
+    const status = $('#readyState');
+    checking = true;
+    updateBatch();
+    $('#cutFeatureList').classList.add('checking');
+    status.textContent = '正在核对已保存方案…';
+    let saved = 0;
+    try {
+      const {client} = await api('/api/v1/webmaster/sync-devices?profile=1');
+      if (!client?.features?.length) throw Error('未读取到客户端能力');
+      if (!current()) return;
+      readiness.clear();
+      await loadUsage(generation);
+      if (!current()) return;
+      await inspectList(generation, targets, client);
+      if (!current()) return;
+      const ready = targets.filter(f=>readiness.get(f.featureId)?.compiled);
+      if (enable) {
+        for (const f of ready) {
+          if (!current()) return;
+          const {appId,featureId,name,sort,revision} = f;
+          try {
+            const updated = await api('/api/v1/webmaster/features',{method:'PUT',json:{appId,featureId,name,sort,revision,hidden:false}});
+            f.hidden = false;
+            f.revision = updated.revision;
+            saved++;
+          } catch(err) { readiness.set(featureId,{reason:err.message}); }
+        }
+      }
+      if (!current()) return;
+      status.textContent = enable ? '已启用草稿 '+saved+' / '+targets.length : '配置就绪 '+ready.length+' / '+targets.length;
+      renderFeatures();
+    } catch(err) { if (current()) status.textContent = err.message; }
+    finally {
+      if (current()) { checking=false; $('#cutFeatureList').classList.remove('checking'); updateBatch(); }
+    }
+  }
+  $('#checkReady').onclick = ()=>checkFeatures(false);
+  $('#enableReady').onclick = ()=>checkFeatures(true);
+  async function loadUsage(generation) {
+    const [skills, usage, routes, health, channels, release] = await Promise.allSettled([
+      ...['edit-skills','skill-usage','routes','route-health','channels'].map(k=>api('/api/v1/cut/admin/'+k)),
+      state.allowed.includes('configRelease') ? api('/api/v1/webmaster/config-release') : null
+    ]);
+    if (generation !== registryGeneration || !canManageAI()) return;
+    modelOptions = new Map();
+    unavailableModels.clear();
+    routeProblems.clear();
+    savedRoutes.clear();
+    modelStatus = '模型信息暂不可用';
+    runtimeControls.showLegacy(routes.value?.routes,cutFeatures);
+    if (routes.value?.routes && channels.value?.items) {
+      for(const r of routes.value.routes){
+        savedRoutes.set(r.id,r);
+        if(!r.enabled)routeProblems.set(r.id,'已停用，需重新选择模型');
+        else if(r.credentialBlocked||!r.hasKey)routeProblems.set(r.id,'缺少可用凭据');
+      }
+      modelOptions = listCandidates(routes.value.routes,health.value?.items,channels.value.items);
+      modelStatus = '暂无可选模型';
+    }
+    const plans = skills.value?.skills || [];
+    skillRecords = plans;
+    plansLoaded = Array.isArray(skills.value?.skills);
+    releaseView = release.value;
+    skillTerms = new Map();
+    for (const s of plans) {
+      const id = s.featureId || 'cut.copywrite';
+      if (!skillTerms.has(id)) skillTerms.set(id,[]);
+      skillTerms.get(id).push(s.name,s.id,s.channelId);
+    }
+    const names = new Map(plans.map(s=>[(s.featureId||'cut.copywrite')+'\n'+s.id,s.name]));
+    const records = (usage.value?.items || []).map(s=>({...s,featureId:s.featureId||'cut.copywrite',
+      name:names.get((s.featureId||'cut.copywrite')+'\n'+s.skillId)})).sort(rankUsage);
+    featureUsage = new Map();
+    for (const r of records) {
+      if (!featureUsage.has(r.featureId)) featureUsage.set(r.featureId,[]);
+      featureUsage.get(r.featureId).push(r);
+    }
+    usageMessage = usage.status==='rejected'?'统计暂不可用':'暂无成功调用';
+    $('#usageList').innerHTML = records.length ? '<p class="muted">按各功能内 Skill 的累计去重用户数排列，仅统计成功调用，排除模拟数据。</p>'+
+      records.map(r=>{
+        const f = cutFeatures.find(f=>f.featureId===r.featureId);
+        const title = esc(f?.name||r.featureId)+' · '+usageLabel(r);
+        return f?'<button class="link-btn" data-skill-id="'+esc(r.skillId)+'" data-skill-feature="'+esc(f.featureId)+'">'+title+'</button>':'<span>'+title+'</span>';
+      }).join('') : usageMessage;
+    renderFeatures();
+  }
+  $('#usageList').onclick = e => {
+    const b=e.target.closest('[data-skill-feature]');
+    if (b) navigateAI('prompts',{featureId:b.dataset.skillFeature,skillId:b.dataset.skillId});
+  };
+  function renderFeatures() {
+    const areas = { left: '左栏', right: '右栏', timeline: '时间线', top: '顶部工具栏' };
+    const kinds = { local: '本地', resource: '在线资源', member: '会员', ai: 'AI' };
+
+    const query = $('#featureSearch').value.trim().toLowerCase();
+    const area = $('#featureArea').value;
+    const kind = $('#featureKind').value;
+    const rows = [];
+    const priority = new Map(quickFeatures.map(([id],index) => [id,index]));
+    const ordered = kind === 'models' ? cutFeatures.slice().sort((a,b) =>
+      (priority.get(a.featureId) ?? 99) - (priority.get(b.featureId) ?? 99)) : cutFeatures;
+    for (const f of ordered) {
+      if (kind === 'models' ? f.category !== 'ai' && f.featureId !== 'cut.music.plan' : kind && f.category !== kind) continue;
+      const entries = f.entries.filter(e => !area || area === e.area);
+      if (!entries.length) continue;
+      const route = [f.capability, f.mode].filter(Boolean).join(' / ');
+      const stats = featureUsage.get(f.featureId)||[];
+      const alias = quickFeatures.find(([id])=>id===f.featureId)?.[1];
+      const choices = [...(modelOptions.get(f.featureId) || [])];
+      const terms = [f.name, f.featureId, alias, route, ...choices.map(r=>r.label), ...(skillTerms.get(f.featureId)||[]), ...stats.flatMap(s=>[s.name,s.skillId]), ...entries.flatMap(e => [e.entryId, e.label, e.source])];
+      if (!terms.join(' ').toLowerCase().includes(query)) continue;
+      const links = entries.map(e => `<div title="${esc(e.source)}">${esc(areas[e.area])} · ${esc(e.label)}
+        <br><code>${esc(e.entryId)}</code> · ${esc(e.source.split('/').pop())}</div>`);
+      const title = alias && !f.name.includes(alias) && ['cut.vision','cut.music.plan','cut.sfx.text'].includes(f.featureId)
+        ? alias+' · '+f.name : f.name;
+      const models = !canManageAI() ? '' : f.featureId === 'cut.music.plan' ? '本机作曲' :
+        f.category !== 'ai' ? '—' : !modelFeatures.has(f.featureId) ? '暂未适配' :
+        !choices.length ? esc([...unavailableModels.get(f.featureId)||[]].join('、') || modelStatus) :
+        `<select class="input route-picker" title="${esc(choices.map(r=>r.label).join('、'))}" data-pick="${esc(f.featureId)}" aria-label="选择模型 · ${esc(f.name)}">
+          <option value="">选择渠道模型（${choices.length}）</option>
+          ${choices.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')}</select>`;
+      const usage = stats.length && canManageAI() ? (f.featureId==='cut.copywrite' ? usageLabel(stats[0]) : esc(stats.reduce((sum,r)=>sum+r.calls,0))+' 次调用') : '';
+      const action = state.role === 'finance' ? '定价' : '编辑';
+      const check = readiness.get(f.featureId);
+      const readinessText = check?.reason || (check?.compiled ? '配置就绪' : check?.bindings?.length ? '已选模型' :
+        f.category==='ai' ? '待核验' : f.featureId==='cut.music.plan' ? '仅本机' : '—');
+      rows.push(`<tr data-feature-id="${esc(f.featureId)}">
+        <td><button type="button" class="feature-name" data-open-feature="${esc(f.featureId)}" title="${action} · ${esc(title)}">${esc(title)}</button>${f.hidden ? '<small>草稿已停用</small>' : ''}
+          <details><summary>位置 · ${links.length}</summary>${esc(kinds[f.category])} ·
+          <code>${esc(f.featureId)}</code><small>排序 ${f.sort} · ${f.revision ? '草稿 v'+f.revision : '初始配置'} · ${esc(route)}</small>
+          ${links.join('')}${check?.internals?.length ? '<small>内部处理 · '+esc(check.internals.join('、'))+'</small>' : ''}</details></td>
+        <td>${models}${check?.bindings?.length ? '<small>草稿主模型 · '+esc(check.bindings.join('、'))+'</small>' : ''}</td>
+        <td>${readinessText.length>60?'<details><summary>查看配置问题</summary>'+esc(readinessText)+'</details>':'<span class="'+(check?.reason?'check-issue':'')+'">'+esc(readinessText)+'</span>'}${usage ? '<small>'+usage+'</small>' : ''}</td>
+        <td data-label="收费（草稿）">${esc(draftPrice(f))}</td>
+        <td data-label="发布状态">${esc(publication(f))}</td>
+        <td><button class="btn btn-soft btn-sm" aria-label="${action} · ${esc(title)}" data-edit-feature="${esc(f.featureId)}">${action}</button></td></tr>`);
+    }
+    $('#featureCount').textContent = rows.length + ' / ' + cutFeatures.length + ' 项';
+    $('#featureRows').innerHTML = rows.join('') || '<tr><td colspan="6">没有匹配的功能</td></tr>';
+    updateBatch();
+  }
+  $('#featureSearch').oninput = renderFeatures;
+  $('#featureArea').onchange = $('#featureKind').onchange = renderFeatures;
+
+  const featureEditor = window.createFeatureEditor({
+    api, esc, state, switchTab, openModelConnections,
+    saved(items) {
+      cutFeatures = items;
+      readiness.clear();
+      $('#readyState').textContent = '';
+      renderFeatures();
+    },
+    jump: async (tab, id) => {
+      await switchTab(tab === 'features' ? 'models' : tab);
+      if (state.tab === tab) editFeature(id);
+    }
+  });
+  function editFeature(id, detail = {}) {
+    const item = cutFeatures.find(f => f.featureId === id);
+    if (item) {
+      const dialog = $('#featureDialog');
+      dialog.dataset.routeId = detail.routeId || '';
+      dialog.dataset.channelId = detail.channelId || '';
+      dialog.dataset.modelId = detail.modelId || '';
+      dialog.dataset.skillId = detail.skillId || '';
+      featureEditor(item);
+
+    }
+    else toast('未找到功能，请刷新草稿');
+  }
+  $('#featureRows').onchange = e => {
+    const select = e.target.closest('[data-pick]');
+    if (!select || !canManageAI()) return;
+    const routeId = select.value, id = select.dataset.pick;
+    select.value = '';
+    if (modelOptions.get(id)?.some(r=>r.id===routeId)) editFeature(id,{routeId});
+  };
+  $('#featureRows').onclick = e => {
+    const button = e.target.closest('[data-edit-feature],[data-open-feature]');
+    if (button) editFeature(button.dataset.editFeature || button.dataset.openFeature);
+  };
+  $('#featureDialog').addEventListener('close', () => {
+    if (!checking && (canCheck()||state.tab==='applications'&&canManageAI())) loadFeatures(++registryGeneration);
+  });
+  $('#reloadFeatures').onclick = () => loadFeatures(++registryGeneration);
+
+  async function loadFeatures(generation, detail = {}) {
+    const target = state.tab;
+    const canConfigure = canManageAI();
+    runtimeControls.start();
+    (target === 'features' ? $('#aiModels') : $('[data-pane=applications]')).prepend($('#featurePanel'));
+    const modelView = target === 'features' && canConfigure;
+    const kind = $('#featureKind');
+    if (kind.dataset.view !== target) {
+      kind.dataset.view = target;
+      kind.value = modelView ? 'models' : '';
+    }
+    $('#featurePanel').classList.toggle('hide-models', !canConfigure);
+    $('#featureBatch').hidden = !modelView;
+    checking = false;
+    $('#cutFeatureList').classList.remove('checking');
+    $('#readyState').textContent = '';
+    readiness.clear();
+    skillRecords = [];
+    plansLoaded = false;
+    releaseView = null;
+    $('#featureLibrary').hidden = !canConfigure || target === 'features';
+    $('#featurePopularity').hidden = !canConfigure;
+    $('#featureApps').hidden = target !== 'features';
+    $('#canvasRegistry').hidden = !state.allowed.includes('applications');
+    $('#featureGuide').textContent = state.role === 'finance' ? '按功能设置价格。' :
+      state.allowed.includes('configRelease') ? '点击功能名称 → 保存配置 → 发布更新 → 仅发布本功能。' : '保存后由发布岗审核发布。';
+    selectFeatureApp(false);
+
+    modelOptions = new Map();
+    modelStatus = '读取中…';
+    unavailableModels.clear();
+    routeProblems.clear();
+    savedRoutes.clear();
+    $('#usageList').textContent = usageMessage = '读取中…';
+    featureUsage = new Map();
+    skillTerms = new Map();
+    cutFeatures = [];
+    $('#featureCount').textContent = '读取中…';
+    $('#featureRows').replaceChildren();
+    try {
+      const data = await api('/api/v1/webmaster/features?appId=cut');
+      if (generation !== registryGeneration) return;
+      cutFeatures = data.items;
+      renderFeatures();
+      if (canConfigure && state.tab === target) {
+        if (detail.featureId && !$('#featureDialog').open) {
+          editFeature(detail.featureId,detail);
+        }
+        await loadUsage(generation);
+        if (generation === registryGeneration && canCheck()) {
+          await inspectList(generation,cutFeatures.filter(f=>f.category==='ai'),null);
+        }
+      }
+    } catch (err) {
+      if (generation !== registryGeneration) return;
+      $('#featureCount').textContent = '读取失败，请刷新功能';
+      toast(err.message);
+    }
+  }
+
+  const canvasDialog = $('#canvasPriceDialog');
+  $('#closeCanvasPrice').onclick = () => canvasDialog.close();
+  canvasDialog.onclose = () => $('#canvasPricing').replaceChildren();
+  function renderCanvasPlan(items) {
+    const contracts = items.find(a => a.appId === 'canvas')?.canvasContracts || [];
+    $('#canvasPlan').hidden = !contracts.length;
+    const rows = $('#canvasRows');
+    rows.replaceChildren();
+    for (const c of contracts) {
+      const row = rows.insertRow();
+      row.innerHTML = '<td>' + esc(c.name) + '<br><code>' + esc(c.featureId) + '</code></td>';
+      for (const group of [c.inputs,c.outputs,c.requiredClientFlags]) {
+        row.insertCell().textContent = group.join('、');
+      }
+      const cell = row.insertCell();
+      cell.textContent = c.priceSource || '未接入';
+      if (!c.priceSource || state.role !== 'super') continue;
+      const button = document.createElement('button');
+      button.className = 'btn btn-ghost btn-sm';
+      button.textContent = '画布价格草稿';
+      button.onclick = () => {
+        $('#canvasPriceTitle').textContent = c.name + ' · 画布开发中，仅试算';
+        const box = document.createElement('div');
+        $('#canvasPricing').replaceChildren(box);
+        canvasDialog.showModal();
+        window.featurePricing(box, {appId:'canvas',featureId:c.featureId}, api, esc);
+      };
+      cell.append(document.createElement('br'),button);
+    }
+  }
+
+  async function loadApplications() {
+    renderCanvasPlan([]);
+    const generation = ++registryGeneration;
+    const featureLoad = loadFeatures(generation);
+    const rows = $('#applicationRows');
+    rows.textContent = '正在读取应用…';
+    try {
+      const { items, pointScale } = await api(registryPath);
+      if (generation !== registryGeneration) return;
+      rows.replaceChildren();
+      renderCanvasPlan(items);
+      for (const a of items) {
+        const row = rows.insertRow();
+        row.dataset.search = [a.name, a.appId, a.entry, a.frontend, a.owner].join(' ').toLowerCase();
+        const locked = a.status === 'development';
+        row.innerHTML = `<td>${esc(a.name)}<br><code>${esc(a.appId)}</code></td>
+          <td>${esc(a.frontend)}<br><code>${esc(a.entry)}</code></td>
+          <td><input class="input" aria-label="支持版本" maxlength="80" value="${esc(a.versions)}" ${locked ? 'disabled' : ''}></td>
+          <td><input class="input" aria-label="负责人" maxlength="80" value="${esc(a.owner)}"></td>
+          <td><select class="input" aria-label="目录状态" ${locked ? 'disabled' : ''}>
+            ${locked ? '<option value="development">开发中</option>' : '<option value="published">已发布</option><option value="inactive">未发布</option>'}
+          </select></td>
+          <td>${a.usage.settlements} 次<br>${a.usage.micros / pointScale} 积分</td>
+          <td><button class="btn btn-ghost btn-sm">保存</button></td>`;
+        const [versions, owner] = row.querySelectorAll('input');
+        const status = row.querySelector('select');
+        status.value = a.status;
+        const button = row.querySelector('button');
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const json = { appId: a.appId, revision: a.revision, versions: versions.value.trim(), owner: owner.value.trim(), status: status.value };
+            const saved = await api(registryPath, { method: 'PUT', json });
+            a.revision = saved.revision;
+            row.dataset.search = [a.name, a.appId, a.entry, a.frontend, json.owner].join(' ').toLowerCase();
+            toast('已保存 ' + a.name);
+          } catch (err) { toast(err.message); }
+          finally { button.disabled = false; }
+        };
+      }
+      filterApplications();
+    } catch (err) {
+      if (generation === registryGeneration) rows.textContent = '读取失败，请刷新重试';
+      toast(err.message);
+    }
+    await featureLoad;
+  }
+  function filterApplications() {
+    const q = $('#findApp').value.trim().toLowerCase();
+    $$('#applicationRows tr').forEach(row => { row.hidden = !row.dataset.search.includes(q); });
+  }
+  $('#findApp').oninput = filterApplications;
+  $('#reloadApps').onclick = loadApplications;
+
+  async function checkVersions() {
+    const box = $('#versionStatus');
+    box.textContent = '正在核对正式安装包和配置快照…';
+    try {
+      const v = await api('/api/v1/webmaster/version-status');
+      const issues = v.Issues.map(i => `<p role="alert">${esc(i)}</p>`).join('');
+      box.innerHTML = `<p>服务端构建 ${esc(v.Server)}　客户端正式版 ${esc(v.Client || '未发布')}　剪辑配置 #${v.Config} · ${v.Legacy ? '旧目录' : v.Plans + ' 个方案'}${v.Pilot ? ' · 灰度中' : ''}</p>
+        <p>官网 ${esc(v.Website || '不可用')}　更新检查 ${esc(v.Update || '不可用')}　${esc(v.File)} · ${v.Bytes} 字节</p>
+        <code>SHA-256　${esc(v.SHA256 || '未知')}</code>
+        <p>变更记录　${esc(v.Notes || '未填写')}</p>
+        ${issues || '<span class="pill ok">清单一致</span>'}
+        <p class="muted">${v.Mode === 'cdn_redirect' ? 'CDN 仅核对清单，下载端校验文件。' : '本地托管文件按实际字节核对。'}服务端、安装包和配置独立编号。</p>`;
+    } catch (err) { box.textContent = '无法核对版本 · ' + err.message; }
+  }
+
   async function loadWebsiteAndSecurity() {
+    $('#checkVersions').onclick = checkVersions;
+    void checkVersions();
     try {
       const [ov, relRes, abRes] = await Promise.all([
-        api('/api/v1/portal/admin/overview').catch(() => null),
+        state.role === 'release' ? null : api('/api/v1/portal/admin/overview').catch(() => null),
         api('/api/v1/site-admin/releases').catch(() => ({ items: [] })),
-        api('/api/v1/site-admin/antibot/config').catch(() => ({ config: null }))
+        state.role === 'release' ? null : api('/api/v1/site-admin/antibot/config').catch(() => ({ config: null }))
       ]);
       if (ov && ov.siteConfig) {
         const sc = ov.siteConfig;
@@ -828,6 +1939,7 @@
         $('#siteCfgAllowReg').checked = Boolean(sc.allowFreeRegister);
       }
       const releases = relRes.items || relRes.releases || [];
+      state.releases = releases;
       $('#releaseTableBody').innerHTML = releases.length
         ? releases.map(r => `
             <tr>
@@ -897,15 +2009,38 @@
     fd.append('mandatory', String($('#relMandatory').checked));
     fd.append('requireLoginToDownload', String($('#relRequireLogin').checked));
 
-    const btn = $('#uploadReleaseBtn');
+    const current = state.releases?.find(v => v.isActive && v.channel === fd.get('channel'));
+    const version = fd.get('version');
+    const valid = !/[\\/:*?"<>|\x00-\x1f]/.test(version) && !version.includes('..') &&
+      version !== '.' && new TextEncoder().encode(version).length <= 64 &&
+      f.size > 0 && /[.](exe|zip|msi|dmg)$/i.test(f.name);
+    const preview = [
+      ['发布通道', $('#relChannel').selectedOptions[0].text],
+      ['当前版本', current?.version || '未记录'], ['新版本', version],
+      ['安装包', f.name + ' · ' + fmtBytes(f.size)],
+      ['强制更新', $('#relMandatory').checked ? '是' : '否'],
+      ['登录后下载', $('#relRequireLogin').checked ? '是' : '否'],
+      ['更新说明', fd.get('releaseNotes') || '未填写']
+    ];
+    $('#cfgModalBody').innerHTML = '<dl class="release-review">' +
+      preview.map(([k,v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
+    showDrawer('发布预览', valid ? '确认后上传并立即生效，服务端将校验安装包。' :
+      '请检查版本号及文件格式，安装包不能为空。', '确认发布', valid ? () => publishPackage(fd) : null);
+  }
+
+  async function publishPackage(fd) {
+    const fileInput = $('#relFile');
+    const btn = $('#cfgModalSave');
     btn.disabled = true;
     try {
       await api('/api/v1/site-admin/releases/upload', { method: 'POST', body: fd });
       fileInput.value = '';
+      btn.disabled = false;
+      closeCfgModal();
       toast('上传成功，新版本已生效');
       await Promise.all([loadWebsiteAndSecurity(), loadDashboard()]);
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -1096,10 +2231,10 @@
       $('#supChatActions').classList.add('hidden');
       return;
     }
-    $('#supActiveTitle').textContent = `${sess.displayName} ${sess.userOnline ? '🟢 在线' : ''}`;
+    $('#supActiveTitle').textContent = `${sess.displayName} ${sess.userOnline ? '在线' : ''}`;
     $('#supActiveSub').textContent = `${surfaceLabel(sess.clientSurface)} · 会员：${sess.membershipTier || '免费版'} · 会话ID：${sess.id}`;
     $('#supChatActions').classList.remove('hidden');
-    $('#supResolveBtn').textContent = sess.status === 'resolved' ? '↺ 重新开启会话' : '✓ 标记已完结';
+    $('#supResolveBtn').textContent = sess.status === 'resolved' ? '重新开启会话' : '标记已完结';
 
     if (!state.activeMessages.length) {
       stream.innerHTML = `<div class="empty-box">暂无消息</div>`;
@@ -1130,7 +2265,7 @@
     box.innerHTML = `
       <div class="kv-list">
         <div class="kv-row"><span>昵称</span><b>${esc(s.displayName)}</b></div>
-        <div class="kv-row"><span>状态</span><b>${s.userOnline ? '🟢 在线' : '⚪ 离线'}</b></div>
+        <div class="kv-row"><span>状态</span><b>${s.userOnline ? '在线' : '离线'}</b></div>
         <div class="kv-row"><span>账号</span><b>${esc(s.username || s.userId || '访客')}</b></div>
         <div class="kv-row"><span>档位</span><b>${esc(s.membershipTier || '-')}</b></div>
         <div class="kv-row"><span>来源</span><b>${esc(surfaceLabel(s.clientSurface))}</b></div>
@@ -1138,7 +2273,7 @@
         <div class="kv-row"><span>IP</span><b>${esc(s.lastIp || '-')}</b></div>
         <div class="kv-row"><span>开始于</span><b>${esc(fmtTime(s.createdAt))}</b></div>
       </div>
-      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
+      ${s.userId && state.role === 'super' ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
     `;
   }
 
@@ -1261,8 +2396,8 @@
   async function loadContactAndTickets() {
     try {
       const [cfgRes, tktRes] = await Promise.all([
-        api('/api/v1/webmaster/contact/config'),
-        api(`/api/v1/webmaster/contact/tickets?status=${encodeURIComponent(state.ticketFilter)}`)
+        state.role === 'support' ? {} : api('/api/v1/webmaster/contact/config'),
+        state.role === 'content' ? {} : api(`/api/v1/webmaster/contact/tickets?status=${encodeURIComponent(state.ticketFilter)}`)
       ]);
       const c = cfgRes.config || {};
       state.contactProfile = c;
@@ -1426,6 +2561,150 @@
       renderEntitlementRules();
     }catch(e){toast(e.message);}
   }
+  const reviewPath = '/api/v1/webmaster/recharge/reviews';
+  const receiptNames = { wechat_native: '微信支付', alipay: '支付宝', bank_transfer: '银行转账' };
+  let reviewData;
+  const reviewUser = id => {
+    const u = (state.userBoard || []).find(x => x.id === id);
+    return u ? (u.displayName || u.username) + ' · ' + u.username + ' · ' + id : id;
+  };
+
+  let financePage = 1, financeVersion = 0;
+  const financeKinds = { credited:'已到账', pending_review:'待核实', pending:'待付款', rejected:'已驳回', cancelled:'已取消',
+    promotion:'活动赠分', membership_gift:'会员赠分', support_compensation:'客服补偿', cash_refund:'现金退款',
+    order_reversal:'订单冲正', admin_grant:'管理员赠分', reserve:'冻结', settle:'结算', refund:'退分', grant_sub:'会员积分' };
+  async function loadFinance(page = 1) {
+    const version = ++financeVersion;
+    const q = new URLSearchParams(new FormData($('#financeForm')));
+    q.set('page', page);
+    const yuan = n => '¥' + (n / 100).toFixed(2);
+    try {
+      const data = await api('/api/v1/webmaster/recharge/finance?' + q);
+      if (version !== financeVersion) return;
+      financePage = page;
+      $('#financeSummary').textContent = `实收 ${yuan(data.ReceivedFen)} · 退款 ${yuan(data.RefundedFen)} · 净实收 ${yuan(data.NetReceivedFen)} · 待核实 ${data.Pending} 笔 ${yuan(data.PendingFen)} · 赠分 ${data.GiftMicros/1e6} · 异常 ${data.Issues} 笔`;
+      $('#financeRows').innerHTML = !data.Total ? '<p>暂无匹配记录</p>' :
+        `<table class="tbl-compact"><thead><tr><th>时间 / 账户</th><th>记录 / 渠道</th><th>订单号 / 外部流水 / 账本编号</th><th>订单额 / 实收 / 退款</th><th>积分变动 / 其中赠分 / 变动后可用</th></tr></thead><tbody>` +
+        data.Rows.map(x => {
+          const l = x.Ledger;
+          const when = new Date(x.At).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+          return `<tr><td>${esc(when)}<br>${esc(reviewUser(x.UserID))}</td>
+            <td>${esc(x.Issue || financeKinds[x.Status] || x.Status)} · ${esc(x.Product)}<br>${esc(receiptNames[x.Channel] || x.Channel)}</td>
+            <td>${esc(x.Merchant || x.OrderID)}<br>${esc(x.Trade)}<br>${esc(l?.id || '')}</td>
+            <td>${yuan(x.AmountFen)} / ${yuan(l?.receivedFen || 0)} / ${yuan(l?.refundFen || 0)}</td>
+            <td>${l ? [(l.teamDeltaMicros ?? l.deltaMicros)/1e6,(l.giftMicros || 0)/1e6,l.teamId ? '团队' : (l.subAfterMicros+l.topupAfterMicros)/1e6].join(' / ') : '—'}</td></tr>`;
+        }).join('') + '</tbody></table>';
+      $('#financePage').textContent = `第 ${page} 页 · 共 ${data.Total} 条`;
+      $('#financePrev').disabled = page <= 1;
+      $('#financeNext').disabled = page * data.PageSize >= data.Total;
+    } catch (e) {
+      if (version === financeVersion) {
+        $('#financeSummary').textContent = '对账读取失败，请重新查询';
+        $('#financeRows').textContent = '';
+        toast(e.message);
+      }
+    }
+  }
+  $('#financeForm').onsubmit = e => { e.preventDefault(); loadFinance(); };
+  $('#financeReset').onclick = () => { $('#financeForm').reset(); loadFinance(); };
+  $('#financePrev').onclick = () => loadFinance(Math.max(1, financePage - 1));
+  $('#financeNext').onclick = () => loadFinance(financePage + 1);
+  window.addEventListener('online', () => {
+    if (state.tab === 'plans' && state.allowed.includes('plans')) loadReviews().catch(e => toast(e.message));
+  });
+
+  async function loadReviews() {
+    const [data] = await Promise.all([api(reviewPath), loadFinance()]);
+    reviewData = data;
+    setBadge('badge-reviews', data.pending);
+    $('#reviewTitle').textContent = '待核实充值 · ' + data.pending;
+    const table = (items, done) => !items.length ? '<p class="muted">暂无记录</p>' :
+      `<div class="table-wrap"><table class="tbl-compact"><thead><tr><th>账户及订单号</th><th>套餐</th><th>应收</th><th>申报时间</th><th>${done ? '处理结果' : '操作'}</th></tr></thead>
+      <tbody>${items.map(({order:o, review:r}) => `<tr>
+        <td>${esc(reviewUser(o.userId))}<br><small>${esc(o.merchantOrderNo)}</small></td>
+        <td>${esc(o.productName)} · ${o.grantMicros / 1000000} 积分</td><td>¥${(o.amountFen/100).toFixed(2)}</td>
+        <td>${o.reportedAt ? esc(fmtShort(o.reportedAt)) : '主动代充'}</td>
+        <td>${r ? `${r.action === 'reject' ? '驳回 · ' + esc(r.reason) :
+          esc(receiptNames[r.channel]) + ' 实收 ¥' + (r.receivedFen/100).toFixed(2) + ' · ' + esc(r.tradeNo) + ' · ' + esc(fmtShort(r.receivedAt))}
+          <br>经办人 ${esc(reviewUser(r.actorId))}${r.action !== 'reject' && r.reason ? ' · 备注 ' + esc(r.reason) : ''} · ${esc(fmtShort(r.reviewedAt))}` :
+          `<button type="button" class="btn btn-primary btn-sm" data-review="${esc(o.id)}">核实订单</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#reviewQueue').innerHTML = table(data.items.filter(x => !x.review), false);
+    $('#recentReviews').innerHTML = table(data.items.filter(x => x.review).slice(0, 20), true);
+  }
+
+  function openReview(o) {
+    if (!reviewData) return;
+    const products = (state.billingProducts || []).filter(p => p.enabled);
+    const body = $('#cfgModalBody');
+    const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+    body.innerHTML = (o ? `<p>${esc(reviewUser(o.userId))}</p><p>${esc(o.merchantOrderNo)} · ${esc(o.productName)}</p>
+      <p>应收 <b>¥${(o.amountFen / 100).toFixed(2)}</b> · 基础 ${(o.grantMicros - (o.giftMicros || 0))/1000000} 积分 · 赠送 ${(o.giftMicros || 0)/1000000} 积分</p>
+      <label class="field">处理方式<select id="reviewAction" class="input"><option value="confirm">确认收款</option><option value="reject">驳回申报</option></select></label>
+      <label class="field hidden" id="rejectField" hidden>驳回原因（用户可见）<input class="input" id="rejectReason" maxlength="200"></label>` :
+      `<label class="field">代充账户<select class="input" id="directAccount"><option value="">请选择账户</option>
+        ${state.userBoard.map(u => option(u.id, reviewUser(u.id))).join('')}</select></label>
+       <label class="field">充值套餐<select class="input" id="directProduct"><option value="">请选择套餐</option>
+        ${products.map(p => option(p.id, p.name + ' · ¥' + (p.amountFen / 100).toFixed(2) + ' · ' + p.points + ' + ' + p.bonusPoints + ' 积分')).join('')}</select></label>`) +
+      `<div id="receiptFields">
+        <label class="field">实际收款方式<select class="input" id="receiptChannel"><option value="">请选择</option>${Object.entries(receiptNames).map(([k,v]) => option(k,v)).join('')}</select></label>
+        <label class="field">内部备注（选填，仅财务可见）<input id="receiptNote" class="input" maxlength="200" autocomplete="off"></label>
+        <label class="field">外部流水号<input id="receiptTrade" class="input" maxlength="128" autocomplete="off"></label>
+        <label class="field">实收金额（元）<input id="receiptAmount" class="input" inputmode="decimal" placeholder="按收款记录填写"></label>
+        <label class="field">实际到账时间（本地时间）<input class="input" type="datetime-local" id="receiptTime" step="1"></label>
+        <label class="check-pill"><input type="checkbox" id="receiptChecked">已核对收款账户明细，确认到账</label>
+      </div>`;
+    if (o) {
+      const toggle = () => {
+        const reject = $('#reviewAction').value === 'reject';
+        $('#rejectField').classList.toggle('hidden', !reject);
+        $('#rejectField').hidden = !reject;
+        $('#receiptFields').hidden = reject;
+        $('#cfgModalSave').textContent = reject ? '确认驳回' : '确认入账';
+      };
+      $('#reviewAction').onchange = toggle;
+    }
+    showDrawer(o ? '核实充值订单' : '主动代充', '经办人 ' + reviewData.actorName + ' · 请以实际收款记录为准，截图不能作为到账依据。', '确认入账', async () => {
+      const save = $('#cfgModalSave');
+      const action = o ? $('#reviewAction').value : 'direct';
+      const json = o ? { action, orderId:o.id } : { action, userId:$('#directAccount').value, productId:$('#directProduct').value };
+      if (action === 'reject') {
+        json.reason = $('#rejectReason').value.trim();
+        if (!json.reason) return toast('请填写驳回原因');
+      } else {
+        const amount = $('#receiptAmount').value.trim();
+        const date = new Date($('#receiptTime').value);
+        const expected = o ? o.amountFen : products.find(p => p.id === json.productId)?.amountFen;
+        if (!o && (!json.userId || !expected)) return toast('请选择账户和套餐');
+        if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(amount)) return toast('请填写实收金额，最多两位小数');
+        const [yuan, fen = ''] = amount.split('.');
+        json.receivedFen = Number(yuan)*100 + Number(fen.padEnd(2,'0'));
+        if (json.receivedFen !== expected) return toast('实收与订单金额不一致');
+        json.channel = $('#receiptChannel').value;
+        json.tradeNo = $('#receiptTrade').value.trim();
+        json.reason = $('#receiptNote').value.trim();
+        if (!json.channel || !json.tradeNo || !Number.isFinite(date.getTime()) || !$('#receiptChecked').checked) return toast('请核对收款方式、流水号、时间并确认到账');
+        json.receivedAt = date.toISOString();
+      }
+      save.disabled = true;
+      try {
+        const result = await api(reviewPath, {json});
+        save.disabled = false;
+        closeCfgModal();
+        toast(result.replay ? '此前已处理，未重复入账' : action === 'reject' ? '已驳回' : '已入账 · ' + result.order.merchantOrderNo);
+        if (state.tab === 'overview') await Promise.all([loadOpsOverview(), loadDashboard()]);
+        else await Promise.all([loadReviews(), loadUserBoard(true).then(renderTierBoard), loadDashboard()]);
+      } catch (e) { toast(e.message); }
+      finally { save.disabled = false; }
+    });
+  }
+  $('#reviewQueue').onclick = e => {
+    const id = e.target.closest('[data-review]')?.dataset.review;
+    const item = reviewData?.items.find(x => x.order.id === id);
+    if (item) openReview(item.order);
+  };
+  $('#directRecharge').onclick = () => openReview(null);
+  $('#refreshReviews').onclick = () => loadReviews().catch(e => toast(e.message));
+
   async function loadPlans() {
     try {
       const [, catRes] = await Promise.all([
@@ -1435,11 +2714,15 @@
       ]);
       const settings = catRes.settings || {};
       state.catalogPlans = catRes.plans || [];
+      $('#adminContact').value = settings.adminContact || '';
+      $('#manualEnabled').checked = settings.manualEnabled === true;
       $('#welcomePoints').value = settings.welcomePoints ?? catRes.welcomePoints ?? 0;
       $('#welcomeBonusYuan').value = ((settings.welcomeBonusFen ?? catRes.welcomeBonusFen ?? 0) / 100);
       state.billingProducts = catRes.products || [];
       renderBillingCatalog();
       renderTierBoard();
+      $('#directRecharge').disabled = !settings.manualEnabled;
+      await loadReviews();
 
 
     } catch (e) {
@@ -1561,11 +2844,12 @@
   function renderBillingCatalog() {
     $('#billingCatalogBody').innerHTML = state.billingProducts.map((p, idx) => `
       <tr>
-        <td><b>${esc(p.name)}</b></td>
+        <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="name" value="${esc(p.name)}" required style="min-width:150px" /></td>
         <td><input class="input input-sm" type="number" min="0.01" step="0.01" data-bp-idx="${idx}" data-bp-f="price" value="${esc(((p.amountFen || 0) / 100).toFixed(2))}" style="width:84px" /></td>
         <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="pts" value="${esc(p.points || 0)}" style="width:84px" /></td>
         <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="bpts" value="${esc(p.bonusPoints || 0)}" style="width:76px" /></td>
-        <td><input class="input input-sm" type="number" min="0" step="1" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:70px" /></td>
+        <td><input class="input input-sm" type="number" min="0" step="1" max="36500" data-bp-idx="${idx}" data-bp-f="days" value="${esc(p.durationDays || 0)}" style="width:80px" /></td>
+        <td><input class="input input-sm" type="number" min="0" step="0.01" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:70px" /></td>
         <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="badge" value="${esc(p.badge || '')}" style="width:96px" /></td>
         <td><input type="checkbox" data-bp-idx="${idx}" data-bp-f="enabled" ${p.enabled !== false ? 'checked' : ''} /></td>
       </tr>
@@ -1573,9 +2857,15 @@
   }
 
   async function saveBillingCatalog() {
+    for (const input of $$('#billingCatalogBody input, #welcomePoints, #welcomeBonusYuan')) {
+      if (input.type === 'number') input.required = true;
+      if (!input.reportValidity()) return;
+    }
     const products = state.billingProducts.map((orig, idx) => {
       const getVal = f => $(`[data-bp-idx="${idx}"][data-bp-f="${f}"]`);
       return Object.assign({}, orig, {
+        name: getVal('name').value.trim(),
+        durationDays: Number(getVal('days').value),
         amountFen: Math.round(Number(getVal('price')?.value || 0) * 100),
         points: Math.round(Number(getVal('pts')?.value || 0)),
         bonusPoints: Math.round(Number(getVal('bpts')?.value || 0)),
@@ -1588,12 +2878,14 @@
       await api('/api/v1/portal/admin/membership/catalog', {
         method: 'PUT',
         json: {
+          adminContact: $('#adminContact').value.trim(),
+          manualEnabled: $('#manualEnabled').checked,
           welcomePoints: Math.round(Number($('#welcomePoints').value || 0)),
           welcomeBonusFen: Math.round(Number($('#welcomeBonusYuan').value || 0) * 100),
           products
         }
       });
-      toast('价格已保存');
+      toast('套餐与人工收款设置已保存');
       await loadPlans();
     } catch (e) {
       toast(e.message);
@@ -1601,7 +2893,7 @@
   }
 
   /* ═════════ 10. 支付与登录 (payments) ═════════ */
-  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵' };
+
   const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝' };
 
   async function loadPaymentsAndOAuth() {
@@ -1643,13 +2935,13 @@
   function renderPaymentProviders() {
     $('#paymentProvidersCards').innerHTML = state.payProviders.map(p => {
       const st = p.configured ? (p.enabled ? 'on' : 'off') : 'none';
-      return cfgCard('pay:' + p.id, PAY_ICONS[p.id] || '💳', PAY_NAMES[p.id] || p.name, st);
+      return cfgCard('pay:' + p.id, adminShellUI.icon('payments'), PAY_NAMES[p.id] || p.name, st);
     }).join('') || '<div class="empty-box">没有可用的收款渠道</div>';
   }
 
   function renderOauthCards() {
     const g=state.oauth.google||{};
-    $('#oauthCards').innerHTML=cfgCard('mail','✉','邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google','G','Google 登录',g.configured?(g.enabled?'on':'off'):'none');
+    $('#oauthCards').innerHTML=cfgCard('mail',adminShellUI.icon('contact'),'邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google',adminShellUI.icon('login'),'Google 登录',g.configured?(g.enabled?'on':'off'):'none');
   }
 
   function modalField(id, label, value, opts = {}) {
@@ -1680,7 +2972,7 @@
       title = PAY_NAMES[p.id] || p.name;
       hint = '回调地址：' + state.payNotifyBase + p.id;
       body.innerHTML = `
-        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${p.enabled || !p.configured ? 'checked' : ''} /> 启用</label>
+        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${p.enabled && p.configured ? 'checked' : ''} /> 启用</label>
         ${(p.fields || []).map(f => {
           const has = p.hasSecrets && p.hasSecrets[f.key];
           const masked = (p.maskedValues && p.maskedValues[f.key]) || '';
@@ -1700,15 +2992,81 @@
     } else {
       return;
     }
-    $('#cfgModalTitle').textContent = title;
-    $('#cfgModalHint').textContent = hint;
-    $('#cfgModal').classList.remove('hidden');
+    showDrawer(title, hint, '保存', saveCfgModal);
   }
 
-  function closeCfgModal() {
-    $('#cfgModal').classList.add('hidden');
-    $('#cfgModalBody').innerHTML = '';
+  function showDrawer(title, hint, label, commit) {
+    const drawer = $('#cfgModal');
+    if (drawer.open) return;
+    $('#cfgModalTitle').textContent = title;
+    $('#cfgModalHint').textContent = hint;
+    const save = $('#cfgModalSave');
+    save.disabled = false;
+    save.textContent = label || '';
+    save.classList.toggle('hidden', !commit);
+    save.onclick = commit ? async () => {
+      $('#cfgModalCancel').disabled = $('#cfgModalClose').disabled = true;
+      try { await commit(); }
+      finally { $('#cfgModalCancel').disabled = $('#cfgModalClose').disabled = false; }
+    } : null;
+    $('#cfgModalCancel').textContent = commit ? '取消' : label || '返回列表';
+    $('#cfgModalBody').scrollTop = 0;
+    history.pushState({tab: state.tab, drawer: true}, '', location.href);
+    drawer.showModal();
+  }
+
+  function closeCfgModal(back = true) {
+    const drawer = $('#cfgModal');
+    if (!drawer.open || (back && $('#cfgModalSave').disabled)) return;
+    drawer.close();
+    $('#cfgModalBody').onclick = null;
+    $('#cfgModalBody').replaceChildren();
+    $('#cfgModalSave').onclick = null;
     state.cfgKey = '';
+    if (back && history.state?.drawer) history.back();
+  }
+
+  async function showUser(id) {
+    try {
+      const user = (await loadUserBoard()).find(u => u.id === id);
+      if (!user) return toast('用户已不存在，请刷新列表');
+      if ($('#cfgModal').open) return;
+      window.mountUserWorkspace($('#cfgModalBody'),user,{
+        api, esc, fmtTime, profile: userDetailHtml, allowed: state.allowed, jump: jumpToConversation
+      });
+      showDrawer(user.displayName || user.username, '@' + user.username);
+    } catch (err) { toast(err.message); }
+  }
+
+  async function jumpToConversation(tab, id) {
+    if (!state.allowed.includes(tab)) return;
+    closeCfgModal(false);
+    const reset = (selector, key, value) => $$(selector).forEach(b => b.classList.toggle('active', b.dataset[key] === value));
+    if (tab === 'support') {
+      state.supportFilter = 'all';
+      $('#supSearchInput').value = '';
+      reset('[data-sf]', 'sf', 'all');
+      state.activeSessionId = id;
+    } else if (tab === 'bugs') {
+      state.bugStatusFilter = '';
+      $('#bugSearchInput').value = '';
+      reset('[data-bs]', 'bs', '');
+    } else if (tab === 'contact') {
+      state.ticketFilter = 'all';
+      reset('[data-tf]', 'tf', 'all');
+    }
+    await switchTab(tab, true);
+    if (state.tab !== tab || !id) return;
+    if (tab === 'support') {
+      if (!state.sessions.some(s => s.id === id)) return toast('会话已不可用，请刷新');
+      await selectSupportSession(id);
+      $('#supInput').focus();
+      return;
+    }
+    const input = document.getElementById((tab === 'bugs' ? 'bugRp_' : 'tktRp_') + id);
+    if (!input) return toast('未找到对应记录，请刷新');
+    input.scrollIntoView({block:'center'});
+    input.focus({preventScroll:true});
   }
 
   async function saveCfgModal() {
@@ -1737,11 +3095,12 @@
         await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { google } });
       }
       toast('已保存');
+      btn.disabled = false;
       closeCfgModal();
       loadPaymentsAndOAuth();
       loadDashboard().catch(() => {});
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -1760,6 +3119,30 @@
     sel.value = Array.from(sel.options).some(o => o.value === cur) ? cur : '';
   }
 
+  let lookupTimer;
+  let lookupSequence = 0;
+  let matchedOwners = {};
+  async function lookupNumber() {
+    const sequence = ++lookupSequence;
+    clearTimeout(lookupTimer);
+    const number = $('#userSearchInput').value.trim();
+    const label = $('#lookupState');
+    label.textContent = '';
+    matchedOwners = {};
+    if (!number) return;
+    label.textContent = '正在匹配编号…';
+    try {
+      const result = await api('/api/v1/webmaster/users/workspace?lookup=' + encodeURIComponent(number));
+      if (sequence !== lookupSequence) return;
+      matchedOwners = result.owners;
+      const count = Object.keys(matchedOwners).length;
+      label.textContent = count ? '关联编号匹配 ' + count + ' 人' : result.unlinked ? '该记录未关联有效用户' : '';
+      if (count) renderUsersTable();
+    } catch {
+      if (sequence === lookupSequence) label.textContent = '编号查询失败，当前仅匹配用户资料';
+    }
+  }
+
   function filteredUsers() {
     const kw = $('#userSearchInput').value.trim().toLowerCase();
     const f = state.userFilter || 'all';
@@ -1767,7 +3150,7 @@
     const vf = $('#userVersionSelect').value;
     const sort = $('#userSortSelect').value;
     const list = (state.userBoard || []).filter(u => {
-      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
+      if (kw && !Object.hasOwn(matchedOwners, u.id) && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
       if (f === 'trial' && u.tier !== 'trial') return false;
       if (f === 'paid' && !isPaidTier(u.tier)) return false;
       if (f === 'soon' && !(u.tier !== 'admin' && u.daysLeft >= 0 && u.daysLeft <= 7)) return false;
@@ -1792,7 +3175,7 @@
     const fails = (u.failures || []).map(f => `
       <tr>
         <td>${esc(fmtShort(f.at))}</td>
-        <td title="${esc(f.raw || '')}"><b>${esc(f.reason)}</b></td>
+        <td><b>${esc(f.reason)}</b></td>
         <td>${esc(surfaceShort(f.surface) || '-')}</td>
         <td class="muted">${esc(f.ip || '-')}</td>
       </tr>`).join('');
@@ -1804,15 +3187,15 @@
             ${kv('邮箱', esc(u.email || '待绑定'))}
             ${kv('注册时间', esc(fmtTime(u.createdAt)))}
             ${kv('档位', tierPill(u))}
-            ${kv('到期 / 续费', renewCell(u))}
+            ${kv(u.renewEstimated ? '到期预估（按注册时间）' : '到期 / 续费', renewCell(u))}
             ${kv('累计付费', '¥' + Number(u.paidTotalYuan || 0).toFixed(2))}
           </div>
           <div class="kv-list">
             ${kv('客户端版本', u.clientVersion ? `v${esc(u.clientVersion)} <span class="muted">${esc(relTime(u.clientVersionAt))}</span>` : '<span class="muted">未上报（客户端检查更新时自动记录）</span>')}
-            ${kv('最近登录', esc(u.lastLoginAt ? fmtTime(u.lastLoginAt) : '从未登录'))}
+            ${kv('最近登录', esc(u.lastLoginAt ? fmtTime(u.lastLoginAt) : '未记录'))}
             ${kv('登录端', esc(surfaceShort(u.lastSurface) || '-'))}
             ${kv('登录 IP', esc(u.lastIp || '-'))}
-            ${kv('机器', u.lastMachineId ? `<code>${esc(u.lastMachineId)}</code>` : '-')}
+            ${kv('机器', u.lastMachineId ? `<code>${esc(u.lastMachineId)}</code>` : '未记录')}
             ${kv('登录次数', `成功 ${u.loginCount || 0} · 失败 ${u.failCount || 0}${u.machines > 1 ? ` · ${u.machines} 台电脑` : ''}`)}
           </div>
         </div>
@@ -1822,7 +3205,7 @@
             <thead><tr><th>时间</th><th>原因</th><th>端</th><th>IP</th></tr></thead>
             <tbody>${fails}</tbody>
           </table></div>` : ''}
-        ${u.tier === 'admin' ? '' : `
+        ${u.tier === 'admin' || state.role !== 'super' ? '' : `
         <div class="row-inline" style="margin-top:12px">
           <button type="button" class="btn btn-soft btn-xs" data-u-act="revoke" data-uid="${esc(u.id)}">强制下线</button>
           ${u.status === 'active'
@@ -1834,16 +3217,28 @@
   }
 
   function renderUsersTable() {
+    $('#adminUsersBody').onclick=e=>{const b=e.target.closest('[data-bill-user]');if(b){e.stopPropagation();openModelConnections(b.dataset.billUser)}};
     const list = filteredUsers();
+    const size = 10;
+    const pages = Math.max(1, Math.ceil(list.length / size));
+    state.userPage = Math.min(pages, Math.max(1, state.userPage));
+    const start = (state.userPage - 1) * size;
+    $('#userPage').textContent = state.userPage + ' / ' + pages;
+    $('#prevUsers').disabled = state.userPage === 1;
+    $('#nextUsers').disabled = state.userPage === pages;
     const latest = latestVersion();
     $('#userCountTxt').textContent = `${list.length} / ${(state.userBoard || []).length} 人`;
     $('#adminUsersBody').innerHTML = list.length
-      ? list.map(u => {
-        const open = state.openUserId === u.id;
+      ? list.slice(start, start + size).map(u => {
+        const bill=state.billSummary?.get(u.id);
+        const amount=bill?(bill.pending?'已核 ¥'+(bill.fen/100).toFixed(2)+' · '+bill.pending+' 笔待核':'实收 ¥'+(bill.fen/100).toFixed(2)):(state.billSummary?'暂无记录':'未同步');
         const dev = [surfaceShort(u.lastSurface), u.lastMachineId ? u.lastMachineId.slice(0, 10) : ''].filter(Boolean).join(' · ');
         return `
-          <tr class="clickable ${open ? 'row-open' : ''}" data-user-row="${esc(u.id)}">
-            <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)}</div></td>
+          <tr class="clickable" data-user-row="${esc(u.id)}">
+            <td><button type="button" class="user-name" data-view-user="${esc(u.id)}">${esc(u.displayName || u.username)}</button>
+              <div class="muted">@${esc(u.username)}</div>
+              ${state.role === 'super' ? `<button class="link-btn" data-bill-user="${esc(u.id)}">消费明细 · ${esc(amount)}</button>` : ''}
+            </td>
             <td>${esc(fmtShort(u.createdAt))}</td>
             <td>${versionCell(u, latest)}</td>
             <td title="${esc(fmtTime(u.lastLoginAt))}">${esc(relTime(u.lastLoginAt))}</td>
@@ -1853,32 +3248,91 @@
               <span class="pill ${u.status === 'active' ? 'ok' : 'err'}">${u.status === 'active' ? '正常' : '已禁用'}</span>
               ${u.failCount > 0 ? `<span class="pill warn" title="${esc(u.lastFailure || '')}">失败 ${u.failCount}</span>` : ''}
             </td>
-          </tr>
-          ${open ? `<tr class="detail-row"><td colspan="7">${userDetailHtml(u)}</td></tr>` : ''}`;
+          </tr>`;
       }).join('')
       : `<tr><td colspan="7" class="muted">没有符合条件的用户</td></tr>`;
   }
 
   /* ═════════ 12. 全局事件绑定与初始化 ═════════ */
+  function clearCutAdminToken() {
+    try { sessionStorage.removeItem('cut.admin.token'); } catch (_) {}
+  }
+
+  function openModelConnections(user,cutOnly=false,bills=false) {
+    if (!state.token || state.role !== 'super' && !(state.role === 'ai' && cutOnly)) {
+      toast('请先使用站长管理员账号登录');
+      return;
+    }
+    const origin = location.origin;
+    if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== origin)) {
+      toast('请在目标服务器的 /admin/ 页面使用同源登录打开接口管理');
+      return;
+    }
+    try {
+      // 同一标签页交接，返回后台时清理，包括浏览器从缓存恢复的情况。
+      // Keep list state on this history entry only, never in the URL or another account.
+      if (state.tab === 'users') {
+        history.replaceState({tab: state.tab, list: {
+          owner: state.adminUser.id, filter: state.userFilter, page: state.userPage,
+          top: $('#mainScroll').scrollTop, left: $('#adminUsersBody').closest('.table-wrap').scrollLeft,
+          search: $('#userSearchInput').value, surface: $('#userSurfaceSelect').value,
+          version: $('#userVersionSelect').value, sort: $('#userSortSelect').value
+        }}, '', location.href);
+      }
+      sessionStorage.setItem('cut.admin.token', state.token);
+      if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
+      location.assign('/api/v1/cut/admin-ui/'+(bills?'?view=bills#bills':''));
+    } catch (_) {
+      clearCutAdminToken();
+      toast('无法打开接口管理，请检查浏览器的会话存储权限');
+    }
+  }
+
   function bindEvents() {
+    clearCutAdminToken();
+    function checkSession() {
+      if (!state.token) return;
+      try {
+        if (localStorage.getItem('hh-webmaster-admin-token') === state.token) return;
+      } catch (_) { return; }
+      state.token = '';
+      resetAI();
+      if (state.ws) state.ws.close();
+      location.replace(location.pathname);
+    }
+    window.addEventListener('storage', e => {
+      if (e.key === 'hh-webmaster-admin-token' || e.key === null) checkSession();
+    });
+    window.addEventListener('pageshow', e => {
+      if (e.persisted) { clearCutAdminToken(); checkSession(); }
+    });
     $('#gateLoginBtn').addEventListener('click', doGateLogin);
     $('#gatePassword').addEventListener('keydown', e => { if (e.key === 'Enter') doGateLogin(); });
 
     $('#mainNav').addEventListener('click', e => {
       const btn = e.target.closest('.nav-item');
-      if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
+      if (btn && btn.dataset.tab) switchTab(btn.dataset.ai || btn.dataset.tab);
     });
 
-    $('#mobileMenuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
-    $('#themeToggleBtn').addEventListener('click', () => applyTheme(state.theme === 'night' ? 'day' : 'night'));
+    window.addEventListener('popstate', () => {
+      if (!state.adminUser) return;
+      if ($('#cfgModal').open) { closeCfgModal(false); return; }
+      if (!['features','plans'].includes(state.tab) && location.hash.slice(1) === state.tab) return;
+      switchTab(location.hash.slice(1), true);
+    });
+
     $('#refreshAllBtn').addEventListener('click', () => {
+      if (state.tab === 'features') return switchTab(aiPage,true,{refresh:true});
+      if (state.tab === 'plans') return switchTab(location.hash.slice(1),true);
+      if (state.tab === 'applications') return switchTab(state.tab, true);
       loadDashboard().then(() => toast('实时数据已刷新')).catch(e => toast(e.message));
       switchTab(state.tab);
     });
     $('#switchServerBtn').addEventListener('click', () => {
       persistAuth('', state.apiBase);
       if (state.ws) { try { state.ws.close(); } catch (_) {} }
-      showAuthGate('');
+      clearCutAdminToken();
+      location.replace(location.pathname);
     });
 
     document.addEventListener('click', async e => {
@@ -1957,11 +3411,17 @@
       const grantJump = e.target.closest('[data-quick-grant]');
       if (grantJump) {
         const u = grantJump.dataset.quickGrant;
-        switchTab('plans');
-        setTimeout(() => {
+        if (!state.allowed.includes('plans')) return;
+        const fromDrawer = $('#cfgModal').open;
+        if (fromDrawer) {
+          closeCfgModal(false);
+          history.replaceState({tab:'plans'}, '', '#plans');
+        }
+        switchTab('plans', fromDrawer).then(() => {
           $('#grantTargetUser').value = u;
+          $('#grantTargetUser').dispatchEvent(new Event('change'));
           $('#grantTargetUser').focus();
-        }, 120);
+        });
         return;
       }
 
@@ -2013,6 +3473,7 @@
         const action = uActBtn.dataset.uAct;
         try {
           await api('/api/v1/admin/users/revoke', { json: { userId: uid, action, reason: '站长后台管控操作' } });
+          closeCfgModal();
           toast('已生效');
           state.userBoardAt = 0;
           loadUserBoard().then(renderUsersTable).catch(() => {});
@@ -2132,26 +3593,93 @@
       } catch (err) { toast(err.message); }
     });
     $('#saveBillingBtn').addEventListener('click', saveBillingCatalog);
-    $('#grantKind').onchange=()=>{
-      const month=$('#grantKind').value==='month';
-      $('#pointsField').style.display=month?'none':'';
-      $('#monthHint').hidden=!month;
+    const changePath = '/api/v1/webmaster/wallet/changes';
+    const sourceKeys = {points_refund:'returnMicros', order_reversal:'reclaimMicros', cash_refund:'cashFen'};
+    const targetUser = () => {
+      const target = $('#grantTargetUser').value.trim().toLowerCase();
+      return (state.userBoard || []).find(u => u.id.toLowerCase() === target || u.username.toLowerCase() === target);
     };
-    $('#submitGrantBtn').onclick=async()=>{
-      const target=$('#grantTargetUser').value.trim().toLowerCase();
-      const user=(state.userBoard||[]).find(u=>u.id.toLowerCase()===target||u.username.toLowerCase()===target);
-      if(!target||!user||user.tier==='admin')return toast('请填写有效的会员用户名或 ID');
-      const kind=$('#grantKind').value,points=kind==='month'?0:Number($('#grantPoints').value);
-      if(kind==='points'&&(!Number.isSafeInteger(points)||points<1||points>100000000))return toast('请填写有效的正整数积分');
-      const what=kind==='month'?'30 天会员':points+' 积分';
-      if(!confirm('确认向 @'+user.username+' 赠送 '+what+'？'))return;
-      const btn=$('#submitGrantBtn');btn.disabled=true;
-      try{
-        await api('/api/v1/portal/admin/membership/grant',{method:'POST',json:{userId:user.id,kind,points,note:$('#grantNote').value.trim()}});
-        toast('已向 @'+user.username+' 发放 '+what);
-        $('#grantTargetUser').value='';$('#grantNote').value='';
-        await loadUserBoard(true);renderTierBoard();
-      }catch(e){toast(e.message);}finally{btn.disabled=false;}
+    let sourceRevision = 0, retryChange;
+    async function updateChangeFields() {
+      const revision = ++sourceRevision;
+      const kind = $('#grantKind').value;
+      const key = sourceKeys[kind];
+      const cash = kind === 'cash_refund';
+      $('#changeSourceField').classList.toggle('hidden', !key);
+      $('#cashFields').classList.toggle('hidden', !cash);
+      $('#pointsField').classList.toggle('hidden', cash || kind === 'month');
+      $('#monthHint').hidden = kind !== 'month';
+      $('#submitGrantBtn').textContent = cash ? '登记已退款' : '确认变动';
+      const select = $('#changeSource');
+      select.innerHTML = '<option value="">请先选择账户</option>';
+      const user = targetUser();
+      if (!user || !key) return;
+      select.innerHTML = '<option value="">正在读取…</option>';
+      try {
+        const data = await api(changePath + '?userId=' + encodeURIComponent(user.id));
+        if (revision !== sourceRevision) return;
+        const sources = data.sources.filter(x => x[key] > 0);
+        select.innerHTML = sources.length ? '<option value="">请选择原流水</option>' + sources.map(x =>
+          `<option value="${esc(x.ledgerId)}">${esc(x.label)} · 剩余 ${cash ? '¥'+(x[key]/100).toFixed(2) : x[key]/1e6+' 积分'}</option>`).join('') : '<option value="">没有可操作的原流水</option>';
+      } catch (e) {
+        if (revision === sourceRevision) select.innerHTML = '<option value="">读取失败，请重新选择</option>';
+        toast(e.message);
+      }
+    }
+    $('#grantTargetUser').onchange = updateChangeFields;
+    $('#grantKind').onchange = () => {
+      $('#grantPoints').value = $('#cashReceipt').value = $('#cashAmount').value = '';
+      updateChangeFields();
+    };
+    $('#submitGrantBtn').onclick = async () => {
+      const user = targetUser();
+      if (!user || user.tier === 'admin') return toast('请填写有效的会员用户名或 ID');
+      const kind = $('#grantKind').value;
+      const label = $('#grantKind').selectedOptions[0].textContent;
+      const note = $('#grantNote').value.trim();
+      const cash = kind === 'cash_refund', month = kind === 'month';
+      const payload = {userId:user.id, kind, note};
+      let amount = '30 天';
+      if (!month) {
+        if (!note) return toast('请填写变动原因');
+        if (sourceKeys[kind]) {
+          payload.sourceLedgerId = $('#changeSource').value;
+          if (!payload.sourceLedgerId) return toast('请选择对应的原流水');
+        }
+        const raw = $(cash ? '#cashAmount' : '#grantPoints').value.trim();
+        const digits = cash ? 2 : 6;
+        if (!(cash ? /^\d+(?:\.\d{1,2})?$/ : /^-?\d+(?:\.\d{1,6})?$/).test(raw)) return toast('金额最多两位小数，积分最多六位小数');
+        const [whole, part = ''] = raw.replace(/^-/, '').split('.');
+        const units = (Number(whole)*10**digits + Number(part.padEnd(digits, '0'))) * (raw.startsWith('-') ? -1 : 1);
+        if (!Number.isSafeInteger(units) || !units || (kind !== 'adjustment' && units < 0)) return toast('仅积分调整允许负数，请核对数值');
+        if (cash) {
+          payload.refundFen = units;
+          payload.refundNo = $('#cashReceipt').value.trim();
+          if (!payload.refundNo) return toast('请填写人工退款凭证号');
+          amount = '¥' + (units / 100).toFixed(2);
+        } else {
+          payload.micros = units;
+          amount = units / 1e6 + ' 积分';
+        }
+        const signature = JSON.stringify(payload);
+        if (retryChange?.signature !== signature) retryChange = {signature, id:crypto.getRandomValues(new Uint32Array(4)).join('-')};
+        payload.requestId = retryChange.id;
+      }
+      if (!confirm(`确认对 @${user.username} 执行「${label}」${amount}？`)) return;
+      const btn = $('#submitGrantBtn');
+      btn.disabled = true;
+      try {
+        const data = await api(month ? '/api/v1/portal/admin/membership/grant' : changePath, {json:payload});
+        retryChange = null;
+        const row = data.record;
+        const available = b => (b.subscriptionMicros + b.topupMicros) / 1e6;
+        $('#changeResult').textContent = row ? `${data.replay ? '此前已处理' : '已登记'} · ${row.ledgerId} · 可用积分 ${available(row.before)} → ${available(row.after)}` : '已赠送 30 天会员';
+        toast($('#changeResult').textContent);
+        for (const id of ['grantNote','grantPoints','cashAmount','cashReceipt']) $('#'+id).value = '';
+        await updateChangeFields();
+        await Promise.all([loadUserBoard(true), loadFinance()]);
+        renderTierBoard();
+      } catch (e) { toast(e.message); } finally { btn.disabled = false; }
     };
 
     // Payments & OAuth
@@ -2168,26 +3696,43 @@
     });
     $('#cfgModalClose').addEventListener('click', closeCfgModal);
     $('#cfgModalCancel').addEventListener('click', closeCfgModal);
-    $('#cfgModalSave').addEventListener('click', saveCfgModal);
+    $('#cfgModal').addEventListener('cancel', e => { e.preventDefault(); closeCfgModal(); });
     $('#cfgModal').addEventListener('click', e => { if (e.target === $('#cfgModal')) closeCfgModal(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#cfgModal').classList.contains('hidden')) closeCfgModal(); });
+    $('#skillRun').addEventListener('click', () => {
+      const result = $('#skillPreview').cloneNode(true);
+      result.removeAttribute('id');
+      result.className = 'drawer-samples';
+      $('#cfgModalBody').replaceChildren(result);
+      showDrawer('字幕测试结果', $('#skillSummary').textContent, '返回测试');
+    });
 
     // Users
-    $('#userSearchInput').addEventListener('input', renderUsersTable);
-    ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', renderUsersTable));
+    function resetUsers() { state.userPage = 1; renderUsersTable(); }
+    $('#prevUsers').onclick = () => { state.userPage--; renderUsersTable(); };
+    $('#nextUsers').onclick = () => { state.userPage++; renderUsersTable(); };
+    $('#userSearchInput').addEventListener('input', () => {
+      ++lookupSequence;
+      clearTimeout(lookupTimer);
+      matchedOwners = {};
+      $('#lookupState').textContent = '';
+      resetUsers();
+      lookupTimer = setTimeout(lookupNumber, 220);
+    });
+    $('#userSearchInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) lookupNumber();
+    });
+    ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', resetUsers));
     $('#userFilterSeg').addEventListener('click', e => {
       const b = e.target.closest('[data-uf]');
       if (!b) return;
       state.userFilter = b.dataset.uf;
       $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x === b));
-      renderUsersTable();
+      resetUsers();
     });
     $('#adminUsersBody').addEventListener('click', e => {
-      if (e.target.closest('button, a, input, select, .user-detail')) return;
+      if (e.target.closest('[data-bill-user]')) return;
       const row = e.target.closest('[data-user-row]');
-      if (!row) return;
-      state.openUserId = state.openUserId === row.dataset.userRow ? '' : row.dataset.userRow;
-      renderUsersTable();
+      if (row) showUser(row.dataset.userRow);
     });
     document.addEventListener('click', e => {
       const cfgBtn = e.target.closest('[data-cfg-open]');
@@ -2201,13 +3746,7 @@
         return;
       }
       const openUser = e.target.closest('[data-open-user]');
-      if (openUser) {
-        state.openUserId = openUser.dataset.openUser;
-        state.userFilter = 'all';
-        $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x.dataset.uf === 'all'));
-        $('#userSearchInput').value = '';
-        switchTab('users');
-      }
+      if (openUser) showUser(openUser.dataset.openUser);
     });
 
     // Lightbox close
@@ -2224,20 +3763,38 @@
     }
     try {
       const me = await api('/api/v1/auth/me');
-      if (!me || !me.user || String(me.user.role || '').toLowerCase() !== 'admin') {
+      const role = me.user?.role === 'admin' ? 'super' : (await api('/api/v1/webmaster/access')).role;
+      if (!me.user || (role !== 'super' && !Object.hasOwn(duties, role))) {
         persistAuth('', state.apiBase);
-        state.adminUser = null;
-        showAuthGate('仅限站长管理员本人访问，请使用管理员账号登录');
+        showAuthGate('此账号未分配后台岗位');
         return;
       }
       state.adminUser = me.user;
+      applyAccess(role);
       const name = me.user.displayName || me.user.username || '站长';
       $('#adminNameTxt').textContent = name;
       $('#adminAvatarTxt').textContent = name.slice(0, 1);
       await loadDashboard();
       hideAuthGate();
-      connectSupportWebSocket();
-      switchTab(state.tab);
+      if (role === 'super') connectSupportWebSocket();
+      state.tab = params.get('tab') || location.hash.slice(1) || state.tab;
+      const list = history.state?.list;
+      if (list && list.owner === me.user.id && state.tab === 'users' && state.allowed.includes('users')) {
+        await loadUserBoard();
+        state.userFilter = list.filter;
+        $('#userSearchInput').value = list.search;
+        await lookupNumber();
+        $('#userSurfaceSelect').value = list.surface;
+        $('#userVersionSelect').value = list.version;
+        $('#userSortSelect').value = list.sort;
+        $$('#userFilterSeg button').forEach(b => b.classList.toggle('active', b.dataset.uf === list.filter));
+        state.userPage = list.page;
+        await switchTab('users', true);
+        $('#mainScroll').scrollTop = list.top;
+        $('#adminUsersBody').closest('.table-wrap').scrollLeft = list.left;
+      } else {
+        await switchTab(state.tab, true);
+      }
     } catch (e) {
       state.adminUser = null;
       if (e.status === 401 || e.status === 403) {
@@ -2249,7 +3806,7 @@
     }
   }
 
-  applyTheme(state.theme);
+  window.hhAI = {api,esc,state};
   bindEvents();
   bootstrapAdmin();
 })();

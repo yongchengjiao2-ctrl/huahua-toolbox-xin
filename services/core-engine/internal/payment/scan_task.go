@@ -341,7 +341,7 @@ func (g *Gateway) ListScanTasks(userID string, isAdmin bool, limit int) []*ScanT
 
 // EnsureScanTaskForOrder returns the existing ScanTask or lazily builds one for persisted orders created before restart.
 func (g *Gateway) EnsureScanTaskForOrder(ord *membership.RechargeOrder, publicOrigin string) *ScanTask {
-	if ord == nil {
+	if ord == nil || ord.Provider == membership.ManualProvider {
 		return nil
 	}
 	if existing, ok := g.scanTasks.GetByOrderID(ord.ID); ok {
@@ -490,6 +490,9 @@ func (g *Gateway) CreateOrderWithOptions(ctx context.Context, opts CreateOrderOp
 		return nil, fmt.Errorf("支付渠道【%s】尚未在后台配置或未启用，请管理员前往「⚙ 管理员后台 & 环境设置」配置密钥", plugin.Descriptor().Name)
 	}
 
+	if err := plugin.ValidateConfig(decryptedCfg); err != nil {
+		return nil, fmt.Errorf("支付渠道配置不可用")
+	}
 	ord, err := g.memberEngine.CreateRechargeOrderForTarget(opts.UserID, opts.ProductID, providerID, "", opts.TargetTeamID)
 	if err != nil {
 		return nil, err
@@ -714,7 +717,7 @@ func (g *Gateway) SyncOrder(ctx context.Context, orderID string) (*membership.Re
 			return ord, task, amtErr
 		}
 
-		tradeNo := FirstNonEmpty(res.ProviderTradeNo, "QUERY-"+ord.MerchantOrderNo)
+		tradeNo := strings.TrimSpace(res.ProviderTradeNo)
 		updatedOrd, _, cErr := g.memberEngine.ConfirmPaymentCallback(ord.ID, tradeNo)
 		if cErr != nil {
 			if updated, ok2 := g.scanTasks.Update(ord.ID, func(t *ScanTask) {

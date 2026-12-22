@@ -736,8 +736,14 @@ func TestV63_ReviewPinsDocFaststartStreamExport_JianyingMigrateDeleteOpen_AndTTS
 	}
 	// Verify original path is now a symlink/junction AND re-scanning still finds it with isJunction=true!
 	lfi, err := os.Lstat(encDraftDir)
-	if err != nil || lfi.Mode()&os.ModeSymlink == 0 {
+	// Windows reports NTFS junctions as ModeIrregular on recent Go versions.
+	if err != nil || lfi.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
 		t.Fatalf("expected original path %s to be replaced with junction/symlink, mode=%v err=%v", encDraftDir, lfi, err)
+	}
+	sourceInfo, sourceErr := os.Stat(encDraftDir)
+	targetInfo, targetErr := os.Stat(migratedRealPath)
+	if sourceErr != nil || targetErr != nil || !os.SameFile(sourceInfo, targetInfo) {
+		t.Fatalf("junction must resolve to migrated draft: %v %v", sourceErr, targetErr)
 	}
 	code, rescanRes, _ := doJSON(http.MethodGet, "/api/v1/editing/jianying-batch/scan?draftsRoot="+customDraftsRoot, nil)
 	rescanList, _ := rescanRes["drafts"].([]any)

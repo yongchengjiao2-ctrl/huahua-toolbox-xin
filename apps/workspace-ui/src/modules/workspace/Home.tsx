@@ -100,7 +100,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "02",
     title: "花花剪辑",
-    subtitle: "文案处理 + 双模型配音 + 剧集粗剪",
+    subtitle: "文案处理 + 双模型配音 + 剧本剪辑",
     primaryToolId: "huahua-edit",
     primaryCta: "启动花花剪辑",
     accent: "#E05263",
@@ -108,7 +108,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
     subSteps: [
       { label: "文案处理", toolId: "copywriting" },
       { label: "双模型配音", toolId: "tts-studio" },
-      { label: "剧集粗剪", toolId: "drama-roughcut" },
+      { label: "剧本剪辑", toolId: "huahua-edit" },
     ],
   },
   {
@@ -194,7 +194,7 @@ export default function Home(_props: ToolPageProps) {
     const out: ResolvedTool[] = [];
     const seen = new Set<string>();
     for (const rawId of pinned) {
-      const id = rawId === "codex-edit" ? "huahua-edit" : rawId;
+      const id = ["codex-edit", "drama-roughcut"].includes(rawId) ? "huahua-edit" : rawId;
       if (!id || id === "home" || seen.has(id)) continue;
       const t = byId.get(id);
       if (t && !t.hidden) {

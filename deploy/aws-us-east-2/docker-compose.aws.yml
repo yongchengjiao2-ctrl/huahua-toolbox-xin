@@ -56,6 +56,7 @@ services:
       AWS_REGION: "${AWS_REGION:-us-east-2}"
       HUAHUA_REGION_TAG: "${HUAHUA_REGION_TAG:-AWS us-east-2 (Ohio)}"
       HUAHUA_MODE: "server"
+      HUAHUA_CUT_BILLING: "0"  # 渠道只读联调，禁止实际扣费
       HUAHUA_ADDR: "0.0.0.0:8080"
       HUAHUA_DATA_DIR: "/data"
       HUAHUA_WEB_DIR: "/app/ui"

@@ -3,6 +3,7 @@ package editing
 import (
 	"context"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -22,7 +23,7 @@ func TestProductionWorkflowManualFirstEpisode(t *testing.T) {
 			t.Fatalf("ffmpeg: %v %s", err, out)
 		}
 	}
-	if err := exec.Command("mkdir", "-p", rawDir).Run(); err != nil {
+	if err := os.MkdirAll(rawDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	mk(filepath.Join(rawDir, "全集.mp4"), "20")

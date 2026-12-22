@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { effectiveUserId, useConn } from "@/core/conn";
-import { isInDesktopShell, openDetachedTool, setDesktopWindowPreset } from "@/core/desktop";
+import { openHuahuaCut, isInDesktopShell, openDetachedTool, setDesktopWindowPreset } from "@/core/desktop";
 import { usePrefs } from "@/core/prefs";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
@@ -256,7 +256,7 @@ export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
   preselect: "tiktok-drama-downloader",
   data: "overseas-drama-ranking",
   create: "yingce-collab-canvas",
-  aiedit: "copywriting",
+  aiedit: "huahua-edit",
   post: "series-workflow",
   skills: "skill-hub",
   lounge: "entertainment-suite",
@@ -275,9 +275,9 @@ const CREATIVE_SPACES = new Set<SpaceId>([
   "more",
 ]);
 
-/** 花花剪辑当前处于「敬请期待」打磨阶段，不再弹出独立任务栏窗口 */
+/** 统一启动独立花花剪辑窗口 */
 export function launchHuahuaEditIfDesktop(): boolean {
-  return false;
+  return isInDesktopShell() && openHuahuaCut();
 }
 
 function lastToolStorageKey() {
@@ -679,6 +679,7 @@ export function getPreferredToolForSpace(
 }
 
 function routeToolOpenRespectingLayout(toolId: string) {
+  if (toolId === "huahua-edit" && launchHuahuaEditIfDesktop()) return;
   const desk = useDesk.getState();
   if (desk.layoutMode === "split") {
     const presetDef = SPLIT_PRESET_MAP.get(desk.splitPreset) || SPLIT_PRESETS[0];
@@ -766,7 +767,7 @@ export function openSpaceDirect(spaceId: SpaceId) {
     showDesk(spaceId);
     return;
   }
-  const resolvedId = target.id === "codex-edit" ? "huahua-edit" : target.id;
+  const resolvedId = ["codex-edit", "drama-roughcut"].includes(target.id) ? "huahua-edit" : target.id;
   useDesk.getState().setView(spaceId);
   routeToolOpenRespectingLayout(resolvedId);
 }
@@ -793,7 +794,7 @@ export function installWindowNavigation() {
   if (installed) return;
   installed = true;
   setMainNavHandler((toolId, opts) => {
-    const normalizedId = toolId === "codex-edit" ? "huahua-edit" : toolId;
+    const normalizedId = ["codex-edit", "drama-roughcut"].includes(toolId) ? "huahua-edit" : toolId;
     pendingNavSubToolId = opts.sub ? normalizedId : "";
     if (normalizedId === "home") {
       useRoute.setState({ sub: {} });
@@ -839,7 +840,7 @@ export function installWindowNavigation() {
 
   // 启动时 URL 带 ?tool=xxx：直接打开该工具窗口
   const rawInitial = useRoute.getState().toolId;
-  const initialTool = rawInitial === "codex-edit" ? "huahua-edit" : rawInitial;
+  const initialTool = ["codex-edit", "drama-roughcut"].includes(rawInitial) ? "huahua-edit" : rawInitial;
   if (useRoute.getState().form === "main" && initialTool && initialTool !== "home") {
     useRoute.setState({ toolId: "home" });
     queueMicrotask(() => {

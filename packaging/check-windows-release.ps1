@@ -3,8 +3,12 @@ $env:HUAHUA_DATA_DIR = Join-Path $dir 'profile'
 $app = Join-Path $dir 'app'
 $setup = Join-Path $env:RUNNER_TEMP 'setup.exe'
 $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/HuahuaToolbox-Setup-x64.exe"
-curl.exe -fL --retry 5 -o $setup $url
-if ($LASTEXITCODE) { throw 'download failed' }
+if ($env:LOCAL_SETUP) {
+  $setup = (Resolve-Path -LiteralPath $env:LOCAL_SETUP -ErrorAction Stop).Path
+} else {
+  curl.exe -fL --retry 5 -o $setup $url
+  if ($LASTEXITCODE) { throw 'download failed' }
+}
 if (!$env:SHA256 -or (Get-FileHash $setup).Hash -ne $env:SHA256) { throw 'installer checksum mismatch' }
 foreach ($pass in 1,2) {
   $job = Start-Process -FilePath $setup -ArgumentList "--silent-dir `"$app`"" -Wait -PassThru -WindowStyle Hidden

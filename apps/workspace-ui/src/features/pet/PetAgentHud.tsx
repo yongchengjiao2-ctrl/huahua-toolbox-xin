@@ -65,7 +65,7 @@ const CHANNEL_DECKS: Record<Exclude<ChannelDeckKey, "all_tools">, { label: strin
     label: "剪辑",
     items: [
       { label: "去气口导剪映草稿", prompt: "帮我把选中的素材剪辑成 9:16 竖屏，去掉停顿气口并导出剪映草稿", needFolder: true },
-      { label: "剧集粗剪对齐字幕", prompt: "帮我把选中的素材目录粗剪成 9:16 竖屏并导出剪映草稿", needFolder: true },
+      { label: "花花剪辑对齐字幕", prompt: "帮我把选中的素材目录粗剪成 9:16 竖屏并导出剪映草稿", needFolder: true },
       { label: "视频黑边质检", prompt: "帮我检测这个目录里所有视频的黑边问题", needFolder: true },
       { label: "智能防切嘴分集", prompt: "把这个目录或母片按每集 8 秒智能防切嘴分集导出", needFolder: true },
       { label: "竖屏高光混剪", prompt: "把这个目录做成 15 秒竖屏高光混剪，生成 2 个版本", needFolder: true },

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1640,6 +1641,17 @@ func TestAdminReleaseUploadAndClientUpdateCheck(t *testing.T) {
 		t.Fatalf("unexpected uploaded release: %+v", upResp.Release)
 	}
 
+	active, ok := h.svc.GetLatestSoftwareRelease(ReleaseChannelStable)
+	if !ok || active.Version != "6.1.0" || active.ManagedFileName == "" || active.ID != upResp.Release.ID {
+		t.Fatalf("uploaded release not active: %+v", active)
+	}
+	managedPath, resolveErr := h.svc.resolveReleaseFilePath(active, h.installerFile)
+	if resolveErr != nil || managedPath != filepath.Join(h.svc.ManagedReleasesDir(), active.ManagedFileName) {
+		t.Fatalf("unexpected managed installer %q: %v", active.ManagedFileName, resolveErr)
+	}
+	if n, hash, e := inspectLocalFileDigest(managedPath); e != nil || n != int64(len(newBinary)) || hash != newShaHex {
+		t.Fatalf("managed file integrity %d %s %v", n, hash, e)
+	}
 	// 5. Client running 6.0.0 checks update -> discovers 6.1.0 with real SHA-256 and downloadUrl
 	chkNew := h.doReq(http.MethodGet, "/api/v1/site/updates/check?currentVersion=6.0.0&channel=stable", "", "", nil, nil)
 	if chkNew.Code != http.StatusOK {
@@ -1668,6 +1680,14 @@ func TestAdminReleaseUploadAndClientUpdateCheck(t *testing.T) {
 		t.Fatalf("expected X-Huahua-SHA256=%s, got %q", newShaHex, dlRec.Header().Get("X-Huahua-SHA256"))
 	}
 
+	resumed := h.doReq(http.MethodGet, resNew.DownloadURL, "", "203.0.113.99", nil, map[string]string{"Range": "bytes=64-"})
+	if resumed.Code != http.StatusPartialContent || !bytes.Equal(resumed.Body.Bytes(), newBinary[64:]) || resumed.Header().Get("ETag") != strconv.Quote(newShaHex) {
+		t.Fatal("invalid resumed installer", resumed.Code)
+	}
+	blocks := h.doReq(http.MethodGet, resNew.DownloadURL+"&blockmap=1", "", "203.0.113.99", nil, nil)
+	if blocks.Code != http.StatusOK || !strings.Contains(blocks.Body.String(), newShaHex) || !strings.Contains(blocks.Body.String(), "blocks") {
+		t.Fatal("invalid block index", blocks.Code)
+	}
 	// 7. Beta channel CDN redirect returns validated external URL
 	cdnURL := "https://cdn.huahua.example/releases/HuahuaToolbox-Setup-6.2.0-beta.1.exe"
 	_, err := h.svc.UpsertSoftwareRelease(SoftwareRelease{

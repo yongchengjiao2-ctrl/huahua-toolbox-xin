@@ -116,13 +116,9 @@ const SECTIONS: Section[] = [
     items: [
       { name: "文案处理", tool: "copywriting", steps: [<>提取台词、清洗字幕，导出 Word 文档。</>] },
       {
-        name: "剧集粗剪",
-        tool: "drama-roughcut",
-        steps: [
-          <>先看页面顶部的环境检查，缺少 FFmpeg 或语音识别模型时按提示下载。</>,
-          <>选择素材和台词，开始粗剪，生成 9:16 或 16:9 的剪映草稿。</>,
-          <>在剪映里打开草稿继续精剪。</>,
-        ],
+        name: "花花剪辑",
+        tool: "huahua-edit",
+        steps: [<>打开花花剪辑，导入素材，在粗剪页选择「引用剧本剪辑」。</>,<>导入剧本、选择声音与剪辑方法，生成草稿后在时间线上精修。</>],
       },
       { name: "TTS 配音", tool: "tts-studio", steps: [<>上传参考音色，输入文案，生成多角色配音并试听导出。</>] },
       { name: "音乐音效库", tool: "audio-library", steps: [<>按分类检索音乐和音效，点击即可试听。</>] },

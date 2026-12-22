@@ -120,7 +120,7 @@ export function Sidebar() {
     const out: ResolvedTool[] = [];
     const seen = new Set<string>();
     for (const rawId of pinned) {
-      const id = rawId === "codex-edit" ? "huahua-edit" : rawId;
+      const id = ["codex-edit", "drama-roughcut"].includes(rawId) ? "huahua-edit" : rawId;
       if (!id || id === "home" || seen.has(id)) continue;
       const t = byId.get(id);
       if (t && !t.hidden) {

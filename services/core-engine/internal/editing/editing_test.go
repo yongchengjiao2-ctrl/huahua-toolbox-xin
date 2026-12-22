@@ -311,19 +311,33 @@ func TestAll11EditingToolsEndToEndWithRealFFmpeg(t *testing.T) {
 
 	// --- Tool 3: drama-roughcut (Overseas Bilingual Mode + ai_roughcut 15pt billing) ---
 	rcRes, err := svc.RunDramaRoughCut(ctx, "u_studio", RoughCutRequest{
-		Mode:              "overseas",
-		Title:             "海外漫剧第04集双语粗剪",
-		Ratio:             "9:16",
-		MediaDir:          "media",
-		ScriptPath:        "scripts/overseas_bilingual.txt",
+		Mode:       "overseas",
+		Title:      "海外漫剧第04集双语粗剪",
+		Ratio:      "9:16",
+		MediaDir:   "media",
+		ScriptPath: "scripts/overseas_bilingual.txt",
+		// Synthetic timestamps for the three bilingual lines in SeedDemo, no external recognizer.
+		ASRCues: []ASRCue{
+			{Index: 1, StartMs: 100, EndMs: 1800, Confidence: 0.98},
+			{Index: 2, StartMs: 1900, EndMs: 3600, Confidence: 0.97},
+			{Index: 3, StartMs: 3700, EndMs: 5400, Confidence: 0.99},
+		},
 		CreateEditProject: true,
 		ExportDraftDir:    "drafts",
 	})
 	if err != nil {
 		t.Fatalf("RunDramaRoughCut(overseas): %v", err)
 	}
-	if rcRes.BillingStatus != "settled" || len(rcRes.Session.AlignedItems) != 3 || rcRes.DraftExport == nil {
-		t.Fatalf("unexpected overseas roughcut result: %+v", rcRes)
+	// A long line can now span multiple short captions. Check all three source lines.
+	lines := map[int]bool{}
+	for _, part := range rcRes.Session.AlignedItems {
+		if part.TextZh == "" || part.TextEn == "" || part.EndMs <= part.StartMs {
+			t.Fatal("invalid bilingual caption", part)
+		}
+		lines[part.LineIndex] = true
+	}
+	if rcRes.BillingStatus != "settled" || len(lines) != 3 || !lines[1] || !lines[2] || !lines[3] || rcRes.DraftExport == nil {
+		t.Fatalf("unexpected overseas roughcut result: %+v", rcRes.Session.AlignedItems)
 	}
 
 	// --- Tool 5: smart-mix (Content-Fingerprint Dedup + Multi-Variant) ---
@@ -788,8 +802,8 @@ func TestAdversarialFix4_AllSecondaryOptionalPathsValidatedUpfront(t *testing.T)
 
 	// 3. SmartMix: MusicPath when MixMode=="highlight" (not beat_sync)
 	if _, err := svc.PlanSmartMix(ctx, "user_bob", SmartMixRequest{
-		MediaDir: "media",
-		MixMode:  "highlight",
+		MediaDir:  "media",
+		MixMode:   "highlight",
 		MusicPath: `C:\Windows\Media\chimes.wav`,
 	}); err == nil {
 		t.Fatal("HIGH #4 REGRESSION: PlanSmartMix allowed host MusicPath when MixMode != beat_sync!")

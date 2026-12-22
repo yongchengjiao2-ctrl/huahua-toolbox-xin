@@ -815,7 +815,7 @@ func (s *Service) reservePetSceneCredits(userID, scene string) (*membership.Bill
 	if s.deps.Membership.GetScenePrice(scene) <= 0 {
 		return nil, nil
 	}
-	return s.deps.Membership.ReserveCreditsWithTeam(normalizeUserID(userID), "", scene, "", 0, false)
+	return s.deps.Membership.ReserveForApp("desktop-pet", normalizeUserID(userID), "", scene, "", 0, false)
 }
 
 func (s *Service) settlePetCredits(ctx context.Context, res *membership.BillingReservation) {

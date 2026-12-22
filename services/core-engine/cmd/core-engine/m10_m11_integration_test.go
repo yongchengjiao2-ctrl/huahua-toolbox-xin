@@ -20,6 +20,7 @@ func TestM10M11LocalModeIntegrationAndAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(local): %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -56,7 +57,7 @@ func TestM10M11LocalModeIntegrationAndAssets(t *testing.T) {
 		}
 	}
 
-	// 2. /api/v1/catalog/tools returns 45 tools including overseas-drama-ranking and skill-hub
+	// 2. /api/v1/catalog/tools returns 43 public tools including overseas-drama-ranking and skill-hub
 	rCat, err := http.Get(srv.URL + "/api/v1/catalog/tools")
 	if err != nil {
 		t.Fatalf("GET /api/v1/catalog/tools: %v", err)
@@ -73,9 +74,11 @@ func TestM10M11LocalModeIntegrationAndAssets(t *testing.T) {
 	if rCat.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/v1/catalog/tools status=%d, want 200", rCat.StatusCode)
 	}
-	if len(catBody.Tools) != 45 {
-		t.Fatalf("expected 45 tools, got %d", len(catBody.Tools))
+	var ids []string
+	for _, tool := range catBody.Tools {
+		ids = append(ids, tool.ID)
 	}
+	checkPublicToolIDs(t, ids)
 	foundOverseas := false
 	foundSkillHub := false
 	for _, tool := range catBody.Tools {
@@ -226,6 +229,7 @@ func TestM10M11ServerModeAuthAndPortalEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	t.Cleanup(app.Shutdown)
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

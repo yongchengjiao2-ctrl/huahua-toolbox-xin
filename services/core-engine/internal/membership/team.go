@@ -1144,7 +1144,7 @@ func (e *Engine) ListAllTeamsAdmin() []*TeamSummaryView {
 }
 
 // tryReserveFromTeamLocked attempts to reserve credits from a TeamGroup pool, enforcing status, member switch, and daily/monthly/total caps.
-func (e *Engine) tryReserveFromTeamLocked(u *UserMembershipState, team *TeamGroup, scene, idempotencyKey string, customBaseMicros int64, now time.Time) (*BillingReservation, error) {
+func (e *Engine) tryReserveFromTeamLocked(u *UserMembershipState, team *TeamGroup, appID, scene, idempotencyKey string, customBaseMicros int64, now time.Time) (*BillingReservation, error) {
 	if team == nil {
 		return nil, ErrTeamNotFound
 	}
@@ -1256,6 +1256,7 @@ func (e *Engine) tryReserveFromTeamLocked(u *UserMembershipState, team *TeamGrou
 	mem.UpdatedAt = now
 
 	res := &BillingReservation{
+		AppID:            appID,
 		ID:               newID("res"),
 		UserID:           u.UserID,
 		AccountScope:     AccountScopeTeam,

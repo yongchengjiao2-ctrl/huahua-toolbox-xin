@@ -433,7 +433,7 @@
       const badgeCls = c.isInstalled ? 'is-cyan' : (c.isBundledOffline ? 'is-emerald' : '');
       const installLabel = busyMsg
         ? busyMsg
-        : (c.isInstalled ? `▶ 启动 ${c.name}` : (c.isBundledOffline ? '📦 离线一键安装' : '⬇ 镜像一键获取'));
+        : (c.isInstalled ? `▶ 启动 ${c.name}` : (['karing', 'flclash'].includes(c.id) ? '按需下载并校验' : '打开官方发布页'));
       const pushLabel = c.id === 'v2rayn' ? '📋 复制节点导入' : '⚡ 一键导入节点';
 
       card.innerHTML = `
