@@ -81,7 +81,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('[data-pane="users"].active')
     page.locator('[data-bill-user]').first.click()
     page.wait_for_url('**/cut/admin-ui/**')
-    page.click('header a.btn[href="/admin/"]')
+    page.click('header a.btn[href="/admin/?legacy=1"]')
     page.wait_for_selector('[data-user-row]')
     assert page.input_value('#userSearchInput')=='sample_'
     assert page.inner_text('#userPage')=='2 / 3'

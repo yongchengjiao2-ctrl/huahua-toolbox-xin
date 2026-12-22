@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { parseFen, parseMicros } from "@/lib/billing";
 import { points, yuan } from "@/lib/format";
 import { useApp } from "@/store/app";
+import { useAuth } from "@/store/auth";
 
 interface Change {
   label: string;
@@ -22,6 +23,7 @@ interface Change {
 type Section = "tiers" | "products" | "tools" | "features" | "schemes";
 
 export function PricingPage() {
+  const role = useAuth((s) => s.role);
   const [section, setSection] = useState<Section>("tiers");
   const jump = (s: Section) => {
     setSection(s);
@@ -45,7 +47,8 @@ export function PricingPage() {
         />
       </div>
       <Catalog />
-      <Tools />
+      {/* UI-06 追加 2：工具收费规则（admin/entitlement/rules）只对站长开放，岗位账号显示只读说明、不发请求 */}
+      {role === "super" ? <Tools /> : <ToolsLocked />}
       <FeaturePrices />
     </div>
   );
@@ -306,6 +309,20 @@ const UNLOCK = [
   { value: "paid_only", label: "仅会员" },
 ];
 const UNLOCK_LABEL: Record<string, string> = { free_forever: "免费", trial_then_paid: "试用后付费", paid_only: "仅会员", development: "开发中" };
+/** 岗位账号（如财务）看到的工具收费区块：后端只对站长开放这组接口，所以不请求，写明原因与去处 */
+function ToolsLocked() {
+  return (
+    <Card id="price-tools" padding="md" icon={<ShieldCheck />} title="工具收费规则" subtitle="需站长权限">
+      <EmptyState
+        icon={<ShieldCheck />}
+        tone="warning"
+        title="需站长权限"
+        reason="工具收费规则（免费、试用后付费、仅会员）只对站长开放，财务岗位不能查看或修改。需要调整时请联系站长；会员档位、积分套餐与功能单价可在本页照常设置。"
+        actions={<span className="hh-muted">接口：admin/entitlement/rules（仅站长）</span>}
+      />
+    </Card>
+  );
+}
 function Tools() {
   const toast = useToast();
   const [rules, setRules] = useState<EntitlementRule[] | null>(null);
@@ -433,20 +450,22 @@ function priceText(c: PriceConfig | null) {
 }
 function FeaturePrices() {
   const { go } = useApp();
+  const role = useAuth((s) => s.role);
   const [items, setItems] = useState<Priced[] | null>(null);
   const [error, setError] = useState("");
   const [edit, setEdit] = useState<Priced | null>(null);
   const load = useCallback(async () => {
     setError("");
     try {
-      const apps = (await finance.applications()).filter((a) => a.status === "published");
+      // UI-06 追加 2：应用登记（webmaster/applications）只对站长和发布岗位开放；其他岗位按旧版只看花花剪辑（旧版财务岗位也只读 features?appId=cut）
+      const apps = role === "super" || role === "release" ? (await finance.applications()).filter((a) => a.status === "published") : [{ appId: "cut" }];
       const feats = (await Promise.all(apps.map((a) => finance.features(a.appId)))).flat().filter((f) => f.billing === "gateway" && !f.hidden);
       const cs = await Promise.all(feats.map((f) => finance.price(f.appId, f.featureId).then((c) => ({ f, c }), (e) => ({ f, c: null, err: (e as Error).message }))));
       setItems(cs);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [role]);
   useEffect(() => {
     load();
   }, [load]);
@@ -459,7 +478,7 @@ function FeaturePrices() {
         padding="none"
         icon={<Coins />}
         title="功能单价"
-        subtitle={items ? `AI 功能 ${priced}/${items.length} 项已定价 · 保存为价格草稿，配置发布后用于扣费` : "正在读取"}
+        subtitle={items ? `AI 功能 ${priced}/${items.length} 项已定价 · 保存为价格草稿，配置发布后用于扣费${role === "super" || role === "release" ? "" : " · 只列花花剪辑（其他应用的登记需站长权限）"}` : "正在读取"}
         actions={<IconButton size="sm" label="刷新" icon={<RefreshCw />} variant="secondary" onClick={load} />}
       >
         {error ? (
