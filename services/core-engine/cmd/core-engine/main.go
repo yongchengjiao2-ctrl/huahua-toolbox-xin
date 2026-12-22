@@ -3678,6 +3678,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				http.NotFound(w, r)
 				return
 			}
+			if target, ok := adminEntryRedirect(r, rootDir); ok && trimmedPrefix == "/admin" {
+				http.Redirect(w, r, target, http.StatusFound)
+				return
+			}
 			rawRel := strings.TrimPrefix(r.URL.Path, slashPrefix)
 			rawEscaped := strings.ToLower(r.URL.EscapedPath())
 			if strings.Contains(rawRel, "..") || strings.Contains(rawRel, `\`) ||
