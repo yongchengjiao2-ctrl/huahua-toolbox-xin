@@ -502,6 +502,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
 	s.registerSFXCloud(api)
+	s.registerCloudRecharge(api)
 	api("GET /api/cut/music", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))

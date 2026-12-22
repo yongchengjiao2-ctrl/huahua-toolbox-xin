@@ -31,6 +31,8 @@ type CloudUser struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"displayName,omitempty"`
+	// Role 来自云端 /api/v1/auth/me（admin / member），只读，界面据此区分「去后台发布」和「联系站长」
+	Role string `json:"role,omitempty"`
 }
 
 type cloudSession struct {
@@ -121,6 +123,7 @@ func (h *AIHub) CloudLogin(ctx context.Context, rawURL, username, password strin
 	if err != nil {
 		return nil, err
 	}
+	h.refreshRole(ctx)
 	go h.Catalog(true)
 	st := h.CloudStatus(ctx)
 	return &st, nil
@@ -168,6 +171,33 @@ func (h *AIHub) CloudUseToken(ctx context.Context, rawURL, token string) (*Cloud
 	return &st, nil
 }
 
+// refreshRole 补上登录态里缺的 role（旧会话文件、登录接口没带角色时），只读 /api/v1/auth/me。
+func (h *AIHub) refreshRole(ctx context.Context) {
+	h.mu.Lock()
+	base, tok, u := h.CloudURL, h.CloudTok, h.cloudUser
+	h.mu.Unlock()
+	if tok == "" || u == nil || u.Role != "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var me struct {
+		User *CloudUser `json:"user"`
+	}
+	if h.cloudJSON(ctx, http.MethodGet, "/api/v1/auth/me", nil, &me, nil) != nil || me.User == nil || me.User.ID != u.ID || me.User.Role == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.CloudTok != tok || h.CloudURL != base || h.cloudUser != u {
+		return
+	}
+	next := *u
+	next.Role = me.User.Role
+	h.cloudUser = &next
+	_ = h.saveSessionLocked()
+}
+
 func (h *AIHub) CloudLogout() error {
 	h.mu.Lock()
 	h.CloudTok, h.cloudUser = "", nil
@@ -192,6 +222,7 @@ func (h *AIHub) loggedIn() bool {
 // CloudStatus never substitutes stale account credit for a failed read.
 func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	h.syncToolboxSession(ctx)
+	h.refreshRole(ctx)
 	h.mu.Lock()
 	token := h.CloudTok
 	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr}
