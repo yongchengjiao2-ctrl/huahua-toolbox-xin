@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/api/endpoints";
+import { session } from "@/api/client";
 import type { BoardUser, DashboardResponse, RuntimeMode } from "@/api/types";
 import { PAGES, type PageKey } from "@/nav";
 import { hashOf, routeFromLocation } from "@/access";
@@ -63,6 +64,8 @@ export const useApp = create<AppState>((set, get) => ({
   pendingReviews: null,
   runtime: null,
   async loadBadges() {
+    // UI-06：这三个接口只对站长开放；岗位账号调用会被拒并在审计里记一条 permission_denied，所以不调
+    if (session.role && session.role !== "super") return;
     const [d, r, m] = await Promise.allSettled([api.dashboard(), api.reviewCount(), api.runtimeMode()]);
     set({
       dashboard: d.status === "fulfilled" ? d.value.dashboard : get().dashboard,

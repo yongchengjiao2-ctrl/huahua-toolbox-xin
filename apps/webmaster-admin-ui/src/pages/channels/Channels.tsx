@@ -56,7 +56,8 @@ function Summary() {
     const [ch, health, ops] = await Promise.allSettled([
       request<{ items?: Channel[]; locked?: boolean }>("/api/v1/cut/admin/channels"),
       request<{ items?: Health[] }>("/api/v1/cut/admin/route-health"),
-      request<{ items?: Operation[]; date?: string }>("/api/v1/cut/admin/operations"),
+      // 当日成本（operations）只对站长开放，岗位账号不请求，免得在审计里留下越权记录
+      role === "super" ? request<{ items?: Operation[]; date?: string }>("/api/v1/cut/admin/operations") : Promise.reject(Object.assign(new Error("当日成本只对站长开放"), { status: 403 })),
     ]);
     setData({
       ch: ch.status === "fulfilled" ? ch.value.items || [] : undefined,
@@ -67,7 +68,7 @@ function Summary() {
       date: ops.status === "fulfilled" ? ops.value.date : undefined,
       opsErr: ops.status === "rejected" ? ((ops.reason as ApiError).status === 403 ? "当日成本只对站长开放" : (ops.reason as Error).message) : undefined,
     });
-  }, []);
+  }, [role]);
   useEffect(() => {
     load();
   }, [load]);
