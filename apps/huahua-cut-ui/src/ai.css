@@ -24,3 +24,11 @@
 .rc-wallet__need .rc-short { color: var(--hh-danger-text); }
 .rc-section { font-size: var(--hh-fs-12); font-weight: var(--hh-fw-bold); color: var(--hh-text-2); margin-top: var(--hh-sp-2); }
 .rc-note { display: flex; align-items: center; gap: var(--hh-sp-2); font-size: var(--hh-fs-12); color: var(--hh-text-2); }
+
+/* ---------- 旧按钮类：选中态与对话框唯一提交 ---------- */
+.btn.is-picked { border-color: color-mix(in srgb, var(--hh-accent) 55%, transparent); background: var(--hh-accent-soft); color: var(--hh-accent-text); }
+.btn.btn-primary { border-color: transparent; background: var(--hh-accent-grad); color: var(--hh-on-accent); font-weight: var(--hh-fw-bold); }
+.btn.btn-primary:hover:not(:disabled) { background: var(--hh-accent-grad); filter: brightness(1.05); }
+.skill-ic { color: var(--hh-accent); }
+.task-error { color: var(--hh-danger-text); margin-top: 6px; }
+

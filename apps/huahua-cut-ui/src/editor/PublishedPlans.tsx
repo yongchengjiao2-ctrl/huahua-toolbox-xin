@@ -1,4 +1,5 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
+import { clipLabel } from "./ChatRefs";
 import { ChatRound,chatReason,type FeedItem } from "./ChatRound";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -233,8 +234,20 @@ type Confirmed = {
 };
 const useConfirmed = create<Record<string, Confirmed>>(() => ({}));
 
-export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit }: {
-  feed?:FeedItem[]; onEdit?:(text:string)=>void;
+const TERMINAL = ["cancelled","failed","expired","timed_out","interrupted"];
+/** 本次打开后这个草稿的云端对话花了多少积分：已结算按实扣，未结算按冻结，取消 / 失败按 0（失败自动退回） */
+export function useAgentSpend(owner?: string, projectId?: string) {
+  return useConfirmed(tasks => Object.values(tasks).reduce((n, t) => {
+    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking) return n;
+    const e = t.event;
+    if (e?.bill) return n + e.bill.chargedMicros / 1e6;
+    if (e && TERMINAL.includes(e.state)) return n;
+    return n + t.micros / 1e6;
+  }, 0));
+}
+
+export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit,empty }: {
+  feed?:FeedItem[]; onEdit?:(text:string)=>void; empty?:ReactNode;
   onSupplement?:(turn:AgentTurn,extras?:string[])=>void;
   agentView?: boolean; catalog?: AICatalog; project?: Project; undo?: (rev: number) => Promise<void>; owner?: string; api: QuoteAPI; projectId: string }) {
   const tasks = useConfirmed();
@@ -332,21 +345,25 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
         state==="applied"?"等待应用确认":state==="ready"?"等待预览":state==="queued"?"排队中":task.partial?.length?"正在生成 · 已收到 "+task.partial.length+" 个动作":
         task.pending||executing?"正在生成…":"等待执行";
       const edit=value&&onEdit?()=>onEdit(value):undefined;
+      const testRun=task.runtime!=null&&catalog?.runtimeMode==="test"&&task.micros===0;
+      const cost=task.checking?undefined:{label:testRun?"测试 · 0 积分":task.event?.bill?"实扣 "+task.event.bill.chargedMicros/1e6+" 积分":
+        terminal||state==="cancelled"?"未扣费 · 已退回":"云端 · "+task.micros/1e6+" 积分",tone:(task.event?.bill||!terminal?"accent":"neutral") as "accent"|"neutral"};
       merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
+        refs={task.turn?.selected?.map(clipLabel)} cost={cost} previewing={!!preview&&!task.pending&&!stale&&!failed}
         success={!!task.applied&&!task.undone} error={failed?task.event?.error||task.error||status:undefined} onEdit={edit}>
         {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&
           <button type="button" className="btn" onClick={async()=>{
             try{await undo(task.applied!)}catch{return}
             const last=useConfirmed.getState()[task.taskId];
             if(last)useConfirmed.setState({[task.taskId]:{...last,undone:true}});
-          }}>撤销本次改片</button>}
+          }}>撤销整组</button>}
         {!task.checking&&!task.applied&&!terminal&&<>
           {preview?.edit&&<ActionPreview edit={preview.edit} project={project}/>}
           {preview?.edit?.clipId&&!preview.edit.actions?.length&&<span>右边界裁至 {(preview.edit.toUs||0)/1e6} 秒</span>}
           {!preview&&!failed&&task.pending&&!!task.partial?.length&&<div data-streamed-actions={task.partial.length}>
             <ActionPreview edit={{actions:task.partial}} project={project}/>
           </div>}
-          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<button type="button" className="btn primary" onClick={()=>act(task)}>确认应用到时间线</button>}
+          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<div className="chat-card__actions"><button type="button" className="btn plan-apply" title="确认应用到时间线" onClick={()=>act(task)}>应用</button></div>}
           {!task.pending&&!stale&&!preview&&state==="ready"&&task.event?.digest&&task.turn&&
             <button type="button" className="btn" onClick={()=>act(task)}>查看已完成结果</button>}
           {!preview&&(executing||!state||state==="confirmed")&&(!failed||executing||task.cancelOnly||state==="confirmed")&&<button type="button" className="btn" onClick={()=>act(task,true)}>取消任务</button>}
@@ -355,6 +372,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
       </ChatRound>});
     }
     merged.sort((a,b)=>a.at-b.at);
+    if(!merged.length&&!offline)return <>{empty}</>;
     return <>{offline&&<p role="status">进度连接中断，正在重连…</p>}
       {merged.map(item=><Fragment key={item.key}>{item.node}</Fragment>)}</>;
   }

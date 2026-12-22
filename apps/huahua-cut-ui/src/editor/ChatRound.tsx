@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, PencilLine } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Film, RotateCcw } from "lucide-react";
+import { Button, Chip, Logo } from "@hh/ui";
 import "./ChatRound.css";
 
 export type FeedItem = { at:number; key:string; node:ReactNode };
@@ -48,8 +49,12 @@ export function chatReason(raw = "") {
   return reasons.find(([pattern])=>pattern.test(raw))?.[1] || "未能完成这次修改，请核对草稿和指令";
 }
 
-export function ChatRound({at,text,status,success,error,onEdit,children,local}:{
+export type RoundCost = { label: string; tone?: "success" | "accent" | "info" | "neutral" };
+
+/** 一轮对话：右侧是用户指令（引用的片段显示成 @ Token），左侧是一张「改片方案卡」；出错时是「报错卡」，可「重试」 */
+export function ChatRound({at,text,status,success,error,onEdit,children,local,refs,cost,previewing}:{
   local?:boolean;at:number;text:string;status:string;success?:boolean;error?:string;onEdit?:()=>void;children?:ReactNode;
+  refs?:string[];cost?:RoundCost;previewing?:boolean;
 }) {
   const ref=useRef<HTMLElement>(null);
   const time=new Date(at);
@@ -66,17 +71,30 @@ export function ChatRound({at,text,status,success,error,onEdit,children,local}:{
     :/接口|工具调用|响应流|模型|服务未返回/.test(explanation||"")
     ?"请检查对话服务能否返回完整的剪辑动作。本次不会自动重发。"
     :explanation?.includes("镜头")?"可选中视频后再按镜头分割。":"请检查目标片段、时间范围和操作内容，再编辑指令。不会自动重发。";
+  const badge=error?<Chip tone="danger" size="sm" icon={<AlertCircle/>}>没改成</Chip>:
+    success?<Chip tone="success" size="sm" icon={<CheckCircle2/>}>已应用</Chip>:
+    previewing?<Chip tone="success" size="sm" icon={<Check/>}>已在预览</Chip>:null;
   return <article className="chat-round" ref={ref}>
     <time dateTime={time.toISOString()} title={time.toLocaleString()}>{local&&"本机免费 · "}{time.toLocaleTimeString("zh-CN",{hour12:false})}</time>
-    <div className="chat-request">{text}</div>
-    <div role="status" className={error?"chat-failure":success?"chat-success":""}>
-      {error?<AlertCircle size={14}/>:success?<CheckCircle2 size={14}/>:null}
-      <span>{status}{error&&" · "+explanation}</span>
+    <div className="chat-user">
+      {!!refs?.length&&<div className="chat-refs">{refs.map((r,i)=><span key={i} className="chat-token"><Film/>{r}</span>)}</div>}
+      <div className="chat-request">{text}</div>
     </div>
-    {error&&<div className="chat-repair">
-      <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:"nearest"})}}><summary>查看原因</summary><p>{help}</p></details>
-      {onEdit&&<button className="btn ghost" type="button" onClick={onEdit}><PencilLine size={13}/>返回编辑</button>}
-    </div>}
-    {children}
+    <div className="chat-reply">
+      <Logo size={28} className="av"/>
+      <div className={"chat-card"+(error?" is-error":success?" is-done":"")}>
+        <div className="chat-card__head"><b>{error?"这轮没有改成":"改片方案"}</b>{badge}</div>
+        <div role="status" className={error?"chat-failure":success?"chat-success":""}>
+          {error?<AlertCircle size={14}/>:success?<CheckCircle2 size={14}/>:null}
+          <span>{status}{error&&" · "+explanation}</span>
+        </div>
+        {error&&<div className="chat-repair">
+          <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:"nearest"})}}><summary>查看原因</summary><p>{help}</p></details>
+          {onEdit&&<Button size="sm" icon={<RotateCcw/>} title="把这条指令放回输入框，核对价格后再发送" onClick={onEdit}>重试</Button>}
+        </div>}
+        {children}
+        {cost&&<div className="chat-card__foot"><Chip tone={cost.tone||"neutral"} size="sm">{cost.label}</Chip></div>}
+      </div>
+    </div>
   </article>;
 }
