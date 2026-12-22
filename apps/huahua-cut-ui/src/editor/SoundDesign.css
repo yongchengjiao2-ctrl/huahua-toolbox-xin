@@ -83,3 +83,7 @@ textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-s
 .sound-sources .music-search input { flex: 1 1 0; width: 0; }
 .sound-sources .source-content > div { min-width: 0; }
 .sound-sources .source-content > div > small { display: block; margin: 6px 0; line-height: 1.5; }
+.music-tab .hh-seg--block { min-width: 0; max-width: 100%; }
+.music-tab .hh-seg--block .hh-seg__item { min-width: 0; padding-inline: 4px; }
+.music-tab .hh-seg--block .hh-seg__item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 250px) { .music-tab .hh-seg--block .hh-seg__item { font-size: var(--hh-fs-11); padding-inline: 2px; } }

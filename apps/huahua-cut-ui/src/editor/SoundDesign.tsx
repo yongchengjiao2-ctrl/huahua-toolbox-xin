@@ -342,6 +342,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
       actionLabel={redo?"生成替换音轨":"生成声音"} actionIcon={<Sparkles/>}
       actionProps={{className:"sd-generate",disabled:!!busy,title:(video?"发送静音画面和要求":"发送声音描述")+"，成功后导入时间线"}}
       onAction={()=>run("核对价格与余额",generate)}>
+      <small className="sd-scope">{video?"发送静音画面和要求":"发送声音描述"} · 成功后导入时间线</small>
       {revised&&<small className="sd-warning" role="alert">价格已变动，请按新金额再次点击生成</small>}
       <div role="status" className="sd-status">{busy||notice}</div>
     </CostBar>}

@@ -12,7 +12,7 @@ const OUT=process.env.OUT||'/tmp/claude-0/s/936863191317/scratchpad/';
   const steps=(process.env.STEPS||'music,chat,rough,ai').split(',');
   for(const s of steps){
     if(s==='music'){await p.getByRole('button',{name:'音乐音效'}).first().click().catch(()=>{});await p.waitForTimeout(500);
-      await p.getByRole('button',{name:'AI 声音设计'}).click().catch(()=>{});await p.waitForTimeout(900);}
+      await p.getByRole('radio',{name:'AI 设计'}).click().catch(()=>{});await p.waitForTimeout(900);}
     if(s==='chat'){await p.getByRole('tab',{name:/AI 助手/}).click();await p.waitForTimeout(800);}
     if(s==='rough'){await p.getByRole('tab',{name:/剪辑方案/}).click();await p.waitForTimeout(800);}
     if(s==='ai'){await p.locator('.rail').getByText('AI',{exact:false}).first().click().catch(()=>{});await p.waitForTimeout(900);}

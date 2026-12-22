@@ -10,7 +10,7 @@ const call=async(m,p,b)=>{const r=await fetch(B+p,{method:m,headers:H,body:b&&JS
   const list=await call('GET','/api/cut/projects');
   let p=(list.projects||list).find?.(x=>x.name==='霸总归来 · 第 1 集');
   if(!p){p=await call('POST','/api/cut/projects',{name:'霸总归来 · 第 1 集',ratio:'9:16',shortSide:1080,fps:25,script:'我回来了。三年了。你以为我真的不会回来？这一次，我要拿回属于我的一切，包括你。'});}
-  const id=p.id||p.project?.id; fs.writeFileSync(__dirname+'/pid',id);
+  const id=p.id||p.project?.id; fs.writeFileSync('/tmp/hh/pid',id);
   let pr=(await call('GET','/api/cut/projects/'+id)).project;
   if(!pr.media.length){
     const files=['clip1.mp4','clip2.mp4','clip3.mp4','clip4.mp4','配音.mp3','心跳鼓点.mp3'].map(f=>'/tmp/hh/media/'+f);
