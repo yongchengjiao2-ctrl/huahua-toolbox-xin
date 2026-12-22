@@ -3,19 +3,19 @@
 .sfx-picker .music-row .nm { text-align: left; padding: 0; background: transparent; border: 0; color: inherit; cursor: pointer; }
 .sfx-picker .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfx-picker .btn { font-size: 12px; padding: 0 8px; justify-content: center; }
-.sfx-edit { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #ffffff06; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.sfx-edit { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--hh-surface-2); min-width: 0; grid-template-columns: minmax(0,1fr); }
 .sfx-line { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .sfx-line strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfx-line label { flex: 1; min-width: 54px; color: var(--text-3); font-size: 11px; }
 .sfx-line .btn { flex: auto; }
-.sfx-edit input { display: block; width: 100%; margin-top: 4px; border: 1px solid var(--line); background: #0003; padding: 5px; border-radius: 5px; font: 12px var(--mono); color: inherit; }
+.sfx-edit input { display: block; width: 100%; margin-top: 4px; border: 1px solid var(--line); background: var(--hh-bg-2); padding: 5px; border-radius: 5px; font: 12px var(--mono); color: inherit; }
 .sfx-edit summary { cursor: pointer; }
 .sfx-edit details[open] > * + * { margin-top: 6px; }
 .sfx-picker small { display: block; font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
-.sfx-picker [role=alert] { color: #ffad91; }
-.sfx-wave { position: relative; height: 76px; border-radius: 6px; background: #101019; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
-.sfx-wave svg { width: 100%; height: 100%; color: #e394be; pointer-events: none; }
+.sfx-picker [role=alert] { color: var(--hh-danger-text); }
+.sfx-wave { position: relative; height: 76px; border-radius: 6px; background: var(--hh-bg-2); overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
+.sfx-wave svg { width: 100%; height: 100%; color: var(--hh-track-sfx); pointer-events: none; }
 .sfx-region { position: absolute; inset-block: 0; background: color-mix(in srgb, var(--hh-accent) 17%, transparent); box-shadow: 0 0 0 100vw color-mix(in srgb, var(--hh-bg) 66%, transparent); pointer-events: none; }
-.sfx-wave i { position: absolute; inset-block: 0; width: 12px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(to right, transparent 40%, #ffa0cb 40% 60%, transparent 60%); }
-.sfx-wave i[data-mode=sync] { bottom: 14px; background: linear-gradient(to right, transparent 40%, #ffdf87 40% 60%, transparent 60%); }
-.sfx-wave i[data-mode=sync]::after { content: ""; display: block; border: 6px solid transparent; border-top: 9px solid #ffdf87; }
+.sfx-wave i { position: absolute; inset-block: 0; width: 12px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(to right, transparent 40%, var(--hh-accent) 40% 60%, transparent 60%); }
+.sfx-wave i[data-mode=sync] { bottom: 14px; background: linear-gradient(to right, transparent 40%, var(--hh-warning) 40% 60%, transparent 60%); }
+.sfx-wave i[data-mode=sync]::after { content: ""; display: block; border: 6px solid transparent; border-top: 9px solid var(--hh-warning); }

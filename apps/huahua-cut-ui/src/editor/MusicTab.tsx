@@ -1,10 +1,11 @@
 import "./MusicLibrary.css";
 import { native } from "@/lib/native";
-import { FolderOpen, AudioLines, Radio, ChevronDown } from "lucide-react";
+import { FolderOpen } from "lucide-react";
+import { Button, IconButton, Seg } from "@hh/ui";
 
 import { SfxStudio } from "./SfxStudio";
 import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, musicUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -13,14 +14,17 @@ import type { MusicItem } from "@/lib/types";
 
 const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
+type Source = "cloud" | "local" | "lx";
+const SOURCES: [Source, string, string][] = [
+  ["cloud", "AI 设计", "AI 声音设计 · 云端按次"],
+  ["local", "本机库", "本地音乐音效库 · 免费"],
+  ["lx", "洛雪", "洛雪音乐 · 免费"],
+];
+
+/** 音乐音效：顶部 Seg 切换「AI 设计 / 本机库 / 洛雪」，选择记入设置（soundMode） */
 export function MusicTab() {
-  const [mode,open] = useState<"local"|"lx"|"cloud">();
-  const catalog = useCut(s => s.catalog);
-  const sources = [
-    ["cloud","AI 声音设计",AudioLines],
-    ["local","本地库",FolderOpen],
-    ["lx","洛雪音乐",Radio],
-  ] as const;
+  const saved = useCut(s => s.settings.soundMode) as Source | undefined;
+  const [mode,setMode] = useState<Source>(saved==="local"||saved==="lx"?saved:"cloud");
   const [folder,setFolder] = useState({path:"",count:0});
   const [scanning,setScanning]=useState(false);
   const [revision,refresh]=useState(0);
@@ -42,35 +46,30 @@ export function MusicTab() {
     }catch(e){setError((e as Error).message)}
     finally{setScanning(false)}
   }
+  function choose(id:Source){
+    setError("");
+    setMode(id);
+    useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("偏好未保存"));
+  }
   return <div className="music-tab sound-sources" aria-label="声音来源">
-    {sources.map(([id,label,Icon])=>{
-      const expanded = id===mode;
-      return <Fragment key={id}>
-        <button className="source-toggle" aria-label={label} disabled={scanning}
-          data-cut-entry={"left.music."+id} aria-expanded={expanded}
-          onClick={()=>{
-            setError("");
-            open(expanded ? undefined : id);
-            if (!expanded) useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("偏好未保存"));
-          }}>
-          <Icon size={17}/><strong>{label}</strong>
-          <small>{id!=="cloud"?"免费":catalog?.billingLocked?"计费锁定":"按方案"}</small>
-          <ChevronDown size={15}/>
-        </button>
-        {expanded && <div className="source-content">
-          {error && <div role="status" className="picture-reason">{error}</div>}
-          {mode==="local" && <div className="sound-folder">
-            <button className="btn" disabled={scanning} onClick={()=>bind()}><FolderOpen size={15}/>{scanning?"正在扫描…":folder.path?"更换目录":"绑定音乐音效库"}</button>
-            {folder.path && <><button disabled={scanning} title="重新扫描" className="btn" onClick={()=>bind(folder.path)}><RefreshCw size={13}/></button>
-            <button disabled={scanning} className="btn" onClick={()=>bind("")}>解绑</button>
-            <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
-          </div>}
-          {id==="lx" ? <MusicLibrary kind="lx"/> :
-            <SfxStudio design={id==="cloud"} local={id==="local"}
-              library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
-        </div>}
-      </Fragment>
-    })}
+    <div className="sound-source-bar">
+      <Seg<Source> block size="sm" aria-label="声音来源" value={mode} onChange={choose}
+        options={SOURCES.map(([id,label,hint])=>({value:id,disabled:scanning,
+          label:<span data-cut-entry={"left.music."+id} title={hint}>{label}</span>}))}/>
+      <small>{SOURCES.find(x=>x[0]===mode)![2]}</small>
+    </div>
+    <div className="source-content" data-source={mode}>
+      {error && <div role="status" className="picture-reason">{error}</div>}
+      {mode==="local" && <div className="sound-folder">
+        <Button size="sm" icon={<FolderOpen/>} disabled={scanning} onClick={()=>bind()}>{scanning?"正在扫描…":folder.path?"更换目录":"绑定音乐音效库"}</Button>
+        {folder.path && <><IconButton size="sm" label="重新扫描" icon={<RefreshCw/>} disabled={scanning} onClick={()=>bind(folder.path)}/>
+        <Button size="sm" variant="ghost" disabled={scanning} onClick={()=>bind("")}>解绑</Button>
+        <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
+      </div>}
+      {mode==="lx" ? <MusicLibrary kind="lx"/> :
+        <SfxStudio key={mode} design={mode==="cloud"} local={mode==="local"}
+          library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
+    </div>
   </div>;
 }
 
@@ -184,7 +183,7 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
       </div>
       {kind === "lx" && (
         <div className="lx-bar">
-          <button className="btn btn-glow" disabled={!meta.lxDetected} title={meta.lxDetected ? "" : "没找到洛雪音乐（需要花花工具箱的 tools\\lx-music）"}
+          <button className="btn" disabled={!meta.lxDetected} title={meta.lxDetected ? "" : "没找到洛雪音乐（需要花花工具箱的 tools\\lx-music）"}
             onClick={() => api.openLX(q.trim()).then(() => useCut.getState().toast("已打开洛雪，下载后可选择文件导入", "ok"), (e) => useCut.getState().toast(e.message, "err"))}>
             <ExternalLink size={13} /> {q.trim() ? `在洛雪音乐里搜「${q.trim()}」` : "打开洛雪音乐"}
           </button>
