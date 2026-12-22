@@ -1,5 +1,5 @@
 /* 总览数据：全部来自现有接口，按天在前端汇总，不编造任何数字。
- *  - 实收、退款、积分消耗、AI 调用、退回、成本、毛利：/webmaster/business-report（整段 + 上一段 + 每天各一次）
+ *  - 实收、退款、积分消耗、AI 调用、退回、成本、毛利：/webmaster/business-report?groupBy=day（整段 + 每天一次读完）+ 上一段
  *  - 收入构成（会员 / 积分充值）与新开会员：/webmaster/recharge/finance?kind=orders 的已到账订单，按入账日归类
  *  - 付费会员、到期未续：/webmaster/users/board
  * 缺口（需接口）见报告：按天汇总接口、付费会员历史人数。
@@ -58,7 +58,9 @@ function previous(r: Range): Range {
 
 type Kind = "member" | "points" | "other";
 function classify(row: FinanceRow, byName: Map<string, CatalogProduct>): Kind {
-  // 入账流水类型最可靠：会员到账记 grant_sub，积分包到账记 topup（本机实测）
+  // FinanceRow.ProductKind（UI-05 增量）最可靠；旧数据再看入账流水类型和商品名
+  if (row.ProductKind === "membership") return "member";
+  if (row.ProductKind === "points_pack") return "points";
   const t = row.Ledger?.type;
   if (t === "grant_sub") return "member";
   if (t === "topup") return "points";
@@ -85,13 +87,20 @@ async function creditedOrders(since: string) {
 export async function loadOverview(range: Range, users: BoardUser[]): Promise<OverviewData> {
   const prev = previous(range);
   const days = daysBetween(range.from, range.to).slice(-MAX_DAYS);
-  const [total, prevTotal, perDay, orders, catalog] = await Promise.all([
-    api.businessReport(range),
+  // groupBy=day（UI-05 增量）：整段合计与每天一次读完，不再每天单独请求
+  const [total, prevTotal, orders, catalog] = await Promise.all([
+    // 超过 366 天后端拒绝 groupBy：退回整段合计（趋势线显示为 0，页面已提示只画最近 31 天）
+    api.businessReport({ ...range, groupBy: "day" }).catch(() => api.businessReport(range)),
     api.businessReport(prev),
-    Promise.all(days.map((d) => api.businessReport({ from: d, to: d }))),
     creditedOrders(prev.from),
     api.catalog().catch(() => null),
   ]);
+  const byDay = new Map((total.Days || []).map((d) => [d.Day, d]));
+  const zero = { ReceivedFen: 0, RefundFen: 0, GrossFen: 0, Charged: 0 };
+  const perDay = days.map((d) => {
+    const x = byDay.get(d);
+    return x ? { ReceivedFen: x.ReceivedFen, RefundFen: x.RefundFen, GrossFen: x.GrossFen ?? 0, Charged: x.Charged } : zero;
+  });
   const byName = new Map((catalog?.products || []).map((p) => [p.name, p]));
 
   const points: DayPoint[] = days.map((day, i) => ({

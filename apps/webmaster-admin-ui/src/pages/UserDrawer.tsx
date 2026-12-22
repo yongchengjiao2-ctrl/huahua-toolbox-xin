@@ -206,18 +206,21 @@ export function UserDrawer({
             ) : (
               <div className="adm-buckets">
                 <div className="adm-bucket">
-                  <small>实付桶 · 充值积分</small>
-                  <b>{points(wallet.topupMicros)} 积分</b>
+                  <small>实付积分 · 剩余</small>
+                  <b>{points(wallet.paidMicros)} 积分</b>
                   <span>
                     累计实收 {yuan(wallet.reconciliation?.receivedFen || 0, true)} · 已退 {yuan(wallet.reconciliation?.refundedFen || 0, true)}
                   </span>
                 </div>
                 <div className="adm-bucket is-gift">
-                  <small>赠送桶 · 会员与赠送积分</small>
-                  <b>{points(wallet.subscriptionMicros)} 积分</b>
+                  <small>赠送积分 · 剩余</small>
+                  <b>{points(wallet.giftMicros)} 积分</b>
                   <span>赠金 {yuan(wallet.giftFen, true)}</span>
                 </div>
-                <p className="adm-bucket__note">充值积分来自积分包（含套餐加赠）；会员与赠送积分来自会员发放、注册和活动赠送。</p>
+                <p className="adm-bucket__note">
+                  实付＝来自已到账且有实收的订单（不含加赠）；赠送＝加赠、会员发放、注册与活动赠送。两者合计 {points(wallet.paidMicros + wallet.giftMicros + (wallet.unattributedMicros || 0))}，与钱包可用（会员桶 {points(wallet.subscriptionMicros)} + 充值桶 {points(wallet.topupMicros)}）一致。
+                  {wallet.unattributedMicros ? ` 其中 ${points(wallet.unattributedMicros)} 积分是旧数据，无法区分来源。` : ""}
+                </p>
                 {wallet.reservedMicros > 0 && <p className="adm-bucket__frozen">冻结中 {points(wallet.reservedMicros)} 积分（任务进行中，结算或失败后释放）</p>}
               </div>
             )}

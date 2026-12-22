@@ -149,7 +149,20 @@ export interface BusinessReportRow {
   IncomeFen: number | null;
   [k: string]: unknown;
 }
+/** business-report?groupBy=day 的每一天（UI-05 增量） */
+export interface BusinessDay {
+  Day: string;
+  ReceivedFen: number;
+  RefundFen: number;
+  Charged: number;
+  Returned: number;
+  Calls: number;
+  IncomeFen: number | null;
+  CostFen: number | null;
+  GrossFen: number | null;
+}
 export interface BusinessReport {
+  Days?: BusinessDay[];
   /** 实收（分） */
   ReceivedFen: number;
   RefundFen: number;
@@ -192,6 +205,13 @@ export interface FinanceLedger {
   orderId?: string;
   note?: string;
   createdAt: string;
+  subAfterMicros?: number;
+  topupAfterMicros?: number;
+  reservedAfterMicros?: number;
+  referenceId?: string;
+  reversalRef?: string;
+  reversalMicros?: number;
+  scene?: string;
   [k: string]: unknown;
 }
 export interface FinanceRow {
@@ -208,6 +228,9 @@ export interface FinanceRow {
   Issue: string;
   AmountFen: number;
   Ledger: FinanceLedger | null;
+  /** UI-05 增量：订单行的商品 ID 与类型；不对应订单的流水行没有这两个字段 */
+  ProductID?: string;
+  ProductKind?: "membership" | "points_pack" | string;
 }
 export interface FinanceResponse {
   ReceivedFen: number;
@@ -253,7 +276,26 @@ export interface ReviewQueueResponse {
   pending: number;
   actorId: string;
   actorName: string;
-  items: { order: RechargeOrder; review?: Record<string, unknown> | null }[];
+  items: { order: RechargeOrder; review?: ManualReview | null }[];
+}
+/** 核实记录（POST recharge/reviews 的请求体 + 经办人） */
+export interface ManualReview {
+  action: "confirm" | "reject" | "direct";
+  orderId: string;
+  userId: string;
+  productId: string;
+  channel: string;
+  tradeNo: string;
+  receivedFen: number;
+  receivedAt: string;
+  reason: string;
+  actorId: string;
+  reviewedAt: string;
+}
+export interface ReviewResult {
+  order: RechargeOrder;
+  replay?: boolean;
+  [k: string]: unknown;
 }
 
 /** GET /api/v1/cut/admin/runtime-mode */
@@ -317,6 +359,12 @@ export interface WalletBalance {
 }
 /** GET /api/v1/webmaster/users/workspace?userId&section=wallet */
 export interface AdminWallet extends WalletBalance {
+  /** UI-05 增量：剩余积分中有实收支撑的部分（来自已到账且实收 > 0 的订单，不含加赠） */
+  paidMicros: number;
+  /** UI-05 增量：剩余积分中的赠送部分（加赠、会员发放、活动、补偿、沙盒订单等） */
+  giftMicros: number;
+  /** 旧数据没有积分批次时无法区分来源的余额 */
+  unattributedMicros?: number;
   reconciliation?: {
     opening: WalletBalance;
     closing: WalletBalance;
@@ -418,4 +466,329 @@ export interface CatalogResponse {
   plans: CatalogPlan[];
   products: CatalogProduct[];
   settings: { manualEnabled: boolean; welcomePoints: number; welcomeBonusFen: number; adminContact?: string };
+}
+
+/* ---------------- UI-05 财务 ---------------- */
+
+/** GET /api/v1/webmaster/wallet/changes?userId= */
+export interface RefundSource {
+  ledgerId: string;
+  orderId?: string;
+  label: string;
+  cashFen: number;
+  returnMicros: number;
+  reclaimMicros: number;
+}
+export interface WalletSourcesResponse {
+  sources: RefundSource[];
+  wallet: AdminWallet | null;
+}
+export type WalletKind = "promotion" | "membership_gift" | "support_compensation" | "adjustment" | "points_refund" | "order_reversal" | "cash_refund";
+export interface WalletChangeInput {
+  requestId: string;
+  userId: string;
+  kind: WalletKind;
+  micros: number;
+  sourceLedgerId?: string;
+  refundFen?: number;
+  refundNo?: string;
+  note: string;
+}
+export interface WalletRecord extends WalletChangeInput {
+  actorId: string;
+  ledgerId: string;
+  orderId?: string;
+  before: WalletBalance;
+  after: WalletBalance;
+  createdAt: string;
+}
+export interface WalletChangeResponse {
+  record: WalletRecord;
+  replay: boolean;
+}
+
+/** cut-orders / cut-billing 的结算结果 */
+export interface CutSettlement {
+  audioUs?: number;
+  /** applied / failed / cancelled / interrupted / expired / timed_out；未结算为空 */
+  outcome: string;
+  chargedMicros: number;
+  releasedMicros: number;
+  ledgerId: string;
+  at: string;
+}
+export interface CutMovement {
+  id: string;
+  /** reserve 冻结 · settle 结算 · refund 解冻 · points_refund 结算后退分 */
+  type: string;
+  at: string;
+  available: number;
+  reserved: number;
+  source?: string;
+}
+export interface CutOrder {
+  runtimeMode?: string;
+  runtimeRev?: number;
+  orderId: string;
+  taskId: string;
+  userId: string;
+  featureId: string;
+  hash: string;
+  at: string;
+  /** 确认价（冻结额，微积分） */
+  price: number;
+  bill: CutSettlement;
+  returned: number;
+  movements?: CutMovement[];
+}
+/** GET /api/v1/webmaster/cut-orders?userId=&page= */
+export interface CutOrderList {
+  rows: CutOrder[];
+  names: Record<string, string>;
+  total: number;
+  charged: number;
+  returned: number;
+  net: number;
+}
+export interface CutPriceStep {
+  step: string;
+  feature: string;
+  skills?: { id: string; version: number }[];
+  model: string;
+  route: string;
+  channel: string;
+  rate: number;
+  unit: string;
+  quantity: number;
+  final: number;
+  ruleRevision?: number;
+}
+/** GET /api/v1/webmaster/cut-orders?id= */
+export interface CutOrderDetail {
+  order: CutOrder;
+  snapshot: { name: string; plan: { id: string; name?: string; version: number }; revision: number; steps: CutPriceStep[]; quoteId: string } | null;
+  events: { phase: string; step?: string; featureId?: string; at: string; elapsedMs: number; retries: number; done?: number; total?: number; error?: string }[];
+  calls: { number: number; step: string; feature: string; route: string; channel: string; supplier: string; model: string; reported: string; receipt: string; status: string; http: number; start: string; end?: string }[];
+}
+/** GET /api/v1/webmaster/cut-billing */
+export interface CutBillingRow {
+  userId: string;
+  taskId: string;
+  featureId: string;
+  confirmedAt: string;
+  reservationId: string;
+  runtimeMode?: string;
+  testAccess?: boolean;
+  held: number;
+  bill: CutSettlement;
+  reviews: { reason: string; opened: number; handled: number; actor?: string; note?: string }[] | null;
+}
+
+/** GET /api/v1/admin/payment/providers */
+export interface PaymentField {
+  key: string;
+  label: string;
+  required: boolean;
+  secret: boolean;
+  placeholder?: string;
+  default?: string;
+}
+export interface PaymentProvider {
+  id: string;
+  name: string;
+  badge: string;
+  checkoutMode: string;
+  configured: boolean;
+  enabled: boolean;
+  version: number;
+  configDigest?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+  fields: PaymentField[];
+  /** 非密钥字段的当前值；密钥字段永远为空字符串（只写不回显） */
+  maskedValues: Record<string, string>;
+  hasSecrets: Record<string, boolean>;
+}
+export interface PaymentProvidersResponse {
+  mode: string;
+  notifyBaseUrl: string;
+  providers: PaymentProvider[];
+  sandboxEnabled: boolean;
+}
+export interface DiagnoseResult {
+  providerId: string;
+  providerName: string;
+  /** live_config：校验已保存配置；crypto_drill：隔离环境的协议演练 */
+  mode: string;
+  passed: boolean;
+  configured: boolean;
+  enabled: boolean;
+  summary?: string;
+  checkedAt?: string;
+  durationMs?: number;
+  steps?: { key: string; name: string; passed: boolean; durationMs: number; error?: string; detail?: string }[];
+}
+export interface PaymentNotification {
+  id: string;
+  providerId: string;
+  eventId: string;
+  merchantOrderNo?: string;
+  orderId?: string;
+  providerTradeNo?: string;
+  amountFen?: number;
+  /** processed / duplicate / rejected */
+  status: string;
+  error?: string;
+  processedAt?: string;
+  createdAt: string;
+}
+
+/** GET /api/v1/admin/entitlement/rules */
+export interface EntitlementRule {
+  featureId: string;
+  name: string;
+  group?: string;
+  description?: string;
+  /** free_forever / trial_then_paid / paid_only / development */
+  unlockTier: string;
+  cloudCoreProtected: boolean;
+  standaloneDownloadable: boolean;
+  displayPriceNote?: string;
+  enabled: boolean;
+  updatedAt?: string;
+}
+
+/** GET /api/v1/webmaster/features?appId= */
+export interface FeatureItem {
+  appId: string;
+  featureId: string;
+  name: string;
+  /** ai / 其他 */
+  category: string;
+  capability?: string;
+  /** gateway：走网关计费；free：本机免费；account：账号功能 */
+  billing: string;
+  hidden: boolean;
+  revision: number;
+  sort?: number;
+}
+export interface ApplicationItem {
+  appId: string;
+  name: string;
+  status: string;
+  [k: string]: unknown;
+}
+
+/** GET /api/v1/webmaster/feature-prices?appId&featureId */
+export interface PriceRule {
+  appId: string;
+  featureId: string;
+  revision: number;
+  unit: string;
+  baseMicros: number | null;
+  serviceMicros: Record<string, number> | null;
+  schemeMicros: Record<string, number> | null;
+  memberMicros: Record<string, number> | null;
+  promotion: { micros: number; start: string; end: string } | null;
+}
+export interface PriceConfig {
+  rule: PriceRule;
+  toolId: string;
+  toolTier: string;
+  free: boolean;
+  plans: CatalogPlan[];
+  models: { id: string; name: string; unit: string; micros: number; enabled: boolean }[] | null;
+  schemes: { id: string; name: string; serviceIds: string[]; enabled: boolean }[] | null;
+  scale: number;
+}
+
+/** GET /api/v1/cut/admin/workflows?featureId= */
+export interface WorkflowList {
+  items: { featureId: string; planId: string; revision: number; steps: unknown[] }[];
+  issues: Record<string, string>;
+  locked: boolean;
+}
+
+/** GET /api/v1/webmaster/config-release[?featureId=]（只用到发布状态相关字段） */
+export interface ConfigRelease {
+  DraftChanged: boolean;
+  DraftError: string;
+  DraftImpact: { FeatureID: string; PlanID: string; Status: string }[];
+  Live: { Revision: number; At: string; Legacy: boolean; Stable: string[] | null };
+  Current: { FeatureID: string; PlanID: string }[];
+}
+
+/** GET /api/v1/site-admin/antibot/config */
+export interface AntibotConfig {
+  enabled: boolean;
+  provider: string;
+  requireOnRegister: boolean;
+  requireOnLogin: boolean;
+  requireOnSms: boolean;
+  blockFlaggedBots: boolean;
+  [k: string]: unknown;
+}
+/** GET /api/v1/portal/admin/email-config */
+export interface EmailConfig {
+  configured: boolean;
+  host: string;
+  sender: string;
+}
+
+/** GET /api/v1/webmaster/business-report?view=ledger（财务明细，每页 50 条） */
+export interface LedgerRow {
+  At: string;
+  User: string;
+  Team: string;
+  /** 流水类型：topup / grant_sub / credited / reserve / settle / refund / points_refund / order_reversal / cash_refund / promotion / adjustment … */
+  Kind: string;
+  Ledger: string;
+  /** 冲正来源流水 */
+  Source: string;
+  /** 订单内部编号 */
+  Order: string;
+  /** 剪辑冻结单号 */
+  Reservation: string;
+  App: string;
+  Issue: string;
+  ReceivedFen: number;
+  RefundFen: number;
+  GiftMicros: number;
+  GiftFen: number;
+  Charged: number;
+  Returned: number;
+  BeforeMicros: number;
+  AfterMicros: number;
+  FrozenBefore: number;
+  FrozenAfter: number;
+  PaidMicros: number;
+  ReleasedMicros: number;
+  Operator: string;
+  Remark: string;
+  Account: string;
+  Name: string;
+  Feature: string;
+  Skill: string;
+  Task: string;
+  Result: string;
+  Models: string[] | null;
+  CostFen: number | null;
+  ProfitFen: number | null;
+  testAccess?: boolean;
+}
+export interface LedgerReport {
+  Rows: LedgerRow[];
+  Total: number;
+  Page: number;
+  ReceivedFen: number;
+  RefundFen: number;
+  PaidMicros: number;
+  GiftMicros: number;
+  Charged: number;
+  Returned: number;
+  Available: number;
+  Frozen: number;
+  LifetimeReceivedFen: number;
+  LifetimeRefundFen: number;
+  LifetimeNetMicros: number;
 }
