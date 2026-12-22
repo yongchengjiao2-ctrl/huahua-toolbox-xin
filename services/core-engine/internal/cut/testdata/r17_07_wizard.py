@@ -71,9 +71,9 @@ with sync_playwright() as pw:
         for plan,rate,total in [("soundA","0.25","1"),("soundB","0.75","3")]:
             box.get_by_label("声音服务").select_option(plan)
             expect(box.locator(".sd-plan")).to_contain_text(rate+" 积分/秒")
-            expect(box.locator(".sd-total")).to_contain_text("余额 100")
+            expect(box.locator(".sd-checkout")).to_contain_text("余额 100")
             expect(pay).to_contain_text(total+" 积分")
-            expect(pay).to_contain_text("发送声音描述")
+            expect(box.locator(".sd-checkout")).to_contain_text("发送声音描述")
             expect(pay).to_be_enabled()
             pay.scroll_into_view_if_needed()
             no_quote()
@@ -145,14 +145,13 @@ with sync_playwright() as pw:
         for mode in ["cloud","lx","local"]:
             tab = entry("left.music."+mode)
             tab.click()
-            expect(tab).to_have_attribute("aria-expanded","true")
-            expect(music.locator('[aria-expanded=true][data-cut-entry]')).to_have_count(1)
+            # UI-03：来源改为 Seg（单选，不再折叠），选中项由外层 radio 的 aria-checked 表示
+            expect(music.locator('[role=radio][aria-checked=true]:has([data-cut-entry="left.music.'+mode+'"])')).to_have_count(1)
+            expect(music.locator('[role=radio][aria-checked=true] [data-cut-entry]')).to_have_count(1)
             fits(music)
             shot("05-"+mode)
             if mode=="cloud":
                 sound_price()
-            tab.click()
-            expect(tab).to_have_attribute("aria-expanded","false")
             for item in ["local","lx","cloud"]:
                 if not entry("left.music."+item).is_visible():
                     broken.append((mode,item))

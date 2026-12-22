@@ -1,4 +1,8 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
+import { clipLabel } from "./ChatRefs";
+import { CloudOff } from "lucide-react";
+import { EmptyState } from "@hh/ui";
+import { NextSteps } from "./nextSteps";
 import { ChatRound,chatReason,type FeedItem } from "./ChatRound";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -6,6 +10,7 @@ import { useAccountBalance, refreshAccountBalance } from "@/lib/balance";
 import type { ClientPlan } from "@/lib/types";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChatSend } from "./ChatSend";
+import { requestRecharge } from "./TopBar";
 import { planPrice,testPlan } from "./releasePrice";
 import { create } from "zustand";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
@@ -24,7 +29,10 @@ export function PublishedPlans({ catalog, project, api, owner, refresh }: { refr
         剪辑方案 · {catalog.configOffline ? "离线缓存" : release.revision ? "当前版本" : "发布清单"} {release.revision || ""}
         {refresh && <button type="button" className="btn ghost" onClick={refresh}>刷新方案</button>}
       </div>
-      {!release.plans.length && <div className="cap-note">{release.restricted ? "当前账号或应用暂不可用" : catalog.configOffline ? "暂时无法同步，重连后自动更新" : !release.version ? "正在同步发布清单…" : "当前版本暂无兼容方案"}</div>}
+      {!release.plans.length && (catalog.configOffline||!release.version ? <div className="cap-note">{catalog.configOffline ? "暂时无法同步，重连后自动更新" : "正在同步发布清单…"}</div> :
+        <EmptyState size="sm" icon={<CloudOff/>} title={release.restricted ? "当前账号没有云端 AI 权限" : "站长尚未发布云端 AI 方案"}
+          reason={release.restricted ? "开通会员或请站长给这个账号开权限后，这里会列出可用方案和单价。下方本机功能免费可用。" : "后台还没有发布配音、字幕等云端方案和价格。下方本机功能免费可用。"}
+          actions={<NextSteps what="云端 AI 工具" membership={!!release.restricted}/>}/>)}
       {release.plans.filter(p=>!("selected" in p&&p.selected===false)).map(plan => (
         <details className="cap" key={[owner, project?.id, plan.hash].join(":")}
           onToggle={e=>{const open=e.currentTarget.open;setExpanded(prev=>({...prev,[plan.hash]:open}))}} data-feature-id={plan.featureId} data-plan-id={plan.planId}>
@@ -205,16 +213,16 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     (amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分");
   if(agent)return <div className="r17-generate" data-quote-ready={amount!=null}>
     {error&&<small role="alert">{["已算出本次费用，请核对后再点击","价格已变化，请核对后再点击","运行模式已变化，请刷新后核对价格","上次确认结果未知，请先核对钱包流水及任务记录"].includes(error)?error:chatReason(error)}</small>}
-    {low&&!disabled&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
+    {low&&!disabled&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge(agent?"chat":"generate",amount)}>去充值</button></small>}
     <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={test?"测试0积分":display.replace(" 积分","积分")} onSend={start}
       reason={reason||(disabled?"当前账号暂不可用":busy?"正在处理上一条指令":!ready?"请输入改片指令":low?"积分不足，请先充值":"")}/>
   </div>;
   return <div className="r17-generate">
     <small>{scope}{test&&" 测试不扣积分，供应商可能计费。"}</small>
-    {disabled?<small role="status">登录、网络或计费受限，暂不可用</small>:<>
+    {disabled?<small role="status">登录、网络或计费受限，暂不可用。请登录花花工具箱并确认站长已开放此方案</small>:<>
       {error&&<small role="alert">{error}</small>}
-      {low&&<small role="alert">余额不足 · <a href="huahua-toolbox://">去充值</a></small>}
-      <button type="button" className="btn btn-glow" disabled={!ready||busy||low} onClick={start}>
+      {low&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge("generate",amount)}>去充值</button></small>}
+      <button type="button" className="btn plan-apply r17-go" disabled={!ready||busy||low} onClick={start}>
         {busy?"处理中…":label} · {display}
       </button>
     </>}
@@ -232,8 +240,20 @@ type Confirmed = {
 };
 const useConfirmed = create<Record<string, Confirmed>>(() => ({}));
 
-export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit }: {
-  feed?:FeedItem[]; onEdit?:(text:string)=>void;
+const TERMINAL = ["cancelled","failed","expired","timed_out","interrupted"];
+/** 本次打开后这个草稿的云端对话花了多少积分：已结算按实扣，未结算按冻结，取消 / 失败按 0（失败自动退回） */
+export function useAgentSpend(owner?: string, projectId?: string) {
+  return useConfirmed(tasks => Object.values(tasks).reduce((n, t) => {
+    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking) return n;
+    const e = t.event;
+    if (e?.bill) return n + e.bill.chargedMicros / 1e6;
+    if (e && TERMINAL.includes(e.state)) return n;
+    return n + t.micros / 1e6;
+  }, 0));
+}
+
+export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit,empty }: {
+  feed?:FeedItem[]; onEdit?:(text:string)=>void; empty?:ReactNode;
   onSupplement?:(turn:AgentTurn,extras?:string[])=>void;
   agentView?: boolean; catalog?: AICatalog; project?: Project; undo?: (rev: number) => Promise<void>; owner?: string; api: QuoteAPI; projectId: string }) {
   const tasks = useConfirmed();
@@ -331,21 +351,25 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
         state==="applied"?"等待应用确认":state==="ready"?"等待预览":state==="queued"?"排队中":task.partial?.length?"正在生成 · 已收到 "+task.partial.length+" 个动作":
         task.pending||executing?"正在生成…":"等待执行";
       const edit=value&&onEdit?()=>onEdit(value):undefined;
+      const testRun=task.runtime!=null&&catalog?.runtimeMode==="test"&&task.micros===0;
+      const cost=task.checking?undefined:{label:testRun?"测试 · 0 积分":task.event?.bill?"实扣 "+task.event.bill.chargedMicros/1e6+" 积分":
+        terminal||state==="cancelled"?"未扣费 · 已退回":"云端 · "+task.micros/1e6+" 积分",tone:(task.event?.bill||!terminal?"accent":"neutral") as "accent"|"neutral"};
       merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
+        refs={task.turn?.selected?.map(clipLabel)} cost={cost} previewing={!!preview&&!task.pending&&!stale&&!failed}
         success={!!task.applied&&!task.undone} error={failed?task.event?.error||task.error||status:undefined} onEdit={edit}>
         {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&
           <button type="button" className="btn" onClick={async()=>{
             try{await undo(task.applied!)}catch{return}
             const last=useConfirmed.getState()[task.taskId];
             if(last)useConfirmed.setState({[task.taskId]:{...last,undone:true}});
-          }}>撤销本次改片</button>}
+          }}>撤销整组</button>}
         {!task.checking&&!task.applied&&!terminal&&<>
           {preview?.edit&&<ActionPreview edit={preview.edit} project={project}/>}
           {preview?.edit?.clipId&&!preview.edit.actions?.length&&<span>右边界裁至 {(preview.edit.toUs||0)/1e6} 秒</span>}
           {!preview&&!failed&&task.pending&&!!task.partial?.length&&<div data-streamed-actions={task.partial.length}>
             <ActionPreview edit={{actions:task.partial}} project={project}/>
           </div>}
-          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<button type="button" className="btn primary" onClick={()=>act(task)}>确认应用到时间线</button>}
+          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<div className="chat-card__actions"><button type="button" className="btn plan-apply" title="确认应用到时间线" onClick={()=>act(task)}>应用</button></div>}
           {!task.pending&&!stale&&!preview&&state==="ready"&&task.event?.digest&&task.turn&&
             <button type="button" className="btn" onClick={()=>act(task)}>查看已完成结果</button>}
           {!preview&&(executing||!state||state==="confirmed")&&(!failed||executing||task.cancelOnly||state==="confirmed")&&<button type="button" className="btn" onClick={()=>act(task,true)}>取消任务</button>}
@@ -354,6 +378,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
       </ChatRound>});
     }
     merged.sort((a,b)=>a.at-b.at);
+    if(!merged.length&&!offline)return <>{empty}</>;
     return <>{offline&&<p role="status">进度连接中断，正在重连…</p>}
       {merged.map(item=><Fragment key={item.key}>{item.node}</Fragment>)}</>;
   }

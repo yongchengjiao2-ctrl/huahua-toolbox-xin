@@ -5,8 +5,10 @@ import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
 
 /** 顶栏「充值」只发事件；就地充值面板由 UI-03 监听并 preventDefault()。没人接时沿用原来的跳转。 */
 export const RECHARGE_EVENT = "cut:recharge";
-export function requestRecharge(source: string) {
-  const ev = new CustomEvent(RECHARGE_EVENT, { detail: { source }, cancelable: true });
+/** source：从哪里打开；needMicros：本次需要的积分（微积分），Drawer 用来算缺口 */
+export type RechargeDetail = { source: string; needMicros?: number };
+export function requestRecharge(source: string, needMicros?: number) {
+  const ev = new CustomEvent<RechargeDetail>(RECHARGE_EVENT, { detail: { source, needMicros }, cancelable: true });
   if (window.dispatchEvent(ev)) {
     // 兜底：和原先各处「去充值」链接相同，打开花花工具箱
     const a = document.createElement("a");

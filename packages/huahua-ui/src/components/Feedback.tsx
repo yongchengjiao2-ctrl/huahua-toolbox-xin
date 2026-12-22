@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Check, Loader2, RotateCcw, ShieldCheck, X } from "lucide-react";
 import { cx } from "../lib";
 import type { Tone } from "./Chip";
@@ -68,8 +68,12 @@ export interface CostBarProps {
   lines?: CostLine[];
   /** 预计消耗；不传则为 lines 之和 */
   estimate?: number;
-  /** 当前余额 */
-  balance: number;
+  /** 预计消耗暂时算不出时的说明（如「选好范围后计算」），代替数字显示 */
+  estimateLabel?: ReactNode;
+  /** 当前余额；undefined 表示正在读取（显示 balanceLabel，不判断余额不足） */
+  balance: number | undefined;
+  /** 余额未知时的说明，默认「读取中」 */
+  balanceLabel?: ReactNode;
   /** 失败自动退回（默认显示） */
   refundOnFail?: boolean;
   /** 主按钮文字，如「生成声音」；按钮上会附「· N 积分」 */
@@ -77,11 +81,19 @@ export interface CostBarProps {
   actionIcon?: ReactNode;
   onAction?: () => void;
   loading?: boolean;
+  /** 透传给主按钮的属性（className、data-*、title 等） */
+  actionProps?: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children"> & Record<`data-${string}`, string | undefined>;
   /** 不可用原因：写明原因，并通过 onResolve 给出下一步 */
   blockedReason?: ReactNode;
   /** 余额不足或功能未开放时的下一步按钮文字，如「充值」「联系站长」 */
   resolveLabel?: string;
   onResolve?: () => void;
+  /** true：下一步按钮放在原因行里，主按钮保留并禁用（适合原因随输入变化的场景） */
+  resolveInline?: boolean;
+  /** 费用条顶部（如标题、刷新按钮） */
+  head?: ReactNode;
+  /** 原因行与主按钮之间（如价格变动提示、进度） */
+  children?: ReactNode;
   /** 按钮是否用金色主按钮（默认是）。同屏已有其他主按钮时设为 false，改用中性按钮 */
   primary?: boolean;
   className?: string;
@@ -91,24 +103,37 @@ export interface CostBarProps {
 export function CostBar({
   lines,
   estimate,
+  estimateLabel,
   balance,
+  balanceLabel = "读取中",
   refundOnFail = true,
   actionLabel,
   actionIcon,
   onAction,
   loading,
+  actionProps,
   blockedReason,
   resolveLabel,
   onResolve,
+  resolveInline,
+  head,
+  children,
   primary = true,
   className,
 }: CostBarProps) {
   const variant = primary ? "primary" : "secondary";
   const est = estimate ?? (lines ?? []).reduce((a, l) => a + l.amount, 0);
-  const short = est > balance;
-  const reason = blockedReason ?? (short ? `余额 ${balance} 积分，还差 ${est - balance} 积分` : null);
+  const known = balance != null && estimateLabel == null;
+  const short = known && est > balance;
+  const reason = blockedReason ?? (short ? `余额 ${balance} 积分，还差 ${fmt(est - balance)} 积分` : null);
+  const resolve = reason && onResolve ? (
+    <Button variant={resolveInline ? "secondary" : variant} size={resolveInline ? "sm" : "lg"} block={!resolveInline} onClick={onResolve}>
+      {resolveLabel ?? "充值"}
+    </Button>
+  ) : null;
   return (
     <div className={cx("hh-costbar", reason ? "is-blocked" : undefined, className)}>
+      {head}
       <div className="hh-costbar__row">
         <span className="hh-costbar__lines">
           {lines?.map((l, i) => (
@@ -119,12 +144,12 @@ export function CostBar({
           ))}
         </span>
         <span className={cx("hh-costbar__bal", short && "is-short")}>
-          余额 <b className="hh-mono-num">{balance}</b>
+          余额 {balance == null ? <span className="hh-costbar__unknown">{balanceLabel}</span> : <b className="hh-mono-num">{balance}</b>}
         </span>
       </div>
       <div className="hh-costbar__row">
         <span className="hh-costbar__est">
-          预计消耗 <b className="hh-mono-num">{est}</b> 积分
+          预计消耗 {estimateLabel == null ? <><b className="hh-mono-num">{est}</b> 积分</> : <span className="hh-costbar__unknown">{estimateLabel}</span>}
         </span>
         {refundOnFail && (
           <span className="hh-costbar__refund">
@@ -134,22 +159,24 @@ export function CostBar({
         )}
       </div>
       {reason && (
-        <div className="hh-costbar__reason" role="status">
-          {reason}
+        <div className={cx("hh-costbar__reason", resolveInline && resolve && "has-action")} role="status">
+          <span>{reason}</span>
+          {resolveInline && resolve}
         </div>
       )}
-      {reason && onResolve ? (
-        <Button variant={variant} size="lg" block onClick={onResolve}>
-          {resolveLabel ?? "充值"}
-        </Button>
+      {children}
+      {resolve && !resolveInline ? (
+        resolve
       ) : (
-        <Button variant={variant} size="lg" block icon={actionIcon} loading={loading} disabled={!!reason} onClick={onAction}>
-          {actionLabel} · {est} 积分
+        <Button {...actionProps} variant={variant} size="lg" block icon={actionIcon} loading={loading} disabled={!!reason || actionProps?.disabled} onClick={onAction}>
+          {actionLabel}{estimateLabel == null && <> · {est} 积分</>}
         </Button>
       )}
     </div>
   );
 }
+
+const fmt = (n: number) => String(Number(n.toFixed(6)));
 
 /* ------------------------------------------------------------------ Timeline */
 
