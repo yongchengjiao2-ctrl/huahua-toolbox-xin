@@ -1,5 +1,7 @@
 import { useState, useRef } from "react";
-import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
+import { FileText, ChevronLeft, ChevronRight, Clapperboard, Lock, RefreshCw, WifiOff } from "lucide-react";
+import { Button, EmptyState, Steps } from "@hh/ui";
+import { NextSteps } from "./nextSteps";
 import { planPrice,testPlan } from "./releasePrice";
 import type { AgentTurn } from "@/lib/api";
 import { api } from "@/lib/api";
@@ -104,20 +106,28 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
     return p.rev;
   }
   return <section className="r17-wizard" data-cut-entry="right.script" aria-label="智能粗剪">
-    <ol>{["选择方案","剪辑要求"].map((x,i)=><li key={x} aria-current={active===i+1?"step":undefined}>{i+1} {x}</li>)}</ol>
+    <Steps className="r17-steps" current={active-1} onStepClick={i=>{if(i===0&&!pending&&!busy){go(1);say("")}}} items={[
+      {key:"plan",title:"选择方案",description:plan?plan.planName+" · "+planPrice(plan,test):"挑一个站长发布的粗剪方案，单价写在卡片上"},
+      {key:"brief",title:"剪辑要求",description:"填剧本和要求，核对费用后开始；结果先预览，确认后才改时间线"},
+    ]}/>
     {supplement&&supplementPlan&&supplement.turn.revision===p.rev?null:active===1 ? <>
-      {!plans.length&&<p className="r17-empty">{release.restricted?"当前账号无使用权限":catalog.configOffline?"暂时离线，等待配置同步":"暂无粗剪方案，可切换到对话"}</p>}
-      {!!plans.length&&<nav>{["",...groups].map(g=><button key={g} className="btn" aria-pressed={group===g} onClick={()=>filter(g)}>{g||"全部"}</button>)}</nav>}
+      {!plans.length&&(release.restricted?<EmptyState size="sm" icon={<Lock/>} title="当前账号没有智能粗剪权限"
+          reason="智能粗剪需要会员权限，或由站长给这个账号开通。开通后这里会列出可用方案和单价。" actions={<NextSteps what="智能粗剪" membership/>}/>:
+        catalog.configOffline?<EmptyState size="sm" icon={<WifiOff/>} title="连不上花花工具箱，方案暂时无法同步"
+          reason="网络恢复后会自动同步；也可以先用 AI 助手里的本机指令（免费）。" actions={<Button size="sm" icon={<RefreshCw/>} onClick={()=>void useCut.getState().refreshCatalog(true)}>重新同步</Button>}/>:
+        <EmptyState size="sm" icon={<Clapperboard/>} title="站长尚未开放智能粗剪"
+          reason="后台还没有发布粗剪方案和价格。开放前可以在「AI 助手」里用本机指令（免费）分割镜头、配乐。" actions={<NextSteps what="智能粗剪"/>}/>)}
+      {groups.length>1&&<nav>{["",...groups].map(g=><button key={g} className={group===g?"btn is-picked":"btn"} aria-pressed={group===g} onClick={()=>filter(g)}>{g||"全部"}</button>)}</nav>}
       {plans.filter(x=>!group||!groups.includes(group)||category(x)===group).map(x=>
         <button className="r17-choice" key={x.hash} data-plan-id={x.planId} onClick={()=>{choose(x.hash);go(2);say("")}}>
           <b>{x.planName}<ChevronRight size={15}/></b>
-          <small>{category(x)} · {planPrice(x,test)}{x.pricing?.ttsExtraPoints?" · 可选配音 +"+(test?0:x.pricing.ttsExtraPoints):x.rates.some(r=>r.featureId==="cut.tts")?" · 含配音":""}
+          <small><em className="r17-price">{planPrice(x,test)}</em> · {category(x)}{x.pricing?.ttsExtraPoints?" · 可选配音 +"+(test?0:x.pricing.ttsExtraPoints):x.rates.some(r=>r.featureId==="cut.tts")?" · 含配音":""}
             {x.pricing?.sfxExtraPoints?" · 可选音效 +"+(test?0:x.pricing.sfxExtraPoints):""}</small>
           <span>{x.description||x.summary}</span>
         </button>)}
     </>:plan&&<>
-      <button className="btn ghost" disabled={pending||busy} onClick={()=>{go(1);say("")}}><ChevronLeft size={14}/>返回</button>
-      <strong data-current-plan={plan.planId}>{plan.planName} · {planPrice(plan,test)}</strong>
+      <div className="r17-current"><button className="btn ghost" disabled={pending||busy} onClick={()=>{go(1);say("")}}><ChevronLeft size={14}/>换方案</button>
+      <strong data-current-plan={plan.planId}>{plan.planName} · {planPrice(plan,test)}</strong></div>
       <small>{plan.description||plan.summary}</small>
       <fieldset disabled={pending||busy}>
         {shown.filter(k=>!(k==="voice"&&ttsPrice>0)).map(k=><div key={k}>

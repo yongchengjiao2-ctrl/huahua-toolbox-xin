@@ -1,6 +1,6 @@
 import { PublishedPlans } from "./PublishedPlans";
 import {
-  ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+  ArrowLeftRight, AudioLines, Scissors, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -10,7 +10,8 @@ import { api, thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
 import type { AIInput, Clip, Media, Op } from "@/lib/types";
-import { CloudBar, CloudCapCard, priceText, TaskList } from "./AIGen";
+import { CloudCapCard, priceText, TaskList } from "./AIGen";
+import { Button, Chip, Progress } from "@hh/ui";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
 import { MusicTab } from "./MusicTab";
@@ -331,6 +332,13 @@ function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: str
 }
 
 /** 每个 AI 功能做什么（本机 = 免费、在这台电脑上跑；云端 = 按次扣积分，模型由后台配置） */
+/** AI 工具按「声音 / 剪辑 / 画面」分三组（后台目录的 voice / agent+caption+edit / visual） */
+const AI_GROUPS = [
+  { name: "声音", note: "配音、降噪、响度", icon: AudioLines, ids: ["voice"] },
+  { name: "剪辑", note: "字幕、文案、切点", icon: Scissors, ids: ["agent", "caption", "edit"] },
+  { name: "画面", note: "运镜、调色、封面", icon: ImageIcon, ids: ["visual"] },
+];
+
 const CAP_NOTES: Record<string, string> = {
   copywrite: "按主题写一段口播 / 带货文案，可直接上屏或拿去配音",
   title: "按草稿内容起几个标题备选",
@@ -357,7 +365,6 @@ function AITab() {
   const tasks = useCut((s) => s.tasks);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, AIInput>>({ translate: { lang: "英语" } });
-  const groups = (catalog?.groups || []).filter((g) => g.id !== "roughcut");
   const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
   const useDraft = (cap: string, input: AIInput) => {
@@ -366,79 +373,89 @@ function AITab() {
   };
   return (
     <>
-      <CloudBar />
+      {/* 余额只在顶栏积分胶囊显示一处（UI-02）；这里只列生成记录 */}
       <TaskList onUse={useDraft} />
-      <PublishedPlans owner={owner} api={api} catalog={catalog} project={project}
-        refresh={() => useCut.getState().refreshCatalog(true)} />
-      {groups.map((g) => {
+      {AI_GROUPS.map((g) => {
         // Published cards carry the immutable plan and quote. Do not offer
         // the legacy one-click cloud route alongside them.
-        const caps = catalog.capabilities.filter(c => c.group === g.id)
+        const caps = catalog.capabilities.filter(c => g.ids.includes(c.group) && c.id !== "agent" && c.group !== "roughcut")
           .map(c => catalog.release ? { ...c, services: c.services.filter(s => s.local || s.skill) } : c)
           .filter(c => c.services.length);
         if (!caps.length) return null;
         return (
-          <div key={g.id}>
-            <div className="subhead">{g.name}</div>
+          <section key={g.name} className="ai-group" aria-label={g.name}>
+            <div className="ai-group__head"><g.icon />{g.name}<small>{g.note}</small></div>
+            <div className="ai-grid">
             {caps.map((c) => {
               const sel = c.services.find(s => s.id === picked[c.id])?.id || c.services.find((s) => s.default)?.id || c.services[0]?.id;
               const svc = c.services.find((s) => s.id === sel);
-              // 对话改片在右侧 AI 对话里
-              if (c.id === "agent" || c.group === "roughcut") return null;
               if (svc?.cloud) {
                 return (
-                  <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
-                    <div className="top"><div className="ic"><CapIcon name={c.icon} /></div><b>{c.name}</b></div>
+                  <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap ai-tile ai-tile--wide">
+                    <div className="ai-tile__top"><span className="ai-tile__ic"><CapIcon name={c.icon} /></span><b>{c.name}</b><Chip size="sm" tone="accent">云端 · {priceText(svc)}</Chip></div>
                     {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}</div>}
                     <CloudCapCard cap={c} svc={svc} services={c.services} pick={(id) => setPicked({ ...picked, [c.id]: id })}
                       draft={drafts[c.id] || {}} setDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))} />
                   </div>
                 );
               }
-              const busy = running.some((t) => t.capability === c.id);
+              const task = running.find((t) => t.capability === c.id);
+              const busy = !!task;
+              const free = !!svc?.local && !(svc.price > 0);
+              const options = c.services.filter((s) => s.available || s.cloud);
               return (
-                <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
-                  <div className="top">
-                    <div className="ic"><CapIcon name={c.icon} /></div>
-                    <b>{c.name}</b>
-                    <button
-                      className="btn btn-glow"
-                      style={{ height: 26, padding: "0 10px" }}
-                      disabled={!svc?.available || busy}
-                      title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
-                      onClick={(e) => {
-                        burst(e.clientX, e.clientY, 12);
-                        if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
-                        runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}) });
-                      }}
-                    >
-                      {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
-                    </button>
-                  </div>
-                  <div className="svcs">
-                    {c.services.map((s) => (
-                      <span key={s.id} className={`svc ${s.id === sel ? "on" : ""} ${s.available || s.cloud ? "" : "off"}`} onClick={() => (s.available || s.cloud) && setPicked({ ...picked, [c.id]: s.id })} title={s.reason || ""}>
-                        {s.name}
-                        {s.tags?.slice(0, 1).map((t) => <span key={t} className={`chip ${t === "推荐" ? "hot" : ""}`} style={{ height: 16, fontSize: 10 }}>{t}</span>)}
-                        <small>{s.cloud ? priceText(s) : s.price > 0 ? `${s.price}/${s.unit}` : s.available ? "" : s.reason}</small>
-                      </span>
-                    ))}
-                  </div>
+                <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className={`cap ai-tile ${svc?.available ? "" : "is-off"}`}>
+                  <div className="ai-tile__top"><span className="ai-tile__ic"><CapIcon name={c.icon} /></span><b>{c.name}</b></div>
+                  <div className="cap-note">{CAP_NOTES[c.id] || svc?.name}{svc?.local && selection.length ? "（只处理选中的片段）" : ""}</div>
+                  {options.length > 1 && (
+                    <select className="ai-select" aria-label={c.name + "方式"} value={sel} onChange={(e) => setPicked({ ...picked, [c.id]: e.target.value })}>
+                      {options.map((s) => <option key={s.id} value={s.id}>{s.name}{s.cloud ? " · " + priceText(s) : s.price > 0 ? ` · ${s.price}/${s.unit}` : ""}</option>)}
+                    </select>
+                  )}
                   {c.id === "grade" && svc?.local && (
-                    <div className="svcs">
-                      {LOOKS.map(({ id, name }) => (
-                        <span key={id} className={`svc ${(drafts.grade?.look || "clear") === id ? "on" : ""}`}
-                          onClick={() => setDrafts((d) => ({ ...d, grade: { ...(d.grade || {}), look: id } }))}>{name}</span>
-                      ))}
+                    <select className="ai-select" aria-label="调色风格" value={drafts.grade?.look || "clear"}
+                      onChange={(e) => setDrafts((d) => ({ ...d, grade: { ...(d.grade || {}), look: e.target.value } }))}>
+                      {LOOKS.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  )}
+                  {busy ? (
+                    <Progress size="sm" value={task!.progress > 0 ? task!.progress * 100 : undefined} label={task!.stage || "处理中"} />
+                  ) : (
+                    <div className="ai-tile__foot">
+                      {svc?.available ? (free ? <Chip size="sm" tone="success">本机 · 免费</Chip> : svc.skill ? <Chip size="sm" tone="info">MCP 指令</Chip> : <Chip size="sm">{svc.price > 0 ? `${svc.price}/${svc.unit}` : "本机"}</Chip>)
+                        : <span className="ai-tile__why" title={svc?.reason}>{svc?.reason || "当前不可用"}</span>}
+                      <Button
+                        size="sm"
+                        icon={svc?.skill ? <Copy /> : <Play />}
+                        disabled={!svc?.available}
+                        title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
+                        onClick={(e) => {
+                          burst(e.clientX, e.clientY, 12);
+                          if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
+                          runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}) });
+                        }}
+                      >
+                        {svc?.skill ? "复制指令" : "运行"}
+                      </Button>
                     </div>
                   )}
-                  {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}{svc?.local && selection.length ? "（只处理选中的片段）" : ""}</div>}
                 </div>
               );
             })}
-          </div>
+            </div>
+          </section>
         );
       })}
+      {catalog.release ? (
+        <details className="ai-cloud" open={!catalog.release.plans.length}>
+          <summary>云端方案 · {catalog.release.plans.length} 个 · 按次计费</summary>
+          <PublishedPlans owner={owner} api={api} catalog={catalog} project={project}
+            refresh={() => useCut.getState().refreshCatalog(true)} />
+        </details>
+      ) : (
+        <PublishedPlans owner={owner} api={api} catalog={catalog} project={project}
+          refresh={() => useCut.getState().refreshCatalog(true)} />
+      )}
     </>
   );
 }

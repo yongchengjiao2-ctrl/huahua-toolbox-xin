@@ -168,7 +168,7 @@ export function SfxPickerEdit({ item, sound, playing, play, stop, update }: Prop
     {!validMix && <small>淡入、淡出总时长超过选区。</small>}
     <div className="sfx-line">
       <button className="btn" disabled={!current || !validMix} onClick={preview}>{playing ? "停止" : "试听选段"}</button>
-      <button className="btn btn-glow" disabled={busy || !project || !current || !validMix} onClick={() => place()}>对齐播放头 ↵</button>
+      <button className="btn plan-apply" disabled={busy || !project || !current || !validMix} onClick={() => place()}>对齐播放头 ↵</button>
     </div>
     {old?.sfxMeta && <button className="btn" disabled={busy || !canReplace || !current} onClick={() => place(true)}>
       {canReplace ? `替换选中音效 · 保留 ${seconds(anchor)} s 卡点和混音` : "原轨已锁定或同步点失效，无法替换"}

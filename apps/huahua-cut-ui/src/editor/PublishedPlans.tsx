@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { clipLabel } from "./ChatRefs";
+import { CloudOff } from "lucide-react";
+import { EmptyState } from "@hh/ui";
+import { NextSteps } from "./nextSteps";
 import { ChatRound,chatReason,type FeedItem } from "./ChatRound";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -26,7 +29,10 @@ export function PublishedPlans({ catalog, project, api, owner, refresh }: { refr
         剪辑方案 · {catalog.configOffline ? "离线缓存" : release.revision ? "当前版本" : "发布清单"} {release.revision || ""}
         {refresh && <button type="button" className="btn ghost" onClick={refresh}>刷新方案</button>}
       </div>
-      {!release.plans.length && <div className="cap-note">{release.restricted ? "当前账号或应用暂不可用" : catalog.configOffline ? "暂时无法同步，重连后自动更新" : !release.version ? "正在同步发布清单…" : "当前版本暂无兼容方案"}</div>}
+      {!release.plans.length && (catalog.configOffline||!release.version ? <div className="cap-note">{catalog.configOffline ? "暂时无法同步，重连后自动更新" : "正在同步发布清单…"}</div> :
+        <EmptyState size="sm" icon={<CloudOff/>} title={release.restricted ? "当前账号没有云端 AI 权限" : "站长尚未发布云端 AI 方案"}
+          reason={release.restricted ? "开通会员或请站长给这个账号开权限后，这里会列出可用方案和单价。下方本机功能免费可用。" : "后台还没有发布配音、字幕等云端方案和价格。下方本机功能免费可用。"}
+          actions={<NextSteps what="云端 AI 工具" membership={!!release.restricted}/>}/>)}
       {release.plans.filter(p=>!("selected" in p&&p.selected===false)).map(plan => (
         <details className="cap" key={[owner, project?.id, plan.hash].join(":")}
           onToggle={e=>{const open=e.currentTarget.open;setExpanded(prev=>({...prev,[plan.hash]:open}))}} data-feature-id={plan.featureId} data-plan-id={plan.planId}>
@@ -213,10 +219,10 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   </div>;
   return <div className="r17-generate">
     <small>{scope}{test&&" 测试不扣积分，供应商可能计费。"}</small>
-    {disabled?<small role="status">登录、网络或计费受限，暂不可用</small>:<>
+    {disabled?<small role="status">登录、网络或计费受限，暂不可用。请登录花花工具箱并确认站长已开放此方案</small>:<>
       {error&&<small role="alert">{error}</small>}
       {low&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge("generate",amount)}>去充值</button></small>}
-      <button type="button" className="btn btn-glow" disabled={!ready||busy||low} onClick={start}>
+      <button type="button" className="btn plan-apply r17-go" disabled={!ready||busy||low} onClick={start}>
         {busy?"处理中…":label} · {display}
       </button>
     </>}

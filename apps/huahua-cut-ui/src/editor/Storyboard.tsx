@@ -258,7 +258,7 @@ export function StoryboardPanel() {
                 {TEMPLATES.map((t) => <button key={t.id} className={template === t.id ? "on" : ""} title={t.desc} onClick={() => setTemplate(t.id)}>{t.emoji} {t.name}</button>)}
               </div>
               <small>按行拆分剧本，使用本机素材关键词匹配。</small>
-              <button className="btn btn-glow sb-build" disabled={!!busy} onClick={build}><Sparkles /> {busy === "build" ? "拆分中…" : rows.length ? "重新拆分剧本" : "拆分剧本并匹配素材"}</button>
+              <button className="btn plan-apply sb-build" disabled={!!busy} onClick={build}><Sparkles /> {busy === "build" ? "拆分中…" : rows.length ? "重新拆分剧本" : "拆分剧本并匹配素材"}</button>
             </section>
           </aside>
 
@@ -299,7 +299,7 @@ export function StoryboardPanel() {
                 <span className="grow" />
                 <span className="sb-total">{rows.length} 段 · 约 {sec(total)}{sb.cost ? ` · 已用 ${fmtPts(sb.cost)} 积分` : ""}</span>
                 <button className="btn" disabled={!!busy} onClick={rematch}><RefreshCw /> {busy === "match" ? "匹配中…" : "重新匹配"}</button>
-                <button className="btn btn-glow" disabled={!!busy || sb.status === "generating"} onClick={generate}>
+                <button className="btn btn-primary" disabled={!!busy || sb.status === "generating"} onClick={generate}>
                   <Wand2 /> {busy === "gen" || sb.status === "generating" ? stage || "生成中…" : "生成粗剪"}
                 </button>
               </div>

@@ -34,7 +34,7 @@ export function CloudBar() {
           <div className="avatar">{(cloud.user?.displayName || cloud.user?.username || "花").slice(0, 1)}</div>
           <div className="who">
             <b>{cloud.user?.displayName || cloud.user?.username || "花花账号"}</b>
-            <span className="pts" title="按次扣费，失败或暂停自动退回"><Coins size={12} />{cloud.balance === undefined ? "—" : fmtPts(cloud.balance)} 积分</span>
+            <span className="pts" title="按次扣费，失败或暂停自动退回"><Coins size={12} />{cloud.balance === undefined ? "读取中" : fmtPts(cloud.balance) + " 积分"}</span>
           </div>
           <button className="btn ghost icon" title="刷新余额" onClick={() => loadCloud()}><RefreshCw /></button>
         </>
@@ -136,7 +136,7 @@ export function CloudCapCard({ cap, svc, services, pick, draft, setDraft }: {
       </div>
       <div className="gen-form">
         <GenFields cap={cap.id} value={draft} onChange={setDraft} />
-        <button className="btn btn-glow gen-go" disabled={sending || (loggedIn && !ready(cap.id, draft))} onClick={go}>
+        <button className="btn plan-apply gen-go" disabled={sending || (loggedIn && !ready(cap.id, draft))} onClick={go}>
           {!loggedIn ? <><LogIn size={13} /> 需要工具箱账号</> : <><Sparkles size={13} /> 生成 · {priceText(svc)}</>}
         </button>
         {live.map((t) => (
@@ -223,7 +223,7 @@ function TaskCard({ t, onUse }: { t: AITask; onUse: (cap: string, input: AIInput
         <div className="gen-form" style={{ marginTop: 6 }}>
           <GenFields cap={t.capability} value={draft} onChange={setDraft} />
           <div className="gt-acts">
-            <button className="btn btn-glow" disabled={!ready(t.capability, draft)} onClick={() => { setEditing(false); rerunAI(t.id, { ...draft, atUs: t.input?.atUs ?? playhead() }); }}>
+            <button className="btn plan-apply" disabled={!ready(t.capability, draft)} onClick={() => { setEditing(false); rerunAI(t.id, { ...draft, atUs: t.input?.atUs ?? playhead() }); }}>
               <Check /> 按新要求生成{svc ? ` · ${priceText(svc)}` : ""}
             </button>
             <button className="btn ghost" onClick={() => setEditing(false)}>取消</button>
@@ -233,7 +233,7 @@ function TaskCard({ t, onUse }: { t: AITask; onUse: (cap: string, input: AIInput
       {!editing && (
         <div className="gt-acts">
           {live && <button className="btn" onClick={() => pauseAI(t.id)}><Pause /> 暂停</button>}
-          {(t.status === "paused" || t.status === "failed") && <button className="btn btn-glow" onClick={() => rerunAI(t.id)}><Play /> 继续</button>}
+          {(t.status === "paused" || t.status === "failed") && <button className="btn plan-apply" onClick={() => rerunAI(t.id)}><Play /> 继续</button>}
           {t.status === "done" && <button className="btn" title={t.applied?.length ? "替换时间线上这次生成的内容" : ""} onClick={() => rerunAI(t.id)}><RefreshCw /> 重新生成</button>}
           {!live && <button className="btn" onClick={() => setEditing(true)}><Pencil /> 修改</button>}
           {t.status === "done" && !!t.applied?.length && <button className="btn ghost" onClick={locate}><Crosshair /> 定位</button>}
