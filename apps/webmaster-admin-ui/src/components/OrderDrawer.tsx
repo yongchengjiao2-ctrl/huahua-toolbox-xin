@@ -73,6 +73,7 @@ export function OrderDrawer() {
   const [data, setData] = useState<Bundle | null>(null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<"" | "review" | "refund" | "adjust">("");
+  const orderKey = orderId;
 
   const load = useCallback(async () => {
     if (!orderId) return;
@@ -81,12 +82,14 @@ export function OrderDrawer() {
       await loadUsers().catch(() => undefined);
       setData(await loadBundle(orderId));
     } catch (e) {
-      setData(null);
       setError((e as Error).message);
     }
   }, [orderId, loadUsers]);
+  // 换单时清空；财务数据变动（financeRev）时保留旧数据原地刷新，避免打开中的确认框被卸载
   useEffect(() => {
     setData(null);
+  }, [orderKey]);
+  useEffect(() => {
     load();
   }, [load, financeRev]);
 
@@ -191,7 +194,7 @@ export function OrderDrawer() {
             <h3 className="adm-subtitle">全链路</h3>
             <Timeline events={chain(data, openTask, (id) => {
               const u = (users || []).find((x) => x.id === id);
-              return u ? `${displayName(u)}（@${u.username}）` : id;
+              return u ? `${displayName(u).replace(/\s*\(.*\)$/, "")}（@${u.username}）` : id;
             })} />
 
             <h3 className="adm-subtitle">

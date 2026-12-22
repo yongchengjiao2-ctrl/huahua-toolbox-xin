@@ -1201,3 +1201,15 @@ body,
     overflow: visible !important;
   }
 }
+.adm-checks li.is-pass .adm-checks__icon {
+  color: var(--hh-success-text);
+}
+.adm-checks li.is-warn .adm-checks__icon {
+  color: var(--hh-warning-text);
+}
+.adm-checks li.is-fail .adm-checks__icon {
+  color: var(--hh-danger-text);
+}
+.adm-checks li.is-unknown .adm-checks__icon {
+  color: var(--hh-info-text);
+}

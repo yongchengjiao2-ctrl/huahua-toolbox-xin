@@ -36,18 +36,21 @@ export function TaskDrawer() {
   const [data, setData] = useState<CutOrderDetail | null>(null);
   const [error, setError] = useState("");
   const [refund, setRefund] = useState(false);
+  const orderKey = task?.id;
   const load = useCallback(async () => {
     if (!task) return;
     setError("");
     try {
       setData(await finance.cutOrder(task.id, task.userId || ""));
     } catch (e) {
-      setData(null);
       setError((e as Error).message);
     }
   }, [task]);
+  // 换单时清空；财务数据变动（financeRev）时保留旧数据原地刷新，避免打开中的确认框被卸载
   useEffect(() => {
     setData(null);
+  }, [orderKey]);
+  useEffect(() => {
     load();
   }, [load, financeRev]);
   if (!task) return null;
