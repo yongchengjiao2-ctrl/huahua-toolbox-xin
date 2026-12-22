@@ -37,9 +37,11 @@ with sync_playwright() as pw:
     def fits(element):
         assert element.evaluate("e=>e.clientWidth>0 && e.scrollWidth<=e.clientWidth+1"),element.inner_text()
     def funds(value):
-        expect(page.locator(".r17-meter span").first).to_have_text("积分 "+value)
-        if value!="—" or page.locator(".avm-pts").count():
-            expect(page.locator(".avm-pts")).to_have_text(value)
+        # 积分已从 AI 面板顶部和头像移到顶栏积分胶囊；余额未知（"—"）时胶囊不显示数字
+        if value=="—":
+            expect(page.locator(".cut-points-num",has_text=re.compile(r"\d"))).to_have_count(0)
+        else:
+            expect(page.locator(".cut-points-num")).to_have_text(value)
     def generate(box, amount):
         if box.get_attribute("data-published-agent") is not None:
             expect(box.locator(".chat-ctx")).to_contain_text(amount+" 积分")

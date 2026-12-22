@@ -6,6 +6,17 @@ import { CURSOR_COLORS, US } from "./util";
 /** 没有同步到账号时的统一提示 */
 export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
 
+export type DockTab = "props" | "chat" | "rough";
+const DOCK_COLLAPSED = "cut-dock-collapsed";
+const DOCK_TAB = "cut-dock-tab";
+const storedDockTab = (): DockTab => {
+  const v = localStorage.getItem(DOCK_TAB);
+  return v === "chat" || v === "rough" ? v : "props";
+};
+/** 有新的待确认计划 / 本机任务时：面板收着就展开到 AI 助手；已经展开就不抢用户正在看的标签 */
+const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: DockTab } =>
+  open ? { agentOpen: true, agentTab: tab } : { agentOpen: true, agentTab: "chat" };
+
 export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
 
 /** 时间线上的协作光标：Agent 计划步骤或外部编程工具（MCP）的每次修改都会显示一个 */
@@ -38,10 +49,11 @@ interface State {
   playing: boolean;
   pxPerSec: number;
   leftTab: LeftTab;
+  /** 右侧停靠面板是否展开（收起时只留一条图标栏）。名字沿用旧的「AI 面板开关」 */
   agentOpen: boolean;
-  /** AI 对话面板的分页：对话 / AI 粗剪 */
-  agentTab: "chat" | "rough";
-  setAgentTab(t: "chat" | "rough"): void;
+  /** 停靠面板的标签：属性（检查器）/ AI 助手（对话）/ 剪辑方案（粗剪） */
+  agentTab: DockTab;
+  setAgentTab(t: DockTab): void;
   /** 复制的片段（Ctrl+C），粘贴时按播放头位置放一份 */
   clipboard: string[];
   copyClips(ids: string[]): void;
@@ -205,8 +217,12 @@ export const useCut = create<State>((set, get) => ({
   pxPerSec: 80,
   leftTab: "media",
   agentOpen: false,
-  agentTab: "rough",
-  setAgentTab: (t) => set({ agentTab: t, agentOpen: true }),
+  agentTab: storedDockTab(),
+  setAgentTab: (t) => {
+    localStorage.setItem(DOCK_TAB, t);
+    localStorage.setItem(DOCK_COLLAPSED, "");
+    set({ agentTab: t, agentOpen: true });
+  },
   clipboard: [],
   copyClips: (ids) => {
     const real = ids.filter((i) => !i.startsWith("tr:"));
@@ -354,7 +370,7 @@ export const useCut = create<State>((set, get) => ({
     ]);
     const others = Object.fromEntries(Object.entries(get().tasks).filter(([, t]) => t.projectId !== id));
     for (const t of tasks.tasks) others[t.id] = t;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || !localStorage.getItem("cut-agent-closed"), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || !localStorage.getItem(DOCK_COLLAPSED), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
       .catch(() => undefined);
@@ -441,8 +457,8 @@ export const useCut = create<State>((set, get) => ({
   setZoom: (px) => set({ pxPerSec: Math.min(800, Math.max(4, px)) }),
   setLeftTab: (t) => set({ leftTab: t }),
   setAgentOpen: (v) => {
-    // 对话面板默认常驻；用户关掉后记住
-    localStorage.setItem("cut-agent-closed", v ? "" : "1");
+    // 停靠面板默认展开；用户收起后记住
+    localStorage.setItem(DOCK_COLLAPSED, v ? "" : "1");
     set({ agentOpen: v });
   },
 
@@ -457,7 +473,7 @@ export const useCut = create<State>((set, get) => ({
     if (!p) return;
     try {
       const t = await api.runAI(p.id, capability, serviceId, input);
-      set({ tasks: mergeTask(get().tasks, t), agentOpen: !t.cloud || get().agentOpen });
+      set({ tasks: mergeTask(get().tasks, t), ...(t.cloud ? {} : reveal(get().agentOpen, get().agentTab)) });
       return t;
     } catch (e: any) {
       if (/登录/.test(e.message)) get().setLoginOpen(true);
@@ -670,7 +686,7 @@ export const useCut = create<State>((set, get) => ({
         if (cur && plan.projectId !== cur.id) return;
         const rest = st.plans.filter((p) => p.id !== plan.id);
         const before = st.plans.find((p) => p.id === plan.id);
-        set({ plans: [plan, ...rest], agentOpen: plan.status === "pending" ? true : st.agentOpen });
+        set({ plans: [plan, ...rest], ...(plan.status === "pending" ? reveal(st.agentOpen, st.agentTab) : {}) });
         if (plan.status === "done" && before?.status !== "done") {
           st.toast(`「${plan.title}」完成`, "ok");
         }

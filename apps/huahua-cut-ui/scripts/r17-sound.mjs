@@ -4,7 +4,7 @@ import fs from "node:fs";
 import react from "@vitejs/plugin-react";
 import {build} from "vite";
 const result=await build({
-  configFile:false,resolve:{alias:{"@":path.resolve("src")}},
+  configFile:false,resolve:{alias:{"@":path.resolve("src"),"@hh/ui":path.resolve("../../packages/huahua-ui/src")},dedupe:["react","react-dom","lucide-react"]},
   plugins:[react(),{
     name:"design-fixture",
     resolveId(id){if(id==="r17.tsx")return path.resolve(id)},

@@ -87,7 +87,7 @@ createRoot(document.querySelector('#root')).render(<AgentPanel/>);
 """, encoding="utf8")
     config = fixture / "vite.config.mjs"
     config.write_text("""import react from '@vitejs/plugin-react';import path from 'node:path';
-export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('src')}}};""")
+export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('src'),'@hh/ui':path.resolve('../../packages/huahua-ui/src')},dedupe:['react','react-dom','lucide-react']}};""")
     subprocess.run(["node","node_modules/vite/bin/vite.js","build",tmp,"--config",str(config)],cwd=ui,check=True)
     srv=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(SimpleHTTPRequestHandler,directory=str(fixture/"dist")))
     threading.Thread(target=srv.serve_forever,daemon=True).start()

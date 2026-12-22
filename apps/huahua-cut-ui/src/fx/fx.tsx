@@ -1,5 +1,6 @@
 import { Minus, Square, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { Logo as HHLogo } from "@hh/ui";
 import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 
@@ -13,11 +14,11 @@ export function Aurora() {
   );
 }
 
+/** 品牌位：「花」字标 + 产品名（不再用花花造型图） */
 export function Logo() {
   return (
     <div className="brand">
-      <img className="logo" src="./brand/huahua-logo-64.png" alt="" draggable={false} />
-      <span>花花剪辑</span>
+      <HHLogo size={30} name="花花剪辑" />
     </div>
   );
 }
@@ -53,7 +54,8 @@ export function Toasts() {
   );
 }
 
-const BURST = ["#ff5fa2", "#a35bff", "#ffb020", "#22d3ee", "#fff"];
+// 粒子颜色取花花 UI 令牌：花花金为主，少量白
+const BURST = ["var(--hh-accent)", "var(--hh-accent-2)", "var(--hh-warning)", "var(--hh-accent-text)", "var(--hh-text)"];
 
 /** 在屏幕坐标处迸发一圈粒子 */
 export function burst(x: number, y: number, n = 18) {
@@ -67,7 +69,7 @@ export function burst(x: number, y: number, n = 18) {
     const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
     const d = 30 + Math.random() * 40;
     p.style.background = BURST[i % BURST.length];
-    p.style.boxShadow = `0 0 8px ${BURST[i % BURST.length]}`;
+    p.style.boxShadow = `0 0 6px ${BURST[i % BURST.length]}`;
     p.style.setProperty("--dx", `${Math.cos(a) * d}px`);
     p.style.setProperty("--dy", `${Math.sin(a) * d}px`);
     el.appendChild(p);

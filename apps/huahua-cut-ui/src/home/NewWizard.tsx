@@ -1,5 +1,6 @@
 import { useFlow } from "@/editor/ScriptFlow";
-import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Loader2, Sparkles, Upload, Wand2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Sparkles, Upload, Wand2, X } from "lucide-react";
+import { Button, Chip, Dialog, Field, IconButton, Input, Seg } from "@hh/ui";
 import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -137,10 +138,29 @@ export function NewWizard() {
   const cur = RATIOS.find((x) => x.r === ratio)!;
 
   return (
-    <div className="modal-mask" onClick={() => !creating && setWizard(null)}>
-      <div className="wizard" onClick={(e) => e.stopPropagation()}>
+    <Dialog
+      open
+      width={900}
+      className="wizard-dialog"
+      closeOnMask={!creating}
+      onClose={() => !creating && setWizard(null)}
+      title={mode === "ai" ? <><Wand2 className="wz-title-ic" /> AI 一键成片</> : <><Sparkles className="wz-title-ic" /> 开始创作</>}
+      description={mode === "ai" ? "素材 + 剧本，AI 出一版粗剪；每一步都能跳过，之后在编辑器里补" : "新建空白草稿，自己在时间线上剪"}
+      footer={<div className="wz-foot">
+            {step > 0 && <Button icon={<ArrowLeft />} onClick={() => setStep(step - 1)}>上一步</Button>}
+            <span className="grow" />
+            {!last && <Button variant="ghost" onClick={create} disabled={creating}>直接创建</Button>}
+            {last ? (
+              <Button variant="primary" className="wz-go" onClick={create} loading={creating} icon={mode === "ai" ? <Wand2 /> : <Check />}>
+                {creating ? "创建中" : mode === "ai" ? "创建并选择剪辑方案" : "创建草稿"}
+              </Button>
+            ) : (
+              <Button variant="primary" className="wz-go" iconRight={<ArrowRight />} onClick={() => setStep(step + 1)}>下一步</Button>
+            )}
+          </div>}
+    >
+      <div className="wizard">
         <aside className="wz-side">
-          <div className="wz-title">{mode === "ai" ? <><Wand2 /> AI 一键成片</> : <><Sparkles /> 开始创作</>}</div>
           <ol>
             {STEPS.map((s, i) => (
               <li key={s} className={i === step ? "on" : i < step ? "done" : ""} onClick={() => setStep(i)}>
@@ -150,25 +170,24 @@ export function NewWizard() {
               </li>
             ))}
           </ol>
-          <img className="wz-cat" src="./brand/huahua-face-cut-256.png" alt="" />
         </aside>
 
         <div className="wz-main">
-          <button className="btn ghost icon wz-x" onClick={() => setWizard(null)}><X /></button>
 
           {step === 0 && (
             <div className="wz-page">
               <h3>基本信息</h3>
               <div className="wz-row">
-                <div className="field" style={{ flex: 1 }}><label>名称</label>
-                  <input className="input" autoFocus placeholder="不填按时间命名" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setStep(1)} />
-                </div>
-                <div className="field"><label>帧率</label>
-                  <div className="seg">{FPS.map((f) => <button key={f} className={fps === f ? "on" : ""} onClick={() => setFps(f)}>{f}</button>)}</div>
-                </div>
+                <Field label="名称" extra="选填" className="wz-grow">
+                  <Input autoFocus placeholder="不填按时间命名" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setStep(1)} />
+                </Field>
+                <Field label="帧率">
+                  <Seg aria-label="帧率" value={String(fps)} onChange={(v) => setFps(Number(v) as typeof fps)} options={FPS.map((f) => ({ value: String(f), label: `${f}` }))} />
+                </Field>
               </div>
-              <div className="field"><label>画幅</label></div>
-              <p className="wz-sub" style={{ marginTop: -4 }}>默认「原始」：画布就是素材的实际大小。分辨率不用现在选，导出时再定；画幅之后也能在编辑器里改。</p>
+              <Field label="画幅" hint="默认「原始」：画布就是素材的实际大小。分辨率不用现在选，导出时再定；画幅之后也能在编辑器里改。">
+                <span />
+              </Field>
               <div className="ratio-cards">
                 {RATIOS.map((x) => {
                   const k = x.w ? 54 / Math.max(x.w, x.h) : 0;
@@ -203,8 +222,8 @@ export function NewWizard() {
                 <Upload size={30} />
                 <b>把文件或文件夹拖到这里</b>
                 <div className="wz-drop-btns">
-                  <button className="btn" onClick={async () => addPaths(await native.pickFiles("media"))}><ImagePlus /> 选择文件</button>
-                  <button className="btn" onClick={async () => addPaths(await native.pickFolders())}><FolderInput /> 选择文件夹</button>
+                  <Button icon={<ImagePlus />} onClick={async () => addPaths(await native.pickFiles("media"))}>选择文件</Button>
+                  <Button icon={<FolderInput />} onClick={async () => addPaths(await native.pickFolders())}>选择文件夹</Button>
                 </div>
               </div>
               {paths.length > 0 && (
@@ -214,7 +233,7 @@ export function NewWizard() {
                       {/\.[a-z0-9]{2,4}$/i.test(p) ? <Film size={14} /> : <FolderInput size={14} />}
                       <span>{baseName(p)}</span>
                       <em>{p}</em>
-                      <button className="btn ghost icon" onClick={() => setPaths(paths.filter((x) => x !== p))}><X size={13} /></button>
+                      <IconButton size="sm" label="移除" icon={<X />} onClick={() => setPaths(paths.filter((x) => x !== p))} />
                     </div>
                   ))}
                 </div>
@@ -224,7 +243,7 @@ export function NewWizard() {
 
           {step === 2 && (
             <div className="wz-page">
-              <h3>剧本{mode === "ai" && <span className="chip hot" style={{ marginLeft: 8 }}>AI 成片必填</span>}</h3>
+              <h3>剧本{mode === "ai" && <Chip tone="accent" size="sm" style={{ marginLeft: 8 }}>AI 成片必填</Chip>}</h3>
               <p className="wz-sub">AI 会按剧本挑镜头、出字幕和配音。可以粘贴、导入 txt / md / srt / docx，或者说一句想法让 AI 帮你写。</p>
               <div className="wz-script">
                 <AutoText
@@ -236,18 +255,18 @@ export function NewWizard() {
                   onChange={(e) => setScript(e.target.value)}
                 />
                 <div className="wz-script-bar">
-                  <button className="btn" onClick={() => fileRef.current?.click()}><FileText /> 导入剧本文件</button>
+                  <Button size="sm" icon={<FileText />} onClick={() => fileRef.current?.click()}>导入剧本文件</Button>
                   <input ref={fileRef} type="file" accept={SCRIPT_EXT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importScriptFile(f); e.target.value = ""; }} />
                   <span className="grow" />
                   <span className="count">{script.length} 字</span>
                 </div>
               </div>
               <div className="wz-ai">
-                <Wand2 size={16} color="#ffc27a" />
-                <input className="input" placeholder="说一句视频要讲什么，例如：给小区门口新开的咖啡店拍 45 秒探店" value={idea} onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !writing && aiWrite()} />
-                <button className="btn btn-glow" disabled={writing || !(idea.trim() || script.trim())} onClick={aiWrite}>
-                  {writing ? <><Loader2 className="spin" /> 写作中</> : cloud.loggedIn ? "AI 帮写" : "AI 帮写（需工具箱账号）"}
-                </button>
+                <Input className="wz-grow" prefix={<Wand2 />} placeholder="说一句视频要讲什么，例如：给小区门口新开的咖啡店拍 45 秒探店" value={idea} onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !writing && aiWrite()} />
+                {/* 一屏只留一个金色主按钮（底部「下一步 / 创建」），这里用中性按钮 */}
+                <Button loading={writing} disabled={!(idea.trim() || script.trim())} onClick={aiWrite}>
+                  {writing ? "写作中" : cloud.loggedIn ? "AI 帮写" : "AI 帮写（需工具箱账号）"}
+                </Button>
               </div>
             </div>
           )}
@@ -267,25 +286,13 @@ export function NewWizard() {
               </div>
               <div className="wz-summary">
                 <span>{cur.r === "original" ? "原始画幅（跟随素材）" : `${cur.r} ${cur.name}`}</span><span>{fps}fps</span>
-                <span>{paths.length ? `${paths.length} 项素材` : "暂无素材"}</span><span>{script ? `剧本 ${script.length} 字` : "无剧本"}</span>
+                <span>{paths.length ? `${paths.length} 项素材` : "未导入素材"}</span><span>{script ? `剧本 ${script.length} 字` : "无剧本"}</span>
               </div>
             </div>
           )}
 
-          <div className="wz-foot">
-            {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}><ArrowLeft /> 上一步</button>}
-            <span className="grow" />
-            {!last && <button className="btn ghost" onClick={create} disabled={creating}>直接创建</button>}
-            {last ? (
-              <button className="btn btn-glow wz-go" onClick={create} disabled={creating}>
-                {creating ? <><Loader2 className="spin" /> 创建中</> : mode === "ai" ? <><Wand2 /> 创建并选择剪辑方案</> : <><Check /> 创建草稿</>}
-              </button>
-            ) : (
-              <button className="btn btn-glow wz-go" onClick={() => setStep(step + 1)}>下一步 <ArrowRight /></button>
-            )}
-          </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

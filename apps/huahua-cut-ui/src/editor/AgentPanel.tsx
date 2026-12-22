@@ -6,9 +6,10 @@ import { ConfirmedTasks } from "./PublishedPlans";
 import { ChatSend } from "./ChatSend";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
+import { BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plus, Square, Trash2, Undo2, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
+import { Logo as HHLogo } from "@hh/ui";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut, ACCOUNT_HINT } from "@/lib/store";
@@ -17,7 +18,6 @@ import { CURSOR_COLORS } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
-import { useAccountBalance } from "@/lib/balance";
 import { RoughCutTab } from "./RoughCut";
 import { AutoText } from "@/ui/AutoText";
 
@@ -336,7 +336,7 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
   }
   return (
     <div className="cm bot">
-      <img className="av" src="./brand/huahua-logo-64.png" alt="" />
+      <HHLogo size={28} className="av" />
       <div className="col">
         {!!m.looked?.length && <div className="looked">{m.looked.map((l) => <span key={l}>{l}</span>)}</div>}
         {m.text && <div className="bb">{m.text}</div>}
@@ -360,6 +360,12 @@ function TaskRow({ t, capName }: { t: AITask; capName: (id: string) => string })
 }
 
 /** 剪辑台右侧：内置 AI 对话改片 + 计划卡（对话、分镜表、外部编程工具提交的都在这里） */
+/** 停靠面板里两个 AI 标签的名称。data-cut-entry 是后台功能目录登记的入口（catalog/features.go：right.chat / right.rough） */
+export const DOCK_AI_LABELS = {
+  chat: <span data-cut-entry="right.chat" data-feature-id="cut.agent">AI 助手</span>,
+  rough: <span data-cut-entry="right.rough">剪辑方案</span>,
+};
+
 export function AgentPanel() {
   const chat = useCut((s) => s.chat);
   const plans = useCut((s) => s.plans);
@@ -372,7 +378,7 @@ export function AgentPanel() {
   const projectId = project?.id;
   const clients = useCut((s) => s.clients);
   const requestedTab = useCut((s) => s.agentTab);
-  const { setAgentOpen, setAgentTab, sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
+  const { sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
   const session=JSON.stringify([projectId,cloud.loggedIn?cloud.user?.id:null,cloud.url]);
   const [draft,setDraft]=useState({session,text:""});
   const text=draft.session===session?draft.text:"";
@@ -389,8 +395,6 @@ export function AgentPanel() {
   };
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
-  const account = useAccountBalance();
-  const activeTasks=Object.values(tasks).filter(t=>t.projectId===projectId&&["queued","running"].includes(t.status));
   const tab = requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
@@ -457,27 +461,20 @@ export function AgentPanel() {
 
   return (
     <div className="agent r17-agent">
-      <div className="r17-meter">
-        <span>积分 {account.status==="ready"&&account.owner===cloud.user?.id&&account.balance!=null?fmtPts(account.balance):"—"}</span>
-        <span>Codex · {live?live+" 个 MCP 连接":"未连接"}</span>
-        <span role="status">{busy?"对话处理中":activeTasks.length?activeTasks.length+" 项执行中":"本机空闲"}</span>
-      </div>
-      <div className="panel-head">
-        <div className="seg agent-tabs">
-          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => setAgentTab("rough")}>智能粗剪</button>
-          <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id="cut.agent" onClick={() => setAgentTab("chat")}>对话</button>
+      {/* 积分、MCP 连接、本机状态已并入顶栏；分页改由停靠面板的「AI 助手 / 剪辑方案」标签切换（DOCK_AI_LABELS） */}
+      {tab === "chat" && (
+        <div className="panel-head agent-tools">
+          <span className="agent-tools-hint">本机指令免费 · 云端按次计费</span>
+          <div style={{ flex: 1 }} />
+          <LocalExamples fill={edit}/>
+          {!catalog?.release && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
         </div>
-        <div style={{ flex: 1 }} />
-        {tab==="chat"&&<LocalExamples fill={edit}/>}
-        {tab === "chat" && !catalog?.release && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
-        <button className={`btn ghost icon ${live ? "on" : ""}`} title={live ? `${live} 个编程工具在线（MCP）` : "连接 AI 编程工具（MCP）"} onClick={() => useCut.getState().openSettings("mcp")}><Plug /></button>
-        <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>
-      </div>
+      )}
       {tab === "rough" ? <RoughCutTab /> : (<>
       <div className="panel-body chat-body" ref={scroller}>
         {!catalog?.release && !catalog?.billingLocked && !catalog?.configOffline && !job && items.length === 0 && !busy && (
           <div className="chat-hello">
-            <img src="./brand/huahua-logo-64.png" alt="" />
+            <HHLogo size={44} />
             <b>用一句话改片</b>
             <span>说清楚要改哪里，我先出修改计划并在时间线上标出来，你点「应用」才会改，改完也能一键撤销。</span>
             <div className="ex">
@@ -498,7 +495,7 @@ export function AgentPanel() {
         {job&&<TrialCard job={job}/>}
         {busy && (
           <div className="cm bot">
-            <img className="av" src="./brand/huahua-logo-64.png" alt="" />
+            <HHLogo size={28} className="av" />
             <div className="col">
               <div className="bb typing"><i /><i /><i /> <span>{chat?.stage || "思考中"}</span></div>
               {inflight && <PlanCard plan={inflight} compact />}
