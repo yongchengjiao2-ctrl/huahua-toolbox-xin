@@ -65,3 +65,6 @@ tools/yt-dlp/
 
 # Isolated regression-test profiles, fixtures and logs
 /.hh35-*/
+
+# 新版站长后台构建产物（apps/webmaster-admin-ui → /admin/next/，打包由 UI-06 统一处理）
+apps/webmaster-admin/next/
