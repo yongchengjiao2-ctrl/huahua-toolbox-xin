@@ -81,7 +81,7 @@ export function RechargeDrawer() {
           <Button variant="ghost" icon={<RefreshCw />} loading={refreshing} onClick={() => void refresh()}>
             刷新余额
           </Button>
-          <Button variant="primary" icon={<ExternalLink />} onClick={toToolbox} disabled={!cloud.loggedIn}>
+          <Button className="plan-apply" icon={<ExternalLink />} onClick={toToolbox} disabled={!cloud.loggedIn}>
             在工具箱中完成支付
           </Button>
         </>

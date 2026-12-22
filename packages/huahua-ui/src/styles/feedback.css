@@ -30,6 +30,7 @@
 .hh-costbar { display: flex; flex-direction: column; gap: 6px; padding: var(--hh-sp-3) var(--hh-sp-4) var(--hh-sp-4); border-top: 1px solid var(--hh-border); }
 .hh-costbar__row { display: flex; align-items: center; justify-content: space-between; gap: var(--hh-sp-3); font-size: var(--hh-fs-12); color: var(--hh-text-2); }
 .hh-costbar__lines { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hh-costbar__bal { flex: none; white-space: nowrap; }
 .hh-costbar__bal b { color: var(--hh-text); font-family: var(--hh-font-mono); }
 .hh-costbar__bal.is-short b { color: var(--hh-danger-text); }
 .hh-costbar__est { color: var(--hh-text-2); }

@@ -337,7 +337,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
       estimate={priced?Number(points(total)):undefined}
       estimateLabel={priced?undefined:video&&!selected.length?"选好声音后计算":"选好范围后计算"}
       balance={balance} balanceLabel={wallet.status==="offline"?"离线":"读取中"}
-      blockedReason={problem||undefined}
+      blockedReason={shortage&&balance!=null?"余额 "+balance+" 积分，还差 "+points(total-Math.round(balance*1e6))+" 积分，未提交":problem||undefined}
       onResolve={shortage?()=>requestRecharge("sound",total):undefined} resolveLabel="充值" resolveInline
       actionLabel={redo?"生成替换音轨":"生成声音"} actionIcon={<Sparkles/>}
       actionProps={{className:"sd-generate",disabled:!!busy,title:(video?"发送静音画面和要求":"发送声音描述")+"，成功后导入时间线"}}
