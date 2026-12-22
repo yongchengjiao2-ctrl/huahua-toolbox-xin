@@ -120,7 +120,7 @@ export function ReviewDialog({ open, onClose, order, onDone }: ReviewDialogProps
   };
 
   const title = direct ? "补单 · 主动代充" : reject ? "驳回申报" : "核实到账";
-  const grant = order ? order.grantMicros : product ? (product.points + (product.bonusPoints || 0)) * 1e6 : 0;
+  const grant = order ? order.grantMicros || 0 : product ? ((product.points || 0) + (product.bonusPoints || 0)) * 1e6 : 0;
   const gift = order ? order.giftMicros || 0 : product ? (product.bonusPoints || 0) * 1e6 : 0;
 
   return (
@@ -160,7 +160,7 @@ export function ReviewDialog({ open, onClose, order, onDone }: ReviewDialogProps
         <div className="adm-confirm">
           <p className="adm-confirm__ok">
             <CheckCircle2 />
-            {result.replay ? "这笔此前已经处理过，本次没有重复入账。" : reject ? "已驳回，用户端会看到驳回原因。" : `已入账 ${points(result.order.grantMicros)} 积分（其中赠送 ${points(result.order.giftMicros || 0)}），用户余额已同步。`}
+            {result.replay ? "这笔此前已经处理过，本次没有重复入账。" : reject ? "已驳回，用户端会看到驳回原因。" : `已入账 ${points(result.order.grantMicros || 0)} 积分（其中赠送 ${points(result.order.giftMicros || 0)}），用户余额已同步。`}
           </p>
           <p className="adm-confirm__note">订单 {result.order.merchantOrderNo} · 状态 {result.order.status}。再次核实同一笔会被拒绝或按已处理返回，不会重复入账。</p>
         </div>
@@ -196,7 +196,7 @@ export function ReviewDialog({ open, onClose, order, onDone }: ReviewDialogProps
           {order && (
             <>
               <p className="adm-confirm__note">
-                {order.productName} · 应收 <b>{yuan(order.amountFen, true)}</b> · 基础 {points(order.grantMicros - (order.giftMicros || 0))} 积分 · 赠送 {points(order.giftMicros || 0)} 积分
+                {order.productName} · 应收 <b>{yuan(order.amountFen, true)}</b> · 基础 {points((order.grantMicros || 0) - (order.giftMicros || 0))} 积分 · 赠送 {points(order.giftMicros || 0)} 积分
               </p>
               <Seg<"confirm" | "reject">
                 aria-label="处理方式"

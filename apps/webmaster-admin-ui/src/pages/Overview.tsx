@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Bug,
   ChartLine,
-  CircleDashed,
   Download,
   MessageSquare,
   ReceiptText,
@@ -14,7 +13,7 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
-import { Avatar, Button, Card, Chip, DateRange, EmptyState, IconButton, Progress, Seg, Stat, Table, useToast, type Column, type DateRangeValue } from "@hh/ui";
+import { Avatar, Button, Card, Chip, DateRange, EmptyState, IconButton, Seg, Stat, Table, useToast, type Column, type DateRangeValue } from "@hh/ui";
 import { api } from "@/api/endpoints";
 import type { FinanceResponse, FinanceRow, OpsBoardResponse } from "@/api/types";
 import { PageHeader } from "@/components/PageHeader";
@@ -23,6 +22,9 @@ import { bjDate, change, channelName, daysBetween, fmtShort, fmtTime, num, point
 import { loadOverview, MAX_DAYS, rangeOf, type OverviewData, type Range } from "@/lib/overview";
 import { displayName, useApp } from "@/store/app";
 import { legacyUrl } from "@/nav";
+import { LaunchSummary } from "@/pages/Launch";
+import { finance } from "@/api/endpoints";
+import type { CutBillingRow } from "@/api/types";
 
 type Preset = "today" | "7d" | "30d" | "custom";
 const PRESET_LABEL: Record<Preset, string> = { today: "今日", "7d": "近 7 天", "30d": "近 30 天", custom: "所选时段" };
@@ -39,6 +41,7 @@ export function Overview() {
   const [data, setData] = useState<OverviewData | null>(null);
   const [summary, setSummary] = useState<FinanceResponse | null>(null);
   const [ops, setOps] = useState<OpsBoardResponse | null>(null);
+  const [cutRows, setCutRows] = useState<CutBillingRow[] | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [at, setAt] = useState<string>("");
@@ -48,7 +51,8 @@ export function Overview() {
     setError("");
     try {
       const board = await loadUsers();
-      const [d, s, o] = await Promise.all([loadOverview(range, board), api.finance({ kind: "orders" }), api.opsBoard().catch(() => null)]);
+      const [d, s, o, c] = await Promise.all([loadOverview(range, board), api.finance({ kind: "orders" }), api.opsBoard().catch(() => null), finance.cutBilling().catch(() => null)]);
+      setCutRows(c);
       setData(d);
       setSummary(s);
       setOps(o);
@@ -180,7 +184,7 @@ export function Overview() {
           </div>
           <div className="adm-grid2 adm-grid2--fill">
             <LatestOrders summary={summary} pending={pendingReviews} />
-            <Todo ops={ops} pending={pendingReviews} pendingFen={summary?.PendingFen ?? 0} openBugs={dashboard?.kpis.openBugs} />
+            <Todo ops={ops} pending={pendingReviews} pendingFen={summary?.PendingFen ?? 0} openBugs={dashboard?.kpis.openBugs} cutRows={cutRows} />
           </div>
         </>
       )}
@@ -268,34 +272,27 @@ function Kpis({ data, label }: { data: OverviewData | null; label: string }) {
   );
 }
 
-/* ---------------- 收费上线检查（UI-05 接入） ---------------- */
-const CHECKS = ["收款渠道已验证", "会员档位与积分套餐已发布", "功能已定价", "剪辑方案已发布", "运行模式为正式运营", "失败自动退回已开启", "邮箱验证与防刷已开启"];
+/* ---------------- 收费上线检查（与「收费上线检查」页同一份数据，lib/launch.ts） ---------------- */
 function LaunchCard() {
-  const { dashboard, go } = useApp();
-  const warn = (dashboard?.maintenanceItems || []).filter((m) => m.severity !== "info").length;
+  const { launch, loadLaunch, go } = useApp();
+  useEffect(() => {
+    loadLaunch();
+  }, [loadLaunch]);
   return (
     <Card
       title="收费上线检查"
       icon={<ShieldCheck />}
       actions={
-        <Chip tone="neutral" size="sm">
-          检查项接入中
-        </Chip>
+        launch ? (
+          <Chip tone={launch.ready === 7 ? "success" : "warning"} size="sm">
+            {launch.ready} / 7 就绪
+          </Chip>
+        ) : (
+          <Chip size="sm">检查中</Chip>
+        )
       }
     >
-      <Progress value={0} size="sm" />
-      <ul className="adm-checks">
-        {CHECKS.map((c) => (
-          <li key={c}>
-            <CircleDashed className="adm-checks__icon" aria-hidden />
-            <span>{c}</span>
-            <small>待接入</small>
-          </li>
-        ))}
-      </ul>
-      <p className="adm-checks__note">
-        7 项条件的自动核对随「订单与充值」等财务页一起上线。现在可以先看{warn ? ` ${warn} 条` : ""}系统配置提醒（右上角通知），或到旧版总览逐项核对。
-      </p>
+      <LaunchSummary launch={launch} compact />
       <Button size="sm" variant="ghost" iconRight={<ArrowRight />} onClick={() => go("launch")}>
         打开收费上线检查
       </Button>
@@ -314,7 +311,7 @@ const ORDER_STATUS: Record<string, { label: string; tone: "success" | "warning" 
   cash_refund: { label: "已退款", tone: "danger" },
 };
 function LatestOrders({ summary, pending }: { summary: FinanceResponse | null; pending: number | null }) {
-  const { users, go } = useApp();
+  const { users, go, openOrder } = useApp();
   const [seg, setSeg] = useState<OrderSeg>("all");
   const [rows, setRows] = useState<FinanceRow[] | null>(null);
   useEffect(() => {
@@ -396,7 +393,7 @@ function LatestOrders({ summary, pending }: { summary: FinanceResponse | null; p
         rowKey={(r, i) => (r.OrderID || r.Ledger?.id || "") + i}
         loading={!rows}
         minWidth={620}
-        onRowClick={(r) => go("users", r.UserID, "orders")}
+        onRowClick={(r) => (r.OrderID ? openOrder(r.OrderID) : go("users", r.UserID, "orders"))}
         empty={
           <EmptyState
             size="sm"
@@ -427,7 +424,8 @@ function waitMinutes(at?: string) {
   const m = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
   return m < 60 ? `${m} 分钟` : m < 1440 ? `${Math.floor(m / 60)} 小时` : `${Math.floor(m / 1440)} 天`;
 }
-function Todo({ ops, pending, pendingFen, openBugs }: { ops: OpsBoardResponse | null; pending: number | null; pendingFen: number; openBugs?: number }) {
+function Todo({ ops, pending, pendingFen, openBugs, cutRows }: { ops: OpsBoardResponse | null; pending: number | null; pendingFen: number; openBugs?: number; cutRows: CutBillingRow[] | null }) {
+  const openCut = (cutRows || []).filter((r) => (r.reviews || []).some((v) => !v.handled)).length;
   const card = (k: string) => ops?.cards.find((c) => c.Key === k);
   const failed = card("failed");
   const issues = card("issues");
@@ -441,19 +439,20 @@ function Todo({ ops, pending, pendingFen, openBugs }: { ops: OpsBoardResponse | 
       title: "待核实充值",
       n: pending,
       sub: pending ? `人工转账，核对到账后入账 · 共 ${yuan(pendingFen, true)}` : "没有待核实的人工转账",
-      href: legacyUrl("plans"),
+      href: "#/orders",
     },
     {
       key: "cut",
       icon: <AlertTriangle />,
       tone: "danger",
       title: "剪辑结算异常",
-      n: failed || issues ? (failed?.Total || 0) + (issues?.Total || 0) : null,
-      sub:
-        failed?.Total || issues?.Total
-          ? [failed?.Total && `今日失败或中断任务 ${failed.Total} 个`, issues?.Total && `未核销收款 ${issues.Total} 笔`].filter(Boolean).join(" · ")
-          : "今日没有失败或中断的任务，也没有未核销收款",
-      href: legacyUrl("cutBilling"),
+      // 口径（UI-05 对照 cut-billing 确定）：剪辑结算里还有未处理核对记录的任务数，与积分账本「待核对」相同；
+      // 今日失败任务已自动退回，只作说明；未核销收款属于订单，不计入
+      n: cutRows ? openCut : null,
+      sub: openCut
+        ? `${openCut} 个任务的冻结或结算待核对${failed?.Total ? ` · 今日失败 ${failed.Total} 个已自动退回` : ""}`
+        : `冻结、结算与失败退回都对得上${failed?.Total ? ` · 今日失败 ${failed.Total} 个已自动退回` : ""}${issues?.Total ? ` · 另有 ${issues.Total} 笔收款未核销（见订单）` : ""}`,
+      href: "#/ledger",
     },
     {
       key: "support",
