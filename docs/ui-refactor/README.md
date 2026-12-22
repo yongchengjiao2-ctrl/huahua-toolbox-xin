@@ -75,6 +75,6 @@ cd apps/huahua-cut-ui && npm ci && npx vite build && /tmp/hh/cut-engine --data /
 | [UI-04](tasks/UI-04.md) | 后台新框架：导航、全局搜索、总览、用户与会员 | UI-01 | `claude/ui-04-admin-shell` | ✅ 已合入 |
 | [UI-05](tasks/UI-05.md) | 后台财务：订单、账本、价格中心、收款渠道、收费上线检查 | UI-04 | `claude/ui-05-admin-billing` | ✅ 已合入 |
 | [UI-06](tasks/UI-06.md) | 后台其余页面迁移，新后台成为 `/admin/` 默认入口 | UI-04 | `claude/ui-06-admin-rest` | ✅ 已合入 |
-| UI-07 | 总控全量回归：六个收费场景、三种宽度、截图对比 | 全部 | 集成分支 | 总控执行 |
+| UI-07 | 总控全量回归：六个收费场景、三种宽度、截图对比 | 全部 | 集成分支 | ✅ 完成 |
 
 [审核记录](REVIEW.md)
