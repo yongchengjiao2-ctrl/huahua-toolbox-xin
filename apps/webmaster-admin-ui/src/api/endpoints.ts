@@ -146,8 +146,8 @@ export const api = {
   conversations: (kind: "support/sessions" | "bugs" | "contact/tickets", userId: string) =>
     request<SummaryResponse>("/api/v1/webmaster/" + kind, { query: { summaryUserId: userId } }).then((r) => ({ items: r.items || [] })),
 
-  /** action：revoke 强制下线 · disable 禁用 · restore 恢复（与旧版相同的 reason） */
-  userControl: (userId: string, action: "revoke" | "disable" | "restore") =>
+  /** action：rotate_token 强制下线（账号保持正常）· disable 禁用 · restore 恢复 · revoke 撤销（旧版强制下线，需恢复）。reason 与旧版相同 */
+  userControl: (userId: string, action: "rotate_token" | "revoke" | "disable" | "restore") =>
     request<Record<string, unknown>>("/api/v1/admin/users/revoke", { json: { userId, action, reason: "站长后台管控操作" } }),
   /** 赠送一个月会员（旧版「手动发放」中的 month） */
   grantMonth: (userId: string, note: string) =>

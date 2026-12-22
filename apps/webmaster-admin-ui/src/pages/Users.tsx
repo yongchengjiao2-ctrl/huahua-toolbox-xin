@@ -219,7 +219,11 @@ export function UsersPage() {
     <div className="adm-page">
       <PageHeader
         title="用户与会员"
-        subtitle={users ? `共 ${all.filter((u) => u.role !== "admin").length} 位用户 · 付费会员 ${paid} · 点击一行查看资料、设备、钱包与订单` : "正在读取用户…"}
+        subtitle={
+          users
+            ? `共 ${all.length} 位 · 其中站长 ${all.filter((u) => u.tier === "admin").length} · 付费会员 ${paid} · 档位卡不含站长（与旧版会员管理一致）`
+            : "正在读取用户…"
+        }
         actions={
           <Button variant="secondary" icon={<RefreshCw />} onClick={refresh}>
             刷新

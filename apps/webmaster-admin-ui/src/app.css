@@ -806,3 +806,6 @@ body,
   color: var(--hh-text-3);
   font-size: var(--hh-fs-11);
 }
+.adm-nowrap {
+  white-space: nowrap;
+}

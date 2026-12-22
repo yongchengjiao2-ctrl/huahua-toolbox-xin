@@ -19,7 +19,7 @@ import { api } from "@/api/endpoints";
 import type { FinanceResponse, FinanceRow, OpsBoardResponse } from "@/api/types";
 import { PageHeader } from "@/components/PageHeader";
 import { RevenueChart } from "@/components/RevenueChart";
-import { bjDate, change, channelName, daysBetween, fmtShort, fmtTime, num, points, yuan } from "@/lib/format";
+import { bjDate, change, greeting, channelName, daysBetween, fmtShort, fmtTime, num, points, yuan } from "@/lib/format";
 import { loadOverview, MAX_DAYS, rangeOf, type OverviewData, type Range } from "@/lib/overview";
 import { displayName, useApp } from "@/store/app";
 import { legacyUrl } from "@/nav";
@@ -64,8 +64,8 @@ export function Overview() {
   }, [load]);
 
   const today = summary?.TodayFen ?? 0;
-  const hour = Number(new Intl.DateTimeFormat("zh-CN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Shanghai" }).format(new Date()));
-  const hello = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 13 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+  // 旧写法用 Intl 取小时，zh-CN 会返回「15时」，Number() 得到 NaN，于是总落到「晚上好」
+  const hello = greeting();
   const title = summary ? (today > 0 ? `${hello}，今天收入 ${yuan(today)}` : `${hello}，今天还没有到账收入`) : `${hello}`;
   const label = PRESET_LABEL[preset];
   const tooLong = preset === "custom" && daysBetween(range.from, range.to).length > MAX_DAYS;
