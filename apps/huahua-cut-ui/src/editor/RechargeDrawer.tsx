@@ -283,7 +283,8 @@ export function RechargeDrawer() {
     else if (failed) submit = <Button className="plan-apply" icon={<RotateCcw />} onClick={again}>重新下单</Button>;
     else if (order.provider === "manual" && order.status === "pending")
       submit = <Button className="plan-apply" icon={<Hourglass />} loading={busy === "report"} disabled={!!busy} onClick={() => void act("report")} data-testid="rc-report">我已转账，等待站长核实</Button>;
-    else if (order.provider === "local_sandbox" && order.status === "pending")
+    // 与工具箱 RechargeCenter 一致：只在测试支付单、且云端测试支付开着时给「沙盒支付」；鉴权交给云端
+    else if (order.provider === "local_sandbox" && order.status === "pending" && catalog?.sandboxEnabled)
       submit = <Button className="plan-apply" icon={<FlaskConical />} loading={busy === "confirm"} disabled={!!busy} onClick={() => void act("confirm")} data-testid="rc-sandbox">沙盒支付（模拟到账）</Button>;
     else if (order.status === "pending")
       submit = <Button className="plan-apply" icon={<RefreshCw />} loading={refreshing} onClick={() => void refresh()}>我已支付，立即查单</Button>;
@@ -345,7 +346,7 @@ export function RechargeDrawer() {
               channels={channels} channelId={channel?.id || ""} setChannelId={setChannelId} admin={admin} retry={() => void load()}
             />
           ) : order ? (
-            <PayStep reply={reply!} scale={scale} pollErr={pollErr} busy={busy}
+            <PayStep reply={reply!} scale={scale} pollErr={pollErr} busy={busy} sandboxOff={!catalog?.sandboxEnabled}
               cancel={() => void act("cancel")} again={again} admin={admin} />
           ) : null}
           {err && <div className="rc-alert rc-alert--danger" role="alert"><AlertTriangle />{err}</div>}
@@ -428,8 +429,8 @@ function PickStep(p: {
   );
 }
 
-function PayStep({ reply, scale, pollErr, busy, cancel, again, admin }: {
-  reply: CloudOrderReply; scale: number; pollErr: string; busy: string; cancel: () => void; again: () => void; admin: boolean | undefined;
+function PayStep({ reply, scale, pollErr, busy, cancel, again, admin, sandboxOff }: {
+  reply: CloudOrderReply; scale: number; pollErr: string; busy: string; cancel: () => void; again: () => void; admin: boolean | undefined; sandboxOff: boolean;
 }) {
   const o = reply.order;
   const st = statusOf(o.status);
@@ -506,7 +507,7 @@ function PayStep({ reply, scale, pollErr, busy, cancel, again, admin }: {
       <div className="rc-pay">
         {qr ? <img className="rc-pay__qr" alt="支付二维码" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`} /> : <div className="rc-pay__qr rc-pay__qr--empty"><QrCode /></div>}
         <div className="rc-pay__side">
-          <b>{SCAN_HINT[o.provider] || "扫码或打开支付链接完成支付"}</b>
+          <b>{o.provider === "local_sandbox" && sandboxOff ? "站长已关闭测试支付，这笔测试订单无法完成，也不会扣款。请换个收款方式重新下单。" : SCAN_HINT[o.provider] || "扫码或打开支付链接完成支付"}</b>
           {o.expiresAt && <small>请在 {new Date(o.expiresAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 前完成，超时自动失效</small>}
           {link && o.provider !== "local_sandbox" && (
             <a className="rc-link" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />打开支付链接</a>

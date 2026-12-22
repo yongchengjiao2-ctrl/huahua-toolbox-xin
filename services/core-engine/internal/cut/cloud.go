@@ -53,6 +53,15 @@ type CloudState struct {
 	Error       string     `json:"error,omitempty"`
 }
 
+// cloudStatusError：云端返回的非 2xx（401、402 除外）。Error() 只是云端原因，和以前的 errors.New(msg) 一样；
+// 转发接口据 Status 把云端的拒绝（如 403）原样带给界面。
+type cloudStatusError struct {
+	Status int
+	Msg    string
+}
+
+func (e *cloudStatusError) Error() string { return e.Msg }
+
 // ErrNeedLogin：未登录或令牌过期。
 var ErrNeedLogin = errors.New("请先登录花花账号")
 
@@ -352,7 +361,7 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		if resp.StatusCode == 402 {
 			return nil, fmt.Errorf("积分不足：%s", msg)
 		}
-		return nil, errors.New(msg)
+		return nil, &cloudStatusError{Status: resp.StatusCode, Msg: msg}
 	}
 	charged, _ := strconv.ParseFloat(resp.Header.Get("X-Huahua-Charged"), 64)
 	return &cloudResult{Charged: charged, Type: resp.Header.Get("Content-Type"), Body: out}, nil

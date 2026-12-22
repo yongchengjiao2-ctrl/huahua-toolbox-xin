@@ -7,10 +7,11 @@
 | 提交 | 内容 |
 |---|---|
 | `45676b9` | Go：任务卡列出的 3 个代理接口 + `role`，含测试 |
-| `f56bb79` | Go：订单动作转发 report / cancel / confirm（**超出任务卡，见第 6 节疑问 1，可整体撤回**），含测试 |
+| `f56bb79` | Go：订单子动作转发 report / cancel / confirm（方案 A，总控已同意，见第 6 节），含测试 |
 | `58ba366` | 剪辑 Drawer 购买流程、`useSiteAdmin` 改读 role |
 | `8ab7b01` | Drawer 排版调整；人工转账流程截图 m01–m14 |
 | `b9bef4d` | 沙盒流程、失败与下一步截图；沙盒被拒时写明下一步 |
+| （审核补项） | 云端 4xx 原样透传、普通用户 confirm 403 测试、「沙盒支付」入口条件收紧，见第 6 节 |
 
 ## 1. Go 接口（`services/core-engine/internal/cut`）
 
@@ -21,10 +22,9 @@
 | `GET /api/cut/cloud/membership` | `GET /api/v1/membership/state` | 只透传 `products`、`providers`、`rechargeSettings`，另带 `sandboxEnabled`（决定是否显示测试支付）和 `scale`。**不**透传钱包、账本、订单历史 |
 | `POST /api/cut/cloud/orders` | `POST /api/v1/membership/order/create` | 只转发 `productId / provider / subPayType / requestId`。`userId`、金额等字段不转发，由云端按令牌定用户、按商品定价 |
 | `GET /api/cut/cloud/orders/{id}` | `GET /api/v1/payment/orders/{id}` | `?sync=1` 时改为 `POST …/{id}/sync`（云端主动向渠道查单，返回同样的 order） |
-| `POST /api/cut/cloud/orders/{id}/report`、`/cancel` | `POST /api/v1/membership/order/manual` | 人工转账申报、取消（**疑问 1**） |
-| `POST /api/cut/cloud/orders/{id}/confirm` | `POST /api/v1/membership/order/confirm` | 沙盒入账；云端在 server 模式下只允许管理员，且要开测试支付（**疑问 1**） |
+| `POST /api/cut/cloud/orders/{id}/report`、`/cancel`、`/confirm` | 见第 6 节 | 任务卡之外的子动作，总控已同意 |
 
-- 没有登录云端、或云端判令牌失效时，以上接口都返回 **401**（`cloudFail` 识别 `ErrNeedLogin`），其他错误 400 并带云端原因。
+- 没有登录云端、或云端判令牌失效时，以上接口都返回 **401**（`cloudFail` 识别 `ErrNeedLogin`）。云端返回的其他 4xx（如 403 无权、404 订单不存在）**原样带回状态码和原因**：`cloudCallH` 把非 2xx 包成 `cloudStatusError{Status, Msg}`，`Error()` 仍是云端原因，其他调用方看到的错误文本不变。其余错误 400。
 - 订单状态变成 `credited` 时，引擎发 `cloud.balance` 事件，界面已有的处理会重读 `/api/cut/cloud`，顶栏积分刷新。余额仍以云端 balance 为准。
 - **`role`**：`CloudUser` 增加 `role`（只读）。`CloudUseToken` 本来就读 `/api/v1/auth/me`，现在会带上角色；`CloudLogin` 登录后和 `CloudStatus` 在角色为空时（旧会话文件）各补读一次 `auth/me`。只在返回的用户 ID 与当前账号一致、令牌未变时才采用，补到后写回会话文件，之后不再请求。
 
@@ -36,6 +36,7 @@
 | `TestCloudMembershipProxy` | 只请求 `membership/state`；透传四个字段、价格原样；`ledgers / orders / user` 不出现 |
 | `TestCloudOrderProxy` | 参数缺失本机拦截；下单转发字段正确且不转发 `userId`、金额；查单走 GET；`sync=1` 走 POST sync 并发出 `cloud.balance`；云端拒绝原因原样带回 |
 | `TestCloudOrderActionsProxy` / `NeedLogin` | report / cancel / confirm 转发到对应上游与请求体；未知动作 400；未登录 401 |
+| `TestCloudOrderConfirmMember403` | 普通用户 confirm：模拟网关回 403 和拒绝原因（响应里还故意带了 `status: credited` 的 order）；剪辑接口也回 403、正文只有同一条 `error`，没有变成 200 / 500；令牌不清；不调 `noteOrder`、不发 `cloud.balance` |
 | `TestCloudStatusRole` | 旧会话无 role 时补读 `auth/me` 得到 admin；只补一次；云端返回别的账号时不采用 |
 
 ## 2. 充值 Drawer（`apps/huahua-cut-ui/src/editor/RechargeDrawer.tsx`）
@@ -48,7 +49,7 @@
 - **付款**：
   - 微信、支付宝：云端返回的二维码（以 `<img>` 渲染 SVG，不插入 HTML）和支付链接，3 秒一次 `?sync=1` 查单，写明有效期。
   - 人工转账：收款说明（金额、备注订单号、站长联系方式）→ 底部「我已转账，等待站长核实」→ 「已申报，等待站长核实」，5 秒一次查核实结果；申报前可取消。
-  - 测试支付：二维码 + 底部「沙盒支付（模拟到账）」。
+  - 测试支付：二维码 + 底部「沙盒支付（模拟到账）」。这个按钮**只在订单 `provider=local_sandbox` 且云端 `sandboxEnabled` 为真时出现**，与工具箱 RechargeCenter 的「沙盒入账」条件相同；其他情况一律不出现。站长中途关掉测试支付时，旧的测试单显示「站长已关闭测试支付，这笔测试订单无法完成，也不会扣款」。鉴权完全交给云端，界面不做身份判断。
 - **到账**：提示「已到账 X 积分」（云端订单 `grantMicros`），刷新顶栏积分，Drawer 显示绿色结果。
 - **失败 / 超时 / 取消 / 驳回 / 下单失败**：红色结果框写明原因和下一步（重新下单、换收款方式、带订单号联系站长）；查单网络错误显示黄色提示并自动重试；过了有效期云端还没标过期时，本机按 `expiresAt` 判为已过期。
 - **续等**：进行中的订单号按账号记在 `localStorage`，关掉 Drawer 再打开会接着等；换账号时清空。下单带 `requestId`，失败重试复用，避免重复下单。
@@ -90,7 +91,7 @@
 
 | 场景 | 截图 |
 |---|---|
-| 普通成员用测试支付：云端拒绝「服务器测试开关下仅管理员可执行沙盒入账演练」，界面写明原因和「换个套餐或收款方式」（浏览器控制台有这一次 400，是预期的） | `ui03b-x01-cut-sandbox-member-refused.png` |
+| 普通成员用测试支付：云端拒绝「服务器测试开关下仅管理员可执行沙盒入账演练」，界面写明原因和「换个套餐或收款方式」（截图时剪辑接口返回 400；审核补项后改为原样 403，已用 curl 对真实后台复核：`HTTP 403`，正文为云端原因） | `ui03b-x01-cut-sandbox-member-refused.png` |
 | 人工转账单申报前取消：「已取消，没有入账，可以重新下单」，底部「重新下单」 | `ui03b-x02-cut-manual-cancelled.png` |
 | 测完关闭测试支付和人工转账 | `ui03b-x03-admin-channels-off.png` |
 | 站长账号、没有可用渠道：「去后台开启收款」 | `ui03b-x04-cut-admin-no-channel.png` |
@@ -107,7 +108,7 @@
 | Go | `go test ./internal/cut/... ./internal/cutgw/...` | 只有 `TestSFXCloudRecovery` 失败，失败点 `sfx_cloud_test.go:36: auth`，在改动前的基线上用 `git stash` 复现过，与本任务无关；新增 6 个测试全过 |
 | 后台构建 | `cd apps/webmaster-admin-ui && npm run build` | 通过（未改后台代码，只为实测） |
 | 窄屏 | Playwright 测 1440 / 925 / 390 | 页面与 Drawer 内容 `scrollWidth − clientWidth` 都是 0；390 下 Drawer 占满宽度 |
-| 页面错误 | 全部实测脚本 | 0 个 pageerror；控制台只有 x01 那次预期的 400 |
+| 页面错误 | 全部实测脚本 | 0 个 pageerror；控制台只有 x01 那次预期的被拒请求 |
 
 ## 5. 硬性约束核对
 
@@ -117,7 +118,24 @@
 - 没有「—」「价格待定」「暂无方案」；不可用时都写明原因和下一步。
 - 原有入口都保留：顶栏「充值」、各处「余额不足 · 去充值」、「开通会员」仍通过 `cut:recharge` 打开同一个 Drawer（`membership` 来源默认筛到会员）。
 
-## 6. 疑问
+## 6. 订单子动作（方案 A）
 
-1. **订单动作转发（`f56bb79`）超出任务卡的 3 个接口**。后台「核实到账」要求订单是 `pending_review` 且有 `reportedAt`（`membership/manual_review.go:175`），这一步只能由用户调 `order/manual {action:report}` 完成；沙盒入账要调 `order/confirm`。不加这两个上游，验收要求的两条流程都走不通。做法是在已授权的 `/api/cut/cloud/orders/{id}` 下加子动作，只转发，单独一次提交，开工时已发消息给总控。**请确认是否保留**；不保留就撤回这次提交，Drawer 里人工转账退回「转账后联系站长」的说明，沙盒退回到后台操作。
-2. 测试过程留下两笔周屿的沙盒待支付订单（x01 两次尝试），会在 30 分钟后自动过期，不入账。本机数据目录在 `/tmp/hh`，没有提交。
+**为什么任务卡的 3 个接口不够**：
+- 后台「核实到账」只接受 `pending_review` 且有 `reportedAt` 的人工单（`membership/manual_review.go:175`）。这个状态只能由用户本人调 `order/manual {action:report}` 进入。剪辑里没有申报入口，站长就无从核实。
+- 沙盒订单要调 `order/confirm` 才会入账，3 个接口里没有。
+- 所以不加的话，验收要求的两条流程都走不通。工具箱 RechargeCenter 也用这两个上游（`manualOrderRequest`、`confirmSandboxOrder`）。
+
+| 剪辑子动作 | 转发到 | 请求体 | 鉴权（全部由云端判断，剪辑不判断） |
+|---|---|---|---|
+| `POST /api/cut/cloud/orders/{id}/report` | `POST /api/v1/membership/order/manual` | `{orderId, action:"report", provider:"manual"}` | 要登录；只能申报本人的人工单（`HandleManualAction` 按登录用户 ID） |
+| `POST /api/cut/cloud/orders/{id}/cancel` | 同上 | `{orderId, action:"cancel", provider:"manual"}` | 同上；只能取消本人、还在待付款（未申报）的单；云端拒绝时（404 不是本人订单、409 状态不对）原样返回 |
+| `POST /api/cut/cloud/orders/{id}/confirm` | `POST /api/v1/membership/order/confirm` | `{orderId}` | 云端测试支付必须开着；server 模式下只有管理员可以；只对 `local_sandbox` 订单有效。普通用户收到 403，剪辑原样返回 403 和原因 |
+
+- 只转发，不改计费、账本。未知动作在本机返回 400，不请求云端。
+- 剪辑本机只多做一件事：响应里订单已是 `credited` 时发 `cloud.balance`，让顶栏重读余额。被拒（非 2xx）时不会走到这一步，有测试覆盖。
+- 前端入口：「我已转账，等待站长核实」和「取消订单」只出现在本人的待支付人工单上；「沙盒支付」的条件见第 2 节。
+- 单独一次提交（`f56bb79`），审核补项另提交。
+
+## 7. 其他说明
+
+测试过程留下两笔周屿的沙盒待支付订单（x01 两次尝试），会在 30 分钟后自动过期，不入账。本机数据目录在 `/tmp/hh`，没有提交。

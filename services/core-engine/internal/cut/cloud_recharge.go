@@ -85,10 +85,15 @@ func (h *AIHub) noteOrder(raw json.RawMessage) {
 	}
 }
 
-// cloudFail：没有登录云端（或令牌失效）时返回 401，其余错误照常 400。
+// cloudFail：没有登录云端（或令牌失效）时返回 401；云端的 4xx 拒绝（如 403 无权）原样带回状态码和原因；其余 400。
 func cloudFail(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrNeedLogin) {
 		writeJSON(w, 401, map[string]string{"error": err.Error()})
+		return
+	}
+	var up *cloudStatusError
+	if errors.As(err, &up) && up.Status >= 400 && up.Status < 500 {
+		writeJSON(w, up.Status, map[string]string{"error": up.Msg})
 		return
 	}
 	fail(w, 400, err)
