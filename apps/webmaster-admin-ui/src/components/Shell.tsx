@@ -6,6 +6,7 @@ import { useApp } from "@/store/app";
 import { NAV, legacyUrl, pageOf, type PageKey } from "@/nav";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Placeholder } from "@/components/Placeholder";
+import { PageHeader } from "@/components/PageHeader";
 import { Overview } from "@/pages/Overview";
 import { UsersPage } from "@/pages/Users";
 import { canSee } from "@/access";
@@ -70,7 +71,7 @@ export function Shell() {
     <div className={"adm-shell" + (navOpen ? " is-nav-open" : "")}>
       <Sidebar
         className="adm-sidebar"
-        brand={<Logo size={34} name="花花站长后台" subtitle={[mode, version && "v" + version].filter(Boolean).join(" · ") || "新版"} />}
+        brand={<Logo size={34} name="花花站长后台" subtitle={role !== "super" ? roleName(role) + "岗位" : [mode, version && "v" + version].filter(Boolean).join(" · ") || "新版"} />}
         search={
           <button type="button" className="adm-search-trigger" onClick={() => setSearchOpen(true)}>
             <Search />
@@ -136,6 +137,7 @@ export function Shell() {
       <main className="adm-main" id="main">
         {!canSee(role, page) ? (
           <div className="adm-page">
+            <PageHeader title={current.label} subtitle={current.subtitle} />
             <NoAccess page={page} label={current.label} />
           </div>
         ) : page === "overview" ? (
