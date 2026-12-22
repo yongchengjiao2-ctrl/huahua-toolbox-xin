@@ -1,0 +1,97 @@
+.hh-dark *,
+.hh-light *,
+.hh-dark *::before,
+.hh-light *::before,
+.hh-dark *::after,
+.hh-light *::after {
+  box-sizing: border-box;
+}
+.hh-dark ::selection,
+.hh-light ::selection {
+  background: var(--hh-accent-soft);
+}
+.hh-dark svg.lucide,
+.hh-light svg.lucide {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+  flex: none;
+}
+.hh-mono {
+  font-family: var(--hh-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.hh-mono-num {
+  font-variant-numeric: tabular-nums;
+}
+.hh-muted {
+  color: var(--hh-text-2);
+}
+.hh-faint {
+  color: var(--hh-text-3);
+}
+.hh-text--success { color: var(--hh-success-text); }
+.hh-text--warning { color: var(--hh-warning-text); }
+.hh-text--danger { color: var(--hh-danger-text); }
+.hh-text--info { color: var(--hh-info-text); }
+.hh-text--accent { color: var(--hh-accent-text); }
+
+/* 语义色组合（背景 soft + 文字 text） */
+.hh-tone--neutral { background: var(--hh-surface-3); color: var(--hh-text-2); }
+.hh-tone--accent { background: var(--hh-accent-soft); color: var(--hh-accent-text); }
+.hh-tone--success { background: var(--hh-success-soft); color: var(--hh-success-text); }
+.hh-tone--warning { background: var(--hh-warning-soft); color: var(--hh-warning-text); }
+.hh-tone--danger { background: var(--hh-danger-soft); color: var(--hh-danger-text); }
+.hh-tone--info { background: var(--hh-info-soft); color: var(--hh-info-text); }
+
+/* 统一焦点环：只在键盘聚焦时出现 */
+.hh-dark :focus-visible,
+.hh-light :focus-visible {
+  outline: none;
+  box-shadow: var(--hh-focus-ring);
+}
+
+.hh-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--hh-border-strong);
+  border-radius: 5px;
+  font: 600 10.5px/1 var(--hh-font-mono);
+  color: var(--hh-text-3);
+  background: transparent;
+  white-space: nowrap;
+}
+
+.hh-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 11.5px/1.6 var(--hh-font-mono);
+  color: var(--hh-accent-text);
+  background: var(--hh-accent-soft);
+  border-radius: var(--hh-r-xs);
+  padding: 0 6px;
+}
+
+@keyframes hh-spin {
+  to { transform: rotate(360deg); }
+}
+.hh-spin {
+  animation: hh-spin 0.9s linear infinite;
+}
+
+.hh-dark ::-webkit-scrollbar,
+.hh-light ::-webkit-scrollbar { width: 10px; height: 10px; }
+.hh-dark ::-webkit-scrollbar-thumb,
+.hh-light ::-webkit-scrollbar-thumb {
+  background: var(--hh-scrollbar);
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hh-dark *, .hh-light * { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
