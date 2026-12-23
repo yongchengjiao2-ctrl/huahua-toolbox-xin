@@ -128,6 +128,10 @@ def run(browser):
         check("R316", True)
         card = wizard.locator('[data-plan-id="r17-1"]')
         if capability == "title":
+            # 「云端方案」分组默认收起（6.9.18 之后的界面），先展开分组再展开方案
+            group = ui.locator("details.ai-cloud")
+            if group.get_attribute("open") is None:
+                group.locator("> summary").click()
             card.locator("summary").click()
         item = updated["r17-1"]
         check("R312", item.get("description") == "新版介绍" and "新版介绍" in card.inner_text())

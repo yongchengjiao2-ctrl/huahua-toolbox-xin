@@ -761,7 +761,7 @@ func TestCrewStalePlan(t *testing.T) {
 
 func TestCrewSettingsDefaults(t *testing.T) {
 	e := testEngine(t)
-	if s := e.GetSettings(); s.Cursors != 6 || s.Pace != 2 || s.CursorStyle != "arrow" || s.FollowOff {
+	if s := e.GetSettings(); s.Cursors != 6 || s.Pace != 2 || s.ConfirmCost != 5 || s.CursorStyle != "arrow" || s.FollowOff {
 		t.Fatalf("新用户 %+v", s)
 	}
 	load := func(raw string) Settings {
@@ -780,6 +780,11 @@ func TestCrewSettingsDefaults(t *testing.T) {
 	}
 	if s := load(`{"cursors":9,"pace":5,"cursorStyle":"crosshair","followOff":true}`); s.Cursors != 9 || s.Pace != 5 || s.CursorStyle != "crosshair" || !s.FollowOff {
 		t.Fatalf("保存过的值 %+v", s)
+	}
+	for raw, want := range map[string]float64{`{"snapOff":true}`: 0, `{"confirmCost":0}`: 0, `{"confirmCost":1}`: 1, `{"confirmCost":50}`: 50} {
+		if s := load(raw); s.ConfirmCost != want {
+			t.Fatalf("保存过设置的用户，生成前确认不能被新默认改掉：%s → %v", raw, s.ConfirmCost)
+		}
 	}
 	if s := load(`{"snapOff":true}`); s.Cursors != 4 || s.Pace != 1 {
 		t.Fatalf("旧文件缺字段 %+v", s)
