@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { ChevronDown, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
@@ -373,7 +373,7 @@ export function Player() {
   useEffect(() => {
     const box = boxRef.current!;
     const ro = new ResizeObserver(() => {
-      const bw = box.clientWidth - 24, bh = box.clientHeight - 24;
+      const bw = box.clientWidth - 32, bh = box.clientHeight - 32;
       const r = project.width / project.height;
       const w = Math.max(40, Math.min(bw, bh * r));
       setSize({ w: Math.round(w), h: Math.round(w / r) });
@@ -458,15 +458,15 @@ export function Player() {
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} onDoubleClick={() => setBig(!big)} />
       </div>
       <div className="pbar">
-        <div className="tc"><b>{tc(playheadUs, project.fps)}</b> / {tc(end, project.fps)}</div>
+        <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>
         <div className="mid">
-          <button className="btn ghost icon" title="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
-          <button className="playbtn" onClick={() => setPlaying(!playing)} title="播放 Space">{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
-          <button className="btn ghost icon" title="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
+          <button className="ic" title="上一帧" aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
+          <button className="playbtn" onClick={() => setPlaying(!playing)} title="播放 / 暂停  Space" aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
+          <button className="ic" title="下一帧" aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
         </div>
         <div className="right">
           <div className="ratio-pop" onPointerDown={(e) => e.stopPropagation()}>
-            <button className="btn ghost ratio-btn" title="画幅" onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}</button>
+            <button className="pill" title="画幅" aria-label={`画幅 ${ratioLabel(project.ratio)}`} aria-expanded={ratioOpen} onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}<ChevronDown /></button>
             {ratioOpen && (
               <div className="ratio-menu">
                 {RATIOS.map((r) => (
@@ -477,7 +477,7 @@ export function Player() {
               </div>
             )}
           </div>
-          <button className="btn ghost icon" title={big ? "退出放大（Esc）" : "放大预览（双击画面）"} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
+          <button className="ic" aria-label={big ? "退出放大" : "放大预览"} title={big ? "退出放大（Esc）" : "放大预览（双击画面）"} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
       </div>
     </div>

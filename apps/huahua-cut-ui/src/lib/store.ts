@@ -6,14 +6,47 @@ import { CURSOR_COLORS, US } from "./util";
 /** 没有同步到账号时的统一提示 */
 export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
 
-export type DockTab = "props" | "chat" | "rough";
+/** Agent 抽屉的三个标签：对话 / 粗剪向导 / 任务。属性栏固定显示，不在这里 */
+export type DockTab = "chat" | "rough" | "tasks";
 const DOCK_COLLAPSED = "cut-dock-collapsed";
 const DOCK_TAB = "cut-dock-tab";
 const storedDockTab = (): DockTab => {
   const v = localStorage.getItem(DOCK_TAB);
-  return v === "chat" || v === "rough" ? v : "props";
+  return v === "rough" || v === "tasks" ? v : "chat"; // 旧值 props（属性）归到对话
 };
-/** 有新的待确认计划 / 本机任务时：面板收着就展开到 AI 助手；已经展开就不抢用户正在看的标签 */
+
+/** 顶栏的草稿标签 */
+export interface OpenTab { id: string; name: string }
+const OPEN_TABS = "cut-open-tabs";
+const storedTabs = (): OpenTab[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_TABS) || "[]");
+    return Array.isArray(v) ? v.filter((t) => t && typeof t.id === "string").map((t) => ({ id: t.id, name: String(t.name || "") })) : [];
+  } catch {
+    return [];
+  }
+};
+/** 每个草稿离开时的播放头和缩放，切回来时还原（只在本次打开内有效） */
+const views = new Map<string, { playheadUs: number; pxPerSec: number }>();
+
+/** 引擎还不认识的设置项（AE-03 增加前）先记在本机，引擎一旦返回就以引擎为准 */
+const LOCAL_PREFS = "cut-exec-prefs";
+function withLocalPrefs(s: Settings): Settings {
+  let own: Partial<Settings> = {};
+  try { own = JSON.parse(localStorage.getItem(LOCAL_PREFS) || "{}"); } catch { /* 坏数据当没有 */ }
+  return { ...s, cursorStyle: s.cursorStyle ?? own.cursorStyle ?? "arrow", followOff: s.followOff ?? own.followOff ?? false };
+}
+
+/** 还没落盘的编辑请求。切换或关闭草稿前要等它们写完 */
+const pendingOps = new Set<Promise<unknown>>();
+async function settleEdits() {
+  // 正在输入的名称、字幕等在失焦时提交
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body) el.blur();
+  while (pendingOps.size) await Promise.allSettled([...pendingOps]);
+}
+let openSeq = 0;
+/** 有新的待确认计划 / 本机任务时：抽屉收着就展开到对话；已经展开就不抢用户正在看的标签 */
 const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: DockTab } =>
   open ? { agentOpen: true, agentTab: tab } : { agentOpen: true, agentTab: "chat" };
 
@@ -49,10 +82,13 @@ interface State {
   playing: boolean;
   pxPerSec: number;
   leftTab: LeftTab;
-  /** 右侧停靠面板是否展开（收起时只留一条图标栏）。名字沿用旧的「AI 面板开关」 */
+  /** 最右侧的 Agent 抽屉是否展开 */
   agentOpen: boolean;
-  /** 停靠面板的标签：属性（检查器）/ AI 助手（对话）/ 剪辑方案（粗剪） */
   agentTab: DockTab;
+  /** 顶栏打开着的草稿，以及各草稿有没有计划在执行 */
+  openTabs: OpenTab[];
+  running: Record<string, boolean>;
+  closeTab(id: string): Promise<void>;
   setAgentTab(t: DockTab): void;
   /** 复制的片段（Ctrl+C），粘贴时按播放头位置放一份 */
   clipboard: string[];
@@ -218,6 +254,8 @@ export const useCut = create<State>((set, get) => ({
   leftTab: "media",
   agentOpen: false,
   agentTab: storedDockTab(),
+  openTabs: storedTabs(),
+  running: {},
   setAgentTab: (t) => {
     localStorage.setItem(DOCK_TAB, t);
     localStorage.setItem(DOCK_COLLAPSED, "");
@@ -243,7 +281,7 @@ export const useCut = create<State>((set, get) => ({
   tasks: {},
   cloud: { url: "", loggedIn: false },
   loginOpen: false,
-  settings: { requirePlanApproval: true, cursors: 4, pace: 1 },
+  settings: { requirePlanApproval: true, cursors: 6, pace: 2 },
   cursors: {},
   clients: {},
   toasts: [],
@@ -251,7 +289,7 @@ export const useCut = create<State>((set, get) => ({
   exports: [],
   queueOpen: false,
   settingsTab: null,
-  openSettings: (tab = "general") => set({ settingsTab: tab }),
+  openSettings: (tab = "general") => set({ settingsTab: tab === "account" ? "credits" : tab }),
   wizard: null,
   setWizard: (v) => set({ wizard: v }),
   storyboardOpen: false,
@@ -313,7 +351,7 @@ export const useCut = create<State>((set, get) => ({
 
   async boot() {
     const info = await api.info();
-    set({ info, settings: info.settings });
+    set({ info, settings: withLocalPrefs(info.settings) });
     void get().refreshCatalog(true);
     applyLocalPrefs(info.settings);
     await get().refreshProjects();
@@ -351,17 +389,42 @@ export const useCut = create<State>((set, get) => ({
   },
 
   goHome() {
-    set({ storyboardOpen: false });
-    set({ view: "home", playing: false, selection: [] });
-    get().refreshProjects();
+    const cur = get().project;
+    if (cur) views.set(cur.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
+    set({ storyboardOpen: false, view: "home", playing: false, selection: [] });
+    void settleEdits().then(() => get().refreshProjects());
   },
 
   async refreshProjects() {
     const r = await api.projects();
-    set({ projects: r.projects });
+    // 标签跟着草稿走：改名同步，已删除的关掉
+    const names = new Map(r.projects.map((p) => [p.id, p.name]));
+    const openTabs = get().openTabs.filter((t) => names.has(t.id)).map((t) => ({ id: t.id, name: names.get(t.id)! }));
+    localStorage.setItem(OPEN_TABS, JSON.stringify(openTabs));
+    set({ projects: r.projects, openTabs });
+  },
+
+  async closeTab(id) {
+    const { openTabs, project, view } = get();
+    const at = openTabs.findIndex((t) => t.id === id);
+    if (at < 0) return;
+    // 草稿本来就随改随存；这里等最后一次修改写完再关
+    await settleEdits();
+    const rest = get().openTabs.filter((t) => t.id !== id);
+    localStorage.setItem(OPEN_TABS, JSON.stringify(rest));
+    set({ openTabs: rest });
+    if (view !== "editor" || project?.id !== id) return;
+    const next = rest[Math.min(at, rest.length - 1)];
+    if (next) await get().openProject(next.id);
+    else get().goHome();
   },
 
   async openProject(id) {
+    const seq = ++openSeq;
+    const from = get().project;
+    if (from && from.id !== id) views.set(from.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
+    set({ playing: false });
+    await settleEdits();
     const r = await api.project(id);
     await api.open(id);
     const [plans, tasks] = await Promise.all([
@@ -370,7 +433,14 @@ export const useCut = create<State>((set, get) => ({
     ]);
     const others = Object.fromEntries(Object.entries(get().tasks).filter(([, t]) => t.projectId !== id));
     for (const t of tasks.tasks) others[t.id] = t;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || !localStorage.getItem(DOCK_COLLAPSED), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
+    if (seq !== openSeq) return; // 连点了别的标签，以最后一次为准
+    const known = get().openTabs;
+    const openTabs = known.some((t) => t.id === id) ? known.map((t) => (t.id === id ? { id, name: r.project.name } : t)) : [...known, { id, name: r.project.name }];
+    localStorage.setItem(OPEN_TABS, JSON.stringify(openTabs));
+    const at = views.get(id);
+    const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
+    set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : {}) });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
       .catch(() => undefined);
@@ -404,13 +474,19 @@ export const useCut = create<State>((set, get) => ({
   async apply(ops, label) {
     const p = get().project;
     if (!p || ops.length === 0) return false;
+    const work = api.ops(p.id, ops.map((o) => ({ ...o, args: roundUs(o.args) })), label);
+    pendingOps.add(work);
     try {
-      const r = await api.ops(p.id, ops.map((o) => ({ ...o, args: roundUs(o.args) })), label);
-      set({ project: r.project, history: r.history });
+      const r = await work;
+      // 等待期间可能已经切到别的草稿：修改已经保存，只是不要盖掉当前画面
+      if (get().project?.id === p.id) set({ project: r.project, history: r.history });
+      if (r.project.name !== p.name) set({ openTabs: get().openTabs.map((t) => (t.id === p.id ? { ...t, name: r.project.name } : t)) });
       return true;
     } catch (e: any) {
       get().toast(e.message, "err");
       return false;
+    } finally {
+      pendingOps.delete(work);
     }
   },
 
@@ -419,7 +495,7 @@ export const useCut = create<State>((set, get) => ({
     if (!p) return;
     try {
       const r = await api.undo(p.id);
-      set({ project: r.project, history: r.history });
+      if (get().project?.id === p.id) set({ project: r.project, history: r.history });
     } catch (e: any) {
       get().toast(e.message, "info");
     }
@@ -430,7 +506,7 @@ export const useCut = create<State>((set, get) => ({
     if (!p) return;
     try {
       const r = await api.redo(p.id);
-      set({ project: r.project, history: r.history });
+      if (get().project?.id === p.id) set({ project: r.project, history: r.history });
     } catch (e: any) {
       get().toast(e.message, "info");
     }
@@ -442,7 +518,7 @@ export const useCut = create<State>((set, get) => ({
     set({ busy: true });
     try {
       const r = await api.importMedia(p.id, paths, folder);
-      set({ project: r.project });
+      if (get().project?.id === p.id) set({ project: r.project });
       get().toast(`导入 ${r.imported.length} 个素材${r.failed.length ? `，${r.failed.length} 个失败` : ""}`, r.failed.length ? "err" : "ok");
     } catch (e: any) {
       get().toast(e.message, "err");
@@ -457,13 +533,15 @@ export const useCut = create<State>((set, get) => ({
   setZoom: (px) => set({ pxPerSec: Math.min(800, Math.max(4, px)) }),
   setLeftTab: (t) => set({ leftTab: t }),
   setAgentOpen: (v) => {
-    // 停靠面板默认展开；用户收起后记住
+    // 宽屏默认展开；用户收起后记住
     localStorage.setItem(DOCK_COLLAPSED, v ? "" : "1");
     set({ agentOpen: v });
   },
 
   async saveSettings(s) {
-    const next = await api.saveSettings({ ...get().settings, ...s });
+    const wanted = { ...get().settings, ...s };
+    localStorage.setItem(LOCAL_PREFS, JSON.stringify({ cursorStyle: wanted.cursorStyle, followOff: !!wanted.followOff }));
+    const next = withLocalPrefs(await api.saveSettings(wanted));
     set({ settings: next });
     applyLocalPrefs(next);
   },
@@ -609,7 +687,7 @@ export const useCut = create<State>((set, get) => ({
         if (ev.projectId && ev.projectId !== cur?.id) st.openProject(ev.projectId);
         return;
       case "settings":
-        set({ settings: ev.data });
+        set({ settings: withLocalPrefs(ev.data) });
         applyLocalPrefs(ev.data);
         return;
       case "mcp.client": {
@@ -683,7 +761,9 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "plan": {
         const plan = ev.data as EditPlan;
-        if (cur && plan.projectId !== cur.id) return;
+        const live = ["running", "queued", "paused"].includes(plan.status);
+        if (!!st.running[plan.projectId] !== live) set({ running: { ...st.running, [plan.projectId]: live } });
+        if (cur && plan.projectId !== cur.id) return; // 别的草稿在后台继续执行，只更新标签上的状态点
         const rest = st.plans.filter((p) => p.id !== plan.id);
         const before = st.plans.find((p) => p.id === plan.id);
         set({ plans: [plan, ...rest], ...(plan.status === "pending" ? reveal(st.agentOpen, st.agentTab) : {}) });
@@ -717,7 +797,7 @@ export const useCut = create<State>((set, get) => ({
         const result = ev.results?.[0];
         const clip = result?.clipIds?.length ? findClip(project, result.clipIds[0])?.clip : undefined;
         const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
-        const follow = !st.playing && at !== undefined && (clip || result?.trackId);
+        const follow = !st.playing && !st.settings.followOff && at !== undefined && (clip || result?.trackId);
         const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
         set({ project, selection, history, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
         return;

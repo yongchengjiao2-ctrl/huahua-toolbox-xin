@@ -1,14 +1,13 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { AlertCircle, Check, CheckCircle2, Film, RotateCcw } from "lucide-react";
-import { Button, Chip, Logo } from "@hh/ui";
-import "./ChatRound.css";
+import { Film } from "lucide-react";
+import "./agent.css";
 
 export type FeedItem = { at:number; key:string; node:ReactNode };
 
 // Task events can contain the gateway code or the desktop's fixed Chinese message.
 const guidance = [
   ["agent_audio_required", "当前工程没有独立音频素材", "请先导入音频文件，或输入「为我增加一个背景音乐」，确认显示「本机免费」后发送。"],
-  ["agent_local_audio", "本地音效库只能在本机使用", "在「音乐音效 → 本地库」绑定素材，输入「为我增加 1 条音效 从本地音效库中」，确认显示「本机免费」后发送。"],
+  ["agent_local_audio", "本地音效库只能在本机使用", "在「音频 → 本机库」绑定素材，输入「为我增加 1 条音效 从本地音效库中」，确认显示「本机免费」后发送。"],
   ["agent_target_required", "无法确定要修改的片段或素材", "请选中目标片段，或在指令中写明轨道和片段位置。"],
   ["agent_time_range", "操作时间超出片段或素材范围", "请检查起止时间和时长。分割点须落在片段内部，不能选在首尾。"],
   ["agent_unsupported", "当前不支持该操作", "可尝试裁短、分割、移动、删除、字幕、音量或转场。配乐和音效可用本机预览。"],
@@ -51,10 +50,11 @@ export function chatReason(raw = "") {
 
 export type RoundCost = { label: string; tone?: "success" | "accent" | "info" | "neutral" };
 
-/** 一轮对话：右侧是用户指令（引用的片段显示成 @ Token），左侧是一张「改片方案卡」；出错时是「报错卡」，可「重试」 */
-export function ChatRound({at,text,status,success,error,onEdit,children,local,refs,cost,previewing}:{
+/** 一轮对话：上面是用户指令（引用的片段显示成 @ Token），左侧是一张「改片方案卡」；出错时是「报错卡」，可「重试」 */
+export function ChatRound({at,text,status,success,error,onEdit,children,local,refs,cost,previewing,skill}:{
   local?:boolean;at:number;text:string;status:string;success?:boolean;error?:string;onEdit?:()=>void;children?:ReactNode;
   refs?:string[];cost?:RoundCost;previewing?:boolean;
+  /** 这一轮用的 Skill 名 */ skill?:string;
 }) {
   const ref=useRef<HTMLElement>(null);
   const time=new Date(at);
@@ -67,34 +67,28 @@ export function ChatRound({at,text,status,success,error,onEdit,children,local,re
   const explanation=local?error:chatReason(error);
   const suggestion=local?undefined:guidanceFor(error||"")?.[2];
   const help=suggestion ? suggestion : local&&/本地音乐库|本地音效库|本机素材库/.test(explanation||"")
-    ?"打开「音乐音效 → 本地库」，绑定目录或补充素材后重新扫描。也可调整数量或关键词。"
+    ?"打开「音频 → 本机库」，绑定目录或补充素材后重新扫描。也可调整数量或关键词。"
     :/接口|工具调用|响应流|模型|服务未返回/.test(explanation||"")
     ?"请检查对话服务能否返回完整的剪辑动作。本次不会自动重发。"
     :explanation?.includes("镜头")?"可选中视频后再按镜头分割。":"请检查目标片段、时间范围和操作内容，再编辑指令。不会自动重发。";
-  const badge=error?<Chip tone="danger" size="sm" icon={<AlertCircle/>}>没改成</Chip>:
-    success?<Chip tone="success" size="sm" icon={<CheckCircle2/>}>已应用</Chip>:
-    previewing?<Chip tone="success" size="sm" icon={<Check/>}>已在预览</Chip>:null;
+  const title=error?"这轮没有改成":success?"剪辑已完成":/撤销/.test(status)?"已撤销整组":/取消/.test(status)?"已取消":previewing?"等待确认":/变化/.test(status)?"需要重新生成":/正在应用|应用确认/.test(status)?"正在执行":"正在规划";
+  const working=title==="正在规划";
   return <article className="chat-round" ref={ref}>
-    <time dateTime={time.toISOString()} title={time.toLocaleString()}>{local&&"本机免费 · "}{time.toLocaleTimeString("zh-CN",{hour12:false})}</time>
     <div className="chat-user">
       {!!refs?.length&&<div className="chat-refs">{refs.map((r,i)=><span key={i} className="chat-token"><Film/>{r}</span>)}</div>}
       <div className="chat-request">{text}</div>
+      <time dateTime={time.toISOString()} title={time.toLocaleString()}>{local&&"本机免费 · "}{time.toLocaleTimeString("zh-CN",{hour12:false})}</time>
     </div>
-    <div className="chat-reply">
-      <Logo size={28} className="av"/>
-      <div className={"chat-card"+(error?" is-error":success?" is-done":"")}>
-        <div className="chat-card__head"><b>{error?"这轮没有改成":"改片方案"}</b>{badge}</div>
-        <div role="status" className={error?"chat-failure":success?"chat-success":""}>
-          {error?<AlertCircle size={14}/>:success?<CheckCircle2 size={14}/>:null}
-          <span>{status}{error&&" · "+explanation}</span>
-        </div>
-        {error&&<div className="chat-repair">
-          <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:"nearest"})}}><summary>查看原因</summary><p>{help}</p></details>
-          {onEdit&&<Button size="sm" icon={<RotateCcw/>} title="把这条指令放回输入框，核对价格后再发送" onClick={onEdit}>重试</Button>}
-        </div>}
-        {children}
-        {cost&&<div className="chat-card__foot"><Chip tone={cost.tone||"neutral"} size="sm">{cost.label}</Chip></div>}
-      </div>
+    <div className={"chat-card pc"+(error?" is-error":success?" is-done":"")}>
+      <div className="pc__h"><b>{title}</b><span>{skill}</span></div>
+      <div role="status" className="chat-status"><span>{status}{error&&" · "+explanation}</span></div>
+      {working&&<div className="pc__bar is-busy"><i/></div>}
+      {children}
+      {error&&<div className="chat-repair">
+        <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:"nearest"})}}><summary>查看原因</summary><p>{help}</p></details>
+        {onEdit&&<button type="button" className="btn" title="把这条指令放回输入框，核对价格后再发送" onClick={onEdit}>重试</button>}
+      </div>}
+      {cost&&<div className="chat-cost">{cost.label}</div>}
     </div>
   </article>;
 }

@@ -11,6 +11,8 @@ import type { ClientPlan } from "@/lib/types";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { ChatSend } from "./ChatSend";
 import { requestRecharge } from "./TopBar";
+import { ask } from "@/fx/confirm";
+import { agentPlans, skillName } from "@/lib/agentSkill";
 import { planPrice,testPlan } from "./releasePrice";
 import { create } from "zustand";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
@@ -42,8 +44,8 @@ export function PublishedPlans({ catalog, project, api, owner, refresh }: { refr
           <div className="cap-note">{plan.summary}</div>
           {!testPlan(catalog,owner)&&!("pricing" in plan && plan.pricing) && plan.rates.map((rate, i) => <div key={i} className="cap-note">步骤 {i+1} · {rate.micros / 1e6} 积分/{rate.unit}</div>)}
           {project && plan.featureId === "cut.agent" && <p className="cap-note">请在右侧对话中输入本轮改片指令。</p>}
-          {project && ["cut.sfx.video","cut.sfx.text"].includes(plan.featureId) && <p className="cap-note">请在左侧音乐音效中选择片段和声音要求。</p>}
-          {project && plan.featureId === "cut.copywrite" && <p className="cap-note">请在右侧智能粗剪填写要求。</p>}
+          {project && ["cut.sfx.video","cut.sfx.text"].includes(plan.featureId) && <p className="cap-note">请在左侧「音频」里选择片段和声音要求。</p>}
+          {project && plan.featureId === "cut.copywrite" && <p className="cap-note">请在右侧「粗剪向导」里填写要求。</p>}
           {project && !["cut.agent","cut.copywrite","cut.sfx.video","cut.sfx.text"].includes(plan.featureId) && <ProjectGenerate owner={owner} api={api} project={project} plan={plan} expanded={!!expanded[plan.hash]}
             disabled={!!catalog.billingLocked || !!catalog.configOffline || !!release.restricted || catalog.configOwner !== owner} />}
         </details>
@@ -138,9 +140,17 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   },[binding,ready,defer]);
   async function start(){
     if(submitting.current||disabled||!ready||low)return;
+    // 设置 → 积分与账号 →「生成前确认」：超过设定积分先问一声，不确认就什么都不发
+    const limit=useCut.getState().settings.confirmCost||0;
+    if(limit>0&&amount!=null&&amount>limit*1e6){
+      submitting.current=true;
+      const go=await ask({title:"这次预计 "+amount/1e6+" 积分，继续吗？",body:"超过了你设置的 "+limit+" 积分提醒线。成功才扣，失败自动退回。",ok:"继续"});
+      submitting.current=false;
+      if(!go||!active.current)return;
+    }
     const sentAt=Date.now();
     const draftId=agent?crypto.randomUUID():"";
-    if(agent)useConfirmed.setState({[draftId]:{owner,projectId,sentAt,taskId:draftId,micros:0,
+    if(agent)useConfirmed.setState({[draftId]:{owner,projectId,sentAt,taskId:draftId,micros:0,skill:skillName(plan),
       fromAgent:true,turn:agentTurn(turn),checking:true,pending:true}});
     const clearDraft=()=>{
       if(!draftId||!useConfirmed.getState()[draftId])return;
@@ -178,7 +188,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
       const result=await client.taskConfirm(q,request.key,agentTurn(input));
       retry.current=undefined;
       const id=result.taskId;
-      const task:Confirmed={sentAt,owner,projectId,taskId:id,runtime,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
+      const task:Confirmed={sentAt,skill:agent?skillName(plan):undefined,owner,projectId,taskId:id,runtime,micros:result.confirmedMicros,turn:agentTurn(input),source:input,fromAgent:agent,selectedExtras:extras,pending:true};
       const known=useConfirmed.getState()[id];
       if(known&&(known.projectId!==projectId||known.owner!==owner))throw Error("任务归属已变化");
       if(agent&&(known?.turn||known?.applied||["cancelled","expired","failed","interrupted","timed_out"].includes(known?.event?.state||""))){
@@ -230,7 +240,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
 }
 
 type Confirmed = {
-  sentAt?:number; checking?:boolean; undone?:boolean;
+  sentAt?:number; checking?:boolean; undone?:boolean; skill?:string;
   runtime?:number;
   source?:ProjectInput; cancelOnly?:boolean; partial?:EditAction[];
   turn?: AgentTurn; fromAgent?: boolean; selectedExtras?:string[];
@@ -362,6 +372,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
       const cost=task.checking?undefined:{label:testRun?"测试 · 0 积分":task.event?.bill?"实扣 "+task.event.bill.chargedMicros/1e6+" 积分":
         terminal||state==="cancelled"?"未扣费 · 已退回":"云端 · "+task.micros/1e6+" 积分",tone:(task.event?.bill||!terminal?"accent":"neutral") as "accent"|"neutral"};
       merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
+        skill={task.skill||skillName(agentPlans(catalog).find(p=>p.hash===task.turn?.hash))||undefined}
         refs={task.turn?.selected?.map(clipLabel)} cost={cost} previewing={!!preview&&!task.pending&&!stale&&!failed}
         success={!!task.applied&&!task.undone} error={failed?task.event?.error||task.error||status:undefined} onEdit={edit}>
         {task.applied&&!task.undone&&task.applied===project?.rev&&undo&&!planUndo&&
@@ -376,7 +387,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
           {!preview&&!failed&&task.pending&&!!task.partial?.length&&<div data-streamed-actions={task.partial.length}>
             <ActionPreview edit={{actions:task.partial}} project={project}/>
           </div>}
-          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<div className="chat-card__actions"><button type="button" className="btn plan-apply" title="确认应用到时间线" onClick={()=>act(task)}>应用</button></div>}
+          {!task.pending&&!stale&&preview&&!task.cancelOnly&&<div className="chat-card__actions"><button type="button" className="btn go plan-apply" title="确认应用到时间线" onClick={()=>act(task)}>应用</button></div>}
           {!task.pending&&!stale&&!preview&&state==="ready"&&task.event?.digest&&task.turn&&
             <button type="button" className="btn" onClick={()=>act(task)}>查看已完成结果</button>}
           {!preview&&(executing||!state||state==="confirmed")&&(!failed||executing||task.cancelOnly||state==="confirmed")&&<button type="button" className="btn" onClick={()=>act(task,true)}>取消任务</button>}

@@ -5,22 +5,26 @@ import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
 import { ChatSend } from "./ChatSend";
+import { Composer } from "./Composer";
+import { LookedAt } from "./LookedAt";
+import { PlanCardView, type PlanState } from "./PlanCardView";
+import { LOCAL_SKILL, SkillPicker } from "./SkillPicker";
+import { skillName, useAgentSkill } from "@/lib/agentSkill";
+import { testPlan } from "./releasePrice";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plus, Sparkles, Square, Trash2, Undo2, X } from "lucide-react";
+import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Square, Trash2 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { burst } from "@/fx/fx";
-import { Chip, Logo as HHLogo, Seg } from "@hh/ui";
+import { Seg } from "@hh/ui";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut, ACCOUNT_HINT } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
-import { CURSOR_COLORS } from "@/lib/util";
+import { CURSOR_COLORS, when } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
 import { RoughCutTab } from "./RoughCut";
-import { AutoText } from "@/ui/AutoText";
 
 const SKILL_TEMPLATE = `---
 name: my-skill
@@ -112,7 +116,7 @@ export function MethodPrompt() {
     finally { setSaving(false); }
   }
   const buttons = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(134px,100%),1fr))",gap:6};
-  return <div className="modal-mask" style={{zIndex:130}}>
+  return <div className="modal-mask" style={{zIndex:1250}}>
     <div className="modal method-prompt" role="dialog" aria-label="选择声音与字幕" style={{width:"min(560px,94vw)",maxHeight:"92vh"}}>
       <div className="hd">{client} · 剪辑方案</div>
       <div className="bd">
@@ -184,30 +188,31 @@ export function SkillsCard() {
   };
   return (
     <div className="skillcard">
-      <div className="hd">
-        <BookOpen size={15} className="skill-ic" /> 我的 Skill
-        <div style={{ flex: 1 }} />
-        <button className="btn ghost icon" title="导入文件夹（含 SKILL.md）" onClick={importFolder}><FolderPlus /></button>
-        <button className="btn ghost icon" title="新建" onClick={() => {setOriginal("");setDraft(SKILL_TEMPLATE)}}><Plus /></button>
+      <div className="srow">
+        <div className="sl"><b>我的 Skill</b><span>只给外接工具用。内置 Agent 的 Skill 由后台发布</span></div>
+        <div className="sr">
+          <button className="btn" title="选一个含 SKILL.md 的文件夹" onClick={importFolder}>导入</button>
+          <button className="btn" onClick={() => {setOriginal("");setDraft(SKILL_TEMPLATE)}}>新建</button>
+        </div>
       </div>
       {draft !== null && (
         <div className="draft">
           <p className="sdesc">{original?"内置方法可另存副本，请为副本填写新的 name。本地方法可直接保存修改。":"填写唯一的 name、说明和剪辑步骤，保存到本机。"}</p>
           <textarea aria-label="Skill 全文" value={draft} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
-          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-            <button className="btn ghost" style={{ height: 26 }} onClick={() => setDraft(null)}>取消</button>
+          <div className="draft-ft">
+            <button className="btn ghost" onClick={() => setDraft(null)}>取消</button>
             {list.some(m=>m.name===original&&m.source==="user")&&<button className="btn" onClick={()=>add({content:draft},true)}>保存修改</button>}
-            <button className="btn btn-primary" style={{ height: 26 }} onClick={() => add({ content: draft })}><Check size={12} /> {original?"另存到本机":"保存到本机"}</button>
+            <button className="btn btn-primary" onClick={() => add({ content: draft })}>{original?"另存到本机":"保存到本机"}</button>
           </div>
         </div>
       )}
-      {list.length === 0 && draft === null && <div className="empty">导入或新建自己的剪辑方法，连接 MCP 的编程工具即可使用</div>}
+      {list.length === 0 && draft === null && <p className="sdesc">导入或新建自己的剪辑方法，连接 MCP 的编程工具即可使用</p>}
       {list.map((s) => (
         <div key={s.name} className="method-row">
-          <div><b>{presetName(s.name)}</b><small>{s.source==="builtin"?"内置":"本地"} · {s.description}</small></div>
+          <div title={s.description}><b>{presetName(s.name)}</b><em>{s.source==="builtin"?"内置":"本地"}</em></div>
+          {s.source==="user"&&<button className="btn ghost icon" title="删除" aria-label={"删除 "+presetName(s.name)} onClick={() => remove(s.name)}><Trash2 /></button>}
           <button className="btn" onClick={async()=>{try{const {content}=await api.skillText(s.name);setOriginal(s.name);setDraft(content);requestAnimationFrame(()=>document.querySelector(".skillcard textarea")?.scrollIntoView({block:"center"}))}catch{toast("读取失败","err")}}}>查看与编辑</button>
-          <button className={active===s.name?"btn is-picked":"btn"} onClick={()=>save({editingSkill:s.name})}>{active===s.name?"已选用":"选用"}</button>
-          {s.source==="user"&&<button className="btn ghost icon" title="删除" onClick={() => remove(s.name)}><Trash2 /></button>}
+          <button className={active===s.name?"btn is-picked":"btn"} aria-pressed={active===s.name} onClick={()=>save({editingSkill:s.name})}>{active===s.name?"已选用":"选用"}</button>
         </div>
       ))}
     </div>
@@ -216,28 +221,31 @@ export function SkillsCard() {
 
 const PACES = [1, 1.5, 2, 5];
 
-const PLAN_STATUS: Record<EditPlan["status"], [string, string]> = {
-  pending: ["待应用", "hot"], queued: ["排队中", ""], running: ["执行中", ""], paused: ["已暂停", ""], done: ["已应用", "ok"],
-  failed: ["部分失败", ""], stopped: ["已停止", ""], discarded: ["已放弃", ""],
+const PLAN_STATUS: Record<EditPlan["status"], string> = {
+  pending: "等待确认", queued: "排队中", running: "正在执行", paused: "已暂停", done: "已完成",
+  failed: "没有做完", stopped: "已停止", discarded: "已取消",
 };
+const planState = (plan: EditPlan): PlanState => plan.undone ? "undone" :
+  plan.status === "pending" ? "confirm" : plan.status === "done" ? "done" :
+  plan.status === "running" || plan.status === "queued" || plan.status === "paused" ? "running" : "stopped";
 
-/** 计划卡：待应用时可调光标数与节奏；执行中可暂停 / 停止；完成后可「撤销这一轮」。悬停时在时间线上高亮改动 */
+/** 计划卡：等待确认 → 正在执行 → 已完成 / 已停止。悬停时在时间线上标出会改动的地方 */
 export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; compact?: boolean; audioPreview?: number }) {
   const settings = useCut((s) => s.settings);
   const onTop = useCut((s) => s.history.undoPlanId === plan.id);
+  const liveCursors = useCut((s) => s.cursors);
   const { planAction, setHoverPlan, select, seek, project } = useCut.getState();
-  const [cursors, setCursors] = useState(settings.cursors);
-  const [pace, setPace] = useState(settings.pace);
-  const [open, setOpen] = useState(!compact);
+  // 光标数和速度默认取「设置 → Agent 与执行」，这一次想改就在步骤里改
+  const [own, setOwn] = useState<{ cursors?: number; pace?: number }>({});
+  const cursors = own.cursors ?? settings.cursors, pace = own.pace ?? settings.pace;
   const [approving,setApproving]=useState(false);
   const [approvalError,setApprovalError]=useState("");
   useEffect(()=>{setApproving(false);setApprovalError("")},[plan.id,plan.status]);
+  const total = plan.steps.length;
   const done = plan.steps.filter((s) => s.status === "done").length;
-  const groups = Array.from(new Set(plan.steps.map((s) => s.group).filter(Boolean)));
-  const live = plan.status === "running" || plan.status === "paused" || plan.status === "queued";
+  const state = planState(plan);
   const marks = plan.marks || [];
   const cnt = (k: string) => marks.filter((m) => m.kind === k).length;
-  const [label, tone] = plan.undone ? ["已撤销", ""] : PLAN_STATUS[plan.status] || [plan.status, ""];
   const locate = () => {
     const ids = new Set(project?.tracks.flatMap((t) => t.clips.map((c) => c.id)) || []);
     const hit = marks.filter((m) => m.clipId && ids.has(m.clipId) && m.kind !== "shift");
@@ -245,85 +253,54 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
     const first = [...marks].sort((a, b) => a.startUs - b.startUs)[0];
     if (first) seek(first.startUs);
   };
+  const workers = plan.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.status === "running").map(({ s, i }) => ({
+    key: String(i), text: s.label, color: liveCursors[`agent:${plan.id}:${s.cursor}`]?.color || CURSOR_COLORS[s.cursor % CURSOR_COLORS.length],
+  }));
+  const restored = plan.restored ?? /已恢复/.test(plan.error || "");
+  const kept = state === "stopped" && !restored && done > 0 ? `已完成的 ${done} 步保留在时间线上。` : "";
+  const text = compact && plan.manual ? plan.summary || plan.title : [plan.title, plan.summary].filter(Boolean).join("。");
+  const stat = [["修改", cnt("change")], ["新增", cnt("add")], ["删除", cnt("delete")], ["挪动", cnt("shift")]].filter(([, n]) => n);
+
   return (
     <div className={`plan ${plan.status}${plan.undone ? " undone" : ""}`} onMouseEnter={() => setHoverPlan(plan.id)} onMouseLeave={() => setHoverPlan(undefined)}>
-      {live && <div className="progress"><i style={{ width: `${(done / plan.steps.length) * 100}%` }} /></div>}
-      <div className="hd">
-
-        <b>{plan.title}</b>
-        <span className={`chip ${tone}`}>{live ? `${plan.status === "paused" ? "暂停 " : ""}${done}/${plan.steps.length}` : label}</span>
-      </div>
-      {!audioPreview&&<div className="src">
-        {(plan.summary||plan.source)?(plan.summary||plan.source)+" · ":""}{plan.steps.length} 步{groups.length ? ` · ${groups.join(" / ")}` : ""}
-      </div>}
-      {marks.length > 0 && plan.status === "pending" && (
-        <>
-          <div className="plan-diff" aria-label="改动统计">
-            {cnt("change") > 0 && <div className="mk change">修改<b>{cnt("change")} 处</b></div>}
-            {cnt("add") > 0 && <div className="mk add">新增<b>+{cnt("add")}</b></div>}
-            {cnt("delete") > 0 && <div className="mk delete">删除<b>−{cnt("delete")}</b></div>}
-            {cnt("shift") > 0 && <div className="mk shift">挪动<b>{cnt("shift")} 处</b></div>}
+      <PlanCardView
+        state={state} title={state === "stopped" ? (plan.status === "failed" ? "没有做完" : undefined) : undefined}
+        total={total} done={done} text={text} steps={plan.steps} workers={workers} paused={plan.status === "paused"} queued={plan.status === "queued"}
+        restored={restored} reason={[kept, plan.error].filter(Boolean).join(" ") || undefined} alert={approvalError || undefined}
+        extra={state === "confirm" && stat.length > 0 && (
+          <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
+        )}
+        more={state === "confirm" && !audioPreview && (
+          <div className="pc__o">
+            <label>光标 <select className="sel" value={cursors} onChange={(e) => setOwn({ ...own, cursors: Number(e.target.value) })}>
+              {[...new Set([1, 2, 4, 6, 8, 12, 16, cursors])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select></label>
+            <Seg size="sm" aria-label="执行速度" value={String(pace)} onChange={(v) => setOwn({ ...own, pace: Number(v) })} options={PACES.map((p) => ({ value: String(p), label: `${p}×` }))} />
           </div>
-          <div className="marks-sum">
-            <button className="btn ghost" onClick={locate}><Crosshair size={12} /> 定位</button>
-            <button className="btn ghost" onClick={() => setOpen(!open)}>{open ? "收起步骤" : "看步骤"}</button>
-          </div>
-        </>
-      )}
-      {open && (
-        <div className="steps">
-          {plan.steps.map((s, i) => (
-            <div key={i} className={`step ${s.status}`} style={{ ["--c" as any]: CURSOR_COLORS[s.cursor % CURSOR_COLORS.length] }} title={s.error || ""}>
-              <span className="st">{s.status === "done" && <Check />}{s.status === "failed" && <X size={10} />}</span>
-              <span>{s.label}</span>
-              {s.group && <span className="chip grp">{s.group}</span>}
-            </div>
-          ))}
-        </div>
-      )}
-      {plan.status === "pending" && (
-        <div className="ft">
-          {audioPreview ? <span>共 {audioPreview} 条</span> : <select className="input" style={{ width: 86, height: 28 }} value={cursors} onChange={(e) => setCursors(Number(e.target.value))} title="光标数">
-            {[1, 2, 4, 6, 8, 12, 16].map((n) => <option key={n} value={n}>{n} 光标</option>)}
-          </select>}
-          {!compact && <div className="seg">{PACES.map((p) => <button key={p} className={pace === p ? "on" : ""} onClick={() => setPace(p)}>{p}x</button>)}</div>}
-          <div className="grow" />
-          <button className="btn icon" title="不要了" disabled={approving} onClick={() => planAction(plan.id, "discard")}><X /></button>
-          {approvalError&&<span role="alert">{approvalError}</span>}
-          <button className="btn plan-apply" disabled={approving} onClick={async e=>{
-            if(approving)return;
-            setApproving(true);
-            setApprovalError("");
-            setHoverPlan(undefined);
-            const {clientX,clientY}=e;
-            try{
-              await api.approve(plan.id,cursors,pace);
-              if(!compact)burst(clientX,clientY,24);
-            }catch{
-              setApprovalError("未确认应用，请先核对草稿进度");
-              setApproving(false);
-            }
-          }}>
-            <Check size={13} /> {plan.manual ? "应用" : "执行"}
-          </button>
-        </div>
-      )}
-      {live && (
-        <div className="ft">
-          <div className="grow" />
-          {plan.status === "queued" && <span className="src" style={{ padding: 0 }}>等上一轮完成后开始</span>}
-          {plan.status === "running" && <button className="btn" onClick={() => planAction(plan.id, "pause")}><Pause size={13} /> 暂停</button>}
-          {plan.status === "paused" && <button className="btn" onClick={() => planAction(plan.id, "resume")}><Play size={13} /> 继续</button>}
-          <button className="btn" title={plan.status === "queued" ? "不执行这一轮" : "停在这里，已完成的步骤保留"} onClick={() => planAction(plan.id, "stop")}><Square size={12} /> {plan.status === "queued" ? "取消" : "停止"}</button>
-        </div>
-      )}
-      {(plan.status === "done" || plan.status === "failed" || plan.status === "stopped") && !plan.undone && (onTop || plan.error) && (
-        <div className="ft">
-          {plan.error && <span className="src plan-error">{plan.error}</span>}
-          <div className="grow" />
-          {onTop && <button className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}><Undo2 size={13} /> 撤销整组</button>}
-        </div>
-      )}
+        )}
+        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "done" && onTop ? "播放看看，不满意可以整组撤销" : undefined}
+        actions={
+          state === "confirm" ? <>
+            <button type="button" className="btn" disabled={approving} onClick={() => planAction(plan.id, "discard")}>取消</button>
+            <button type="button" className="btn go plan-apply" disabled={approving} onClick={async () => {
+              if (approving) return;
+              setApproving(true);
+              setApprovalError("");
+              setHoverPlan(undefined);
+              try {
+                await api.approve(plan.id, cursors, pace);
+              } catch {
+                setApprovalError("未确认应用，请先核对草稿进度");
+                setApproving(false);
+              }
+            }}>{plan.manual ? "应用" : "执行"}</button>
+          </> : state === "running" ? <>
+            {plan.status === "running" && <button type="button" className="btn ghost" onClick={() => planAction(plan.id, "pause")}>暂停</button>}
+            {plan.status === "paused" && <button type="button" className="btn" onClick={() => planAction(plan.id, "resume")}>继续</button>}
+            <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>{plan.status === "queued" ? "取消排队" : "停止执行"}</button>
+          </> : onTop && !plan.undone ? <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button> : undefined
+        }
+      />
     </div>
   );
 }
@@ -343,36 +320,66 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
   }
   return (
     <div className="cm bot">
-      <HHLogo size={28} className="av" />
-      <div className="col">
-        {!!m.looked?.length && <div className="looked">{m.looked.map((l) => <span key={l}>{l}</span>)}</div>}
-        {m.text && <div className="bb">{m.text}</div>}
-        {m.error && <div className="bb err">{m.error}</div>}
-        {plan && <PlanCard plan={plan} compact />}
-        {!!m.cost && <Chip size="sm" tone="accent" className="cost">云端 · {fmtPts(m.cost)} 积分</Chip>}
-      </div>
+      {!!m.frames?.length && <LookedAt frames={m.frames} />}
+      {!m.frames?.length && !!m.looked?.length && <div className="looked">{m.looked.map((l) => <span key={l}>{l}</span>)}</div>}
+      {m.text && <div className="bb">{m.text}</div>}
+      {m.error && <div className="bb err">{m.error}</div>}
+      {plan && <PlanCard plan={plan} compact />}
+      {!!m.cost && <small className="cost">云端 · {fmtPts(m.cost)} 积分</small>}
     </div>
   );
 }
 
 function TaskRow({ t, capName }: { t: AITask; capName: (id: string) => string }) {
+  const live = t.status === "running" || t.status === "queued";
   return (
-    <div className="cap">
-      <div className="top"><b>{t.capability === "roughcut" ? t.service || "粗剪" : capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>
-      {t.status === "running" && <div className="progress" style={{ marginTop: 8 }}><i style={{ width: `${Math.max(5, t.progress * 100)}%` }} /></div>}
-      {t.error && <div className="kbd task-error">{t.error}</div>}
-      {t.status === "done" && t.result?.message && <div className="kbd" style={{ marginTop: 6 }}>{t.result.message}</div>}
+    <div className="trow">
+      <div className="trow__h"><b>{t.capability === "roughcut" ? t.service || "粗剪" : capName(t.capability)}</b>
+        <span className={t.status === "failed" ? "is-bad" : ""}>{t.status === "done" ? "已完成" : t.status === "failed" ? "没有完成" : t.status === "paused" ? "已暂停" : t.status === "queued" ? "排队中" : `${Math.round(t.progress * 100)}%`}</span></div>
+      {live && <div className="pc__bar"><i style={{ width: `${Math.max(4, t.progress * 100)}%` }} /></div>}
+      {live && t.stage && <p>{t.stage}</p>}
+      {t.error && <p className="is-bad">{t.error}</p>}
+      {t.status === "done" && t.result?.message && <p>{t.result.message}</p>}
     </div>
   );
 }
 
-/** 剪辑台右侧：内置 AI 对话改片 + 计划卡（对话、分镜表、外部编程工具提交的都在这里） */
-/** 停靠面板里两个 AI 标签的名称。data-cut-entry 是后台功能目录登记的入口（catalog/features.go：right.chat / right.rough） */
-export const DOCK_AI_LABELS = {
-  chat: <span data-cut-entry="right.chat" data-feature-id="cut.agent">AI 助手</span>,
-  rough: <span data-cut-entry="right.rough">剪辑方案</span>,
+/** 「任务」：这个草稿的剪辑计划历史和本机工具任务，新的在上 */
+function TasksTab({ capName }: { capName: (id: string) => string }) {
+  const pid = useCut((s) => s.project?.id);
+  const plans = useCut((s) => s.plans);
+  const tasks = useCut((s) => s.tasks);
+  const mine = plans.filter((p) => p.projectId === pid);
+  const active = mine.filter((p) => ["pending", "queued", "running", "paused"].includes(p.status));
+  const past = mine.filter((p) => !active.includes(p)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const local = Object.values(tasks).filter((t) => t.projectId === pid).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return (
+    <div className="panel-body tasks" aria-label="任务">
+      {!mine.length && !local.length && (
+        <div className="tasks-none"><b>还没有任务</b><span>对话、粗剪向导和外接工具排出的剪辑计划，以及响度统一、镜头分割这些本机工具，做过的都会列在这里。</span></div>
+      )}
+      {active.length > 0 && <section><h4>进行中</h4>{active.map((p) => <PlanCard key={p.id} plan={p} />)}</section>}
+      {local.length > 0 && <section><h4>工具</h4>{local.map((t) => <TaskRow key={t.id} t={t} capName={capName} />)}</section>}
+      {past.length > 0 && <section><h4>剪辑计划</h4>{past.map((p) => (
+        <div className="trow" key={p.id}>
+          <div className="trow__h"><b>{p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{p.undone ? "已撤销" : PLAN_STATUS[p.status]}</span></div>
+          <p>{[when(p.createdAt), p.source, `${p.steps.filter((s) => s.status === "done").length} / ${p.steps.length} 步`].filter(Boolean).join(" · ")}</p>
+          {p.error && <p className="is-bad">{p.error}</p>}
+          <details className="pc__s"><summary>查看步骤</summary><ol>{p.steps.map((s, i) => <li key={i} className={s.status}><span>{s.label}</span></li>)}</ol></details>
+        </div>
+      ))}</section>}
+    </div>
+  );
+}
+
+/** Agent 抽屉三个标签的名称。data-cut-entry 是后台功能目录登记的入口（catalog/features.go：right.chat / right.rough） */
+export const AGENT_TAB_LABELS = {
+  chat: <span data-cut-entry="right.chat" data-feature-id="cut.agent">对话</span>,
+  rough: <span data-cut-entry="right.rough">粗剪向导</span>,
+  tasks: <span>任务</span>,
 };
 
+/** 对话改片、粗剪向导、任务（对话、分镜表、外接编程工具提交的计划都在这里） */
 export function AgentPanel() {
   const chat = useCut((s) => s.chat);
   const plans = useCut((s) => s.plans);
@@ -383,7 +390,6 @@ export function AgentPanel() {
 
   const project = useCut(s=>s.project);
   const projectId = project?.id;
-  const clients = useCut((s) => s.clients);
   const requestedTab = useCut((s) => s.agentTab);
   const { sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
   const session=JSON.stringify([projectId,cloud.loggedIn?cloud.user?.id:null,cloud.url]);
@@ -401,7 +407,6 @@ export function AgentPanel() {
     field.focus();
   };
   const scroller = useRef<HTMLDivElement>(null);
-  const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
   const tab = requestedTab;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
@@ -440,18 +445,18 @@ export function AgentPanel() {
       const done=plan?.status==="done"&&!plan.undone;
       const status=row.pending?(row.audio?"正在本机挑选声音…":"正在本机分析…"):error?"修改失败":plan?.undone?"已撤销":
         done?"已成功应用":plan?.status==="pending"?row.message||"请确认预览":
-        plan?PLAN_STATUS[plan.status][0]:row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
+        plan?PLAN_STATUS[plan.status]:row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
       const caption=plan?.status==="pending"&&plan.steps.length===1&&plan.steps[0].op?.type==="add_text"
         ?plan.steps[0].op.args:undefined;
       out.push({at:row.at,key,node:<ChatRound local at={row.at} text={row.instruction} status={status}
         success={done} error={error} onEdit={()=>edit(row.instruction)}
         previewing={!error&&!stale&&plan?.status==="pending"} cost={{label:"本机执行 · 0 积分",tone:"success"}}>
         {row.items&&plan?.status==="pending"&&!error&&<AudioCandidates items={row.items}/>}
-        {stale&&plan&&<button type="button" className="btn ghost" onClick={()=>useCut.getState().planAction(plan.id,"discard")}>丢弃旧预览</button>}
+        {stale&&plan&&<button type="button" className="btn" onClick={()=>useCut.getState().planAction(plan.id,"discard")}>丢弃旧预览</button>}
         {caption&&typeof caption.startUs==="number"&&typeof caption.durationUs==="number"&&
           <span>字幕 · {caption.startUs/1e6} 秒起，持续 {caption.durationUs/1e6} 秒</span>}
         {done&&plan.id===undoPlanId&&<button className="btn" type="button"
-          onClick={()=>useCut.getState().planAction(plan.id,"undo")}><Undo2 size={13}/>撤销整组</button>}
+          onClick={()=>useCut.getState().planAction(plan.id,"undo")}>撤销整组</button>}
         {plan&&!stale&&!done&&!plan.undone&&plan.status!=="discarded"&&<PlanCard key={plan.id} audioPreview={row.items?.length} plan={{...plan,error:plan.error?chatReason(plan.error):undefined,
           steps:plan.steps.map(step=>step.error?{...step,error:chatReason(step.error)}:step)}} compact/>}
       </ChatRound>});
@@ -474,18 +479,18 @@ export function AgentPanel() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [items.length, busy, chat?.stage, job?.running]);
 
+  const { plans: skills, plan: skill, pick } = useAgentSkill();
   const examples=mode==="local"?LOCAL_EXAMPLES:EXAMPLES;
   const hello=<div className="chat-hello">
-    <HHLogo size={40} />
-    <b>{mode==="local"?"本机改片 · 不花积分":"用一句话改片"}</b>
+    <b>{mode==="local"?"在这台电脑上改片，不花积分":"说说想怎么剪"}</b>
     <span>{mode==="local"
-      ?"在这台电脑上分析和挑选素材，先出方案并在预览里标出来，点「应用」才会改，改完可整组撤销。下面是本机能做的事："
-      :agentPlan||svc?"说清楚要改哪里，云端先出改片方案，你确认后才会改；每轮按方案价格扣积分，失败自动退回。":"站长还没有开放云端对话，可以先用「本机 · 免费」。"}</span>
+      ?"先出方案并在预览里标出来，点「应用」才会改，改完可整组撤销。本机能做这些："
+      :agentPlan||svc?`${skill?`正在用「${skillName(skill)}」。`:""}先排好计划给你看，点「应用」才会动时间线。`:"站长还没有开放云端对话，可以先用「本机指令」。"}</span>
     <div className="ex">
-      {examples.map((x) => <button key={x} type="button" onClick={() => setText(x)}><Sparkles size={12}/>{x}</button>)}
+      {examples.map((x) => <button key={x} type="button" onClick={() => setText(x)}>{x}</button>)}
     </div>
   </div>;
-  const localOnly=mode==="local"?"本机模式只认上面的示例指令，自由描述请切换到「云端 · 按次」":"";
+  const localOnly=mode==="local"?"本机模式只认上面的示例指令，自由描述请在输入框旁换一个 Skill":"";
   const send = async (t = text) => {
     const v = t.trim();
     if (parseLocalEdit(v)) return;
@@ -495,20 +500,20 @@ export function AgentPanel() {
     if (await sendChat(v)) setText("");
   };
 
+  const picker=<SkillPicker plans={skills} value={mode==="local"?LOCAL_SKILL:skill?.planId||""} test={testPlan(catalog,owner)} disabled={busy}
+    legacy={!catalog?.release&&svc?{name:svc.name,price:priceText(svc)}:undefined}
+    onPick={id=>{if(id===LOCAL_SKILL)setMode("local");else{setMode("cloud");if(id)pick(id)}}}/>;
+  const foot=<>
+    <span className="agent-spend" title="这个草稿、这个账号在本次打开后的对话消耗">本次对话已用 <b className="num">{fmtPts(spend)}</b> 积分</span>
+    <span className="agent-rule">成功才扣，失败退回</span>
+    <i />
+    {!catalog?.release && <button type="button" className="ic" title="新对话" aria-label="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
+    <LocalExamples fill={edit}/>
+  </>;
+
   return (
     <div className="agent r17-agent">
-      {/* 积分、MCP 连接、本机状态已并入顶栏；分页改由停靠面板的「AI 助手 / 剪辑方案」标签切换（DOCK_AI_LABELS） */}
-      {tab === "chat" && (
-        <div className="panel-head agent-tools">
-          <Seg<ChatMode> size="sm" aria-label="对话方式" value={mode} onChange={setMode}
-            options={[{value:"local",label:"本机 · 免费"},{value:"cloud",label:"云端 · 按次"}]}/>
-          <div style={{ flex: 1 }} />
-          <span className="agent-spend" title="这个草稿、这个账号在本次打开后的对话消耗">本次对话已用 <b className="hh-mono-num">{fmtPts(spend)}</b> 积分</span>
-          <LocalExamples fill={edit}/>
-          {!catalog?.release && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
-        </div>
-      )}
-      {tab === "rough" ? <RoughCutTab /> : (<>
+      {tab === "tasks" ? <TasksTab capName={capName} /> : tab === "rough" ? <RoughCutTab /> : (<>
       <div className="panel-body chat-body" ref={scroller}>
         {catalog?.release && project && cloud.loggedIn && cloud.user?.id ? <ConfirmedTasks
           feed={items} onEdit={edit} empty={!job&&!busy?hello:null}
@@ -521,43 +526,25 @@ export function AgentPanel() {
             }catch{useCut.getState().toast("撤销失败，请核对草稿版本","err");throw Error("撤销失败")}
           }}/>:items.length===0&&!job&&!busy?hello:items.map(it=><Fragment key={it.key}>{it.node}</Fragment>)}
         {job&&<TrialCard job={job}/>}
-        {busy && (
+        {busy && !inflight && (
           <div className="cm bot">
-            <HHLogo size={28} className="av" />
-            <div className="col">
-              <div className="bb typing"><i /><i /><i /> <span>{chat?.stage || "思考中"}</span></div>
-              {inflight && <PlanCard plan={inflight} compact />}
-            </div>
+            {!!chat?.frames?.length && <LookedAt frames={chat.frames} busy />}
+            <PlanCardView state="planning" total={chat?.draftSteps || 0} looking={chat?.stage || "正在读草稿"} actions={<button type="button" className="btn" onClick={() => stopChat()}>停止</button>} />
           </div>
         )}
+        {busy && inflight && <PlanCard plan={inflight} compact />}
       </div>
       {catalog?.release ? (
-        <PublishedAgent key={session} catalog={catalog} session={session} text={text} setText={setText} localOnly={localOnly} />
-      ) : <div className="chat-foot r17-chat">
-        <ChatRefs/>
-        {!cloud.loggedIn&&<button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 登录花花工具箱</button>}
-          <div className="chat-in">
-            <AutoText
-              minRows={2}
-              maxRows={8}
-              value={text}
-              placeholder={selection.length ? "说说这几段要怎么改…" : mode==="local"?"比如：为我增加一个背景音乐":"继续说你想怎么改…"}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation(); // 不触发剪辑快捷键
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !parseLocalEdit(text)) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-            />
-            {busy&&<button className="btn send stop" title="停止" onClick={() => stopChat()}><Square size={13} /></button>}
-          </div>
-          {parseLocalEdit(text)?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?<ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:<ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
+        <PublishedAgent key={session} catalog={catalog} session={session} text={text} setText={setText} localOnly={localOnly} skill={picker} foot={foot} />
+      ) : (
+        <Composer text={text} setText={setText} placeholder={selection.length ? "说说这几段要怎么改" : mode==="local"?"比如：为我增加一个背景音乐":"说说想怎么剪，@ 引用素材"} skill={picker} foot={foot}
+          above={!cloud.loggedIn&&<button type="button" className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn /> 登录花花工具箱</button>}
+          stop={busy&&<button type="button" className="ic" title="停止" aria-label="停止" onClick={() => stopChat()}><Square /></button>}
+          send={parseLocalEdit(text)?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?<ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:<ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
             catalog?.billingLocked?"后台计费已锁定，暂不能发送":!svc?"当前没有可用的对话服务":
             busy?"正在处理上一条指令":!text.trim()?"请输入改片指令":""}
-            price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>}
-      </div>}
+            price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>} />
+      )}
       </>)}
     </div>
   );

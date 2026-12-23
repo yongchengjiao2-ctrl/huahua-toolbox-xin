@@ -1,6 +1,6 @@
 import { CheckCircle2, CircleAlert, Clapperboard, FolderOpen, ListVideo, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useRef } from "react";
-import { Badge, Button, IconButton, Popover, Progress } from "@hh/ui";
+import { Button, IconButton, Popover, Progress } from "@hh/ui";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
@@ -83,14 +83,13 @@ export function ExportQueue() {
   const live = jobs.filter((j) => j.status === "running" || j.status === "queued");
   const running = jobs.find((j) => j.status === "running");
 
-  if (!jobs.length) return null;
   const pct = running ? Math.round(running.progress * 100) : 0;
   return (
     <div className="xq">
-      <Button ref={ref} className={`xq-btn ${running ? "xq-live" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)} title="导出队列"
-        icon={running ? <span className="xq-ring" style={{ "--p": pct } as React.CSSProperties}><b>{pct}</b></span> : <ListVideo />}>
-        {live.length > 0 ? <Badge count={live.length} tone="info" /> : "队列"}
-      </Button>
+      <button type="button" ref={ref} className={`ic xq-btn ${running ? "xq-live" : ""}`} aria-expanded={open} aria-label={live.length ? `导出队列，${live.length} 个进行中` : "导出队列"} title="导出队列" onClick={() => setOpen(!open)}>
+        {running ? <span className="xq-ring" style={{ "--p": pct } as React.CSSProperties}><b>{pct}</b></span> : <ListVideo />}
+        {live.length > 1 && <i className="xq-n">{live.length}</i>}
+      </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} placement="bottom-end" className="xq-pop" role="dialog">
         <div className="xq-hd">
           导出队列
@@ -101,8 +100,9 @@ export function ExportQueue() {
         </div>
         <div className="xq-list">
           {jobs.map((j) => <Row key={j.id} j={j} />)}
+          {!jobs.length && <p className="xq-none">还没有导出过。在剪辑台点右上角「导出」，进度会显示在这里。</p>}
         </div>
-        <div className="xq-ft">{live.length ? `${live.length} 个任务 · 总时长 ${shortDur(live.reduce((n, j) => n + j.durationUs, 0))}` : `共 ${jobs.length} 条 · 已导出 ${jobs.filter((j) => j.status === "done").length} 个`}</div>
+        {jobs.length > 0 && <div className="xq-ft">{live.length ? `${live.length} 个任务 · 总时长 ${shortDur(live.reduce((n, j) => n + j.durationUs, 0))}` : `共 ${jobs.length} 条 · 已导出 ${jobs.filter((j) => j.status === "done").length} 个`}</div>}
       </Popover>
     </div>
   );

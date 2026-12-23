@@ -65,12 +65,12 @@ function audioError(code: unknown, error: unknown, kind: string, available: unkn
   if (code === "audio_conflict") return "选区已有同类声音，请调整范围，原轨已保留";
   if (code === "audio_invalid") return "请检查选区、音频数量及时间范围";
   const library = kind === "music" ? "本地音乐库" : "本地音效库";
-  const hint = "请到「音乐音效 → 本地库」绑定或补充素材后重新扫描";
+  const hint = "请到「音频 → 本机库」绑定或补充素材后重新扫描";
   if (code === "audio_unavailable" && typeof error === "string") {
     const count = typeof available === "number" ? available : Number(error.match(/(?:仅有|仅找到|只有|可用|找到|实际有|匹配到)\s*(\d+)\s*[首个条段]/)?.[1]);
     if (Number.isSafeInteger(count) && count >= 0 && count < requested)
       return library + "匹配数量不足，只有 " + count + " 条，需要 " + requested + " 条。" + hint;
-    if (/不足|不够/.test(error)) return library + "可用条目不足，请减少数量或在「音乐音效」中补充素材";
+    if (/不足|不够/.test(error)) return library + "可用条目不足，请减少数量或在「音频」里补充素材";
     if (/匹配|关键词/.test(error)) return library + "没有匹配项，请更换关键词";
   }
   return library + "暂不可用。" + hint;

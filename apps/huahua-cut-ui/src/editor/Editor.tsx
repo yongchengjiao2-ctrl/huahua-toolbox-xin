@@ -1,23 +1,18 @@
-import { ChevronLeft, Download, ListChecks, Scissors, Sparkles } from "lucide-react";
-import { AvatarMenu } from "@/ui/AvatarMenu";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Dot, IconButton, Logo, Seg } from "@hh/ui";
-import { burst, TitleBar } from "@/fx/fx";
-import { useCut, type DockTab } from "@/lib/store";
+import { Seg } from "@hh/ui";
+import { useCut } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
-import { Dock } from "./Dock";
+import { AGENT_DEFAULT, AGENT_MIN, AgentDrawer } from "./AgentDrawer";
 import { ExportModal } from "./ExportModal";
+import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
-import { ExportQueue } from "./ExportQueue";
-import { Library, Rail } from "./Library";
+import { Library } from "./Library";
 import { SHORTCUTS_EVENT } from "./Shortcuts";
-import { LocalStatus, McpButton, PointsPill } from "./TopBar";
+import { AppBar } from "./TopBar";
 import { Player } from "./Player";
-import { RechargeDrawer } from "./RechargeDrawer";
 import { Timeline } from "./Timeline";
 import { clipsAt, keyOps } from "./ops";
-import { native } from "@/lib/native";
 
 function useStoredSize(key: string, def: number) {
   const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
@@ -56,10 +51,14 @@ function Splitter({ dir, onDrag }: { dir: "v" | "h"; onDrag: (delta: number) => 
   );
 }
 
-/** 预览与时间线之间的分隔条：默认 300，最小 220，最大为窗口高度的 55%；高度写入 localStorage（cut-tl-h） */
-export const TL_DEFAULT = 300;
-export const TL_MIN = 220;
-export const tlMax = (viewportH: number) => Math.max(TL_MIN, Math.round(viewportH * 0.55));
+/** 尺寸照附录 2 的 4.8：素材栏 252（190–440）、属性栏 320、时间线 360（最小 170）、Agent 462（最小 320） */
+const LIB_DEFAULT = 252;
+const LIB_MIN = 190;
+const LIB_MAX = 440;
+const INSP_W = 320;
+export const TL_DEFAULT = 360;
+export const TL_MIN = 170;
+export const tlMax = (viewportH: number) => Math.max(TL_MIN, Math.round(viewportH * 0.62));
 export const clampTl = (h: number, viewportH: number) => Math.round(Math.min(tlMax(viewportH), Math.max(TL_MIN, h)));
 
 function TimelineSplitter({ height, viewportH, onChange }: { height: number; viewportH: number; onChange: (h: number) => void }) {
@@ -100,33 +99,27 @@ function TimelineSplitter({ height, viewportH, onChange }: { height: number; vie
         window.addEventListener("pointerup", up);
       }}
     >
-      <span className="tl-splitter__grip" aria-hidden />
-    </div>
+      </div>
   );
 }
 
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
-  const s = useCut(
-    useShallow((x) => ({
-      project: x.project, history: x.history, plans: x.plans, agentOpen: x.agentOpen, agentTab: x.agentTab, storyboardOpen: x.storyboardOpen, setStoryboardOpen: x.setStoryboardOpen,
-      apply: x.apply, undo: x.undo, redo: x.redo, goHome: x.goHome, setAgentTab: x.setAgentTab, saving: x.busy,
-    })),
-  );
+  const s = useCut(useShallow((x) => ({ project: x.project, plans: x.plans, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, picked: x.selection.length > 0 })));
   const p = s.project!;
-  const [viewport,resize]=useState(()=>({w:window.innerWidth,h:window.innerHeight}));
-  useEffect(()=>{
-    const measure=()=>resize({w:innerWidth,h:innerHeight});
-    window.addEventListener("resize",measure);
-    return ()=>window.removeEventListener("resize",measure);
-  },[]);
-  const [libW, setLibW] = useStoredSize("cut-lib-w2", 330);
-  const [dockW, setDockW] = useStoredSize("cut-dock-w", 384);
-  const [tlH, setTlH] = useStoredSize("cut-tl-h", TL_DEFAULT);
-  const [name, setName] = useState(p.name);
+  const [viewport, resize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  useEffect(() => {
+    const measure = () => resize({ w: innerWidth, h: innerHeight });
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  const [libW, setLibW] = useStoredSize("cut-lib-w3", LIB_DEFAULT);
+  const [agW, setAgW] = useStoredSize("cut-agent-w", AGENT_DEFAULT);
+  const [tlH, setTlH] = useStoredSize("cut-tl-h2", TL_DEFAULT);
+  const [agFull, setAgFull] = useState(false);
+  const [pane, setPane] = useState<"lib" | "insp">("lib");
   const [exporting, setExporting] = useState(false);
-  // Only focus a newly pending decision once. A refresh or an unrelated
-  // plan update must not pull the user back from the rough-cut tab.
+  // 新的待确认计划只跳转一次；之后刷新或别的计划更新，不把用户从粗剪向导里拉走
   const focused = useRef(new Set<string>());
   useEffect(() => {
     for (const plan of s.plans) {
@@ -136,9 +129,6 @@ export function Editor() {
       useCut.getState().setAgentTab("chat");
     }
   }, [p.id, s.plans]);
-  const pendingPlans = s.plans.filter((x) => x.projectId === p.id && x.status === "pending").length;
-
-  useEffect(() => setName(p.name), [p.name]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -211,98 +201,50 @@ export function Editor() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // 三栏 + 停靠面板：左（图标栏 + 素材面板）、中（预览，自适应）、右（停靠面板）。
-  // 窗口变窄时左右两栏按比例让出宽度，预览至少留 340；再窄（< 760）停靠面板改成浮在预览上。
-  const narrow = viewport.w < 760;
-  const rail = viewport.w < 940 ? 54 : 64;
-  const avail = viewport.w - 16 - rail - 16;
-  const dockOpen = s.agentOpen;
-  const wantDock = dockOpen ? Math.min(520, Math.max(320, dockW)) : 48;
-  let lib = Math.min(560, Math.max(240, libW));
-  let dock = narrow ? 48 : wantDock;
-  if (narrow) lib = Math.max(120, Math.min(lib, Math.round(avail * 0.42)));
-  else if (lib + dock > avail - 340) {
-    const k = Math.max(0, avail - 340) / (lib + dock);
-    lib = Math.max(220, Math.floor(lib * k));
-    if (dockOpen) dock = Math.max(280, Math.floor(dock * k));
-  }
+  // 宽屏：素材 | 预览 | 属性，Agent 抽屉从上到下占最右一列。
+  // 1200 以下抽屉浮在上面，不挤占剪辑区；760 以下改成上下排：预览 → 素材或属性 → 时间线。
+  const { w: vw, h: vh } = viewport;
+  const phone = vw < 760;
+  const floating = vw < 1200;
+  const agMax = phone ? vw : Math.max(AGENT_MIN, Math.min(vw - 60, floating ? 640 : Math.round(vw * 0.62)));
+  const agent = phone ? vw : agFull ? agMax : Math.min(agMax, Math.max(AGENT_MIN, agW));
+  const main = s.agentOpen && !floating ? vw - agent : vw;
+  // 先保证预览 300，再从属性栏、素材栏里让
+  const insp = Math.max(260, Math.min(INSP_W, main - 300 - LIB_MIN));
+  const lib = Math.max(LIB_MIN, Math.min(LIB_MAX, libW, main - insp - 300));
   const style = {
-    "--rail-w": `${rail}px`,
     "--lib-w": `${lib}px`,
-    "--dock-w": `${dock}px`,
-    "--dock-float-w": `${Math.min(384, viewport.w - 24)}px`,
-    "--tl-h": `${clampTl(tlH, viewport.h)}px`,
+    "--insp-w": `${insp}px`,
+    "--tl-h": `${phone ? Math.min(250, Math.round(vh * 0.32)) : clampTl(tlH, vh)}px`,
   } as React.CSSProperties;
-  const mode: DockTab = s.agentTab;
 
   return (
-    <div className="editor" style={style}>
-      <TitleBar
-        right={
-          <div className="tb-right">
-            <LocalStatus />
-            <PointsPill />
-            <McpButton />
-            <ExportQueue />
-            <Button
-              data-cut-entry="top.export" variant="primary" icon={<Download />} className="export-btn"
-              title="导出成片  Ctrl+E"
-              onClick={(e) => {
-                burst(e.clientX, e.clientY, 14);
-                setExporting(true);
-              }}
-            >
-              导出
-            </Button>
-            <AvatarMenu />
+    <div className={`studio${phone ? " is-phone" : ""}${floating ? " is-floating" : ""}`} style={style}>
+      <AppBar>
+        <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起对话、粗剪向导和任务" : "打开对话、粗剪向导和任务"}
+          onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>Agent</span></button>
+        <button type="button" className="pill tb-export" data-cut-entry="top.export" title="导出成片  Ctrl+E" onClick={() => setExporting(true)}>导出</button>
+      </AppBar>
+      <div className="studio-body">
+        <div className="ed">
+          <div className="up" data-pane={pane}>
+            <Library />
+            {!phone && <Splitter dir="v" onDrag={(d) => setLibW(Math.min(LIB_MAX, Math.max(LIB_MIN, lib + d)))} />}
+            <Player />
+            {phone && (
+              <Seg<"lib" | "insp"> className="up-seg" size="sm" aria-label="下方面板" value={pane} onChange={setPane}
+                options={[{ value: "lib", label: "素材面板" }, { value: "insp", label: s.picked ? "属性 · 已选中" : "属性" }]} />
+            )}
+            <Inspector />
           </div>
-        }
-      >
-        <IconButton label="返回首页" icon={<ChevronLeft />} onClick={s.goHome} />
-        <Logo size={30} />
-        <div className="tb-title">
-          <input
-            className="namebox"
-            aria-label="草稿名称"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => name.trim() && name !== p.name && s.apply([{ type: "set_project", args: { name } }], "重命名")}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          />
-          <span className="tb-save">
-            <Dot tone={s.saving ? "warning" : "success"} />
-            {s.saving ? "正在保存" : "已自动保存"} · {p.ratio === "original" ? "原始比例" : p.ratio} · {p.width}×{p.height} · {p.fps}fps
-          </span>
+          <TimelineSplitter height={clampTl(tlH, vh)} viewportH={vh} onChange={setTlH} />
+          <Timeline />
         </div>
-        <div className="drag" onMouseDown={(e) => e.button === 0 && e.detail === 1 && native.windowAction("drag")} onDoubleClick={() => native.windowAction("max")} />
-        {/* 模式切换：切的是右侧停靠面板的标签（data-cut-entry 对应后台「粗剪 / 对话」入口） */}
-        <div className="tb-modes" data-cut-entry="top.agent" title="切换右侧面板：剪辑属性 / AI 助手 / 粗剪向导">
-          <Seg<DockTab>
-            aria-label="工作模式"
-            value={mode}
-            onChange={(v) => s.setAgentTab(v)}
-            options={[
-              { value: "props", label: "剪辑", icon: <Scissors /> },
-              { value: "chat", label: "AI 助手", icon: <Sparkles />, count: pendingPlans || undefined },
-              { value: "rough", label: "粗剪向导", icon: <ListChecks /> },
-            ]}
-          />
-        </div>
-      </TitleBar>
-
-      <div className={`upper ${narrow ? "is-narrow" : ""} ${dockOpen ? "" : "dock-closed"}`}>
-        <Rail />
-        <Library />
-        <Splitter dir="v" onDrag={(d) => setLibW(Math.min(560, Math.max(240, libW + d)))} />
-        <Player />
-        <Splitter dir="v" onDrag={(d) => dockOpen && !narrow && setDockW(Math.min(520, Math.max(320, wantDock - d)))} />
-        <Dock />
+        <AgentDrawer open={s.agentOpen} width={agent} full={agFull} onFull={setAgFull}
+          onWidth={(w) => { setAgFull(false); setAgW(Math.min(agMax, Math.max(AGENT_MIN, w))); }} />
       </div>
-      <TimelineSplitter height={clampTl(tlH, viewport.h)} viewportH={viewport.h} onChange={setTlH} />
-      <Timeline />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {s.storyboardOpen && <StoryboardPanel />}
-      <RechargeDrawer />
     </div>
   );
 }

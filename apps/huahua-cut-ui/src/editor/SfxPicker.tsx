@@ -189,7 +189,7 @@ export function SfxPicker() {
   }
 
   return <div ref={panel} className="sfx-picker">
-    <div className="num music-search">
+    <div className="srch music-search">
       <Search size={13} />
       <input placeholder="搜音效，如 木门 重关 /金属" aria-label="搜索音效" value={query}
         onKeyDown={e => e.stopPropagation()} onChange={e => {

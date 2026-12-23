@@ -73,13 +73,22 @@ export interface EditPlan {
   /** 已整组撤销 */
   undone?: boolean;
   marks?: PlanMark[];
+  /** 停止或失败后草稿已回到执行前（引擎由 AE-03 提供） */
+  restored?: boolean;
 }
+
+/** 规划时看过的一帧画面：素材编号 + 时间（AE-04 提供） */
+export interface LookedFrame { mediaId: string; atUs: number }
 
 /** 对话改片 */
 export interface ChatMsg {
+  /** 这一轮看过的画面，按看的先后排（AE-04 提供；没有时不显示缩略图行） */
+  frames?: LookedFrame[];
   id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;
 }
 export interface ChatState {
+  /** 正在规划时已经看过的画面、排到第几步（AE-04 提供） */
+  frames?: LookedFrame[]; draftSteps?: number; interrupted?: boolean;
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
@@ -89,6 +98,10 @@ export interface Settings {
   /** 默认转场时长 */
   transitionDurUs?: number;
   snapOff?: boolean;
+  /** 执行时的光标样式，默认 arrow（引擎字段由 AE-03 增加） */
+  cursorStyle?: "arrow" | "compact" | "crosshair";
+  /** 关闭「时间线跟随执行位置」（引擎字段由 AE-03 增加） */
+  followOff?: boolean;
   splashOff?: boolean;
   /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
   confirmCost?: number;
