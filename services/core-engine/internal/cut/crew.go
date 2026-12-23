@@ -322,6 +322,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		Sticker   bool            `json:"sticker"`
 		Ripple    bool            `json:"ripple"`
 		Replace   bool            `json:"replace"`
+		Under     []string        `json:"under"`
 		ReplaceID string          `json:"replaceClipId"`
 		Patch     json.RawMessage `json:"patch"`
 	}
@@ -504,6 +505,9 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 			return f
 		}
 	case "mix_audio":
+		if len(a.Under) > 0 { // 指定的轨道要先建好
+			f.add(accessRead, resTracks)
+		}
 		if len(a.ClipIDs) == 0 { // 自动找音乐：依赖当时有哪些声音片段
 			f.add(accessRead, resTracks, resProps)
 			for _, t := range p.Tracks {

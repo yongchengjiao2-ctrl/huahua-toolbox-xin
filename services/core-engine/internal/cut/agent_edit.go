@@ -541,6 +541,7 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 			Action   string   `json:"action"`
 			ClipIDs  []string `json:"clipIds"`
 			AmountDB *float64 `json:"amountDb"`
+			Under    []string `json:"under"`
 		}
 		if err = strict(raw, &a); err != nil {
 			return
@@ -554,6 +555,14 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 		args := map[string]any{"action": a.Action}
 		if len(a.ClipIDs) > 0 {
 			args["clipIds"] = a.ClipIDs
+		}
+		for _, id := range a.Under {
+			if _, err := track(id); err != nil {
+				return out, err
+			}
+		}
+		if len(a.Under) > 0 {
+			args["under"] = a.Under
 		}
 		if a.Action == "duck" {
 			args["amountDb"] = cutjob.DuckDB

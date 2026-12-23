@@ -204,8 +204,9 @@ type Clip struct {
 	Style      *TextStyle  `json:"style,omitempty"`
 	Color      string      `json:"color,omitempty"` // solid 色块
 	Keyframes  []Keyframe  `json:"keyframes,omitempty"`
-	LinkedTo   string      `json:"linkedTo,omitempty"` // 字幕 ↔ 对白片段
-	DuckDB     float64     `json:"duckDb,omitempty"`   // 有人声时压低多少，-60..0，0 = 不压低
+	LinkedTo   string      `json:"linkedTo,omitempty"`  // 字幕 ↔ 对白片段
+	DuckDB     float64     `json:"duckDb,omitempty"`    // 有人声时压低多少，-60..0，0 = 不压低
+	DuckUnder  []string    `json:"duckUnder,omitempty"` // 只在这些轨道有声时压低；空 = 自动判断人声
 	Crop       *Crop       `json:"crop,omitempty"`
 	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
 	Background *Background `json:"background,omitempty"`

@@ -43,7 +43,7 @@ export interface Clip {
   fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
   /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
-  duckDb?: number; sfxMeta?: unknown;
+  duckDb?: number; duckUnder?: string[]; sfxMeta?: unknown;
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
