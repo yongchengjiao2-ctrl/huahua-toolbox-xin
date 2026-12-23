@@ -112,6 +112,7 @@ button.iconOnly:disabled{cursor:not-allowed}
 .searchField input:not([type=checkbox]){padding-left:36px}
 .chips button svg{width:13px}
 .providerActions{align-items:center}
+.costLine>span{display:flex;align-items:center;gap:8px}.costLine input{max-width:180px;margin:0}.costLine b{font-weight:400}
 #statusLine:not(:empty){margin-bottom:10px}
 @media(pointer:coarse){
  button.iconOnly,.providerActions button.iconOnly,.btn.iconOnly{width:42px;height:42px}
@@ -198,7 +199,7 @@ body.embed{
 <dialog id="picker"><div class="bar head"><h2>选择模型</h2><button class="push" data-close>取消</button></div><div class="scroll"><input id="search" placeholder="输入模型名称，例如 gpt-4o"><button id="manual">添加这个模型</button><div class="catalog" id="catalog"></div></div><footer><span id="count"></span><button id="choose" class="primary push">完成选择</button></footer></dialog>
 <dialog id="config"><div class="head bar"><div><h2>模型高级设置</h2><small id="modelName"></small></div><button class="push" data-close>✕</button></div>
 <div class="line tabs"><button id="basic" class="sel">请求协议</button><button id="advanced">参数</button></div>
-<div class="scroll"><section id="basicForm"><h3>模型类型</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="protocolGrid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
+<div class="scroll"><section id="basicForm"><h3>成本价（选填）</h3><label class="costLine"><span><input id="cost" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="例如 0.02"> <b id="costUnit">元/次</b></span><small>供应商大约收你多少钱，用来算「任务与成本」。不影响用户付的积分<span id="costNote"></span></small></label><hr><h3>模型类型</h3><div class="line" id="kinds"></div><hr><h3>请求协议</h3><input id="protocolSearch" placeholder="搜索协议名称或请求路径"><div class="protocolGrid"><div id="protocols" class="choices"></div><div id="detail" class="info"></div></div></section>
 <section id="params" hidden><p id="paramsNote">此协议使用默认请求参数。</p><div class="grid"><label>音效模式<select id="mode"><option value="text">文字生成</option><option value="video">视频拟音</option><option value="separate">音频分轨</option></select></label><label>Temperature 下限<input id="tempMin" type="number" min="0" max="2" step="any"></label><label>Temperature 上限<input id="tempMax" type="number" min="0" max="2" step="any"></label>
 <label>输出 token 下限<input id="tokenMin" type="number" min="1" max="4096"></label><label>输出 token 上限<input id="tokenMax" type="number" min="1" max="4096"></label>
 <label>Temperature<input type="number" id="temperature" min="0" max="2" step="any"></label><label>最大输出 token<input id="tokens" type="number" min="1" max="4096"></label></div><label class="toggle"><input type="checkbox" id="modelDisabled">停用模型，禁止新发布（已上线服务继续运行）</label></section></div>
@@ -420,7 +421,7 @@ function render(){
   if(!c.models.length)details.append(el('p','尚未添加模型。','blank'))
   for(const m of c.models){
    const line=el('div',null,'row'),text=el('div',null,'rowMain')
-   text.append(el('b',m.id),el('small',(proto[m.protocol]?.[0]||'待核对协议')+' · '+modelState(m)))
+   text.append(el('b',m.id),el('small',(proto[m.protocol]?.[0]||'待核对协议')+' · '+modelState(m)+' · '+costText(m)))
    line.append(text,iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
    details.append(line)
   }
@@ -606,18 +607,23 @@ function renderProtocol(){
  for(const option of $('mode').options)option.hidden=option.value==='separate'&&model.mode!==option.value
  for(const id of ['temperature','tokens','tempMin','tempMax','tokenMin','tokenMax'])$(id).parentNode.hidden=model.kind!=='text'
  $('paramsNote').hidden=model.kind==='text'
+ $('costUnit').textContent='元/'+costUnit(model)
+ $('costNote').textContent=model.capability==='vision'?'。单独做画面识别时按张算':''
 }
 function chooseProtocol(p){
  model.protocol=p
  if(!allowed(p).includes(model.capability))model.capability=allowed(p)[0]
  $('protocolSearch').value='';renderProtocol()
 }
+const costUnit=m=>({images:'张',speech:'千字',transcriptions:'分钟',sfx:'分钟'}[m.protocol]||'次')
+const costText=m=>m.costMicros==null?'没填成本价':'成本 '+m.costMicros/1e6+' 元/'+costUnit(m)
 function configure(m){
  model=structuredClone(m);$('config').querySelector('.scroll').scrollTop=0
  $('mode').value=m.mode||'text'
  $('modelName').textContent=m.id
  $('temperature').value=m.parameters?.temperature??'';$('tokens').value=m.parameters?.max_tokens??''
  $('modelDisabled').checked=!!m.disabled
+ $('cost').value=m.costMicros==null?'':m.costMicros/1e6
  for(const [id,key,min,max] of [['temp','temperature',0,2],['token','max_tokens',1,4096]]){
  $(id+'Min').value=m.ranges?.[key]?.min??min;$(id+'Max').value=m.ranges?.[key]?.max??max
  }
@@ -627,6 +633,8 @@ function configure(m){
 function validate(){
  model.mode=model.protocol==='sfx'?$('mode').value:''
  model.disabled=$('modelDisabled').checked
+ if(!$('cost').validity.valid){tab(false);msg('tip','成本价填 0 或更大的数字，单位是元',true);return false}
+ if($('cost').value==='')delete model.costMicros;else model.costMicros=Math.round($('cost').valueAsNumber*1e6)
  delete model.inputs;delete model.output;delete model.unit
  model.status=model.disabled?'disabled':model.source==='manual'?'manual':'unverified'
  if(!model.disabled&&model.source!=='manual'&&checks[draft.id]?.directoryIds)model.status=checks[draft.id].directoryIds.includes(model.id)?'listed':'missing'

@@ -105,7 +105,7 @@ export function AgentTasks({ data, reload, canStop }: { data: AgentPage; reload:
         actions={
           <>
             {total.unpriced > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => goSub("channels", "channels")}>
+              <Button size="sm" variant="ghost" title="在渠道里点模型右边的「高级设置」，填成本价" onClick={() => goSub("channels", "channels")}>
                 去填成本价
               </Button>
             )}
