@@ -4,7 +4,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 )
 
@@ -21,7 +20,7 @@ func TestHH69Browser(t *testing.T) {
 	dir := t.TempDir()
 	hh62History(t, dir)
 	web := resolveCanonicalWebDir()
-	cfg := AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "http://127.0.0.1:1"}
+	cfg := AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "http://127.0.0.1:1"}
 	out := os.Getenv("HH69_OUTPUT")
 	if out == "" {
 		out = t.TempDir()

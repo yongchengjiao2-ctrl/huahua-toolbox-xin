@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	ErrBillingLocked = errors.New("计费已锁定，不能报价或冻结")
+	ErrBillingLocked = errors.New("站长还没有开放收费功能，没有冻结积分")
 	ErrRequote       = errors.New("报价已失效或价格、权限发生变化，请重新报价并确认")
 	ErrQuoteInput    = planquote.ErrQuoteInput
 	ErrQuoteBusy     = errors.New("待确认报价过多，请稍后再试")

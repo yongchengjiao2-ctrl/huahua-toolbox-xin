@@ -4,6 +4,7 @@
  *  - 功能单价、剪辑方案报价：GET / PUT webmaster/feature-prices（保存为价格草稿，经配置发布后用于扣费）
  * 每次保存前都显示改价前后对比，并提示「已开始的任务按旧价格结算」。
  */
+import { loadCatalog, priceText as skillPrice } from "./agents/data";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, Coins, Crown, Layers, Package, Pencil, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { Button, Card, Checkbox, Chip, Dialog, EmptyState, Field, IconButton, Input, Seg, Select, Switch, Table, useToast } from "@hh/ui";
@@ -470,6 +471,13 @@ function FeaturePrices() {
     load();
   }, [load]);
   const priced = (items || []).filter((x) => x.c && priceText(x.c) !== "未定价").length;
+  // Skill 自己定了价的，按它收费；读不到（岗位没有权限）时只显示上级价格
+  const [own, setOwn] = useState<Record<string, string>>({});
+  useEffect(() => {
+    loadCatalog()
+      .then((r) => setOwn(Object.fromEntries(r.skills.filter((s) => s.pricing).map((s) => [s.id, skillPrice({ pricing: s.pricing })]))))
+      .catch(() => undefined);
+  }, []);
   const schemes = (items || []).flatMap((x) => (x.c?.schemes || []).map((s) => ({ ...x, s })));
   return (
     <>
@@ -492,7 +500,7 @@ function FeaturePrices() {
             minWidth={760}
             onRowClick={(x) => x.c && setEdit(x)}
             columns={[
-              { key: "name", title: "功能", render: (x) => <span>{x.f.name}<small className="adm-cell-sub hh-mono">{x.f.featureId}</small></span> },
+              { key: "name", title: "功能", render: (x) => <span title={x.f.featureId}>{x.f.name}</span> },
               { key: "price", title: "单价", render: (x) => <span className={priceText(x.c) === "未定价" ? "hh-text--warning" : undefined}>{priceText(x.c)}</span> },
               { key: "over", title: "覆盖价", muted: true, render: (x) => (x.c ? `方案 ${Object.keys(x.c.rule.schemeMicros || {}).length} · 模型 ${Object.keys(x.c.rule.serviceMicros || {}).length} · 会员 ${Object.keys(x.c.rule.memberMicros || {}).length}` : x.err) },
               { key: "promo", title: "活动价", muted: true, render: (x) => (x.c?.rule.promotion ? `${points(x.c.rule.promotion.micros)} 积分` : "无") },
@@ -520,13 +528,13 @@ function FeaturePrices() {
           onRowClick={(x) => setEdit(x)}
           columns={[
             { key: "f", title: "功能", render: (x) => x.f.name },
-            { key: "s", title: "方案", render: (x) => <span>{x.s.name}<small className="adm-cell-sub hh-mono">{x.s.id}{x.s.enabled ? "" : " · 已停用"}</small></span> },
+            { key: "s", title: "方案", render: (x) => <span title={x.s.id}>{x.s.name}{!x.s.enabled && <small className="adm-cell-sub">已停用</small>}</span> },
             {
               key: "p",
               title: "方案价",
               render: (x) => {
                 const v = x.c?.rule.schemeMicros?.[x.s.id];
-                return v != null ? `${points(v)} 积分 / ${x.c!.rule.unit}` : <span className="hh-muted">沿用 {priceText(x.c)}</span>;
+                return v != null ? `${points(v)} 积分 / ${x.c!.rule.unit}` : own[x.s.id] ? <span>{own[x.s.id]}<small className="adm-cell-sub">在 Skill 里设的价格</small></span> : <span className="hh-muted">{priceText(x.c).startsWith("沿用") ? priceText(x.c) : `沿用 ${priceText(x.c)}`}</span>;
               },
             },
             { key: "e", title: "", align: "right", render: (x) => <IconButton size="sm" label={`编辑 ${x.s.name} 报价`} icon={<Pencil />} onClick={(e) => (e.stopPropagation(), setEdit(x))} /> },

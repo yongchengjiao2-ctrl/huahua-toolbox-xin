@@ -56,21 +56,21 @@ type FlexibleClipRef struct {
 }
 
 type FlexibleSplitRequest struct {
-	Mode                   string                             `json:"mode"` // by_count | by_duration | by_size | by_scene | by_dialogue | by_markers | by_chapters | by_company_preset
-	DraftDir               string                             `json:"draftDir,omitempty"`
-	VideoPath              string                             `json:"videoPath,omitempty"` // direct video file input for real FFmpeg splitting + Silero VAD
-	ProjectID              string                             `json:"projectId,omitempty"`
-	Timeline               *timeline.CanonicalTimeline        `json:"timeline,omitempty"`
-	DraftContent           *timeline.JianyingDraftContent     `json:"draftContent,omitempty"`
-	Assets                 map[string]timeline.MediaAssetMeta `json:"assets,omitempty"`
-	DramaTitle             string                             `json:"dramaTitle,omitempty"`
-	StartEpisodeNumber     int                                `json:"startEpisodeNumber,omitempty"`
-	SnapToSilenceMs        int64                              `json:"snapToSilenceMs,omitempty"`   // search window around theoretical cut (default 3000ms)
-	ProtectDialogueMs      int64                              `json:"protectDialogueMs,omitempty"` // min dialogue margin (default 60ms)
-	DisableSnap            bool                               `json:"disableSnap,omitempty"`
-	EnableVAD              bool                               `json:"enableVad,omitempty"` // run real Silero VAD (fallback FFmpeg silencedetect) to prevent mid-speech cuts
-	SilenceSpans           []TimeSpanMs                       `json:"silenceSpans,omitempty"`
-	DialogueSpans          []TimeSpanMs                       `json:"dialogueSpans,omitempty"`
+	Mode               string                             `json:"mode"` // by_count | by_duration | by_size | by_scene | by_dialogue | by_markers | by_chapters | by_company_preset
+	DraftDir           string                             `json:"draftDir,omitempty"`
+	VideoPath          string                             `json:"videoPath,omitempty"` // direct video file input for real FFmpeg splitting + Silero VAD
+	ProjectID          string                             `json:"projectId,omitempty"`
+	Timeline           *timeline.CanonicalTimeline        `json:"timeline,omitempty"`
+	DraftContent       *timeline.JianyingDraftContent     `json:"draftContent,omitempty"`
+	Assets             map[string]timeline.MediaAssetMeta `json:"assets,omitempty"`
+	DramaTitle         string                             `json:"dramaTitle,omitempty"`
+	StartEpisodeNumber int                                `json:"startEpisodeNumber,omitempty"`
+	SnapToSilenceMs    int64                              `json:"snapToSilenceMs,omitempty"`   // search window around theoretical cut (default 3000ms)
+	ProtectDialogueMs  int64                              `json:"protectDialogueMs,omitempty"` // min dialogue margin (default 60ms)
+	DisableSnap        bool                               `json:"disableSnap,omitempty"`
+	EnableVAD          bool                               `json:"enableVad,omitempty"` // run real Silero VAD (fallback FFmpeg silencedetect) to prevent mid-speech cuts
+	SilenceSpans       []TimeSpanMs                       `json:"silenceSpans,omitempty"`
+	DialogueSpans      []TimeSpanMs                       `json:"dialogueSpans,omitempty"`
 
 	// Mode 1: by_count
 	TargetCount int `json:"targetCount,omitempty"`
@@ -89,7 +89,7 @@ type FlexibleSplitRequest struct {
 	LinesPerEpisode int `json:"linesPerEpisode,omitempty"`
 
 	// Mode 3: by_markers
-	Markers       []string  `json:"markers,omitempty"`       // HH:MM:SS.mmm | MM:SS | 90.5 | 90s | 90000ms
+	Markers       []string  `json:"markers,omitempty"` // HH:MM:SS.mmm | MM:SS | 90.5 | 90s | 90000ms
 	MarkerSeconds []float64 `json:"markerSeconds,omitempty"`
 	MarkerUs      []int64   `json:"markerUs,omitempty"`
 	SnapMarkers   bool      `json:"snapMarkers,omitempty"` // optional gentle dialogue-safe snapping on markers
@@ -187,20 +187,20 @@ type FlexibleSplitExecuteResult struct {
 }
 
 type splitSourceModel struct {
-	SourceName        string
-	TotalUs           int64
-	TotalSizeBytes    int64
-	PrimaryVideoPath  string
-	Clips             []FlexibleClipRef
-	SeamsUs           []int64
-	Dialogues         []timeSpanUs
-	Silences          []timeSpanUs
-	VADEngine         string
-	VADSpeechCount    int
-	VADSilenceCount   int
-	VADNote           string
-	MotherDraft       *timeline.JianyingDraftContent
-	RawMother         *timeline.RawJianyingDraft
+	SourceName       string
+	TotalUs          int64
+	TotalSizeBytes   int64
+	PrimaryVideoPath string
+	Clips            []FlexibleClipRef
+	SeamsUs          []int64
+	Dialogues        []timeSpanUs
+	Silences         []timeSpanUs
+	VADEngine        string
+	VADSpeechCount   int
+	VADSilenceCount  int
+	VADNote          string
+	MotherDraft      *timeline.JianyingDraftContent
+	RawMother        *timeline.RawJianyingDraft
 }
 
 // PlanFlexibleEpisodeSplit generates a real-time split preview plan supporting all 5 flexible modes
@@ -364,7 +364,7 @@ func (s *Service) loadSplitSourceForUser(userID string, req FlexibleSplitRequest
 		if s.sandbox.IsServerMode() {
 			mMeta.Path = s.sandbox.DisplayPath(userID, pm.Path)
 		}
-		_ = tl.AppendLinkedShotBilingual(pm.ID, pm.Name, timeline.RationalTime{0, 30}, timeline.RationalTime{frames, 30}, "", "", pm.HasAudio)
+		_ = tl.AppendLinkedShotBilingual(pm.ID, pm.Name, timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: frames, Rate: 30}, "", "", pm.HasAudio)
 		subReq := req
 		subReq.Timeline = tl
 		subReq.Assets = map[string]timeline.MediaAssetMeta{pm.ID: mMeta}

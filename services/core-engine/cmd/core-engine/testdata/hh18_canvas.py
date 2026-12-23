@@ -2,6 +2,8 @@
 import sys
 from playwright.sync_api import expect, sync_playwright
 
+from legacy_editor import section
+
 base = sys.argv[1]
 assert base.startswith('http://127.0.0.1:')
 with sync_playwright() as pw:
@@ -27,7 +29,7 @@ with sync_playwright() as pw:
     expect(page.locator('#quoteResult')).to_contain_text('画布开发中')
     page.click('#closeCanvasPrice')
     page.click('[data-edit-feature="cut.tts"]')
-    page.locator('#featureTabs button').nth(4).click()
+    section(page, '定价与用户试算')
     expect(page.locator('#serviceMicros0')).to_have_value('6')
     assert not errors, errors
     browser.close()

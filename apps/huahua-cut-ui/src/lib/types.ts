@@ -137,7 +137,7 @@ export interface Settings {
 
 /** 新建向导的选项 */
 export interface ProjectOptions { name?: string; ratio: string; shortSide?: number; fps?: number; script?: string; template?: string }
-export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number }
+export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number; uploadBytes: number; unusedBytes: number }
 
 export interface ExportOptions {
   name?: string;
@@ -215,7 +215,7 @@ export interface AITask {
 export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
 /** role 来自云端 /api/v1/auth/me（admin＝站长），旧云端可能不带 */
 export interface CloudUser { id: string; username: string; displayName?: string; role?: string }
-export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signedOut"|"unknown"; url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
+export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signedOut"|"unknown"; url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; signIn?: boolean; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;

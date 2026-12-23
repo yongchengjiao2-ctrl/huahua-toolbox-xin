@@ -94,7 +94,7 @@ export function ConfigRelease() {
     try {
       await request("/api/v1/webmaster/config-release", { json });
       await load();
-      toast.show({ tone: "success", title: LABELS[Action] + "成功" });
+      toast.show({ tone: "success", title: "已完成：" + LABELS[Action] });
     } catch (e) {
       toast.show({ tone: "danger", title: LABELS[Action] + "失败", description: (e as Error).message });
     } finally {

@@ -169,10 +169,12 @@ func (h *AIHub) WriteScript(ctx context.Context, prompt, template string) (strin
 // ---------- 存储 ----------
 
 type StorageInfo struct {
-	DataDir    string `json:"dataDir"`
-	Projects   int    `json:"projects"`
-	CacheBytes int64  `json:"cacheBytes"` // 缩略图、波形，可清理，用到时自动重建
-	AIBytes    int64  `json:"aiBytes"`    // AI 生成的配音 / 图片，被草稿引用，不清理
+	DataDir     string `json:"dataDir"`
+	Projects    int    `json:"projects"`
+	CacheBytes  int64  `json:"cacheBytes"`  // 缩略图、波形，可清理，用到时自动重建
+	AIBytes     int64  `json:"aiBytes"`     // AI 生成的配音 / 图片，被草稿引用，不清理
+	UploadBytes int64  `json:"uploadBytes"` // 浏览器里选的素材，存在 uploads
+	UnusedBytes int64  `json:"unusedBytes"` // 其中没有草稿在用的
 }
 
 func dirSize(p string) int64 {
@@ -198,6 +200,13 @@ func (e *Engine) StorageInfo() StorageInfo {
 		st.Projects++
 		st.CacheBytes += dirSize(e.cacheDir(ent.Name()))
 		st.AIBytes += dirSize(filepath.Join(e.ProjectDir(ent.Name()), "ai"))
+	}
+	st.UploadBytes = dirSize(e.uploadRoot())
+	unused, _ := e.unusedUploads()
+	for _, f := range unused {
+		if fi, err := os.Stat(f); err == nil {
+			st.UnusedBytes += fi.Size()
+		}
 	}
 	return st
 }

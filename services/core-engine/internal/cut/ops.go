@@ -623,6 +623,15 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		}
 	}
 	if t == nil {
+		// 新草稿自带一条空的文字轨，直接用它，不再多出一条
+		for _, tr := range p.Tracks {
+			if tr.Kind == TrackText && tr.Name == "文本" && len(tr.Clips) == 0 && !tr.Locked && !tr.Hidden {
+				t, tr.Name = tr, "字幕"
+				break
+			}
+		}
+	}
+	if t == nil {
 		t = addTrack(p, TrackText, "字幕")
 	}
 	if a.Replace {

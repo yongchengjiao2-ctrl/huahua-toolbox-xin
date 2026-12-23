@@ -228,7 +228,7 @@ func (h *AIHub) applyRelease(out *AICatalog) {
 					continue
 				}
 				if out.BillingLocked {
-					s.Available, s.Reason = false, "离线或计费锁定"
+					s.Available, s.Reason = false, "断网，或站长还没有开放收费功能"
 				}
 				if cap.ID != "sfx" {
 					cap.Name = name

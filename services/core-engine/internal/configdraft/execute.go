@@ -295,7 +295,7 @@ func (s Service) execute(ctx context.Context, uid string, req cutjob.Request) (o
 				phase, msg = "attempt_failed", e.Error()
 			}
 			if err := reg.CutStep(req.Task, uid, phase, step.FeatureID, msg, end.Sub(a.Started).Milliseconds()); err != nil {
-				s.flag(task, "终止后收到渠道回执或步骤更新失败")
+				s.flag(task, "任务结束后又收到模型的结果，请核对费用")
 				return cutjob.Result{}, ErrTask
 			}
 			return v, e
@@ -386,7 +386,7 @@ func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 	if ackErr != nil {
 		_ = s.ReconcileCut(uid, a.Task)
 		if e, err := s.Prices.Registry.CutCheckpoint(t.TaskID, uid, t.ConfigHash, t.ProjectID, t.FeatureID, t.Final); err == nil && e.State == "expired" && e.Digest != "" && e.Digest == a.Digest {
-			s.flag(t, "结果过期后收到应用回执")
+			s.flag(t, "任务过期后剪辑端才确认应用，请核对扣费")
 		}
 		return ErrTask
 	}

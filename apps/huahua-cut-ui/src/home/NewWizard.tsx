@@ -5,7 +5,7 @@ import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
-import { native } from "@/lib/native";
+import { discardStaged, native, takeDrop } from "@/lib/native";
 import { fmtPts, useCut } from "@/lib/store";
 
 export const RATIOS: { r: string; name: string; hint: string; w: number; h: number }[] = [
@@ -65,15 +65,27 @@ export function NewWizard() {
   const [creating, setCreating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const addPaths = (list: string[]) => setPaths((old) => [...old, ...list.filter((p) => !old.includes(p))]);
+  // 关掉向导时，读入的素材一起清掉；还在读的，读完再清
+  const open = useRef(true);
+  const live = useRef(paths);
+  live.current = paths;
+  const close = () => {
+    open.current = false;
+    discardStaged(live.current);
+    setWizard(null);
+  };
+  const busyRef = useRef(false);
+  busyRef.current = creating;
+  const addPaths = (list: string[]) => !open.current ? discardStaged(list) : setPaths((old) => [...old, ...list.filter((p) => !old.includes(p))]);
 
   useEffect(() => {
     const onFiles = (e: Event) => {
+      e.preventDefault();
       addPaths((e as CustomEvent).detail as string[]);
       setStep((s) => (s === 0 ? 1 : s));
     };
     window.addEventListener("cut-files", onFiles);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setWizard(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !busyRef.current && close();
     window.addEventListener("keydown", esc);
     return () => {
       window.removeEventListener("cut-files", onFiles);
@@ -120,6 +132,7 @@ export function NewWizard() {
     burst(e.clientX, e.clientY, 30);
     setCreating(true);
     try {
+      open.current = false; // 交给草稿了，不再由向导清理
       await createProject({ name: name.trim(), ratio, fps, script: mode === "ai" ? script.trim() : "", template }, paths);
       setWizard(null);
       // 带入剧本和分类，继续选声音和剪辑方法
@@ -128,6 +141,7 @@ export function NewWizard() {
         useFlow.setState({wizard:true});
       }
     } catch (err: any) {
+      open.current = true;
       toast(err.message || String(err), "err");
     } finally {
       setCreating(false);
@@ -143,7 +157,7 @@ export function NewWizard() {
       width={900}
       className="wizard-dialog"
       closeOnMask={!creating}
-      onClose={() => !creating && setWizard(null)}
+      onClose={() => !creating && close()}
       title={mode === "ai" ? "AI 一键成片" : "新建项目"}
       description={mode === "ai" ? "素材 + 剧本，AI 出一版粗剪；每一步都能跳过，之后在编辑器里补" : "建一个空白项目，自己在时间线上剪"}
       footer={<div className="wz-foot">
@@ -216,8 +230,7 @@ export function NewWizard() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setOver(false);
-                  const wv = (window as any).chrome?.webview;
-                  if (wv?.postMessageWithAdditionalObjects && e.dataTransfer.files.length) wv.postMessageWithAdditionalObjects("files-dropped", e.dataTransfer.files);
+                  takeDrop(e.dataTransfer);
                 }}
               >
                 <Upload size={30} />
@@ -233,8 +246,8 @@ export function NewWizard() {
                     <div key={p} className="wz-file" title={p}>
                       {/\.[a-z0-9]{2,4}$/i.test(p) ? <Film size={14} /> : <FolderInput size={14} />}
                       <span>{baseName(p)}</span>
-                      <em>{p}</em>
-                      <IconButton size="sm" label="移除" icon={<X />} onClick={() => setPaths(paths.filter((x) => x !== p))} />
+                      {!/[\\/]uploads[\\/][0-9a-f]{16}[\\/]/.test(p) && <em>{p}</em>}
+                      <IconButton size="sm" label="移除" icon={<X />} onClick={() => { discardStaged([p]); setPaths(paths.filter((x) => x !== p)); }} />
                     </div>
                   ))}
                 </div>

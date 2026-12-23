@@ -13,12 +13,12 @@ import (
 )
 
 var (
-	ErrAgentStream = errors.New("对话响应流不完整或格式无效，未应用修改")
-	ErrAgentBody   = errors.New("对话接口返回空正文，未生成改片动作")
-	ErrAgentTool   = errors.New("对话接口返回多个或不支持的工具调用，未应用修改")
+	ErrAgentStream = errors.New("模型的回复中途断了，草稿没有改动")
+	ErrAgentBody   = errors.New("模型没有给出内容，草稿没有改动")
+	ErrAgentTool   = errors.New("模型用了这个 Skill 没有的工具，草稿没有改动")
 	ErrAgentEmpty  = errors.New("未生成可执行动作，请说明要修改的片段、时间或字幕内容")
 	ErrAgentAction = errors.New("改片动作与当前时间线或本轮指令不符，请检查片段、位置和时长")
-	ErrAgentFormat = errors.New("模型未返回完整的改片动作，请检查对话接口的结构化输出配置")
+	ErrAgentFormat = errors.New("模型给的步骤不完整，草稿没有改动。可以重试，多次不行请站长换一个模型")
 	ErrAgentScenes = errors.New("按镜头分割需要本机分析视频，请使用智能分割或指定分割时间")
 )
 

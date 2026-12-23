@@ -62,7 +62,11 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.hh-sidebar__foot .hh-menu-anchor {
+  display: flex;
+}
 .adm-me {
+  width: 100%;
   width: 100%;
   display: flex;
   align-items: center;

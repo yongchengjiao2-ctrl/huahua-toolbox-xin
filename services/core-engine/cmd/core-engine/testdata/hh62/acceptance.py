@@ -101,7 +101,8 @@ def menu(tab):
 def feature(fid):
     page.locator(f'[data-pane="features"] [data-edit-feature="cut.{fid}"]:visible').first.click()
     expect(dialog).to_be_visible()
-    expect(dialog.get_by_role("button", name="新增 Skill", exact=True)).to_be_visible()
+    expect(dialog.locator(".hh-models")).to_be_visible()
+    expect(dialog.get_by_role("button", name="新增 Skill", exact=True)).to_have_count(1 if fid == "copywrite" else 0)
 
 
 def navigate():
@@ -112,28 +113,27 @@ def navigate():
     page.wait_for_selector("#adminShell:visible")
     sidebar = page.locator("#sidebar")
     nav = sidebar.text_content()
-    assert re.search(r"AI\s*设置",nav)
+    assert re.search(r"AI\s*服务",nav)
     assert not re.search(r"花花剪辑\s*(Skill|API)|剪辑\s*Skill|模型与账单|接口库", nav, re.I)
-    menu("features")
-    page.locator('#aiNav [data-ai="channels"]').click()
+    ai("channels")
     embedded=page.frame_locator("#aiChannels iframe")
     providers=embedded.locator("article.provider")
     for i in range(1,11):
         expect(embedded.locator(f'[data-channel="demo{i:02}"]')).to_have_count(1)
-    for i in range(1,4):
-        expect(providers.filter(has_text=f"旧自定义{i}")).to_contain_text("已停用")
+    # 没有挂在渠道下的旧自定义服务不再占渠道列表；"保留且停用"由 api_fixtures 从接口核对
+    expect(providers.filter(has_text="旧自定义")).to_have_count(0)
     a6=providers.filter(has_text="A6 旧渠道")
-    expect(a6).to_contain_text("401")
+    expect(a6).to_contain_text("供应商要求密钥 · 密钥还没验证")
     expect(a6).to_contain_text("未配置密钥")
     expect(embedded.get_by_role("button",name=re.compile("全部 Skill|全局 Skill"))).to_have_count(0)
-    expect(embedded.locator('[data-channel="demo01"]')).to_contain_text(re.compile("仅本地校验|未开放在线探测"))
+    expect(embedded.locator('[data-channel="demo01"]')).to_contain_text("还没实际用过")
     layout("channels")
     page.goto(base+"/admin/?legacy=1&tab=features&featureId=cut.title")
     expect(dialog).to_be_visible()
-    expect(dialog.locator('[data-route="route.demo01"]:visible')).to_be_enabled()
+    expect(route_button("route.demo01")).to_be_enabled()
     layout("deeplink")
     dialog.locator("#featureClose").click()
-    page.locator('#aiNav [data-ai="models"]').click()
+    ai("models")
     layout("features")
     feature("copywrite")
     expect(dialog.locator('[data-skill="legacy62"]')).to_contain_text(re.compile(r"2\s*人\s*/\s*3\s*次"))
@@ -147,17 +147,46 @@ def save(button, path):
     assert done.value.status == 200
 
 
+def ai(key):
+    """渠道与模型、功能管理、调用记录现在直接在侧栏里。"""
+    toggle = page.locator("#mobileMenuBtn")
+    if toggle.is_visible() and not page.locator("#sidebar.open").count():
+        toggle.click()
+    page.locator(f'#aiNav [data-ai="{key}"]').click()
+    expect(page.locator(f'[data-ai-page="{key}"]')).to_be_visible()
+
+
+def route_button(route_id):
+    """模型按渠道收在折叠区里，展开后再找。"""
+    dialog.locator(".hh-models").first.evaluate(
+        "el => el.querySelectorAll('.hh-api,.hh-channel,.hh-unavailable').forEach(d => { d.open = true })")
+    return dialog.locator(f'[data-route="{route_id}"]:visible')
+
+
+def plan(fid, *prompts):
+    """这个功能下由本测试写入的方案；普通功能不再按卡片列出 Skill，从接口核对。"""
+    return [s for s in call(admin + "edit-skills")["skills"] if s["featureId"] == "cut." + fid and s["prompt"] in prompts]
+
+
 def form_save(fid, editing=False, staged=False):
     form = dialog.locator(".hh-skill-form")
     name = form.locator('[name="name"]')
     prompt = form.locator('[name="prompt"]')
+    named = fid in ("copywrite", "tts")
     if editing:
-        expect(name).to_have_value("验收-" + fid)
+        if named:
+            expect(name).to_have_value("验收-" + fid)
         expect(prompt).to_have_value("隔离演练初稿-" + fid)
-    name.fill("验收-" + fid)
+    if named:
+        name.fill("验收-" + fid)
+    else:
+        expect(name).to_be_hidden()
+    if form.locator('[name="points"]:visible').count():
+        form.locator('[name="points"]').fill("2")
     prompt.fill(("隔离演练修订-" if editing else "隔离演练初稿-") + fid)
-    form.locator('input[type=checkbox]').check()
-    button = form.locator('button[type=submit]')
+    form.locator('input[name=enabled]').check()
+    form.locator('input[name=selected]').check()
+    button = dialog.locator("#featureSave")
     if staged:
         with page.expect_response(lambda r: urlsplit(r.url).path == admin+"workflows" and r.request.method=="PUT") as flow:
             save(button, "edit-skills")
@@ -173,75 +202,125 @@ def workflow(fid, skill_id):
     return next(item for item in data["items"] if item["planId"] == skill_id)
 
 
+def open_plan(fid, pick):
+    if fid == "copywrite":
+        pick.locator("..").get_by_role("button",name="编辑",exact=True).click()
+    else:
+        dialog.locator("[data-edit-price]").click()
+
+
+def pick_seeded():
+    """对话剪辑自带几个内置 Skill，所以旧编辑器里是下拉选择，没有新建入口；固定改第一个。"""
+    picker = dialog.locator("select[data-plan-picker]")
+    ids = [s["id"] for s in call(admin+"edit-skills")["skills"] if s["featureId"]=="cut.agent"]
+    assert len(ids) > 1
+    assert set(picker.locator("option").evaluate_all("nodes=>nodes.map(n=>n.value).filter(Boolean)")) == set(ids)
+    if picker.input_value() != ids[0]:
+        picker.select_option(ids[0])
+    expect(dialog.locator("select[data-plan-picker]")).to_have_value(ids[0])
+    return ids
+
+
 def editor_check(fid):
     writing = phase == "write" and width == 1440
+    rough, seeded = fid == "copywrite", fid == "agent"
     feature(fid)
     entries = dialog.locator('[data-skill]')
-    api_choice = features.index(fid)+1 if fid in features else None
-    route_id = f"route.demo{api_choice:02}" if api_choice else None
-    route = dialog.locator(f'[data-route="{route_id}"]:visible')
+    route_id = f"route.demo{features.index(fid)+1:02}"
     pick = entries.filter(has_text="验收-" + fid)
-    if fid != "copywrite":
-        expect(dialog.locator('[data-skill="legacy62"]')).to_have_count(0)
+    first, final = "隔离演练初稿-" + fid, "隔离演练修订-" + fid
+    if not rough:
+        expect(entries).to_have_count(0)
     if fid == "title":
+        expect(route_button("route.demo09")).to_be_enabled()
         expect(dialog.locator('[data-route="route.demo02"]')).to_have_count(0)
-        expect(dialog.locator('[data-route="legacy.off1"]:visible')).to_be_disabled()
-        expect(dialog.locator('[data-route="route.demo09"]:visible')).to_be_enabled()
+        expect(dialog.locator('[data-route="legacy.off1"]:enabled')).to_have_count(0)
     if writing:
-        expect(pick).to_have_count(0)
-        direct = fid == "title"
-        if direct:
-            route.click()
-        else:
+        assert not plan(fid, first, final)
+        if rough:
+            expect(pick).to_have_count(0)
             dialog.get_by_role("button",name="新增 Skill",exact=True).click()
-        form_save(fid, staged=direct)
-        expect(pick).to_have_count(1)
-        if route_id and not direct:
+        elif seeded:
+            pick_seeded()
+            route_button(route_id).click()
+            save(dialog.locator("#featureSave"), "workflows")
+            expect(route_button(route_id)).to_have_attribute("aria-pressed","true")
+            open_plan(fid, pick)
+        else:
+            expect(dialog.locator("[data-edit-price]")).to_have_count(0)
+            route_button(route_id).click()
+        form_save(fid, staged=not rough and not seeded)
+        assert len(plan(fid, first)) == 1
+        if rough:
+            expect(pick).to_have_count(1)
             pick.click()
-            route.click()
-            save(dialog.locator("[data-save-binding]"), "workflows")
-            expect(dialog.locator("[data-save-binding]")).to_be_disabled()
-        pick.locator("..").get_by_role("button",name="编辑",exact=True).click()
+            route_button(route_id).click()
+            save(dialog.locator("#featureSave"), "workflows")
+            expect(dialog.locator("#featureMessage")).not_to_contain_text("失败")
+        open_plan(fid, pick)
         form_save(fid, editing=True)
         dialog.locator("#featureClose").click()
         page.reload()
         page.wait_for_selector("#adminShell:visible")
-        menu("features")
-        page.locator('#aiNav [data-ai="models"]').click()
+        ai("models")
         feature(fid)
-    expect(pick).to_have_count(1)
-    skill_id = pick.get_attribute("data-skill")
-    pick.click()
-    if route_id:
-        expect(route).to_have_attribute("aria-pressed","true")
-        w = workflow(fid,skill_id)
-        assert w["featureId"] == "cut." + fid and w["steps"][0]["primary"]["routeId"] == route_id
-        if writing and fid=="agent":
-            wrong = json.loads(json.dumps(w))
-            wrong["steps"][0]["primary"] = dict(routeId="route.demo01",accountId="channel:demo01",
-                model="model-demo01",supplierId="https://127.0.0.1:18001/v1")
-            call(admin+"workflows",wrong,400)
-            assert workflow(fid,skill_id) == w
-            check("wrong channel in workflow rejected, prior workflow unchanged")
+    if rough:
+        expect(pick).to_have_count(1)
+        pick.click()
+    if seeded:
+        ids = pick_seeded()
+    saved = plan(fid, final)
+    assert len(saved) == 1 and not plan(fid, first)
+    skill_id = saved[0]["id"]
+    if rough:
+        assert pick.get_attribute("data-skill") == skill_id
+    expect(route_button(route_id)).to_have_attribute("aria-pressed","true")
+    w = workflow(fid,skill_id)
+    assert w["featureId"] == "cut." + fid and w["steps"][0]["primary"]["routeId"] == route_id
+    if writing and fid=="agent":
+        wrong = json.loads(json.dumps(w))
+        wrong["steps"][0]["primary"] = dict(routeId="route.demo01",accountId="channel:demo01",
+            model="model-demo01",supplierId="https://demo01.invalid/v1")
+        call(admin+"workflows",wrong,400)
+        assert workflow(fid,skill_id) == w
+        check("wrong channel in workflow rejected, prior workflow unchanged")
     allowed = {s["id"] for s in call(admin+"edit-skills")["skills"] if s["featureId"]=="cut."+fid}
-    assert set(entries.evaluate_all("nodes=>nodes.map(n=>n.dataset.skill)")) == allowed
-    pick.locator("..").get_by_role("button",name="编辑",exact=True).click()
+    if rough:
+        assert set(entries.evaluate_all("nodes=>nodes.map(n=>n.dataset.skill)")) == allowed
+    else:
+        assert allowed == (set(ids) if seeded else {skill_id})
+        expect(dialog.locator("[data-edit-price]")).to_have_count(1)
+    open_plan(fid, pick)
     form = dialog.locator(".hh-skill-form")
-    expect(form.locator('[name="prompt"]')).to_have_value("隔离演练修订-" + fid)
-    if fid != "copywrite":
+    expect(form.locator('[name="prompt"]')).to_have_value(final)
+    if not rough:
         expect(form.locator('select[name="category"]:visible')).to_have_count(0)
-    if fid in ("title","sfx.text","vision"):
+    if fid in ("title","vision"):
         layout(fid)
     form.get_by_role("button",name="取消",exact=True).click()
     dialog.locator("#featureClose").click()
     check(f"{width} {phase} {fid} scoped Skill, persistent prompt and compatible binding")
 
 
+def no_route_check(fid):
+    """没有配置过渠道模型的功能：不能凭空新建，也不能选到别的功能的模型。"""
+    page.locator(f'[data-pane="features"] [data-edit-feature="cut.{fid}"]:visible').first.click()
+    expect(dialog.locator(".hh-models")).to_contain_text("类型不对，不能用在这里")
+    expect(dialog.locator("[data-route]:enabled")).to_have_count(0)
+    expect(dialog.locator(".hh-skill-form")).to_have_count(0)
+    assert not [s for s in call(admin+"edit-skills")["skills"] if s["featureId"]=="cut."+fid]
+    layout(fid)
+    dialog.locator("#featureClose").click()
+    check(f"{width} {phase} {fid} without channel model stays unbound")
+
+
 def acceptance():
     assert previous is not None and previous["rev"] == 7
-    group = features + ["sfx.text"] if mode=="final" else ["title","copywrite"]
+    group = features if mode=="final" else ["title","copywrite"]
     for fid in group:
         editor_check(fid)
+    if mode=="final":
+        no_route_check("sfx.text")
     if mode=="final":
         page.locator('[data-pane="features"] [data-edit-feature="cut.cover"]:visible').first.click()
         expect(dialog).to_contain_text("尚未接入云端执行协议")
@@ -250,7 +329,7 @@ def acceptance():
         dialog.locator("#featureClose").click()
         music=page.locator('[data-feature-id="cut.music.plan"]')
         expect(music).to_contain_text("本机作曲")
-        expect(music).to_contain_text("云端未适配")
+        expect(music).to_contain_text("仅本机")
         music.locator("[data-edit-feature]").click()
         expect(dialog).to_contain_text(re.compile(r"云端音乐生成尚未适配"))
         expect(dialog.locator("[data-route]:enabled")).to_have_count(0)
@@ -267,7 +346,7 @@ def run(label, fn):
         tb = exc.__traceback__
         while tb.tb_next and tb.tb_next.tb_frame.f_code.co_filename == __file__:
             tb = tb.tb_next
-        check(f"{label} {type(exc).__name__} line={tb.tb_lineno}", False)
+        check(f"{label} {type(exc).__name__} line={tb.tb_lineno} {str(exc)[:260]}", False)
 
 
 with sync_playwright() as pw:
@@ -294,8 +373,7 @@ with sync_playwright() as pw:
                 shot("navigation-failure")
             page.goto(base+"/admin/?legacy=1")
             page.wait_for_selector("#adminShell:visible")
-            menu("features")
-        page.locator('#aiNav [data-ai="models"]').click()
+        ai("models")
         run(f"{width} editor", acceptance)
         if errors and not page.locator("#gatePassword:visible").count():
             shot("diagnostic")

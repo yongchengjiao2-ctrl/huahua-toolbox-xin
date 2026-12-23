@@ -184,7 +184,7 @@ func (g *Gateway) healthState(d channelFile, r Route, uid string) (healthRecord,
 	case !textTrial:
 		row.TrialBlock = "暂不支持此协议试运行"
 	case g.legacyLocked() || g.opt.Preview:
-		row.TrialBlock = "计费锁定或预览模式"
+		row.TrialBlock = "收费还没开放，或正处于预览模式"
 	case len(row.Issues) > 0:
 		row.TrialBlock = "请先完善本地配置"
 	case g.opt.Billing == nil || row.PriceMicros <= 0:

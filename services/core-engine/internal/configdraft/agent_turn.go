@@ -254,7 +254,7 @@ func (s Service) AgentTurn(ctx context.Context, uid string, req cutjob.AgentRequ
 	}
 	if err = reg.SaveTurn(id, uid, turnKey(req.Seq), at.step.FeatureID, took.Milliseconds(), body); err != nil {
 		if errors.Is(err, catalog.ErrConflict) {
-			s.flag(at.task, "终止后收到渠道回执或步骤更新失败")
+			s.flag(at.task, "任务结束后又收到模型的结果，请核对费用")
 			return cutjob.AgentTurn{}, s.endedAs(id, uid)
 		}
 		return cutjob.AgentTurn{}, err

@@ -18,9 +18,9 @@ import (
 	"huahua-toolbox/core-engine/internal/sfxseed"
 )
 
-var ErrFrozenUnavailable = errors.New("快照账户或服务不可用")
-var ErrFrozenRejected = errors.New("供应商拒绝请求")
-var ErrFrozenResponse = errors.New("供应商响应无效或结果未确认")
+var ErrFrozenUnavailable = errors.New("这个 Skill 用的模型或密钥暂时不可用")
+var ErrFrozenRejected = errors.New("模型服务拒绝了这次请求")
+var ErrFrozenResponse = errors.New("模型服务没有正常返回结果")
 
 // Resolve credentials only. Model selection, protocol, endpoint and parameters
 // remain those from compilation, even if the route now names another model.

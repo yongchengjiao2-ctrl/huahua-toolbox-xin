@@ -17,6 +17,7 @@ import { ShortcutsButton } from "./Shortcuts";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, shotCuts, snap, snapPoints } from "./ops";
+import { takeDrop } from "@/lib/native";
 
 const RULER = 27;
 const PAD = 8;
@@ -256,6 +257,18 @@ export function Timeline() {
     if (total > 0 && !zoomed.has(project.id)) st().setZoom(Math.max(6, Math.min(80, ((w - PAD * 2) * 0.86) / total)));
     zoomed.add(project.id);
   }, [project.id, view.w]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 原来整条都看得见，加了素材变长后放不下了，就再缩放到看得全；用户放大看细节时不动，Agent 执行时也不动
+  const shownEnd = useRef({ id: project.id, end });
+  useEffect(() => {
+    const prev = shownEnd.current;
+    shownEnd.current = { id: project.id, end };
+    const w = scrollRef.current?.clientWidth || 0;
+    const room = w - PAD * 2;
+    if (prev.id !== project.id || end <= prev.end || room <= 0 || batch || dragRef.current || plans.some((p) => p.status === "running")) return;
+    if (prev.end * ppx > room || end * ppx <= room) return;
+    st().setZoom(Math.max(6, Math.min(pxPerSec, (room * 0.86 * US) / end)));
+  }, [end, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 播放到可视区中央后平滑跟随。按住边缘继续向两端定位。
   useEffect(() => {
@@ -725,6 +738,7 @@ export function Timeline() {
     const receive = async (ev: Event) => {
       const {paths,projectId,trackId,at}= (ev as CustomEvent).detail;
       if(projectId!==project.id || !paths.length)return;
+      ev.preventDefault();
       try {
         const r=await api.importMedia(projectId, paths);
         if(st().project?.id!==projectId)return;
@@ -764,9 +778,7 @@ export function Timeline() {
     }
     if(e.dataTransfer.files.length){
       e.preventDefault();
-      const wv=(window as any).chrome?.webview;
-      if(!wv?.postMessageWithAdditionalObjects)return st().toast("请从素材库拖入文件夹","info");
-      wv.postMessageWithAdditionalObjects(JSON.stringify({type:"timeline-files",projectId:project.id,trackId:drop.row?.track.id,at:drop.us}),e.dataTransfer.files);
+      takeDrop(e.dataTransfer,{projectId:project.id,trackId:drop.row?.track.id,at:drop.us});
       return;
     }
     if (!mid) return;

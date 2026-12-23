@@ -20,9 +20,9 @@ import (
 
 func buildCodexTestTimeline() *timeline.CanonicalTimeline {
 	tl := timeline.NewTimeline("tl_codex", "风雪第01集", "16:9", 30)
-	_ = tl.AppendLinkedShotBilingual("s1", "第1集开场", timeline.RationalTime{0, 30}, timeline.RationalTime{100 * 30, 30}, "风雪已至，全员戒备！", "The blizzard is here, stay alert!", true)
-	_ = tl.AppendLinkedShotBilingual("s2", "第2段对峙", timeline.RationalTime{0, 30}, timeline.RationalTime{100 * 30, 30}, "战力飙升3.14倍！", "Power rose 3.14 times!", true)
-	_ = tl.AppendLinkedShotBilingual("s3", "第3段反击", timeline.RationalTime{0, 30}, timeline.RationalTime{100 * 30, 30}, "凭你也配拦我？", "You're no match for me!", true)
+	_ = tl.AppendLinkedShotBilingual("s1", "第1集开场", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 100 * 30, Rate: 30}, "风雪已至，全员戒备！", "The blizzard is here, stay alert!", true)
+	_ = tl.AppendLinkedShotBilingual("s2", "第2段对峙", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 100 * 30, Rate: 30}, "战力飙升3.14倍！", "Power rose 3.14 times!", true)
+	_ = tl.AppendLinkedShotBilingual("s3", "第3段反击", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 100 * 30, Rate: 30}, "凭你也配拦我？", "You're no match for me!", true)
 	return tl // 300s total
 }
 
@@ -747,11 +747,13 @@ func TestR4_Codex6PathDiscoveryLoginStatesMCPAndRealSilenceDetect(t *testing.T) 
 	}
 
 	stSignedOut := CheckCodexConnection(ctx, CodexBridgeConfig{
-		DriverMode:         CodexDriverAuto,
-		CLIPath:            pOpenAI,
-		SkipEnvFallback:    true,
-		CLIProbeFunc:       func(context.Context, string) (string, error) { return "codex-cli 0.2.1", nil },
-		CLILoginStatusFunc: func(context.Context, string) (string, string, error) { return "signed_out", "not logged in", context.DeadlineExceeded },
+		DriverMode:      CodexDriverAuto,
+		CLIPath:         pOpenAI,
+		SkipEnvFallback: true,
+		CLIProbeFunc:    func(context.Context, string) (string, error) { return "codex-cli 0.2.1", nil },
+		CLILoginStatusFunc: func(context.Context, string) (string, string, error) {
+			return "signed_out", "not logged in", context.DeadlineExceeded
+		},
 	})
 	if !stSignedOut.CLIDetected || stSignedOut.CLILoggedIn || stSignedOut.CLIAuthState != "signed_out" || stSignedOut.ActiveDriver != CodexDriverBuiltinNLE {
 		t.Fatalf("expected signed_out with graceful auto fallback to builtin_nle, got: %+v", stSignedOut)

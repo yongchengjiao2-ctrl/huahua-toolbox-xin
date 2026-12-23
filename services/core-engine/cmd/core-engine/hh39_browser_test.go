@@ -21,7 +21,7 @@ func TestHH39Browser(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	web := resolveCanonicalWebDir()
-	cfg := AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}
+	cfg := AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"}
 	out := t.TempDir()
 	if os.Getenv("HH39_EVIDENCE") == "1" {
 		out = filepath.Join("..", "..", "..", "..", "docs", "webmaster-admin", "evidence", "HH-39")

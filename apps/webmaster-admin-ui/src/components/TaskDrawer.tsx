@@ -1,6 +1,7 @@
 /* 剪辑消费任务抽屉：GET /api/v1/webmaster/cut-orders?id=<预留单号或任务号>（与旧版 mountCutOrders 同一接口）。
  * 显示冻结 → 结算 / 退回的每条流水、任务时间线、实际调用和扣费时的价格快照；可从这里做「消费退分」。
  */
+import { featureName } from "@/lib/features";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, RefreshCw, RotateCcw } from "lucide-react";
 import { Button, Chip, Drawer, EmptyState, Table, Timeline, type TimelineEvent } from "@hh/ui";
@@ -169,7 +170,7 @@ export function TaskDrawer() {
                 events={data!.events.map((e, i) => ({
                   key: "e" + i,
                   tone: e.error ? "danger" : e.phase === "applied" ? "success" : "neutral",
-                  title: `${PHASE[e.phase] || e.phase}${e.step ? " · " + e.step : ""}`,
+                  title: `${PHASE[e.phase] || e.phase}${e.step ? " · " + featureName(e.step) : ""}`,
                   meta: `${fmtTime(e.at)} · 累计 ${e.elapsedMs} 毫秒 · 重试 ${e.retries} 次${e.total ? ` · ${e.done}/${e.total} 步` : ""}${e.error ? " · " + e.error : ""}`,
                 }))}
               />

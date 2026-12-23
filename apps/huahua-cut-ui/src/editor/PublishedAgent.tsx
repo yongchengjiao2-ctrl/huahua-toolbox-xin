@@ -23,14 +23,14 @@ export function PublishedAgent({catalog,text,setText,session,localOnly="",skill,
   // 云端支持多轮时，Agent 自己看画面、读台词、排计划；旧云端沿用一次给出动作的方式
   const multi=!!catalog.agentTurns;
   const working=useAgentBusy(project?.id);
-  const reason=!owner?"请先登录花花工具箱":
+  const reason=!owner?"请先登录":
     catalog.configOffline?"当前离线，请重新连接后发送":
     catalog.configOwner!==owner?"正在同步当前账号，请稍后再试":
     catalog.release?.restricted?"当前账号没有对话权限":
     catalog.runtimeMode==="off"?"管理员已关闭 AI 调用":
     catalog.runtimeMode==="test"&&!testPlan(catalog,owner)?"测试期间仅指定账号可发送":
-    catalog.billingLocked?"后台计费已锁定，暂不能发送":
-    !project?"请先打开草稿":!plan?"当前没有已发布的对话方案":multi&&working?"上一个任务还没结束，请等它完成或先停止":"";
+    catalog.billingLocked?"站长还没有开放收费功能，暂不能发送":
+    !project?"请先打开草稿":!plan?"站长还没有发布 Skill":multi&&working?"上一个任务还没结束，请等它完成或先停止":"";
   const rates = plan?.rates || [];
   const instruction = text.trim();
   const selected=selection.filter(id=>project?.tracks.some(track=>track.clips.some(c=>c.id===id)));

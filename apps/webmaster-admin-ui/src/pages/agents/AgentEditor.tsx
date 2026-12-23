@@ -98,7 +98,9 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
     let step = "Skill";
     try {
       let next = await saveSkill(src.catalog.rev, { ...target, skillId: target.id, name: target.name.trim(), description: target.summary, selected: target.enabled, pricing } as SkillRecord);
-      let notice = next.notice || "已保存草稿，还没发布，剪辑端仍是旧版";
+      // 从没发布过的，剪辑端不是「旧版」，是看不到
+      const say = (text: string) => (status?.publishedVersion ? text : text.replace("剪辑端仍是旧版", "剪辑端还看不到"));
+      let notice = say(next.notice || "已保存草稿，还没发布，剪辑端仍是旧版");
       const choice = src.choices.find((c) => c.id === model);
       const changed = choice && (copy || choice.id !== pinned(src.flow)?.routeId);
       if (choice && (changed || speechChanged)) {
@@ -124,7 +126,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
           steps.splice(0, steps.length, ...rest);
         }
         const flow = await saveFlow({ ...(old || {}), featureId: FEATURE, planId: target.id, revision: copy ? 0 : old?.revision || 0, steps } as Flow);
-        notice = flow.notice || notice;
+        notice = say(flow.notice || notice);
       }
       toast.show({ tone: "warning", title: "草稿已保存", description: notice });
       await saved();
@@ -199,12 +201,17 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
             </section>
             <section>
               <h3>模型和价格</h3>
-              <Field label="模型" hint="必须同时支持看图和工具调用。没有合适的，先去「渠道、模型与成本」添加">
+              <Field label="模型" hint="必须能看图，也能调用工具。没有合适的，先去「渠道、模型与成本」添加">
                 <Select
                   value={model}
                   onChange={(v) => {
                     setDone("");
                     setModel(v);
+                    // 第一次选模型时默认按次收费，免得漏填价格；填过的不动
+                    if (!src.record.pricing && !pinned(src.flow) && unit === "") {
+                      setUnit("call");
+                      setAmount("2");
+                    }
                   }}
                   placeholder={src.choices.length ? "选择模型" : "还没有可用的模型"}
                   options={src.choices.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}`, description: c.reason || undefined, disabled: !!c.reason }))}
@@ -241,7 +248,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                       { value: "call", label: "按次" },
                       { value: "minute", label: "按分钟" },
                       { value: "free", label: "免费" },
-                      { value: "", label: "沿用服务单价" },
+                      { value: "", label: "跟随模型单价" },
                     ]}
                   />
                 </Field>

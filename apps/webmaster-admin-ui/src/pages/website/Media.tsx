@@ -69,8 +69,7 @@ function Resources({ rows, status, reload }: { rows: Resource[] | null; status: 
       title: "资源 / 来源",
       render: (r) => (
         <>
-          <b>{r.name}</b>
-          <small className="u6-sub hh-mono">{r.resourceId}</small>
+          <b title={r.resourceId}>{r.name}</b>
           <small className="u6-sub">{r.origin}</small>
         </>
       ),
@@ -100,7 +99,6 @@ function Resources({ rows, status, reload }: { rows: Resource[] | null; status: 
             >
               {f.name}
             </button>
-            <small className="u6-sub hh-mono">{f.featureId}</small>
           </div>
         )),
     },
@@ -114,7 +112,7 @@ function Resources({ rows, status, reload }: { rows: Resource[] | null; status: 
             <summary>查看影响 · {r.references.length} 项功能</summary>
             <p>{r.impact}</p>
             <small>入口：{entries.join("、")}</small>
-            {!!r.skills?.length && <small className="u6-sub">关联 Skill：{r.skills.map((s) => s.name + " · " + s.id + (s.enabled ? "" : "（已停用）")).join("、")}</small>}
+            {!!r.skills?.length && <small className="u6-sub">关联 Skill：{r.skills.map((s) => s.name + (s.enabled ? "" : "（已停用）")).join("、")}</small>}
           </details>
         );
       },

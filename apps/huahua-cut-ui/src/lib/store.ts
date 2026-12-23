@@ -5,6 +5,7 @@ import { US } from "./util";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep } from "@/editor/crew/state";
 
 /** 没有同步到账号时的统一提示 */
+export const accountHint = (cloud: { signIn?: boolean }) => (cloud.signIn ? "在「积分与账号」里登录后可用云端 AI" : ACCOUNT_HINT);
 export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
 
 /** Agent 抽屉的三个标签：对话 / 粗剪向导 / 任务。属性栏固定显示，不在这里 */
@@ -627,9 +628,10 @@ export const useCut = create<State>((set, get) => ({
     } else set({ cloud });
   },
 
-  // 花花剪辑没有自己的登录界面：账号由花花工具箱打开时同步，这里只提示
+  // 从花花工具箱打开时账号自动同步，这里只提示；连自己的服务器时打开登录表单
   setLoginOpen(v) {
-    if (v) get().toast(ACCOUNT_HINT, "info");
+    if (v && get().cloud.signIn) get().openSettings("credits");
+    else if (v) get().toast(ACCOUNT_HINT, "info");
   },
 
   async logout() {
@@ -731,7 +733,7 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "cloud.changed":
         ++catalogRead;
-        set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false, balanceStatus:"loading" },
+        set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false, signIn: get().cloud.signIn, balanceStatus:"loading" },
           chat: st.chat && { ...st.chat, service: undefined } });
         st.loadCloud().catch(() => undefined);
         return;

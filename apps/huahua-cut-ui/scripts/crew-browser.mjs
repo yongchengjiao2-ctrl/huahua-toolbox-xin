@@ -176,7 +176,7 @@ try {
   await page.keyboard.press("Control+=");
   assert.notEqual(await page.locator("[aria-label=时间线缩放]").inputValue(), zoom, "执行中可以缩放");
   await page.mouse.move(box.x + 120, box.y + 150); await page.mouse.down(); await page.mouse.move(box.x + 320, box.y + 150, { steps: 4 }); await page.mouse.up();
-  await page.locator(".ins-name").focus(); // 焦点在输入框里，Esc 同样要能停
+  await page.getByLabel("搜索素材").focus(); // 焦点在输入框里，Esc 同样要能停
   await page.keyboard.press("Escape");
   assert.equal((await ended(plan)).status, "stopped");
   assert.equal(await content(), before);

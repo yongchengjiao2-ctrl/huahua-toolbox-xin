@@ -1028,7 +1028,7 @@ html[data-icons="l"] svg.lucide { zoom: 1; }
 .avm-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .avm-head > div { flex: 1; min-width: 0; }
 .avm-head b { display: block; font-size: 13.5px; }
-.avm-head span { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); line-height: 1.5; }
+.avm-head > div span { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); line-height: 1.5; }
 .avm-ref { width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; flex: none; }
 .avm-ref:hover { background: color-mix(in srgb, var(--hh-text) 6%, transparent); color: var(--text); }
 .avm-ref svg { width: 13px; height: 13px; }

@@ -148,7 +148,7 @@ with sync_playwright() as pw:
   p.goto(base+"/api/v1/cut/admin-ui/"+tail)
   expect(p.locator("article")).to_have_count(1)
   expect(p.locator("h1")).to_have_text("渠道管理")
-  expect(p.locator("article").first).to_contain_text("需鉴权 · 密钥未验证")
+  expect(p.locator("article").first).to_contain_text("供应商要求密钥 · 密钥还没验证")
   expect(p.locator("article").first).to_contain_text("未配置密钥")
   assert not any(v in p.inner_text("body") for v in ["401","Skill","独立连接","测试接口","新增接口","积分 /"])
   assert not errors,errors

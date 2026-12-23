@@ -958,7 +958,7 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 	// 1. 空镜旁白配音（台词没变就复用上次的配音）
 	if sb.Voice && e.AI.loggedIn() && e.AI.Catalog(false).BillingLocked {
 		sb.Voice = false
-		sb.Notes = append(sb.Notes, "后台计费已锁定，未生成配音")
+		sb.Notes = append(sb.Notes, "站长还没有开放收费功能，未生成配音")
 	}
 	if sb.Voice {
 		svc := e.AI.cloudService("tts")

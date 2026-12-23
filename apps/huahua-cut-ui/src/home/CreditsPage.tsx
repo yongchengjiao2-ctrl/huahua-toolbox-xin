@@ -1,6 +1,6 @@
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Seg } from "@hh/ui";
+import { Button, Field, Input, Seg } from "@hh/ui";
 import { requestRecharge } from "@/editor/TopBar";
 import { api, type Receipt, type Wallet } from "@/lib/api";
 import { refreshAccountBalance, useAccountBalance } from "@/lib/balance";
@@ -24,13 +24,14 @@ type Kind = "use" | "back" | "topup";
 interface Line { key: string; kind: Kind; at: number; title: string; sub: string; time: string; payer: string; amount: string; detail: [string, string][] }
 
 function capName(catalog: AICatalog | undefined, id: string) {
-  return catalog?.capabilities.find((c) => c.id === id)?.name || catalog?.release?.plans.find((p) => p.featureId === `cut.${id}`)?.name || "云端调用";
+  const plain = id.replace(/^cut\./, "");
+  return catalog?.capabilities.find((c) => c.id === plain)?.name || catalog?.release?.plans.find((p) => p.featureId === `cut.${plain}`)?.name || "云端调用";
 }
 
 function fromReceipt(r: Receipt, catalog?: AICatalog): Line {
   const cap = capName(catalog, r.capability);
   const back = r.billingStatus === "refunded" || r.billingStatus === "uncharged";
-  const state = r.billingStatus === "charged" ? "" : r.billingStatus === "refunded" ? "失败，已退回" : r.billingStatus === "uncharged" ? "未扣费" : "待核对";
+  const state = r.billingStatus === "charged" ? "" : r.billingStatus === "refunded" ? "没有扣费，已退回" : r.billingStatus === "uncharged" ? "未扣费" : "待核对";
   const where = [r.skillName ? cap : "", r.projectName || "", r.product !== "cut" ? PRODUCT[r.product] || "" : ""].filter(Boolean).join(" · ");
   return {
     key: r.receiptId || `${r.time}:${r.capability}`, kind: back ? "back" : "use", at: Date.parse(r.time) || 0,
@@ -38,7 +39,7 @@ function fromReceipt(r: Receipt, catalog?: AICatalog): Line {
     amount: r.micros > 0 ? `−${pts(r.micros)}` : "0",
     detail: [
       ["状态", r.billingStatus === "charged" ? `已扣 ${pts(r.micros)} 积分` : r.billingStatus === "refunded" ? (r.reservedMicros > 0 ? `已退回 ${pts(r.reservedMicros)} 积分` : "已退回") : r.billingStatus === "uncharged" ? "未扣费" : r.micros > 0 ? `已扣 ${pts(r.micros)} 积分，余款待核对` : "待核对"],
-      ["结果", r.attempted ? (r.success ? "成功" : "失败") : "未发起"],
+      ["结果", r.attempted ? (r.success ? "已完成" : "没有改动草稿") : "没有调用模型"],
       ...(where && state ? [["用在", where] as [string, string]] : []),
       ["时间", new Date(r.time).toLocaleString("zh-CN")],
       ["回执号", r.receiptId],
@@ -96,6 +97,14 @@ export function CreditsPage() {
   const recharge = () => { useCut.setState({ settingsTab: null }); requestRecharge("credits"); };
   const none = errors.receipts ? `明细没有读到：${errors.receipts}` : { all: "还没有记录。用过云端 AI 或充值后，每一笔都会列在这里", use: "还没有扣费记录", back: "没有退回的记录", topup: errors.wallet ? "充值记录暂时读不到，点「刷新」重试" : "还没有充值记录" }[kind];
 
+  if (!cloud.loggedIn && cloud.signIn) {
+    return (
+      <>
+        <SignIn url={cloud.url} notice={cloud.error} done={() => loadCloud()} />
+        <ConfirmRow value={settings.confirmCost || 0} save={(v) => saveSettings({ confirmCost: v })} />
+      </>
+    );
+  }
   if (!cloud.loggedIn) {
     return (
       <>
@@ -138,11 +147,40 @@ export function CreditsPage() {
         </tbody>
       </table>
       <ConfirmRow value={settings.confirmCost || 0} save={(v) => saveSettings({ confirmCost: v })} />
-      <Row name="云端地址" desc="跟随花花工具箱"><span className="mono">{cloud.url || "未连接"}</span></Row>
+      <Row name="云端地址" desc={cloud.signIn ? "启动时指定的服务器" : "跟随花花工具箱"}><span className="mono">{cloud.url || "未连接"}</span></Row>
+      {cloud.signIn && <Row name="退出登录" desc="换一个账号时用，草稿不受影响"><button type="button" className="btn" onClick={() => void useCut.getState().logout()}>退出登录</button></Row>}
       <Row name="已开放的云端功能" desc="站长在后台发布后出现在这里">
         <span className="cr-svcs">{cloudFeatures(catalog) || "站长还没有发布云端功能"}</span>
       </Row>
     </>
+  );
+}
+
+/** 连自己的服务器时的登录表单。从花花工具箱打开的用户不会看到 */
+function SignIn({ url, notice, done }: { url: string; notice?: string; done: () => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.cloudLogin({ username: name.trim(), password: pass });
+      await done();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="cr-out cr-in" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <b>登录</b>
+      <p>登录后能用站长发布的 Skill 和积分。不登录也能剪辑、用全部本机工具。</p>
+      <Field label="账号"><Input value={name} autoComplete="username" onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="密码" error={error || notice || undefined}><Input type="password" value={pass} autoComplete="current-password" onChange={(e) => setPass(e.target.value)} /></Field>
+      <div className="cr-in__go"><Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !pass}>登录</Button><small>服务器 {url}</small></div>
+    </form>
   );
 }
 

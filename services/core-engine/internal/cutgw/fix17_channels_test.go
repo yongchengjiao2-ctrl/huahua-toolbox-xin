@@ -68,7 +68,7 @@ with sync_playwright() as pw:
  a=f.locator("article").filter(has_text="a6api.vip")
  expect(f.locator("article")).to_have_count(2)
  expect(a.locator(".channelName")).to_have_text("A6")
- expect(a).to_contain_text("需鉴权 · 密钥未验证")
+ expect(a).to_contain_text("供应商要求密钥 · 密钥还没验证")
  expect(f.locator("article").filter(has_text="a6api666.top")).to_contain_text("A6 · 备用账号")
  a.locator(".channelName").click()
  expect(a.locator(".row")).to_be_visible()
@@ -100,10 +100,10 @@ with sync_playwright() as pw:
  p.set_viewport_size({"width":390,"height":844})
  assert f.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
  shot("mobile")
- assert f.evaluate("diagnostic({message:'HTTP 401 · 匿名检测需鉴权'})")=="目录需鉴权 · 密钥未验证"
+ assert f.evaluate("diagnostic({message:'HTTP 401 · 匿名检测需鉴权'})")=="供应商要求密钥 · 密钥还没验证"
  p.route("**/channels/demo/test",lambda r:r.fulfill(status=502,json={"error":"HTTP 401 · 匿名检测需鉴权"}))
  a.get_by_role("button",name="拉取模型").click()
- expect(f.locator("#feedback")).to_have_text("目录需鉴权 · 密钥未验证")
+ expect(f.locator("#feedback")).to_have_text("供应商要求密钥 · 密钥还没验证")
  expect(f.locator("#feedback")).to_have_class("hint")
  assert not errors,errors
  b.close()

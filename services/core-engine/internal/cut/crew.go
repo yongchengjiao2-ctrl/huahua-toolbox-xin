@@ -492,9 +492,24 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return done
 	case "set_captions":
 		f.add(accessRead, resTracks, resProps)
+		captions := ""
+		for _, t := range p.Tracks {
+			if t.Kind == TrackText && t.Name == "字幕" {
+				captions = t.ID
+			}
+		}
+		if captions == "" { // 还没有字幕轨：空的文字轨会改名来用，所以取决于它们现在是不是空的
+			for _, t := range p.Tracks {
+				if t.Kind == TrackText {
+					f.add(accessRead, geoRes(t.ID))
+				}
+			}
+		}
 		return func(after *Project, r *OpResult) footprint {
 			if !had[r.TrackID] {
 				f.add(accessWrite, resTracks)
+			} else if captions == "" {
+				f.add(accessWrite, resTracks, resProps, propRes(r.TrackID))
 			} else if a.Replace {
 				f.barrier = true // 整轨替换
 			}

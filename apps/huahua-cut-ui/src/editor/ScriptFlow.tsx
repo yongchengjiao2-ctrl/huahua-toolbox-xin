@@ -63,7 +63,7 @@ const amount = (n: unknown): n is number => typeof n === "number" && Number.isFi
 function unavailable(data?: Catalog, skill?: Skill) {
   if (!data || !skill) return "未获取到当前方案";
   if (data.source !== "cloud") return "当前仅有预览或内置配置，无法提交至正式渠道";
-  if (data.billingLocked !== false) return "后台计费已锁定";
+  if (data.billingLocked !== false) return "站长还没有开放收费功能";
   if (skill.enabled === false || skill.ready !== true) return skill.reason || "所选渠道尚未配置完成";
   if (!skill.channelId || !amount(skill.pointsPerMinute)) return "未指定渠道或缺少成片报价";
   return "";

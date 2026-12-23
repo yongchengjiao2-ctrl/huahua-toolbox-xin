@@ -104,6 +104,9 @@ def run(browser):
     panel = ui.locator('[aria-label="已发布方案"]')
     wizard = panel if capability == "title" else ui.locator('[data-cut-entry="right.script"]')
     cards = wizard.locator("[data-plan-id]")
+    if capability != "title":
+        # 粗剪向导在 Agent 抽屉的第二个分页，默认打开的是「对话」
+        ui.locator('[data-cut-entry="right.rough"]').click()
 
     def refresh(offline=False):
         result = ui.request.post(desktop+"/fixture07?offline="+str(int(offline)),

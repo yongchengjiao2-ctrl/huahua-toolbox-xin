@@ -22,7 +22,7 @@ try {
   const after = render({ configOffline: true, release: { revision: 2, plans: [next, vision] } });
   assert.match(after, /离线缓存.*新标题.*快剪.*1\.2 积分.*画面/);
   assert.doesNotMatch(render({ release: { revision: 3, plans: [vision] } }), /标题/);
-  assert.match(render({ release: { restricted: true, plans: [] } }), /暂不可用/);
+  assert.match(render({ release: { version: "v3", restricted: true, plans: [] } }), /当前账号没有云端 AI 权限/);
   const voice = (name,secondMicros) => ({ ...title, hash:name, featureId:"cut.tts", name:"配音", planId:name, planName:name,
     pricing:{ unit:"second", points:0, secondMicros, basis:"output", rounding:"exact" } });
   const voices=render({release:{revision:4,plans:[voice("音色甲",125000),voice("音色乙",375000),voice("缺价",undefined)]}});

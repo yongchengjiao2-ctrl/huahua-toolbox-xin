@@ -3,7 +3,7 @@ import { Check, Coins, Copy, Crosshair, LogIn, LogOut, Mic, Pause, Pencil, Play,
 import { useEffect, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
-import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
+import { accountHint, fmtPts, useCut } from "@/lib/store";
 import type { AICapability, AIInput, AIService, AITask } from "@/lib/types";
 
 // 云端一键生成：按次扣花花积分（失败 / 暂停自动退回），结果直接放进时间线；
@@ -40,7 +40,8 @@ export function CloudBar() {
         </>
       ) : (
         <>
-          <div className="who" title={ACCOUNT_HINT}><b>未同步花花账号</b><span>从花花工具箱打开花花剪辑即可使用</span></div>
+          <div className="who" title={accountHint(cloud)}><b>{cloud.signIn ? "未登录" : "未同步花花账号"}</b><span>{cloud.signIn ? "登录后可用云端 AI" : "从花花工具箱打开花花剪辑即可使用"}</span></div>
+          {cloud.signIn && <button className="btn" onClick={() => useCut.getState().setLoginOpen(true)}>登录</button>}
           <button className="btn ghost icon" title="重新检查" onClick={() => loadCloud()}><RefreshCw /></button>
         </>
       )}

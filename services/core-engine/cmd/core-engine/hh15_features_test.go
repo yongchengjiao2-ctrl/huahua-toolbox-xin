@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ func TestHH15FeatureEditor(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	web := resolveCanonicalWebDir()
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +92,10 @@ func TestHH15FeatureEditor(t *testing.T) {
 	}
 	call(staff, "POST", health, `{"routeId":"fixture.tts"}`, 400)
 	if os.Getenv("HH15_BROWSER") == "1" {
+		// The check now also reports a missing key, so the browser needs a complete route to see it pass.
+		if _, err := app.CutGateway.Store().Upsert(cutgw.Route{ID: "fixture.tts", Name: "测试配音", Model: "fixture", Kind: cutgw.KindSpeech, Capability: "tts", BaseURL: "https://test.invalid", Price: 3, Unit: cutgw.UnitKChars, APIKey: "fixture-only", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
 		cmd := exec.Command("python", "-B", "-X", "utf8", "testdata/hh15_editor.py", srv.URL)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

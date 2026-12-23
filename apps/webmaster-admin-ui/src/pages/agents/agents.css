@@ -84,6 +84,22 @@
   color: var(--hh-text-2);
   font-size: var(--hh-fs-12);
 }
+.ag-form .hh-select-anchor,
+.ag-form .hh-select {
+  width: 100%;
+}
+.ag-banner.is-plain {
+  background: var(--hh-surface-2);
+  color: var(--hh-text-2);
+}
+.ag-banner.is-plain b {
+  color: var(--hh-text);
+}
+.ag-setup-none {
+  display: grid;
+  gap: var(--hh-sp-3);
+  justify-items: start;
+}
 .ag-craft > div {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

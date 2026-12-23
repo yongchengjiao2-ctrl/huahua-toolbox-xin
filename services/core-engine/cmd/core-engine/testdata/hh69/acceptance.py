@@ -107,17 +107,46 @@ def save(button, path):
     assert done.value.status == 200
 
 
+def ai(key):
+    """渠道与模型、功能管理、调用记录现在直接在侧栏里。"""
+    toggle = page.locator("#mobileMenuBtn")
+    if toggle.is_visible() and not page.locator("#sidebar.open").count():
+        toggle.click()
+    page.locator(f'#aiNav [data-ai="{key}"]').click()
+    expect(page.locator(f'[data-ai-page="{key}"]')).to_be_visible()
+
+
+def route_button(route_id):
+    """模型按渠道收在折叠区里，展开后再找。"""
+    dialog.locator(".hh-models").first.evaluate(
+        "el => el.querySelectorAll('.hh-api,.hh-channel,.hh-unavailable').forEach(d => { d.open = true })")
+    return dialog.locator(f'[data-route="{route_id}"]:visible')
+
+
+def plan(fid, *prompts):
+    """这个功能下由本测试写入的方案；普通功能不再按卡片列出 Skill，从接口核对。"""
+    return [s for s in call(admin + "edit-skills")["skills"] if s["featureId"] == "cut." + fid and s["prompt"] in prompts]
+
+
 def form_save(fid, editing=False, staged=False):
     form = dialog.locator(".hh-skill-form")
     name = form.locator('[name="name"]')
     prompt = form.locator('[name="prompt"]')
+    named = fid in ("copywrite", "tts")
     if editing:
-        expect(name).to_have_value("验收-" + fid)
+        if named:
+            expect(name).to_have_value("验收-" + fid)
         expect(prompt).to_have_value("隔离演练初稿-" + fid)
-    name.fill("验收-" + fid)
+    if named:
+        name.fill("验收-" + fid)
+    else:
+        expect(name).to_be_hidden()
+    if form.locator('[name="points"]:visible').count():
+        form.locator('[name="points"]').fill("2")
     prompt.fill(("隔离演练修订-" if editing else "隔离演练初稿-") + fid)
-    form.locator('input[type=checkbox]').check()
-    button = form.locator('button[type=submit]')
+    form.locator('input[name=enabled]').check()
+    form.locator('input[name=selected]').check()
+    button = dialog.locator("#featureSave")
     if staged:
         with page.expect_response(lambda r: urlsplit(r.url).path == admin+"workflows" and r.request.method=="PUT") as flow:
             save(button, "edit-skills")
@@ -148,9 +177,9 @@ def start():
 
 
 def channels():
-    menu("features")
+    ai("channels")
     sidebar=page.locator("#sidebar")
-    expect(sidebar.locator('[data-tab="features"]')).to_contain_text(re.compile(r"AI\s*设置"))
+    expect(sidebar).to_contain_text(re.compile(r"AI\s*服务"))
     expect(sidebar.locator('[data-tab="apiLibrary"]:visible')).to_have_count(0)
     frame=page.locator('iframe[src*="/cut/admin-ui/"]')
     expect(frame).to_be_visible()
@@ -189,20 +218,20 @@ def channel_test(f):
     for i in range(1,11):
         expect(f.locator(f'[data-channel="demo{i:02}"]')).to_have_count(1)
     expect(rows.filter(has_text="A6 旧渠道")).to_contain_text("未配置密钥")
-    for i in range(1,4):
-        expect(rows.filter(has_text=f"旧自定义{i}")).to_contain_text("已停用")
+    # 没有挂在渠道下的旧自定义服务不再占渠道列表；"保留且停用"由 api_fixtures 从接口核对
+    expect(rows.filter(has_text="旧自定义")).to_have_count(0)
     inspect_frame(f,"channels")
     a6=rows.filter(has_text="A6 旧渠道")
     a6.locator(".channelName").click()
     a6.locator(".channelName").scroll_into_view_if_needed()
     inspect_frame(f,"a6")
-    check(f"{width} A6 401 diagnostic visible","401" in a6.inner_text())
+    check(f"{width} A6 401 diagnostic visible","供应商要求密钥 · 密钥还没验证" in a6.inner_text())
     a6.locator(".channelName").click()
     if phase=="write" and width==1440:
         f.click("#new")
         f.fill("#name","隔离渠道69")
-        f.locator("#directories").get_by_text("手动录入").click()
-        f.fill("#customURL","https://127.0.0.1:18469/v1")
+        f.locator("#directories").get_by_text("其他网站").click()
+        f.fill("#customURL","https://hh69.invalid/v1")
         f.click("#pick")
         f.fill("#search","hh69-local-chat")
         f.click("#manual")
@@ -212,7 +241,7 @@ def channel_test(f):
         save(f.locator("#save"),"channels")
         item=rows.filter(has_text="隔离渠道69")
         item.locator(".providerActions").get_by_role("button",name=re.compile("编辑")).click()
-        expect(f.locator("#customURL")).to_have_value("https://127.0.0.1:18469/v1")
+        expect(f.locator("#customURL")).to_have_value("https://hh69.invalid/v1")
         f.fill("#name","验收渠道69")
         save(f.locator("#save"),"channels")
         page.goto(base+"/admin/?legacy=1")
@@ -248,34 +277,34 @@ def channel_test(f):
 def interaction(f):
     # Select the second compatible service by ID, not the default or the list position.
     writing = phase=="write" and width==1440
-    row=f.locator("article.provider").filter(has=f.locator('[data-channel="demo09"]'))
-    row.locator(".channelName").click()
-    row.locator(".row").filter(has=f.locator(".rowMain b",has_text="model-demo09")).get_by_role("button",name="选择功能").click()
+    # 模型行上的「选择功能」已并入功能管理；渠道页仍用同一条消息带着模型跳过去（换绑提示里的链接走它）
+    f.evaluate("""() => manage({featureId:'cut.title',channelId:'demo09',routeId:'route.demo09',modelId:'model-demo09'})""")
     expect(dialog).to_be_visible()
-    route=dialog.locator('[data-route="route.demo09"]:visible')
+    route=route_button("route.demo09")
     expect(route).to_have_attribute("aria-pressed","true")
-    expect(dialog.locator(".hh-bound").first).to_have_text("model-demo09")
+    expect(dialog.locator(".hh-bound").first).to_have_text("接口09-title / model-demo09")
     expect(dialog.locator('[data-route="route.demo02"]')).to_have_count(0)
-    expect(dialog.locator('[data-route="legacy.off1"]:visible')).to_be_disabled()
+    expect(dialog.locator('[data-route="legacy.off1"]:enabled')).to_have_count(0)
     expect(dialog.locator('[data-skill="legacy62"]')).to_have_count(0)
     layout("selection")
-    pick=dialog.locator("[data-skill]").filter(has_text="验收-title")
+    revision="隔离验收修订正文 · HH69"
     if writing:
-        expect(pick).to_have_count(0)
+        assert not plan("title","隔离演练初稿-title",revision)
         dialog.get_by_role("button",name="确认选择",exact=True).click()
         form_save("title",staged=True)
-    expect(pick).to_have_attribute("aria-pressed","true")
-    sid=pick.get_attribute("data-skill")
+    expect(route_button("route.demo09")).to_have_attribute("aria-pressed","true")
+    saved=plan("title","隔离演练初稿-title" if writing else revision)
+    assert len(saved)==1
+    sid=saved[0]["id"]
     w=workflow("title",sid)
     assert w["steps"][0]["primary"]["routeId"]=="route.demo09"
-    dialog.get_by_role("button",name="提示词偏好",exact=True).click()
+    page.goto(base+"/admin/?legacy=1&tab=prompts&featureId=cut.title&skillId="+sid)
     pref=page.locator("#aiPreferences")
     expect(pref).to_be_visible()
     expect(pref.locator('[data-el="feature"]')).to_have_value("cut.title")
     expect(pref.locator('[data-el="skill"]')).to_have_value(sid)
     expect(pref.locator('[data-el="skill"] option[value="legacy62"]')).to_have_count(0)
     editor=pref.locator('[data-el="editor"]')
-    revision="隔离验收修订正文 · HH69"
     expect(editor).to_have_value("隔离演练初稿-title" if writing else revision)
     if writing:
         pref.locator('[data-mode="custom"]').click()
@@ -286,8 +315,7 @@ def interaction(f):
     layout("preferences")
     pref.locator('[data-el="back"]').click()
     expect(dialog).to_be_visible()
-    expect(route).to_have_attribute("aria-pressed","true")
-    expect(pick).to_have_attribute("aria-pressed","true")
+    expect(route_button("route.demo09")).to_have_attribute("aria-pressed","true")
     assert workflow("title",sid)==w
     assert any(s["id"]==sid and s["prompt"]==revision for s in call(admin+"edit-skills")["skills"])
     dialog.locator("#featureClose").click()

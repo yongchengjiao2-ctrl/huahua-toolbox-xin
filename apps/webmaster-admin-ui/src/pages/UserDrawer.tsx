@@ -5,6 +5,7 @@ import { session } from "@/api/client";
 import { api, openCutBills } from "@/api/endpoints";
 import type { AdminWallet, BoardUser, ConversationSummary, LedgerDetail, LoginDetail, OrderDetail, WorkspacePage } from "@/api/types";
 import { copy, fmtTime, points, relTime, surfaceName, yuan } from "@/lib/format";
+import { WalletChangeDialog } from "@/components/WalletChangeDialog";
 import { displayName } from "@/store/app";
 import { legacyUrl } from "@/nav";
 import { convHref } from "@/pages/support/links";
@@ -76,14 +77,16 @@ export function UserDrawer({
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [adjust, setAdjust] = useState(false);
 
-  useEffect(() => {
+  const loadWallet = () => {
     if (!user) return;
     api
       .wallet(user.id)
       .then((r) => setWallet(r.wallet))
       .catch(() => setWallet(null));
-  }, [user]);
+  };
+  useEffect(loadWallet, [user]);
 
   if (!user)
     return (
@@ -199,7 +202,7 @@ export function UserDrawer({
               <Kv k="累计付费">¥{Number(user.paidTotalYuan || 0).toFixed(2)}</Kv>
             </div>
           </Card>
-          <Card inset padding="sm" title="钱包" subtitle="两个积分桶分开记账">
+          <Card inset padding="sm" title="钱包" subtitle="两个积分桶分开记账" actions={<Button size="sm" variant="secondary" onClick={() => setAdjust(true)}>调整积分</Button>}>
             {wallet === undefined ? (
               <p className="hh-muted">正在读取钱包…</p>
             ) : wallet === null ? (
@@ -237,6 +240,15 @@ export function UserDrawer({
           {tab === "support" && <Conversations userId={user.id} />}
         </div>
       </Drawer>
+      <WalletChangeDialog
+        open={adjust}
+        onClose={() => {
+          setAdjust(false);
+          loadWallet();
+        }}
+        userId={user.id}
+        userLabel={`${displayName(user)} · @${user.username}`}
+      />
       <Dialog
         open={!!confirm}
         onClose={() => !busy && setConfirm(null)}

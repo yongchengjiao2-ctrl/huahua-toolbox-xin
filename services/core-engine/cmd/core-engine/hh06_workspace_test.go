@@ -35,7 +35,7 @@ func TestHH06Workspace(t *testing.T) {
 	raw := fmt.Sprintf(`[{"id":"task-006","userId":%q,"channelId":"demo-ch","status":"succeeded","createdAt":"2026-12-01T00:00:00Z","prompt":"PRIVATE-prompt","mediaUrl":"PRIVATE-url"},{"id":"task-lost","status":"failed"}]`, id)
 	must(os.WriteFile(filepath.Join(dir, "yingce_tasks_v6.json"), []byte(raw), 0600))
 	web := resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"})
 	must(err)
 	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)

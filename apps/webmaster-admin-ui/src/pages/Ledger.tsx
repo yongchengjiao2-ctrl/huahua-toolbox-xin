@@ -3,6 +3,7 @@
  *  - 剪辑结算与对账：GET / POST cut-billing（重试自动核对、填写说明后核销；与旧版相同）
  * 「100 积分追查」：按用户搜出流水 → 点订单号看入账（实付 / 赠送）→ 点任务号看冻结、结算、退回和当时价格。
  */
+import { featureName } from "@/lib/features";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Download, Gift, RefreshCw, Scale, Search, Wallet, Zap } from "lucide-react";
 import { Button, Card, Chip, DateRange, Dialog, EmptyState, Field, IconButton, Input, SearchInput, Seg, Stat, Table, useToast, type Column, type DateRangeValue } from "@hh/ui";
@@ -349,7 +350,7 @@ function CutBilling() {
         minWidth={820}
         onRowClick={(r) => openTask({ id: r.reservationId, userId: r.userId })}
         columns={[
-          { key: "who", title: "用户 · 功能", render: (r) => <span>{name(r.userId)}<small className="adm-cell-sub">{r.featureId} · {r.taskId}</small></span> },
+          { key: "who", title: "用户 · 功能", render: (r) => <span>{name(r.userId)}<small className="adm-cell-sub" title={r.featureId}>{featureName(r.featureId)} · {r.taskId}</small></span> },
           { key: "held", title: "冻结", mono: true, align: "right", render: (r) => points(r.held) },
           {
             key: "bill",

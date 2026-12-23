@@ -197,7 +197,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.legacyLocked() && p != "/v1/models" && p != "/v1/balance" {
 		w.Header().Set("X-Huahua-Billing", "uncharged")
-		apiError(w, 403, "billing_locked", "计费已锁定，本次未扣费")
+		apiError(w, 403, "billing_locked", "站长还没有开放收费功能，本次未扣费")
 		return
 	}
 	team := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
@@ -1017,11 +1017,11 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	if g.legacyLocked() && !strings.HasPrefix(p, "/connectors") && p != "/routes" {
-		apiError(w, 403, "billing_locked", "计费已锁定")
+		apiError(w, 403, "billing_locked", "站长还没有开放收费功能，本次未扣费")
 		return
 	}
 	if g.opt.Locked && p == "/routes" && r.Method != "GET" && r.Method != "PUT" {
-		apiError(w, 403, "billing_locked", "计费已锁定")
+		apiError(w, 403, "billing_locked", "站长还没有开放收费功能，本次未扣费")
 		return
 	}
 	switch {

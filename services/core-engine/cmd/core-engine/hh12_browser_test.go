@@ -20,7 +20,7 @@ func TestHH12Browser(t *testing.T) {
 	t.Setenv("HUAHUA_MASTER_KEY", "")
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	web := resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, WebsiteDir: filepath.Join(web, "..", "website"), AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, WebsiteDir: filepath.Join(web, "..", "website"), AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}

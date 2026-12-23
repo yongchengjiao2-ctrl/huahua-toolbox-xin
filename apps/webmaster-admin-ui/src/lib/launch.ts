@@ -212,7 +212,7 @@ async function workflowState(featureIds: string[]) {
   return { live: base.Current.length, revision: base.Live.Revision, pending, errors };
 }
 
-/** 失败退回与幂等冻结：后端没有开关（HH-26 幂等冻结、HH-29 失败退回写在代码里），只能用剪辑结算记录核对实际效果 */
+/** 失败退回与重复冻结：后端没有开关，只能用剪辑结算记录核对实际效果 */
 export function refundEvidence(rows: CutBillingRow[]) {
   const settled = rows.filter((r) => r.bill.ledgerId);
   const failed = settled.filter((r) => r.bill.outcome && r.bill.outcome !== "applied");
@@ -304,16 +304,16 @@ export async function loadLaunch(): Promise<LaunchResult> {
     ev
       ? {
           key: "refund",
-          title: "失败退回和幂等冻结已启用",
-          state: ev.leaked || ev.open ? "fail" : ev.settled ? "pass" : "unknown",
+          title: "失败会退回积分",
+          state: ev.leaked ? "fail" : ev.settled ? "pass" : "unknown",
           value: ev.total
-            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 失败 ${ev.failed} 个全部退回${ev.leaked ? `，${ev.leaked} 个未足额退回` : ""}` + (ev.open ? ` · ${ev.open} 个待核对` : "")
+            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 没有完成的 ${ev.failed} 个${ev.leaked ? `里有 ${ev.leaked} 个未足额退回` : "都已退回"}` + (ev.open ? ` · 另有 ${ev.open} 个要核对模型费用` : "")
             : "还没有剪辑任务，无法从记录核对",
-          why: "后端没有开关可读：冻结按任务号幂等、失败自动退回写在代码里（HH-26、HH-29）。这里用剪辑结算记录核对实际效果。",
+          why: "失败、取消都会自动退回，同一个任务只扣一次。这一项按真实的剪辑任务核对，有过任务后才能判断。",
           action: { label: "去看剪辑结算", page: "ledger" },
           source: "webmaster/cut-billing",
         }
-      : { key: "refund", title: "失败退回和幂等冻结已启用", state: "unknown", value: "读取剪辑结算失败", why: "冻结与退回写在代码里，只能用结算记录核对。", action: { label: "去看剪辑结算", page: "ledger" }, source: "webmaster/cut-billing" },
+      : { key: "refund", title: "失败会退回积分", state: "unknown", value: "读取剪辑结算失败", why: "失败、取消都会自动退回。这一项要读到剪辑任务记录才能核对。", action: { label: "去看剪辑结算", page: "ledger" }, source: "webmaster/cut-billing" },
   );
 
   const mailOk = !!mail?.configured;

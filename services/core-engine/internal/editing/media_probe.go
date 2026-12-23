@@ -435,10 +435,10 @@ func SeedSandboxDemoAssets(ctx context.Context, tc FFmpegToolchain, userRoot str
 			"ep2_a": {ID: "ep2_a", Name: "第2集主体", Path: assetPath, Kind: "video", Width: 720, Height: 1280, DurationUs: 65_000_000, HasAudio: true},
 			"ep3_a": {ID: "ep3_a", Name: "第3集主体", Path: assetPath, Kind: "video", Width: 720, Height: 1280, DurationUs: 62_000_000, HasAudio: true},
 		}
-		_ = tl.AppendLinkedShotBilingual("ep1_a", "第1集-1 开篇破局", timeline.RationalTime{0, 30}, timeline.RationalTime{45 * 30, 30}, "第一集上半段台词，战力提升3.14倍！", "", true)
-		_ = tl.AppendLinkedShotBilingual("ep1_b", "1-2 下半部分", timeline.RationalTime{0, 30}, timeline.RationalTime{35 * 30, 30}, "第一集下半部分续段台词！", "", true)
-		_ = tl.AppendLinkedShotBilingual("ep2_a", "第2集 寒芒再现", timeline.RationalTime{0, 30}, timeline.RationalTime{65 * 30, 30}, "第二集核心高潮对决！", "", true)
-		_ = tl.AppendLinkedShotBilingual("ep3_a", "第3集 终局悬念", timeline.RationalTime{0, 30}, timeline.RationalTime{62 * 30, 30}, "第三集反转收尾！", "", true)
+		_ = tl.AppendLinkedShotBilingual("ep1_a", "第1集-1 开篇破局", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 45 * 30, Rate: 30}, "第一集上半段台词，战力提升3.14倍！", "", true)
+		_ = tl.AppendLinkedShotBilingual("ep1_b", "1-2 下半部分", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 35 * 30, Rate: 30}, "第一集下半部分续段台词！", "", true)
+		_ = tl.AppendLinkedShotBilingual("ep2_a", "第2集 寒芒再现", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 65 * 30, Rate: 30}, "第二集核心高潮对决！", "", true)
+		_ = tl.AppendLinkedShotBilingual("ep3_a", "第3集 终局悬念", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 62 * 30, Rate: 30}, "第三集反转收尾！", "", true)
 		dispFold := ""
 		sbRoot := ""
 		if isServerMode {
@@ -591,14 +591,14 @@ func writeMinimalISOBMFFMP4(outPath string, width, height int, durationSec float
 
 	// 2. mvhd box (FullBox v0, 108 bytes total -> 100 bytes payload)
 	var mvhdPayload bytes.Buffer
-	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))         // version=0, flags=0
-	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))         // creation_time
-	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))         // modification_time
-	_ = binary.Write(&mvhdPayload, binary.BigEndian, timescale)         // timescale (1000 Hz)
-	_ = binary.Write(&mvhdPayload, binary.BigEndian, durTicks)          // duration
+	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))          // version=0, flags=0
+	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))          // creation_time
+	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0))          // modification_time
+	_ = binary.Write(&mvhdPayload, binary.BigEndian, timescale)          // timescale (1000 Hz)
+	_ = binary.Write(&mvhdPayload, binary.BigEndian, durTicks)           // duration
 	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint32(0x00010000)) // rate 1.0
 	_ = binary.Write(&mvhdPayload, binary.BigEndian, uint16(0x0100))     // volume 1.0
-	mvhdPayload.Write(make([]byte, 10))                                 // reserved
+	mvhdPayload.Write(make([]byte, 10))                                  // reserved
 	unityMatrix := [9]uint32{0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000}
 	for _, m := range unityMatrix {
 		_ = binary.Write(&mvhdPayload, binary.BigEndian, m)
@@ -629,13 +629,13 @@ func writeMinimalISOBMFFMP4(outPath string, width, height int, durationSec float
 
 	// 4. mdia -> mdhd + hdlr ("vide") + minf (vmhd + dinf + stbl) for complete ISO-BMFF track hierarchy
 	var mdhdPayload bytes.Buffer
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))          // version=0, flags=0
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))          // creation_time
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))          // modification_time
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, timescale)          // timescale
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, durTicks)           // duration
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint16(0x55C4))     // language ('und')
-	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint16(0))          // pre_defined
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))      // version=0, flags=0
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))      // creation_time
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint32(0))      // modification_time
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, timescale)      // timescale
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, durTicks)       // duration
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint16(0x55C4)) // language ('und')
+	_ = binary.Write(&mdhdPayload, binary.BigEndian, uint16(0))      // pre_defined
 	mdhdBox := makeMP4Box("mdhd", mdhdPayload.Bytes())
 
 	var hdlrPayload bytes.Buffer

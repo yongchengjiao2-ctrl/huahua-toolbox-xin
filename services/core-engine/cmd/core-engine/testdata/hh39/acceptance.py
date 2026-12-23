@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from legacy_editor import section
+
 base, phase, folder = sys.argv[1:]
 assert re.fullmatch(r"http://127\.0\.0\.1:\d+", base)
 assert phase in ("write", "restart")
@@ -91,11 +94,18 @@ def click_menu(key):
     expect(page.locator(f'[data-pane="{key}"].active')).to_be_visible()
 
 
-def ai(section):
-    click_menu("features")
-    page.click(f'#aiNav [data-ai="{section}"]')
-    expect(page.locator(f'[data-ai-page="{section}"]')).to_be_visible()
-    if section == "models":
+def ai(page_key):
+    # 渠道与模型、功能管理现在是侧栏里的两项；提示词偏好没有侧栏入口，按地址打开
+    if page_key == "prompts":
+        page.goto(base + "/admin/?legacy=1&tab=prompts")
+    else:
+        page.wait_for_selector("#adminShell:visible")
+        menu = page.locator("#mobileMenuBtn")
+        if menu.is_visible() and not page.locator("#sidebar.open").count():
+            menu.click()
+        page.click(f'#aiNav [data-ai="{page_key}"]')
+    expect(page.locator(f'[data-ai-page="{page_key}"]')).to_be_visible()
+    if page_key == "models":
         page.select_option("#featureKind", "")
         expect(page.locator("#featureRows [data-edit-feature]").first).to_be_visible()
 
@@ -136,9 +146,8 @@ def readback(field, value):
 def feature():
     ai("models")
     edit = page.locator('[data-edit-feature="cut.tts"]')
-    basic = page.locator("#featureTabs").get_by_role("button", name="基本信息")
     edit.click()
-    basic.click()
+    section(page, "基本信息")
     if writing:
         original = page.input_value("#draftName")
         assert original.strip() and original != RENAME
@@ -147,15 +156,17 @@ def feature():
         page.fill("#draftName", RENAME)
         save(page.locator("#featureSave"), "/api/v1/webmaster/features")
         expect(page.locator("#featureMessage")).to_contain_text("已保存")
-        page.click("#featureJump")
+        page.click("#featureClose")
+        page.goto(base + "/admin/?legacy=1&tab=applications")
         expect(page.locator('[data-pane="applications"].active')).to_be_visible()
-        basic.click()
+        page.locator('[data-pane="applications"] [data-edit-feature="cut.tts"]').click()
+        section(page, "基本信息")
         expect(page.locator("#draftName")).to_have_value(RENAME)
         page.click("#featureClose")
         page.reload()
         ai("models")
         edit.click()
-        basic.click()
+        section(page, "基本信息")
     expect(page.locator("#draftName")).to_have_value(RENAME)
     readback("cut.tts", page.input_value("#draftName"))
     layout("feature", True)
@@ -182,7 +193,7 @@ def skill():
         name.fill(SKILL)
         prompt.fill(PROMPT)
         enabled.uncheck()
-        save(form.locator('button[type="submit"]'), "/api/v1/cut/admin/edit-skills")
+        save(page.locator("#featureSave"), "/api/v1/cut/admin/edit-skills")
         expect(page.locator("#featureMessage")).to_contain_text("已保存 Skill 草稿")
         page.reload()
         ai("models")
@@ -196,8 +207,11 @@ def skill():
     readback("Skill", f"{SKILL} count={pick.count()} enabled=false prompt={prompt.input_value()}")
     layout("skill", True)
     form.get_by_role("button", name="取消", exact=True).click()
-    dialog.get_by_role("button", name="提示词偏好", exact=True).click()
+    page.click("#featureClose")
+    ai("prompts")
     pref = page.locator("#aiPreferences")
+    pref.locator('[data-el="feature"]').select_option("cut.copywrite")
+    pref.locator('[data-el="skill"]').evaluate("(e, n) => { e.value = [...e.options].find(o => o.textContent.includes(n)).value; e.dispatchEvent(new Event('change', {bubbles: true})) }", SKILL)
     expect(pref.locator('[data-el="skill"] option:checked')).to_contain_text(SKILL)
     expect(pref.locator('[data-el="preview"]')).to_contain_text(PROMPT)
     layout("skills")
@@ -211,7 +225,7 @@ def channel():
         expect(child.locator("#name")).to_have_value("")
         record(f"{width} before channel={CHANNEL} count=0 name=empty")
         layout("channel-before", True, child)
-        child.locator("#directories").get_by_text("手动录入").click()
+        child.locator("#directories").get_by_text("其他网站").click()
         child.click("#save")
         expect(child.locator("#feedback")).to_contain_text("请填写渠道名称")
         expect(child.locator("#edit")).to_be_visible()
@@ -241,7 +255,7 @@ def cross():
     # The former channel dropdown now shares its source with prompt preferences.
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/cut/admin/edit-skills"
                               and not urlsplit(r.url).query and r.request.method == "GET") as req:
-        page.click('#aiNav [data-ai="prompts"]')
+        ai("prompts")
     catalog = req.value.json()
     assert list(catalog["channels"].values()).count(CHANNEL) == 1
     plans = [s for s in catalog["skills"] if s["name"] == SKILL]

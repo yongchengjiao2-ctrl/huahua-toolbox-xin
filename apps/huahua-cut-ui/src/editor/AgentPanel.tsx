@@ -18,7 +18,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, 
 import { Seg } from "@hh/ui";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
-import { useCut, ACCOUNT_HINT } from "@/lib/store";
+import { useCut, accountHint } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { when } from "@/lib/util";
 import { crew, snapshot as crewVersion, subscribe as onCrew } from "./crew/state";
@@ -309,7 +309,14 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   );
 }
 
-const EXAMPLES = ["第三段换成海边的镜头", "字幕改成黄色描边", "整体节奏快一点", "开头加个标题", "去掉口播停顿", "把这段切短一点"];
+const EXAMPLES = ["整体节奏快一点", "开头加个标题", "去掉口播停顿", "把这段切短一点"];
+/** 示例要和所选 Skill 能做的事对得上，不然点了只会得到「做不了」 */
+const SKILL_EXAMPLES: Record<string, string[]> = {
+  "agent-auto-cut": ["把开头的空白剪掉", "去掉口播停顿", "整体节奏快一点", "把选中的这段切短"],
+  "agent-captions": ["按台词铺一版字幕", "检查字幕有没有错字", "太长的字幕拆成两句"],
+  "agent-audio-polish": ["说话的时候把音乐压低", "把各段音量调到一致", "片头片尾加淡入淡出"],
+  "agent-render-qc": ["检查有没有黑帧和跳帧", "看看字幕有没有挡住脸", "没问题就导出成片"],
+};
 const LOCAL_EXAMPLES = ["为我增加一个背景音乐", "为我增加 5 条音效 从本地音效库中", "为我智能分割镜头", "为我增加一个花花工具箱字幕"];
 export type ChatMode = "local" | "cloud";
 
@@ -485,7 +492,7 @@ export function AgentPanel() {
   }, [items.length, busy, chat?.stage, job?.running]);
 
   const { plans: skills, plan: skill, pick } = useAgentSkill();
-  const examples=mode==="local"?LOCAL_EXAMPLES:EXAMPLES;
+  const examples=mode==="local"?LOCAL_EXAMPLES:SKILL_EXAMPLES[skill?.planId||""]||EXAMPLES;
   const hello=<div className="chat-hello">
     <b>{mode==="local"?"在这台电脑上改片，不花积分":"说说想怎么剪"}</b>
     <span>{mode==="local"
@@ -543,10 +550,10 @@ export function AgentPanel() {
         <PublishedAgent key={session} catalog={catalog} session={session} text={text} setText={setText} localOnly={localOnly} skill={picker} foot={foot} />
       ) : (
         <Composer text={text} setText={setText} placeholder={selection.length ? "说说这几段要怎么改" : mode==="local"?"比如：为我增加一个背景音乐":"说说想怎么剪，@ 引用素材"} skill={picker} foot={foot}
-          above={!cloud.loggedIn&&<button type="button" className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn /> 登录花花工具箱</button>}
+          above={!cloud.loggedIn&&<button type="button" className="btn chat-login" onClick={() => setLoginOpen(true)} title={accountHint(cloud)}><LogIn /> {cloud.signIn ? "登录" : "登录花花工具箱"}</button>}
           stop={busy&&<button type="button" className="ic" title="停止" aria-label="停止" onClick={() => stopChat()}><Square /></button>}
           send={parseLocalEdit(text)?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?<ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:<ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
-            catalog?.billingLocked?"后台计费已锁定，暂不能发送":!svc?"当前没有可用的对话服务":
+            catalog?.billingLocked?"站长还没有开放收费功能，暂不能发送":!svc?"当前没有可用的对话服务":
             busy?"正在处理上一条指令":!text.trim()?"请输入改片指令":""}
             price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>} />
       )}
