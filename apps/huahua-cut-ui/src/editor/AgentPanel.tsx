@@ -553,7 +553,7 @@ export function AgentPanel() {
           above={!cloud.loggedIn&&<button type="button" className="btn chat-login" onClick={() => setLoginOpen(true)} title={accountHint(cloud)}><LogIn /> {cloud.signIn ? "登录" : "登录花花工具箱"}</button>}
           stop={busy&&<button type="button" className="ic" title="停止" aria-label="停止" onClick={() => stopChat()}><Square /></button>}
           send={parseLocalEdit(text)?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?<ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:<ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
-            catalog?.billingLocked?"后台计费已锁定，暂不能发送":!svc?"当前没有可用的对话服务":
+            catalog?.billingLocked?"站长还没有开放收费功能，暂不能发送":!svc?"当前没有可用的对话服务":
             busy?"正在处理上一条指令":!text.trim()?"请输入改片指令":""}
             price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>} />
       )}

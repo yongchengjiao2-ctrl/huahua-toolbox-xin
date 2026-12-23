@@ -56,7 +56,7 @@ with sync_playwright() as pw:
     text.fill("HH55 shorten")
     expect(send).to_be_disabled()
     box.locator(".chat-send-slot").focus()
-    expect(box.locator(".chat-send-slot [role=tooltip]")).to_contain_text("计费已锁定")
+    expect(box.locator(".chat-send-slot [role=tooltip]")).to_contain_text("站长还没有开放收费功能")
     expect(send).to_be_in_viewport()
     page.keyboard.press("Escape")
     expect(box.locator(".chat-send-slot [role=tooltip]")).to_be_hidden()

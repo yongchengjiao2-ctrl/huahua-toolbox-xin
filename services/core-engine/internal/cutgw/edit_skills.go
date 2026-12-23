@@ -378,7 +378,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 // ambiguous catalogs instead of using a different supplier from the Skill.
 func editReadiness(v editSkill, routes []Route, locked bool) string {
 	if locked {
-		return "计费已锁定，未上传素材"
+		return "站长还没有开放收费功能，未上传素材"
 	}
 	bindings, ok := skillServices(v.ServiceIDs, routes, true)
 	if !ok {

@@ -462,7 +462,7 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
           <audio controls preload="none" style={{width:"100%"}} aria-label={"试听轨道 "+(i+1)} src={"data:audio/wav;base64,"+track.audio}/>
         </div>)}
         {!!v?.audioUs && <p>将在时间线起点添加 {(v.audioUs / 1e6).toFixed(2)} 秒音频</p>}
-        {blocked && <p>计费锁定、离线或输入已变化。可取消任务后重新生成。</p>}
+        {blocked && <p>收费功能没开放、断网，或内容改过了。可取消任务后重新生成。</p>}
         {!executing && !blocked && !task.pending && <button type="button" className="btn primary" disabled={task.pending} onClick={() => act(task)}>
           {task.pending ? "处理中…" : v ? "确认应用到时间线" : state === "ready" ? "查看已完成结果" : "继续生成 · "+task.micros/1e6+" 积分"}
         </button>}

@@ -145,7 +145,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
     !services.length?"站长尚未开放此模式":
     items.some(t=>!optionsFor(t.label).length)?"所选类别站长尚未开放，请取消勾选":
     items.some(t=>!t.svc)?"方案已更新，请重新选择":
-    catalog.billingLocked?"计费已锁定，仅可查看价格":
+    catalog.billingLocked?"站长还没有开放收费功能，现在只能看价格":
     orders.some(o=>o.settled==null)?"有任务待结算，请先查看历史":
     !navigator.locks || !hash?"等待安全锁和工程校验":
     video && !selected.length?"请选择声音类别":

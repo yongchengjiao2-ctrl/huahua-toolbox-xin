@@ -207,7 +207,7 @@ with sync_playwright() as pw:
    state["locked"]=True
    p.reload()
    src("AI 设计")
-   expect(p.get_by_text("计费已锁定",exact=False)).to_be_visible()
+   expect(p.get_by_text("站长还没有开放收费功能",exact=False)).to_be_visible()
    expect(p.locator(".sd-generate")).to_be_disabled()
    snap("locked")
    assert len(checked)==5

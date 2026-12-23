@@ -299,7 +299,7 @@ func (g *Gateway) WorkflowDraft(feature, plan string) (Workflow, error) {
 // The key is separate from the serializable route. This never contacts a provider.
 func (g *Gateway) ResolveWorkflowStep(feature, plan, id, failedRouteID string) (ResolvedStep, string, error) {
 	if g.opt.Locked || g.opt.Preview {
-		return ResolvedStep{}, "", errors.New("计费锁定或预览模式禁止执行")
+		return ResolvedStep{}, "", errors.New("收费还没开放，或正处于预览模式，不能执行")
 	}
 	channelMu.Lock()
 	defer channelMu.Unlock()

@@ -302,7 +302,7 @@ func (h *AIHub) verifyCloudEdit() error {
 		return ErrNeedLogin
 	}
 	if h.Catalog(false).BillingLocked {
-		return errors.New("后台计费已锁定，未提交新的云端剪辑请求")
+		return errors.New("站长还没有开放收费功能，未提交新的云端剪辑请求")
 	}
 	return nil
 }
