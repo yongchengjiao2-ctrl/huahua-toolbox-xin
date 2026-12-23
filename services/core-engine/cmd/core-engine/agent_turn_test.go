@@ -750,6 +750,37 @@ func TestAgentStopsReturnHold(t *testing.T) {
 		}
 		before = rig.shape()
 	})
+	t.Run("执行时一步失败", func(t *testing.T) {
+		dir := t.TempDir()
+		song := filepath.Join(dir, "轻快音乐.wav")
+		if out, err := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=200:duration=8", song).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+		rig.api("POST", "/api/cut/music/bind", object{"path": dir}, 200)
+		rig.model.reset(func(r modelRequest) modelReply {
+			switch r.Turn {
+			case 1:
+				return modelReply{Calls: []modelCall{{"add_title", object{"text": "标题"}}, {"search_audio", object{"query": "轻快"}}}}
+			case 2:
+				id := r.last()[1]["items"].([]any)[0].(object)["id"]
+				return modelReply{Calls: []modelCall{{"import_audio", object{"id": id}}}}
+			case 3:
+				return modelReply{Calls: []modelCall{{"add_clip", object{"mediaId": r.last()[0]["mediaId"], "start": 0}}}}
+			}
+			return submit()
+		})
+		run := rig.begin(skillAll, "加标题和音乐")
+		got := rig.wait(run.ID, "waiting")
+		if err := os.Remove(song); err != nil { // 确认之前文件被删掉了
+			t.Fatal(err)
+		}
+		rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", object{"still": true}, 200)
+		v := rig.wait(run.ID, "stopped")
+		rig.billing(run.ID, "returned")
+		if rig.balance() != start || rig.shape() != before || !strings.Contains(v.Error, "时间线已恢复") {
+			t.Fatalf("%+v", v)
+		}
+	})
 	t.Run("只回答问题", func(t *testing.T) {
 		rig.model.reset(func(modelRequest) modelReply { return modelReply{Text: "这段是测试画面，没有需要剪的地方。"} })
 		run := rig.begin(skillAll, "这段拍的是什么")
