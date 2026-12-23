@@ -2,7 +2,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\start-agent-edit.ps1              构建并启动
 #   powershell -ExecutionPolicy Bypass -File scripts\start-agent-edit.ps1 -SkipBuild   上次构建过，直接启动
 # 数据和密码都放在 .local-data\agent-edit，不会动已安装的花花工具箱。
-param([switch]$SkipBuild, [switch]$NoOpen)
+#   加 -WithSpeech 提前装好本机语音识别（约 200 MB）；-WithEnglish 再装英文增强（482 MB）
+#   国内下载慢时先设环境变量 HUAHUA_SPEECH_MIRROR 为自己的下载地址
+param([switch]$SkipBuild, [switch]$NoOpen, [switch]$WithSpeech, [switch]$WithEnglish)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $data = if ($env:HUAHUA_AGENT_DATA) { $env:HUAHUA_AGENT_DATA } else { Join-Path $root ".local-data\agent-edit" }
@@ -59,6 +61,14 @@ if (-not $SkipBuild) {
 }
 if (-not ((Test-Path $coreExe) -and (Test-Path $cutExe) -and (Test-Path (Join-Path $cutUI "index.html")))) {
     Stop-WithReason "还没有构建过，请去掉 -SkipBuild 再运行"
+}
+
+if ($WithSpeech -or $WithEnglish) {
+    Write-Host "安装本机语音识别（只下载一次，中断后再运行会接着下）"
+    $speechArgs = @("speech", "install", "--data", $cutData)
+    if ($WithEnglish) { $speechArgs += "--english" }
+    & $cutExe @speechArgs
+    if ($LASTEXITCODE -ne 0) { Write-Host "本机语音识别没有装好，不影响启动。之后可以在剪辑设置里下载，或导入离线包" -ForegroundColor Yellow }
 }
 
 # 第一次启动时生成密钥和管理员密码，之后一直用同一份（和 start-agent-edit.sh 通用）

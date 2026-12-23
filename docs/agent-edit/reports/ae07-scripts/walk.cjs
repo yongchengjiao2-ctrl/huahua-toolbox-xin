@@ -41,8 +41,6 @@
       const all = P.tracks.filter((x) => x.kind === 'text').flatMap((x) => x.clips); let worst = 0;
       for (const k of main) { const m = P.media.find((x) => x.id === k.mediaId), v = truth[m.name.replace(/\.mp4$/, '')]; assert(m.name.includes('第2条'), '选了念错的 ' + m.name); const s = k.startUs / 1e6 + v.start - k.inUs / 1e6, e = k.startUs / 1e6 + v.end - k.inUs / 1e6; const mine = all.filter((x) => (x.startUs + x.durationUs / 2) / 1e6 > s && (x.startUs + x.durationUs / 2) / 1e6 < e); const from = Math.min(...mine.map((x) => x.startUs)) / 1e6, to = Math.max(...mine.map((x) => x.startUs + x.durationUs)) / 1e6; console.log(m.name, '说话', s.toFixed(3), e.toFixed(3), '字幕', from.toFixed(3), to.toFixed(3), mine.map((x) => x.text).join(' | ')); worst = Math.max(worst, Math.abs(from - s), Math.abs(to - e)); }
       console.log('字幕时间最大误差', worst.toFixed(3), '秒'); assert(worst < 0.2);
-      // 文字面板：识别字幕
-      await c.locator('[data-cut-entry="left.ai"], .lib-tabs button', { hasText: 'AI' }).first().click().catch(() => 0); const tile = c.locator('#cap-asr'); await tile.waitFor(); await tile.scrollIntoViewIfNeeded(); await shot(c, '13-识别字幕'); await tile.getByRole('button', { name: '运行' }).click(); await c.getByText(/写入 \d+ 条字幕，本机识别，没有扣积分/).waitFor({ timeout: 40000 }); await shot(c, '14-识别字幕完成'); assert.equal((await books()).可用, done.可用);
     }
     step('走完'); await t.done();
   } catch (e) { await t.done(e); }

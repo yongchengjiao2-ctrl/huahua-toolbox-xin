@@ -588,7 +588,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 }
 
 /* 本机语音识别：安装提示和进度 */
-.speech-hint { margin: 0 0 10px; padding: 12px; border: 1px solid var(--hh-border); border-radius: var(--hh-radius-md, 10px); background: var(--hh-surface-2); }
+.speech-hint { margin: 0 14px 10px; padding: 12px; border: 1px solid var(--hh-border); border-radius: var(--hh-radius-md, 10px); background: var(--hh-surface-2); }
 .speech-hint header { display: flex; align-items: center; gap: 8px; }
 .speech-hint header svg { width: 16px; height: 16px; flex: none; }
 .speech-hint header b { flex: 1; font-size: 13px; line-height: 1.5; }

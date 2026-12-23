@@ -401,7 +401,7 @@ func mcpTools() []mcpTool {
 			}},
 
 		// ---------- 素材分析 / AI 粗剪 ----------
-		{Name: "analyze_media", Title: "分析素材", Description: "分析素材：镜头分割、节拍（本机，免费）；cloud=true 时再做人声识别（按分钟）和镜头画面描述（按张）扣花花积分。" +
+		{Name: "analyze_media", Title: "分析素材", Description: "分析素材：镜头分割、节拍（本机，免费）；装了本机语音识别时也在本机识别人声，免费；cloud=true 时再做镜头画面描述（按张）扣花花积分，本机不能识别人声时才用云端识别（按分钟）。" +
 			"已完成的步骤不重复做。waitMs 可等待到结束。结果用 get_media_analysis 读。",
 			InputSchema: obj(map[string]any{"mediaIds": arr(str("素材 ID"), "不传 = 全部素材"), "cloud": boo("包含云端识别（扣积分）"), "waitMs": intg("最多等待毫秒数，0 = 立即返回"), "projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {

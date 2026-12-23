@@ -96,7 +96,14 @@ func New(base string) *Manager {
 	if m.cfg.Engine != EngineEnglish {
 		m.cfg.Engine = EngineStandard
 	}
-	_ = os.RemoveAll(filepath.Join(m.root(), "work")) // 上次没来得及清理的临时声音
+	// 清理上次没来得及删的临时声音。刚用过的不动，可能是另一个窗口正在识别
+	work := filepath.Join(m.root(), "work")
+	left, _ := os.ReadDir(work)
+	for _, d := range left {
+		if st, err := d.Info(); err == nil && time.Since(st.ModTime()) > time.Hour {
+			_ = os.RemoveAll(filepath.Join(work, d.Name()))
+		}
+	}
 	return m
 }
 

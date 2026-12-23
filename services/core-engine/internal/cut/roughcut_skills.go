@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -370,7 +371,23 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		var wf struct {
 			Words []word `json:"words"`
 		}
-		if svc := e.AI.cloudService("asr"); svc != nil {
+		segs, local := []SpeechSeg(nil), false
+		if a := e.analysisOf(p.ID, m.ID); a != nil && slices.ContainsFunc(a.Speech, func(s SpeechSeg) bool { return len(s.Words) > 0 }) {
+			segs, local = a.Speech, true
+		} else if e.Speech.Ready() {
+			ctx, cancel := skillCtx(m.DurationUs)
+			var err error
+			segs, err = e.localSpeech(ctx, p.ID, m, nil)
+			cancel()
+			local = err == nil
+		}
+		if local { // 本机识别，免费
+			for _, s := range segs {
+				for _, w := range s.Words {
+					wf.Words = append(wf.Words, word{w.T, float64(w.S) / 1e6, float64(w.E) / 1e6})
+				}
+			}
+		} else if svc := e.AI.cloudService("asr"); svc != nil {
 			// 已登录花花云端（或接了测试 API）：用云端识别，词级时间戳，不需要本机装 Python
 			lo, hi := clipSourceRange(c)
 			wav := filepath.Join(work, newID("asr")+".wav")
@@ -406,7 +423,7 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			_, err := e.runSkill(ctx, "captions", "transcribe.py", "--input", m.Path, "--out", out, "--model", "small", "--device", "cpu", "--compute-type", "int8")
 			cancel()
 			if err != nil {
-				return nil, fmt.Errorf("%v\n\n也可以登录花花云端（或接入测试 API，见实测说明）改用云端识别，不用装 Python", err)
+				return nil, fmt.Errorf("%v\n\n也可以在「设置 → 剪辑与素材」下载本机语音识别，免费，不用装 Python", err)
 			}
 			b, err := os.ReadFile(out)
 			if err != nil {

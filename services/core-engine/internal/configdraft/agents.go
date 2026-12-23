@@ -109,7 +109,7 @@ func (s Service) AgentSkills(ctx context.Context, client Client) ([]AgentSkill, 
 		v := AgentSkill{AgentDraft: d, Status: "draft", Selected: slices.Contains(selected, d.ID), Published: versions[d.ID], Usage: usage[d.ID]}
 		v.APIs = []AgentAPI{{"对话接口（看图、工具调用）", "/chat/completions"}}
 		if slices.Contains(d.Tools, "get_transcript") {
-			v.APIs = append(v.APIs, AgentAPI{"语音识别接口（需要逐字稿时）", "/audio/transcriptions"})
+			v.APIs = append(v.APIs, AgentAPI{"云端识别接口（可选，默认在用户电脑上识别）", "/audio/transcriptions"})
 		}
 		if slices.Contains(d.Tools, "make_sound") {
 			v.APIs = append(v.APIs, AgentAPI{"音效接口（可选，火山方舟）", "/contents/generations"})

@@ -40,7 +40,7 @@ export function SpeechInstall() {
       {speechBusy(s) ? <SpeechProgress s={s} /> : (
         <div className="speech-acts">
           <Button size="sm" variant="secondary" icon={<Download />} onClick={() => void speech.install()}>
-            {s.state === "partial" ? `继续下载（还差 ${mb(s.needBytes)}）` : s.state === "broken" ? `重新安装（${mb(s.needBytes)}）` : `下载（${mb(s.needBytes)}）`}
+            {s.needBytes === 0 ? "继续安装" : s.state === "partial" ? `继续下载（还差 ${mb(s.needBytes)}）` : s.state === "broken" ? `重新安装（${mb(s.needBytes)}）` : `下载（${mb(s.needBytes)}）`}
           </Button>
           <ImportPack />
         </div>

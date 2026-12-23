@@ -2,18 +2,22 @@
 # 花花剪辑 + 站长后台，本机一起启动（macOS / Linux / Git Bash）。
 #   bash scripts/start-agent-edit.sh                 构建并启动，按 Ctrl+C 一起关闭
 #   bash scripts/start-agent-edit.sh --skip-build    上次构建过，直接启动
+#   加 --with-speech 提前装好本机语音识别（约 200 MB）；--with-english 再装英文增强（482 MB）
+#   国内下载慢时先设 HUAHUA_SPEECH_MIRROR=自己的下载地址
 # 数据和密码都放在 .local-data/agent-edit，不会动已安装的花花工具箱。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="${HUAHUA_AGENT_DATA:-$ROOT/.local-data/agent-edit}"
 ADMIN_PORT="${HUAHUA_ADMIN_PORT:-18661}"; CUT_PORT="${HUAHUA_CUT_PORT:-18688}"
-BUILD=1; OPEN=1
+BUILD=1; OPEN=1; SPEECH=0; ENGLISH=""
 for a in "$@"; do
   case "$a" in
     --skip-build) BUILD=0 ;;
     --no-open) OPEN=0 ;;
-    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
-    *) echo "不认识的参数：$a（可用：--skip-build、--no-open）" >&2; exit 1 ;;
+    --with-speech) SPEECH=1 ;;
+    --with-english) SPEECH=1; ENGLISH="--english" ;;
+    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+    *) echo "不认识的参数：$a（可用：--skip-build、--no-open、--with-speech、--with-english）" >&2; exit 1 ;;
   esac
 done
 die() { echo; echo "没有启动：$1" >&2; exit 1; }
@@ -44,6 +48,11 @@ if [ "$BUILD" = 1 ]; then
   (cd "$ROOT/services/core-engine" && go build -o "$DATA/bin/core-engine$EXE" ./cmd/core-engine && go build -o "$DATA/bin/cut-engine$EXE" ./cmd/cut-engine) || die "编译失败，原因见上面"
 fi
 [ -x "$DATA/bin/core-engine$EXE" ] && [ -f "$ROOT/apps/huahua-cut-ui/dist/index.html" ] || die "还没有构建过，请去掉 --skip-build 再运行"
+
+if [ "$SPEECH" = 1 ]; then
+  echo "安装本机语音识别（只下载一次，中断后再运行会接着下）"
+  "$DATA/bin/cut-engine$EXE" speech install --data "$DATA/cut" $ENGLISH || echo "本机语音识别没有装好，不影响启动。之后可以在剪辑设置里下载，或导入离线包"
+fi
 
 # 第一次启动时生成密钥和管理员密码，之后一直用同一份
 ENVF="$DATA/secrets.env"

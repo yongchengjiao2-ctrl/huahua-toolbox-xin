@@ -96,6 +96,9 @@ func (m *Manager) Recognize(ctx context.Context, in Input) (Partial, error) {
 	defer os.RemoveAll(work)
 	r := &run{m: m, ctx: ctx, work: work, engine: out.Engine}
 	err = r.stream(in, &out)
+	if err == nil && onlyFillers(out.Lines) {
+		out.Lines = nil
+	}
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -551,6 +554,22 @@ func (v heard) speech() bool {
 		return false
 	}
 	return true
+}
+
+var fillers = []string{"oh", "ah", "uh", "um", "mm", "hmm", "yeah", "yes", "i", "the", "嗯", "啊", "哦", "呃", "唔", "我", "是"}
+
+// onlyFillers：整份素材只听出一两个语气词，多半是音乐或杂音，不当成台词。
+func onlyFillers(lines []Line) bool {
+	n := 0
+	for _, l := range lines {
+		for _, w := range l.Words {
+			n++
+			if !slices.Contains(fillers, strings.ToLower(strings.TrimFunc(w.T, func(r rune) bool { return !spoken(r) }))) {
+				return false
+			}
+		}
+	}
+	return n <= 2
 }
 
 // tryOut 装好以后真的识别一小段声音，确认程序和模型能用。

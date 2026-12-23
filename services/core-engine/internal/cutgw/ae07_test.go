@@ -183,7 +183,9 @@ func TestModelProbe(t *testing.T) {
 				return reply(200, "application/json", `{"choices":[{"message":{"content":"看不到"}}]}`)
 			}
 			var v struct {
-				Messages []struct{ Content []struct{ Image_url struct{ URL string } } }
+				Messages []struct {
+					Content []struct{ Image_url struct{ URL string } }
+				}
 			}
 			_ = json.Unmarshal(b, &v)
 			raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(v.Messages[0].Content[1].Image_url.URL, "data:image/jpeg;base64,"))

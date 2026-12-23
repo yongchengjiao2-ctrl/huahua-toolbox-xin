@@ -10,13 +10,13 @@ const [, , url, out] = process.argv; if (out) fs.mkdirSync(out, { recursive: tru
   const row = p.getByRole('row', { name: /字幕制作/ });
   const choose = async (name) => {
     await p.goto(url + '/admin/next/#/agents'); await row.getByRole('button', { name: '编辑' }).click();
-    const field = p.getByText('识别台词（可选）').locator('xpath=ancestor::*[.//button][1]'); await field.getByRole('button').first().click().catch(() => field.getByRole('combobox').click());
+    const field = p.getByText('云端识别台词').locator('xpath=ancestor::*[.//button][1]'); await field.getByRole('button').first().click().catch(() => field.getByRole('combobox').click());
     if (/listen/.test(String(name))) await shot('9-后台识别台词');
     const n = flows.length; await p.getByRole('option', { name }).click(); await p.getByRole('button', { name: '保存草稿' }).click(); await p.getByText('已保存草稿').first().waitFor(); assert.equal(flows.length, n + 1);
     await p.keyboard.press('Escape'); await p.reload(); await row.getByRole('button', { name: '检查' }).click(); await p.locator('.ag-checks li', { hasText: '识别台词' }).waitFor();
     return p.locator('.ag-checks li', { hasText: '识别台词' }).innerText();
   };
-  assert.match(await choose(/不识别/), /请留意[\s\S]*没配识别台词/); await shot('10-后台检查提醒'); await p.getByRole('button', { name: '关闭' }).last().click();
+  assert.match(await choose(/^不选/), /本机识别，免费/); await shot('10-后台检查提醒'); await p.getByRole('button', { name: '关闭' }).last().click();
   assert.match(await choose(/listen/), /请留意[\s\S]*建议改用按分钟收费/); await shot('12-后台按次收费提醒');
   assert.deepEqual(flows, [['cut.agent'], ['cut.asr', 'cut.agent']]); assert.deepEqual(errors, []); console.log('PASS'); await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });
