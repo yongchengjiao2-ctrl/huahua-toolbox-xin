@@ -62,6 +62,7 @@ type AgentRun struct {
 	Turn        int             `json:"turn"`
 	Looks       int             `json:"looks"`
 	Staged      int             `json:"stagedSteps"`
+	Retries     int             `json:"retries,omitempty"` // 同一步连续重试了几次
 	PlanID      string          `json:"planId,omitempty"`
 	Activity    []AgentActivity `json:"activity"`
 	// Billing：held 冻结中 | charged 已结算 | returned 已退回 | returning、charging 正在和云端核对
@@ -109,6 +110,7 @@ type agentSession struct {
 	Digest   string            `json:"digest,omitempty"`
 	Settle   *agentSettle      `json:"settle,omitempty"`
 	Nudged   bool              `json:"nudged,omitempty"`
+	Failed   string            `json:"failed,omitempty"` // 最近一次失败的工具、参数和错误
 	KeepText int               `json:"keepText,omitempty"`
 	KeepPics int               `json:"keepPics,omitempty"`
 
@@ -405,10 +407,46 @@ func (e *Engine) failAgent(s *agentSession, status, reason, msg string) {
 	}
 }
 
+const agentHeldNote = "积分还冻结着，可以继续，也可以放弃并退回。"
+
+// interruptText 说清楚为什么停下，以及用户要做什么。
+func interruptText(err error) string {
+	const same = "草稿没有改动。"
+	var g *gatewayError
+	errors.As(err, &g)
+	switch {
+	case errors.Is(err, ErrNeedLogin):
+		return "登录过期了，" + same + "请重新登录后继续。"
+	case errors.Is(err, errCloudOffline):
+		return "连不上服务器，" + same + "请检查网络。"
+	case errors.Is(err, errCloudBroken):
+		return "和服务器的连接断了，" + same
+	case errors.Is(err, errAgentTooLong):
+		return "素材和过程太长，超出这个模型能读的长度，" + same + "可以放弃后换一个 Skill，或者把要求拆成几次。"
+	case g != nil:
+		switch g.Code {
+		case "agent_invalid_stream":
+			return "模型回答到一半断了，" + same
+		case "agent_empty_body":
+			return "模型这次没有回答，" + same
+		case "agent_invalid_tool", "agent_invalid_response":
+			return "模型这次的回答不完整，" + same
+		case "agent_turn_running":
+			return "上一次请求还没有结束，" + same + "请过几分钟再继续。"
+		case "agent_other_account":
+			return "当前登录的不是发起这个任务的账号，" + same + "请切换回去再继续。"
+		}
+		if g.Status >= 500 {
+			return "模型服务暂时用不了，" + same + "请稍后再继续。"
+		}
+	}
+	return strings.TrimRight(err.Error(), "。") + "。" + same
+}
+
 func (e *Engine) interruptAgent(s *agentSession, msg string) {
 	e.updateAgent(s, func() {
 		if s.Status == agentPlanning {
-			s.endLocked(agentInterrupted, msg+"。积分仍为冻结，可以继续，也可以放弃并退回。")
+			s.endLocked(agentInterrupted, msg+agentHeldNote)
 		}
 	})
 }
@@ -532,11 +570,7 @@ func (e *Engine) agentTurnFailed(s *agentSession, err error) {
 	case "agent_update_required", "agent_unavailable":
 		e.failAgent(s, agentFailed, "failed", err.Error())
 	default:
-		if errors.Is(err, ErrNeedLogin) {
-			e.interruptAgent(s, "登录已失效，请重新登录后继续")
-			return
-		}
-		e.interruptAgent(s, strings.TrimRight(err.Error(), "。"))
+		e.interruptAgent(s, interruptText(err))
 	}
 }
 
@@ -581,7 +615,7 @@ func (e *Engine) askAgent(ctx context.Context, s *agentSession) (cutjob.AgentTur
 			pause = 3 * time.Second
 		case code == "agent_context_long":
 			if !s.tighten() {
-				return out, errors.New("内容超出这个模型能读的长度，整理后仍然放不下")
+				return out, errAgentTooLong
 			}
 		case code != "" || errors.Is(err, ErrNeedLogin):
 			return out, err
@@ -1043,7 +1077,7 @@ func (e *Engine) reopenAgent(s *agentSession, p *Project) {
 	if s.Settle == nil {
 		switch s.Status {
 		case agentPlanning:
-			s.Status, s.Error = agentInterrupted, "软件关闭时规划还没完成。积分仍为冻结，可以继续，也可以放弃并退回。"
+			s.Status, s.Error = agentInterrupted, "软件关闭时计划还没排完，草稿没有改动。"+agentHeldNote
 		case agentRunning:
 			if s.Digest != "" && p.AppliedTasks[s.ID] == s.Digest {
 				s.endLocked(agentDone, "")
@@ -1054,7 +1088,7 @@ func (e *Engine) reopenAgent(s *agentSession, p *Project) {
 			}
 		case agentWaiting:
 			if s.Plan == nil {
-				s.Status, s.Error = agentInterrupted, "计划没有保存完整。积分仍为冻结，可以继续，也可以放弃并退回。"
+				s.Status, s.Error = agentInterrupted, "软件关闭时计划没有存完，草稿没有改动。"+agentHeldNote
 				break
 			}
 			plan := *s.Plan

@@ -97,6 +97,8 @@ export interface AgentRun {
   /** 此刻在做什么、正在输出的文字 */
   doing?: string; typing?: string; reply?: string; error?: string; notice?: string;
   turn: number; looks: number; stagedSteps: number; planId?: string;
+  /** 同一步（同样的参数、同样的错误）连续重试了几次 */
+  retries?: number;
   activity: { at: number; kind: "text" | "look" | "read" | "edit" | "plan"; tool?: string; text: string; look?: number; mediaId?: string; atUs?: number; timesUs?: number[]; error?: boolean }[];
   billing: "held" | "charging" | "charged" | "returning" | "returned";
   createdAt: string; updatedAt: string;

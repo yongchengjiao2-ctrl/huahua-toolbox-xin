@@ -20,6 +20,18 @@ import (
 // ErrNoSpeech means the released Skill has no transcription step.
 var ErrNoSpeech = errors.New("这个 Skill 没有配置识别台词的服务")
 
+// ErrSpeechLimit keeps recognition within the material which was priced.
+var ErrSpeechLimit = errors.New("识别的声音超过了报价时的素材总时长")
+
+// ErrSpeechTries stops sending audio which the provider keeps failing on.
+var ErrSpeechTries = errors.New("识别服务多次没有成功，这次任务不再重试")
+
+// speechTries is how often the whole material may be sent, failures included.
+const speechTries = 3
+
+// speechSlack absorbs rounding when long audio is cut into pieces.
+const speechSlack = 3000000
+
 // agentIdle is how long a multi-turn task may be left alone before its hold is
 // returned. It matches the lifetime of a finished preview. Working tasks have
 // no limit on turns, pictures or total time.
@@ -306,6 +318,36 @@ func (s Service) AgentPlan(uid string, p cutjob.AgentPlan) error {
 	return err
 }
 
+// speechAllowed bounds recognition by the audio which already left for the
+// provider, whether or not it was answered. A retry of the same audio adds
+// nothing to the material, but no piece may be sent over and over again.
+func (s Service) speechAllowed(at agentTask, audio string, us int64) error {
+	past, err := s.Prices.Registry.CutAttempts(at.task.TaskID)
+	if err != nil {
+		return err
+	}
+	limit := at.price.Input.SourceDurationUs + speechSlack
+	different, total := us, us
+	seen := map[string]bool{audio: true}
+	for _, a := range past {
+		if a.Speech == "" || !a.Called() {
+			continue
+		}
+		total += a.SpeechUs
+		if !seen[a.Speech] {
+			seen[a.Speech] = true
+			different += a.SpeechUs
+		}
+	}
+	switch {
+	case different > limit:
+		return ErrSpeechLimit
+	case total > speechTries*limit:
+		return ErrSpeechTries
+	}
+	return nil
+}
+
 // AgentSpeech transcribes one piece of local audio with the released speech
 // step. The same audio of one task is recognized once.
 func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpeech) (cutjob.AgentTranscript, error) {
@@ -322,7 +364,8 @@ func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpe
 	if duration <= 0 || duration > 601000000 || len(in.Audio) > 20<<20 {
 		return out, cutjob.ErrAgentRequest
 	}
-	key := fmt.Sprintf("asr:%x", sha256.Sum256(in.Audio))
+	audio := fmt.Sprintf("%x", sha256.Sum256(in.Audio))
+	key := "asr:" + audio
 	if ok, err := s.stored(in.Task, uid, key, &out); err != nil || ok {
 		return out, err
 	}
@@ -345,10 +388,18 @@ func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpe
 	if state, _, err := reg.CutResult(in.Task, uid); err != nil || state != "running" {
 		return out, s.endedAs(in.Task, uid)
 	}
+	// Checked while the task is held: parallel requests cannot slip past.
+	if err := s.speechAllowed(at, audio, duration); err != nil {
+		return out, err
+	}
 	input := cutjob.Input{Project: at.task.ProjectID, Rev: at.task.ProjectRev, Audio: in.Audio, Sources: []cutjob.Source{{ID: "audio", Kind: "audio", Duration: duration}}}
 	var result cutjob.Result
 	took, err := s.attempt(at, step, index, step.Primary, func(a *catalog.Attempt) (err error) {
 		a.Quantity = (duration + 59999999) / 60000000 * membership.MicrocreditScale
+		a.Speech, a.SpeechUs = audio, duration
+		if err := reg.SaveAttempt(in.Task, *a); err != nil {
+			return err
+		}
 		result, err = gate.InvokeFrozen(ctx, in.Task, step, step.Primary, input, nil, a)
 		return err
 	})

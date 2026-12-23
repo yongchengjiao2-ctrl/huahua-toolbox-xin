@@ -24,9 +24,9 @@ function billingText(run: AgentRun, micros?: number, test?: boolean) {
   if (test && micros === 0) return "测试 · 0 积分";
   const n = micros == null ? "" : ` ${micros / 1e6} 积分`;
   switch (run.billing) {
-    case "held": return micros === 0 ? "免费" : `冻结${n || "中"}`;
+    case "held": return micros === 0 ? "免费" : `冻结中${n && " ·" + n}`;
     case "charging": return "正在结算";
-    case "charged": return micros === 0 ? "免费" : `实扣${n}`;
+    case "charged": return micros === 0 ? "免费" : `已扣${n}`;
     case "returning": return "正在退回积分";
     default: return micros === 0 ? "未扣费" : "未扣费 · 已退回";
   }
@@ -62,12 +62,13 @@ export function AgentRound({ run, plan, micros, test, onEdit }: { run: AgentRun;
       <ol>{steps.map((a, i) => <li key={i} className={a.error ? "failed" : ""}><span>{a.text}</span></li>)}</ol>
     </details>
   );
+  const stuck = !!run.retries && <p className="agent-stuck" role="status">同一步已重试 {run.retries} 次，可以继续等，也可以停止</p>;
   const retry = onEdit && <button type="button" className="btn" title="把这条要求放回输入框，核对价格后再发送" onClick={onEdit}>重试</button>;
   const card = () => {
-    if (planning) return <PlanCardView state="planning" total={run.stagedSteps} looking={run.doing || "正在读草稿"} more={undefined} extra={process} alert={error}
+    if (planning) return <PlanCardView state="planning" total={run.stagedSteps} looking={run.doing || "正在读草稿"} extra={<>{stuck}{process}</>} alert={error}
       hint="计划排好后先给你看" actions={<button type="button" className="btn" disabled={busy} onClick={() => act(api.agentStop)}>停止</button>} />;
     if (run.status === "interrupted") return <PlanCardView state="interrupted" total={run.stagedSteps} text={run.error} extra={process} alert={error} actions={<>
-      <button type="button" className="btn" disabled={busy} onClick={() => act(api.agentStop)}>放弃草案</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => act(api.agentStop)}>放弃并退回积分</button>
       <button type="button" className="btn go" disabled={busy} onClick={() => act(api.agentContinue)}>继续</button></>} />;
     if (plan && run.status !== "cancelled") return <PlanCard plan={plan} compact />;
     if (run.status === "waiting" || run.status === "running") return <PlanCardView state="planning" total={0} looking="正在读取计划" />;
