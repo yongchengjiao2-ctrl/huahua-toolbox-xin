@@ -418,6 +418,11 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
                 草稿已停用
               </Chip>
             )}
+            {f.publishIssue && (
+              <Chip size="sm" tone="warning" title={f.publishIssue}>
+                暂不支持发布
+              </Chip>
+            )}
             <details>
               <summary>位置 · {entries.length}</summary>
               <small>

@@ -13,3 +13,4 @@ Dockerfile text eol=lf
 *.ico binary
 *.dll binary
 *.zip binary
+services/core-engine/internal/cutgw/agentskills/* -text

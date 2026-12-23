@@ -44,6 +44,19 @@ func (s *editSkillSet) syncOptions(old *editSkillSet) error {
 		if v.Selected == nil {
 			v.Selected = prior.Selected
 		}
+		// An integration unaware of these fields must not turn a restricted
+		// Skill into a legacy one. An explicit empty list is refused below.
+		if v.Tools == nil {
+			v.Tools = prior.Tools
+		} else if len(v.Tools) == 0 && defaultStr(v.FeatureID, roughFeature) == agentFeature {
+			return errors.New("请至少勾选一个可用工具")
+		}
+		if v.License == "" {
+			v.License = prior.License
+		}
+		if v.Source == nil {
+			v.Source = prior.Source
+		}
 		if v.Inputs == nil {
 			v.Inputs = prior.Inputs
 		}

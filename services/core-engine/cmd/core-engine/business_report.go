@@ -81,7 +81,7 @@ func reportAttempts(p pricing.Service) ([]json.RawMessage, error) {
 				}
 			}
 			row, err := json.Marshal(map[string]any{
-				"receiptId": fmt.Sprintf("task:%s:%d", t.TaskID, a.Number), "reservationId": t.ReservationID, "taskId": t.TaskID,
+				"receiptId": catalog.AttemptReceipt(t.TaskID, a.Number), "reservationId": t.ReservationID, "taskId": t.TaskID,
 				"time": a.Started, "product": "cut", "userId": t.UserID, "model": a.Model, "channelId": a.Channel, "route": a.Route, "capability": a.Feature,
 				"testAccess": t.RuntimeMode == "test", "runtimeRev": t.RuntimeRev, "stepPriced": charges != nil, "billingStatus": state, "attempted": true, "success": a.Status == "success", "micros": charged, "points": float64(charged) / float64(membership.MicrocreditScale),
 			})

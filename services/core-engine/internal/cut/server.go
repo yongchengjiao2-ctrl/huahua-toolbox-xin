@@ -537,6 +537,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/cloud/receipts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		data, err := s.E.AI.CloudReceipts(r.Context())
+		s.E.nameReceipts(&data)
 		reply(w, data, err)
 	})
 	api("POST /api/cut/cloud/login", func(w http.ResponseWriter, r *http.Request) {

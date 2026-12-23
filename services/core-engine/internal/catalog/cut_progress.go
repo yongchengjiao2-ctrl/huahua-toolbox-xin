@@ -180,12 +180,16 @@ func (r *Registry) FinishCutMeasured(task, uid, state, msg, digest string, outpu
 	}, output)
 }
 
-func (r *Registry) CancelCut(task, uid string) error {
+func (r *Registry) CancelCut(task, uid string) error { return r.StopCut(task, uid, "用户取消") }
+
+// StopCut ends an unfinished task with a public reason. The caller reconciles
+// the wallet afterwards, exactly as for a cancellation by the user.
+func (r *Registry) StopCut(task, uid, reason string) error {
 	err := r.transition(task, uid, func(e *CutEvent) bool {
 		if e.State != "running" && e.State != "queued" && e.State != "confirmed" {
 			return false
 		}
-		e.State, e.Phase, e.Error = "cancelled", "cancelled", "用户取消"
+		e.State, e.Phase, e.Error = "cancelled", "cancelled", reason
 		return true
 	}, nil)
 	if err == nil {

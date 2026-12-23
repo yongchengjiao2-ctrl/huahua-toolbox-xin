@@ -1,0 +1,168 @@
+/* Agent Skill 页（AE-02）：颜色、圆角、间距全部取 --hh-* 令牌 */
+.ag-name {
+  display: grid;
+  gap: 2px;
+  min-width: 150px;
+}
+.ag-name b {
+  font-weight: var(--hh-fw-semibold, 600);
+}
+.ag-name small,
+.ag-cell small {
+  color: var(--hh-text-3);
+  font-size: var(--hh-fs-12);
+  line-height: 1.5;
+}
+.ag-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ag-cell small.is-warn {
+  color: var(--hh-warning-text);
+}
+.ag-tools {
+  display: grid;
+  gap: 2px;
+  max-width: 230px;
+  line-height: 1.55;
+}
+.ag-tools span b {
+  color: var(--hh-text-3);
+  font-weight: var(--hh-fw-medium);
+  margin-right: 6px;
+}
+.ag-nowrap {
+  white-space: nowrap;
+}
+.ag-acts {
+  display: flex;
+  gap: var(--hh-sp-2);
+  justify-content: flex-end;
+}
+.ag-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hh-sp-3);
+  padding: 12px 16px;
+  border-radius: var(--hh-r-md);
+  background: var(--hh-warning-soft);
+  color: var(--hh-warning-text);
+}
+.ag-form {
+  display: grid;
+  gap: var(--hh-sp-4);
+}
+.ag-form h3 {
+  margin: 0;
+  font-size: var(--hh-fs-14);
+}
+.ag-form section {
+  display: grid;
+  gap: var(--hh-sp-3);
+}
+.ag-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--hh-sp-3) var(--hh-sp-4);
+}
+.ag-craft {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: var(--hh-sp-2) var(--hh-sp-3);
+  align-items: start;
+  padding: 8px 0;
+  border-top: 1px solid var(--hh-border);
+}
+.ag-craft:first-of-type {
+  border-top: 0;
+}
+.ag-craft > b {
+  padding-top: 3px;
+  color: var(--hh-text-2);
+  font-size: var(--hh-fs-12);
+}
+.ag-craft > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px var(--hh-sp-3);
+}
+.ag-checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ag-checks li {
+  display: grid;
+  grid-template-columns: 72px 84px minmax(0, 1fr);
+  gap: var(--hh-sp-2);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.ag-now {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--hh-sp-4);
+  margin: var(--hh-sp-4) 0;
+  padding: var(--hh-sp-4);
+  border-radius: var(--hh-r-md);
+  background: var(--hh-surface-2);
+}
+.ag-now div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.ag-now small {
+  color: var(--hh-text-3);
+}
+.ag-now p {
+  margin: 0;
+  line-height: 1.6;
+}
+.ag-diff {
+  display: grid;
+  gap: var(--hh-sp-2);
+}
+.ag-diff summary {
+  cursor: pointer;
+}
+.ag-diff p {
+  margin: 4px 0 4px 16px;
+  color: var(--hh-text-2);
+  overflow-wrap: anywhere;
+}
+.ag-tester {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--hh-fs-13);
+}
+.ag-tester > span,
+.ag-tester small {
+  color: var(--hh-text-3);
+  font-size: var(--hh-fs-12);
+}
+.ag-people {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+@media (max-width: 1000px) {
+  .ag-two,
+  .ag-now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ag-checks li {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .ag-checks li > :last-child {
+    grid-column: 1 / -1;
+  }
+}

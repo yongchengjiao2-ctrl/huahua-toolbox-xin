@@ -68,7 +68,15 @@ func registerFeatures(mux *http.ServeMux, registry *catalog.Registry) {
 				writeErr(w, 404, "未找到匹配的功能入口")
 				return
 			}
-			writeJSON(w, 200, map[string]any{"appId": q.AppID, "items": drafts})
+			type row struct {
+				catalog.FeatureDraft
+				PublishIssue string `json:"publishIssue,omitempty"`
+			}
+			items := make([]row, len(drafts))
+			for i, d := range drafts {
+				items[i] = row{d, catalog.PublishIssue(d.ID)}
+			}
+			writeJSON(w, 200, map[string]any{"appId": q.AppID, "items": items})
 			return
 		}
 		items := catalog.Features(q, true)

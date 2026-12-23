@@ -2,6 +2,7 @@
 import "@/pages/ui06.css";
 import type { ReactNode } from "react";
 import type { PageKey } from "@/nav";
+import { AgentsPage } from "@/pages/agents/Agents";
 import { ChannelsPage } from "@/pages/channels/Channels";
 import { FeaturesPage } from "@/pages/features/Features";
 import { ReportPage } from "@/pages/report/Report";
@@ -13,6 +14,7 @@ import { WebsitePage } from "@/pages/website/Website";
 export const UI06_PAGES: Partial<Record<PageKey, () => ReactNode>> = {
   runtime: () => <RuntimePage />,
   features: () => <FeaturesPage />,
+  agents: () => <AgentsPage />,
   channels: () => <ChannelsPage />,
   support: () => <SupportPage />,
   website: () => <WebsitePage />,

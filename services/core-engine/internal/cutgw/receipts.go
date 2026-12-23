@@ -131,7 +131,7 @@ func (g *Gateway) receipts(w http.ResponseWriter, uid string) {
 			return
 		}
 		row := map[string]json.RawMessage{}
-		for _, key := range []string{"payer", "receiptId", "time", "product", "capability", "points", "micros", "reservedMicros", "route", "unit", "units", "billingStatus", "status", "success", "attempted", "simulated", "byok"} {
+		for _, key := range []string{"payer", "receiptId", "time", "product", "capability", "points", "micros", "reservedMicros", "route", "unit", "units", "billingStatus", "status", "success", "attempted", "simulated", "byok", "skillName", "projectId", "projectName"} {
 			if v, exists := raw[key]; exists {
 				row[key] = v
 			}
@@ -151,6 +151,11 @@ func (g *Gateway) receipts(w http.ResponseWriter, uid string) {
 	}
 	if g.CanvasRows != nil {
 		for _, line := range g.CanvasRows() {
+			collect(line)
+		}
+	}
+	if g.UserTasks != nil {
+		for _, line := range g.UserTasks(uid) {
 			collect(line)
 		}
 	}

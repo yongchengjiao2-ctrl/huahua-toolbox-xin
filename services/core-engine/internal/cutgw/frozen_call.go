@@ -86,6 +86,9 @@ func frozenChat(step FrozenStep, target FrozenTarget, in cutjob.Input, prior []s
 		system += "\n只返回粗剪 JSON 格式 {\"cuts\":[{\"mediaId\":\"素材ID\",\"inUs\":0,\"durationUs\":1000000}]}，按成片顺序排列，不要代码围栏。"
 	case "cut.agent":
 		system += agentGuide
+		if len(step.Tools) > 0 {
+			system += "\n本 Skill 只开放这些动作：" + strings.Join(cutjob.AllowedActions(step.AgentTools()), "、") + "。需要其他动作时返回 unsupported。"
+		}
 	}
 	fields := map[string]any{"script": in.Script, "sources": in.Sources, "clips": in.Clips, "prior": prior}
 	if step.FeatureID == "cut.agent" {
@@ -112,7 +115,7 @@ func frozenChat(step FrozenStep, target FrozenTarget, in cutjob.Input, prior []s
 	}
 	obj := map[string]any{"model": target.Route.Model, "messages": []any{map[string]any{"role": "system", "content": system}, map[string]any{"role": "user", "content": content}}}
 	if step.FeatureID == "cut.agent" && target.Protocol == "chat" {
-		obj["tools"] = []any{map[string]any{"type": "function", "function": map[string]any{"name": "edit_timeline", "description": "按指令提交时间线修改建议，等待用户确认", "parameters": cutjob.ActionSchema()}}}
+		obj["tools"] = []any{map[string]any{"type": "function", "function": map[string]any{"name": "edit_timeline", "description": "按指令提交时间线修改建议，等待用户确认", "parameters": cutjob.ActionSchema(step.Tools...)}}}
 		obj["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": "edit_timeline"}}
 	}
 	if target.Protocol == "json" {
@@ -138,6 +141,11 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 	if step.FeatureID == "cut.agent" {
 		if err := CheckAgentTurn(in); err != nil {
 			return out, err
+		}
+		if len(cutjob.AllowedActions(step.AgentTools())) == 0 {
+			// The single-call dialog cannot serve a review-only Skill. Stop
+			// before spending an upstream call.
+			return out, ErrAgentTools
 		}
 	}
 	if !in.ValidFrames() {
@@ -204,6 +212,7 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 			spec.MediaBase64 = base64.StdEncoding.EncodeToString(in.SoundVideo)
 			spec.MIME = "video/mp4"
 		}
+		a.Sent = true
 		var res sfxseed.Result
 		if r.BaseURL == mockURL && g.opt.AllowMockSFX {
 			res = mockAudio(spec)
@@ -223,6 +232,10 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 	default:
 		return out, ErrFrozenUnavailable
 	}
+	a.Sent = true
+	if step.FeatureID == "cut.vision" {
+		a.Images = len(in.Frames)
+	}
 	resp, err := g.upstream(ctx, r, key, path, ct, body)
 	if err != nil {
 		return out, ErrFrozenResponse
@@ -235,7 +248,7 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 		// Keep the digest of the bytes read even if the SSE decoder fails.
 		// Never persist response text, tool payloads or provider diagnostics.
 		hash := sha256.New()
-		b, err = readAgentStream(ctx, io.TeeReader(resp.Body, hash), in, key, step.Prompt)
+		b, err = readAgentStream(ctx, io.TeeReader(resp.Body, hash), in, key, step.Prompt, step.Tools...)
 		a.ResponseDigest = fmt.Sprintf("%x", hash.Sum(nil))
 		if err != nil && a.ResponseDigest == fmt.Sprintf("%x", sha256.Sum256(nil)) {
 			return out, ErrAgentBody
@@ -330,7 +343,7 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 		return out, ErrFrozenResponse
 	}
 	if step.FeatureID == "cut.agent" {
-		edit, err := agentEdit(text, toolName, in, key, step.Prompt)
+		edit, err := agentEdit(text, toolName, in, key, step.Prompt, step.Tools...)
 		if err != nil {
 			return out, err
 		}

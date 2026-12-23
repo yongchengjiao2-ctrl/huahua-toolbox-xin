@@ -174,6 +174,8 @@ sudo cat /root/.huahua-bootstrap-credentials.txt
 sudo /opt/huahua/deploy-app-rds.sh <Git仓库URL或/opt/huahua/repo>
 ```
 
+> 这个密码只在管理员账号首次创建时生效，在后台改过后以后台为准，重启和升级不会改回去。忘记密码时，在环境文件里把 `HUAHUA_ADMIN_PASSWORD` 改成新密码，并加上 `HUAHUA_ADMIN_PASSWORD_RESET=1` 重启一次，登录后删掉。
+
 ---
 
 ## 五、上传 `HuahuaToolbox-Setup-6.0.0-x64.exe` 到 S3 / CloudFront

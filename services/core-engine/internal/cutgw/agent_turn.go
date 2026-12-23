@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -108,7 +109,8 @@ func uniqueAgentJSON(dec *json.Decoder, depth int) bool {
 	return true
 }
 
-func agentEdit(text, tool string, in cutjob.Input, key, prompt string) (cutjob.Edit, error) {
+// tools is the frozen whitelist. Omitting it keeps all actions of a legacy Skill.
+func agentEdit(text, tool string, in cutjob.Input, key, prompt string, tools ...string) (cutjob.Edit, error) {
 	var zero cutjob.Edit
 	text = strings.TrimSpace(text)
 	if tool == "" && strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
@@ -165,6 +167,12 @@ func agentEdit(text, tool string, in cutjob.Input, key, prompt string) (cutjob.E
 	}
 	if tool == "trim_clip" && e.Actions != nil || tool == "edit_timeline" && len(e.Actions) == 0 || e.Actions != nil && (e.To != 0 || e.ClipID != "") {
 		return zero, ErrAgentAction
+	}
+	if whitelist := cutjob.EffectiveTools(tools); e.ClipID != "" && !cutjob.ActionAllowed("trim", whitelist) ||
+		slices.ContainsFunc(e.Actions, func(a cutjob.Action) bool {
+			return cutjob.KnownAction(a.Kind) && !cutjob.ActionAllowed(a.Kind, whitelist)
+		}) {
+		return zero, ErrAgentTools
 	}
 	t := readTurn(in)
 	if want := captionText(t); want != "" {

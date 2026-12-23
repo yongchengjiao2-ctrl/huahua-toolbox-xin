@@ -20,7 +20,11 @@ func TestHH58SkillOwnership(t *testing.T) {
 		}
 	}
 	get()
+	presets, _ := agentPresets()
 	for _, v := range set.all() {
+		if untouchedPreset(v, presets) {
+			continue
+		}
 		if v.FeatureID != roughFeature || v.SkillID != v.ID {
 			t.Fatal("legacy scope", v.ID)
 		}

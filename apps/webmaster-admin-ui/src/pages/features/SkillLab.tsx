@@ -1,8 +1,13 @@
-/* 本地试验：照搬旧版 skill-lab.js（只在浏览器里检查内置 Skill 规则与字幕排版，不调用模型、不扣费） */
-import { useMemo, useState } from "react";
-import { FlaskConical, Play, RotateCcw } from "lucide-react";
+/* 本地试验：AE-02 起可检查任意 Skill（变量、长度、工具、模型）；漫剧字幕排版试验照搬旧版 skill-lab.js。都不调用模型、不扣费 */
+import { useEffect, useMemo, useState } from "react";
+import { ClipboardCheck, FlaskConical, Play, RotateCcw } from "lucide-react";
 import { Button, Card, Chip, Select, Textarea } from "@hh/ui";
 import "@/engines/skill-data.js";
+import "@/pages/agents/agents.css";
+import type { FeatureItem } from "@/engines/host";
+import { request } from "@/api/client";
+import { CheckList } from "@/pages/agents/Checks";
+import { checkSkill, loadCatalog, type Check, type SkillRecord } from "@/pages/agents/data";
 
 const SAMPLE = {
   "manju-single": "等一下，我有话要说。\n别回头，快走！",
@@ -11,6 +16,98 @@ const SAMPLE = {
 const SOUNDS = ["本机音效库", "洛雪音乐", "画面分析"];
 
 export function SkillLab() {
+  return (
+    <>
+      <AnySkill />
+      <MangaLab />
+    </>
+  );
+}
+
+function AnySkill() {
+  // 功能目录只用来显示中文功能名，读不到也不影响检查
+  const [features, setFeatures] = useState<FeatureItem[]>([]);
+  const [skills, setSkills] = useState<SkillRecord[] | null>(null);
+  const [feature, setFeature] = useState("cut.agent");
+  const [id, setId] = useState("");
+  const [items, setItems] = useState<Check[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    request<{ items: FeatureItem[] }>("/api/v1/webmaster/features", { query: { appId: "cut" } }).then(
+      (r) => setFeatures(r.items),
+      () => undefined,
+    );
+    loadCatalog().then(
+      (r) => setSkills(r.skills),
+      (e) => setError((e as Error).message),
+    );
+  }, []);
+  const of = (s: SkillRecord) => s.featureId || "cut.copywrite";
+  const groups = [...new Set((skills || []).map(of))];
+  const own = (skills || []).filter((s) => of(s) === feature);
+  const current = own.some((s) => s.id === id) ? id : own[0]?.id || "";
+  const reset = () => {
+    setItems(null);
+    setError("");
+  };
+  const run = async () => {
+    setBusy(true);
+    reset();
+    try {
+      setItems(await checkSkill(current));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const bad = items?.filter((c) => c.level === "fail").length || 0;
+  return (
+    <Card padding="md" title="检查 Skill" icon={<ClipboardCheck />} subtitle="检查变量、长度、工具、模型和价格是否齐全。只看已保存的草稿，不调用模型。" actions={<Chip tone="success">零扣费</Chip>}>
+      <div className="u6-form2">
+        <label className="u6-field">
+          <span>功能</span>
+          <Select
+            value={feature}
+            onChange={(v) => {
+              setFeature(v);
+              reset();
+            }}
+            options={groups.map((g) => ({ value: g, label: features.find((f) => f.featureId === g)?.name || "其他功能" }))}
+          />
+        </label>
+        <label className="u6-field">
+          <span>Skill</span>
+          <Select
+            value={current}
+            onChange={(v) => {
+              setId(v);
+              reset();
+            }}
+            placeholder="这个功能还没有 Skill"
+            options={own.map((s) => ({ value: s.id, label: s.name }))}
+          />
+        </label>
+      </div>
+      <div className="u6-row">
+        <Button variant="primary" icon={<Play />} loading={busy} disabled={!current} onClick={run}>
+          开始检查
+        </Button>
+        <span role="status" className={error || bad ? "adm-error" : "hh-muted"}>
+          {error || (items ? (bad ? `有 ${bad} 项要处理` : "没有必须处理的问题") : "")}
+        </span>
+      </div>
+      {items && (
+        <div className="u6-mt">
+          <CheckList items={items} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function MangaLab() {
   const [preset, setPreset] = useState<"manju-single" | "manju-bilingual">("manju-single");
   const [sound, setSound] = useState(SOUNDS[0]);
   const [sample, setSample] = useState(SAMPLE["manju-single"]);
@@ -40,7 +137,7 @@ export function SkillLab() {
     setResult({ ok: true, summary: `通过 ${checks.length} 项规则检查 · ${sound} · ${rows.length} 句 · ${bilingual ? "中文在上，英文在下" : "单行字幕"}`, rows });
   };
   return (
-    <Card padding="md" title="漫剧剪辑 · 本地试验" icon={<FlaskConical />} subtitle="检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。" actions={<Chip tone="success">零扣费</Chip>}>
+    <Card padding="md" title="漫剧字幕排版试验" icon={<FlaskConical />} subtitle="检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。" actions={<Chip tone="success">零扣费</Chip>}>
       <div className="u6-form2">
         <label className="u6-field">
           <span>内置方案</span>
@@ -81,7 +178,7 @@ export function SkillLab() {
         </label>
       </div>
       <div className="u6-row">
-        <Button variant="primary" icon={<Play />} onClick={run}>
+        <Button variant="secondary" icon={<Play />} onClick={run}>
           运行测试
         </Button>
         <Button variant="ghost" icon={<RotateCcw />} onClick={() => reset()}>

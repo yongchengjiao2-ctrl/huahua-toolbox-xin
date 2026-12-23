@@ -104,7 +104,7 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 				writeJSON(w, 200, result)
 			case configdraft.ErrBillingLocked:
 				writeErr(w, 423, err.Error())
-			case configdraft.ErrTask, configdraft.ErrRunning, configdraft.ErrRequote:
+			case configdraft.ErrTask, configdraft.ErrStopped, configdraft.ErrRunning, configdraft.ErrRequote:
 				writeErr(w, 409, err.Error())
 			case cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, cutgw.ErrFrozenUnavailable:
 				writeErr(w, 502, err.Error())
