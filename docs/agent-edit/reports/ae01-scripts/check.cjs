@@ -53,6 +53,12 @@ const only = process.argv[2];
     // 整轨音量：改了要存进草稿，再撤销
     const db = async () => (await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks.map((t) => t.volumeDb || 0); const t0 = JSON.stringify(await db());
     await p.locator('.tl-db').last().fill('-6'); await p.keyboard.press('Enter'); await p.waitForTimeout(500); ok('轨道头整轨音量', (await db()).includes(-6)); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); ok('整轨音量可撤销', JSON.stringify(await db()) === t0);
+    await p.getByRole('button', { name: '选择', exact: true }).click(); // 上面还停在切割工具
+    // 片段音量按分贝：输入、静音、恢复；草稿里仍存倍数
+    await clip(p, 8); const vol = p.getByLabel('音量（分贝）'); const gains = async () => (await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks.flatMap((t) => (t.clips || []).map((c) => c.volume)); const g0 = JSON.stringify(await gains()); const from = await vol.inputValue();
+    const put = async (t) => { await vol.fill(t); await vol.press('Enter'); await p.waitForTimeout(400); return vol.inputValue(); };
+    ok('片段音量输入 -6 dB', await put('-6') === '-6.0' && (await gains()).includes(0.501187)); ok('范围上限 12 dB', await put('40') === '12.0'); ok('输入 −∞ 静音', await put('−∞') === '−∞' && (await gains()).includes(0)); ok('认不出的不改', await put('abc') === '−∞'); ok('起始为静音片段显示 −∞', from === '−∞', from);
+    for (let i = 0; i < 3 && JSON.stringify(await gains()) !== g0; i++) { await p.locator('.tl-bar, .tl-tools, .timeline').first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await p.keyboard.press('Control+z'); await p.waitForTimeout(400); } ok('音量可撤销', JSON.stringify(await gains()) === g0);
     // 点停止：时间线回到执行前，卡片写明
     const body = async () => JSON.stringify((await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks); const b0 = await body();
     require('child_process').execFileSync('python3', [__dirname + '/plan.py']); await p.locator('.plan-apply').waitFor(); await p.locator('.plan-apply').click(); await p.locator('.pc--running .pc__w').waitFor(); await p.waitForTimeout(900); ok('运行卡列出工种', / · /.test(await p.locator('.pc__w').innerText()), (await p.locator('.pc__w').innerText()).replace(/\n/g, '、'));

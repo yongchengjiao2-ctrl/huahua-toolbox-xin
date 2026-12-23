@@ -47,6 +47,15 @@ with sync_playwright() as pw:
             return [e,...e.querySelectorAll("*")].every(x=>{const b=x.getBoundingClientRect();
                 return !b.width||(b.left>=r.left-1&&b.right<=r.right+1)});
         }"""),element.inner_text()
+    # 新用户默认超过 5 积分先提醒：每次弹出都核对金额，再点「继续」
+    reminded = []
+    def remind(box):
+        text = box.inner_text()
+        cost = re.search(r"这次预计 ([\d.]+) 积分，继续吗", text)
+        assert cost and float(cost[1]) > 5 and "超过了你设置的 5 积分提醒线" in text, text
+        reminded.append(float(cost[1]))
+        box.get_by_role("button", name="继续", exact=True).click()
+    page.add_locator_handler(page.locator(".confirm-box", has_text="积分提醒线"), remind)
     def funds(value):
         # 积分已从 AI 面板顶部和头像移到顶栏积分胶囊；余额未知（"—"）时胶囊不显示数字
         if value=="—":
@@ -233,6 +242,7 @@ with sync_playwright() as pw:
             voice.locator("summary").click()
 
         assert not errors, errors
+        assert reminded and reminded[0] == 7, reminded
         assert executions == ["task-confirmations","task-run"], executions
         print("PASS four per-second rates, sound 1 / 3 -> 4, rough 4 -> 3", executions)
         assert not broken, broken

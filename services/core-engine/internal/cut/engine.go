@@ -125,7 +125,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		planBusy: map[string]string{},
 		planFrom: map[string]string{},
 		planHold: map[string]bool{},
-		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2},
+		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2, ConfirmCost: 5},
 	}
 	e.AI = NewAIHub(e)
 	e.Music = newMusicLib(e)
@@ -169,8 +169,8 @@ func (e *Engine) loadAll() error {
 func (e *Engine) loadSettings() {
 	b, err := os.ReadFile(filepath.Join(e.DataDir, "settings.json"))
 	if err == nil {
-		// 新默认（6 个光标、2 倍速）只给新用户：保存过设置但缺这两项的，仍按当时的默认
-		e.Settings.Cursors, e.Settings.Pace = 4, 1
+		// 新默认（6 个光标、2 倍速、超过 5 积分先确认）只给新用户：保存过设置但缺这几项的，仍按当时的默认
+		e.Settings.Cursors, e.Settings.Pace, e.Settings.ConfirmCost = 4, 1, 0
 		_ = json.Unmarshal(b, &e.Settings)
 	}
 	e.normalizeSettings()

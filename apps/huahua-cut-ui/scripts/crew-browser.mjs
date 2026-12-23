@@ -181,6 +181,32 @@ try {
   assert.equal((await ended(plan)).status, "stopped");
   assert.equal(await content(), before);
 
+  // ---- 弹出菜单开着时 Esc 先关菜单，不停止执行 ----
+  const menus = [
+    ["Skill 列表", ".skill-pop", () => page.locator(".skill-btn").click()],
+    ["引用素材", ".cadd-pop", () => page.locator(".cadd [aria-label=添加参考]").click()],
+    ["时间线更多", ".hh-pop.tl-menu", () => page.locator(".tl-more button").click()],
+    ["片段右键菜单", ".menu:not(.tl-menu)", async () => { const head = await page.locator(".tl-head", { hasText: "V1" }).boundingBox(); await page.mouse.click(box.x + 60, head.y + head.height / 2, { button: "right" }); }],
+    ["导出队列", ".xq-pop", () => page.locator(".xq-btn").click()],
+    ["账号菜单", ".avm-pop", () => page.locator(".avm-btn").click()],
+  ];
+  plan = await submit("菜单与 Esc");
+  await api("POST", `/plans/${plan}/approve`, { cursors: 1, pace: 1 });
+  await page.waitForSelector(".crew-label");
+  await api("POST", `/plans/${plan}/pause`); // 暂停着也算执行中，菜单可以逐个试
+  const status = async () => (await api("GET", `/plans?projectId=${id}`)).plans.find((p) => p.id === plan).status;
+  for (const [name, sel, open] of menus) {
+    await open();
+    await page.locator(sel).first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction((s) => !document.querySelector(s), sel, { timeout: 3000 }).catch(() => assert.fail(`${name}：Esc 没有关掉`));
+    assert.ok(["running", "paused"].includes(await status()), `${name}：Esc 不该停止执行`);
+  }
+  await page.keyboard.press("Escape");
+  assert.equal((await ended(plan)).status, "stopped", "菜单都关了，Esc 停止执行");
+  assert.equal(await content(), before);
+  console.log("Esc 先关菜单：", menus.map((m) => m[0]).join("、"));
+
   // ---- 4. 三种样式 ----
   const settings = await api("GET", "/settings");
   assert.deepEqual([settings.cursors, settings.pace, settings.cursorStyle], [6, 2, "arrow"]);

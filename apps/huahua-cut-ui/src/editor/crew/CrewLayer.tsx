@@ -110,10 +110,10 @@ export function CrewLayer() {
 
   useEffect(() => () => clearCrew(), [project?.id]);
 
-  // 执行中按 Esc 停止。对话框开着时让 Esc 先关对话框；拼音选字时不算
+  // 执行中按 Esc 停止。对话框或弹出菜单开着时让 Esc 先关它们；拼音选字时不算
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || document.querySelector(".modal-mask, .hh-layer, .player.big")) return;
+      if (e.key !== "Escape" || e.isComposing || document.querySelector(".modal-mask, .hh-layer, .player.big, .hh-pop, .hh-menu, .menu, .skill-pop, .cadd-pop, .avm-pop")) return;
       const st = useCut.getState();
       const plan = livePlan(st);
       if (!plan) return;
