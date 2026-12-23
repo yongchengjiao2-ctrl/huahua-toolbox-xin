@@ -599,8 +599,11 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		if g.Saturation != 0 {
 			kfs = append(kfs, constKF("KFTypeSaturation", g.Saturation))
 		}
-		if g.Temperature != 0 || g.Tint != 0 || g.Highlights != 0 || g.Shadows != 0 {
-			w.note("色温 / 色调 / 高光 / 阴影调节没有写入剪映草稿（亮度、对比度、饱和度已写入）")
+		if g.Temperature != 0 || g.Tint != 0 {
+			w.note("色温 / 色调调节没有写入剪映草稿（亮度、对比度、饱和度已写入）")
+		}
+		if _, ok := toneOf(g); ok {
+			w.note("阴影、中间调、高光的色轮和明暗没有写入剪映草稿，可在剪映「调节」里用色轮重新设置")
 		}
 		if g.Look != "" {
 			if f, ok := jyFilters[g.Look]; ok {

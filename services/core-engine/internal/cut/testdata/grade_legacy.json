@@ -1,0 +1,235 @@
+[
+ {
+  "grade": {
+   "look": "clear",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "lutrgb=r=clip(((clip((val)*1.060000\\,0\\,255))-127.5)*1.050000+127.5\\,0\\,255):g=clip(((clip((val)*1.060000\\,0\\,255))-127.5)*1.050000+127.5\\,0\\,255):b=clip(((clip((val)*1.060000\\,0\\,255))-127.5)*1.050000+127.5\\,0\\,255)",
+   "colorchannelmixer=rr=1.118050:rg=-0.107250:rb=-0.010800:gr=-0.031950:gg=1.042750:gb=-0.010800:br=-0.031950:bg=-0.107250:bb=1.139200"
+  ]
+ },
+ {
+  "grade": {
+   "look": "film",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=0.848250:rg=0.192250:rb=0.047250:gr=0.087250:gg=0.921500:gb=0.042000:br=0.068000:bg=0.133500:bb=0.782750",
+   "lutrgb=r=clip(((val)-127.5)*1.100000+127.5\\,0\\,255):g=clip(((val)-127.5)*1.100000+127.5\\,0\\,255):b=clip(((val)-127.5)*1.100000+127.5\\,0\\,255)",
+   "colorchannelmixer=rr=0.921300:rg=0.071500:rb=0.007200:gr=0.021300:gg=0.971500:gb=0.007200:br=0.021300:bg=0.071500:bb=0.907200"
+  ]
+ },
+ {
+  "grade": {
+   "look": "mono",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=0.212600:rg=0.715200:rb=0.072200:gr=0.212600:gg=0.715200:gb=0.072200:br=0.212600:bg=0.715200:bb=0.072200",
+   "lutrgb=r=clip(((val)-127.5)*1.150000+127.5\\,0\\,255):g=clip(((val)-127.5)*1.150000+127.5\\,0\\,255):b=clip(((val)-127.5)*1.150000+127.5\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "look": "sakura",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=1.189914:rg=0.054108:rb=-0.244021:gr=-0.072683:gg=1.014568:gb=0.058116:br=0.159346:bg=-0.302669:bb=1.143323",
+   "lutrgb=r=clip((val)*1.060000\\,0\\,255):g=clip((val)*1.060000\\,0\\,255):b=clip((val)*1.060000\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "look": "noir",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "lutrgb=r=clip(((clip((val)*0.850000\\,0\\,255))-127.5)*1.350000+127.5\\,0\\,255):g=clip(((clip((val)*0.850000\\,0\\,255))-127.5)*1.350000+127.5\\,0\\,255):b=clip(((clip((val)*0.850000\\,0\\,255))-127.5)*1.350000+127.5\\,0\\,255)",
+   "colorchannelmixer=rr=0.763900:rg=0.214500:rb=0.021600:gr=0.063900:gg=0.914500:gb=0.021600:br=0.063900:bg=0.214500:bb=0.721600"
+  ]
+ },
+ {
+  "grade": {
+   "look": "cyber",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=1.417968:rg=0.196092:rb=-0.614060:gr=-0.167172:gg=1.013546:gb=0.153626:br=0.422380:bg=-0.710424:bb=1.288044",
+   "lutrgb=r=clip(((val)-127.5)*1.150000+127.5\\,0\\,255):g=clip(((val)-127.5)*1.150000+127.5\\,0\\,255):b=clip(((val)-127.5)*1.150000+127.5\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "look": "warm",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=1.053883:rg=-0.004723:rb=0.020124:gr=0.018983:gg=1.001602:gb=0.015399:br=0.001658:bg=-0.057598:bb=1.032074",
+   "lutrgb=r=clip((val)*1.040000\\,0\\,255):g=clip((val)*1.040000\\,0\\,255):b=clip((val)*1.040000\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "look": "cool",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=0.882805:rg=-0.116917:rb=0.234112:gr=0.052708:gg=1.010938:gb=-0.063646:br=-0.175958:bg=0.234688:bb=0.941270",
+   "lutrgb=r=clip((val)*1.020000\\,0\\,255):g=clip((val)*1.020000\\,0\\,255):b=clip((val)*1.020000\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "look": "retro",
+   "intensity": 1,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=0.748915:rg=0.450506:rb=-0.016761:gr=0.140668:gg=0.834197:gb=0.107584:br=0.219508:bg=0.175828:bb=0.591740",
+   "lutrgb=r=clip(((val)-127.5)*0.950000+127.5\\,0\\,255):g=clip(((val)-127.5)*0.950000+127.5\\,0\\,255):b=clip(((val)-127.5)*0.950000+127.5\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "intensity": 0,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": []
+ },
+ {
+  "grade": {
+   "intensity": 0,
+   "exposure": 0.5,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "lutrgb=r=clip((val)*1.300000\\,0\\,255):g=clip((val)*1.300000\\,0\\,255):b=clip((val)*1.300000\\,0\\,255)"
+  ]
+ },
+ {
+  "grade": {
+   "intensity": 0,
+   "exposure": 0,
+   "contrast": -0.4,
+   "saturation": 0.3,
+   "temperature": 0,
+   "tint": 0,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "lutrgb=r=clip(((val)-127.5)*0.760000+127.5\\,0\\,255):g=clip(((val)-127.5)*0.760000+127.5\\,0\\,255):b=clip(((val)-127.5)*0.760000+127.5\\,0\\,255)",
+   "colorchannelmixer=rr=1.236100:rg=-0.214500:rb=-0.021600:gr=-0.063900:gg=1.085500:gb=-0.021600:br=-0.063900:bg=-0.214500:bb=1.278400"
+  ]
+ },
+ {
+  "grade": {
+   "intensity": 0,
+   "exposure": 0,
+   "contrast": 0,
+   "saturation": 0,
+   "temperature": 0.6,
+   "tint": -0.2,
+   "highlights": 0,
+   "shadows": 0
+  },
+  "filters": [
+   "colorchannelmixer=rr=0.897443:rg=0.300303:rb=-0.112325:gr=0.051982:gg=0.903199:gb=0.083227:br=0.194475:bg=0.009661:bb=0.789973"
+  ]
+ },
+ {
+  "grade": {
+   "look": "warm",
+   "intensity": 0.5,
+   "exposure": -0.3,
+   "contrast": 0.2,
+   "saturation": -1,
+   "temperature": -0.7,
+   "tint": 0.9,
+   "highlights": 0,
+   "shadows": 0,
+   "sharpen": 0.4,
+   "vignette": 0.3
+  },
+  "filters": [
+   "colorchannelmixer=rr=1.053883:rg=-0.004723:rb=0.020124:gr=0.018983:gg=1.001602:gb=0.015399:br=0.001658:bg=-0.057598:bb=1.032074",
+   "lutrgb=r=clip(((clip((clip((val)*1.040000\\,0\\,255))*0.820000\\,0\\,255))-127.5)*1.120000+127.5\\,0\\,255):g=clip(((clip((clip((val)*1.040000\\,0\\,255))*0.820000\\,0\\,255))-127.5)*1.120000+127.5\\,0\\,255):b=clip(((clip((clip((val)*1.040000\\,0\\,255))*0.820000\\,0\\,255))-127.5)*1.120000+127.5\\,0\\,255)",
+   "colorchannelmixer=rr=0.213000:rg=0.715000:rb=0.072000:gr=0.213000:gg=0.715000:gb=0.072000:br=0.213000:bg=0.715000:bb=0.072000"
+  ]
+ }
+]

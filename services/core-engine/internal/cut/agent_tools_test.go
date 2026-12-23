@@ -153,6 +153,10 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 	if g = find(pic).Grade; g.Tint != .5 || g.Exposure != .5 || g.Look != "warm" {
 		t.Fatal("只改传入的项", g)
 	}
+	b.must("set_grade", map[string]any{"clipIds": []string{pic}, "shadows": 40, "midtones": -30, "highlights": -100})
+	if g = find(pic).Grade; g.Shadows != .4 || g.Midtones != -.3 || g.Highlights != -1 || g.Tint != .5 {
+		t.Fatal("三段明暗", g)
+	}
 	b.must("set_audio", map[string]any{"clipIds": []string{first}, "volumeDb": -6, "fadeIn": .2})
 	near("音量", find(first).Volume, dbGain(-6))
 	title := clipAt(b.must("add_title", map[string]any{"text": "标题", "x": .25, "y": .1}), 0)

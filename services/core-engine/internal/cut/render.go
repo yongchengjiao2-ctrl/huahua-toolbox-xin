@@ -197,7 +197,7 @@ func even(v float64) int {
 // ---------- 调色：与界面 gradeCss 逐项对应的 CSS 滤镜函数 ----------
 
 type cssOp struct {
-	fn string // brightness | contrast | saturate | sepia | grayscale | hue
+	fn string // brightness | contrast | saturate | sepia | grayscale | hue | tone（三段调色，见 tone.go）
 	v  float64
 }
 
@@ -223,6 +223,9 @@ func gradeOps(g *Grade) []cssOp {
 	}
 	if g.Exposure != 0 {
 		ops = append(ops, cssOp{"brightness", 1 + g.Exposure*0.6})
+	}
+	if _, ok := toneOf(g); ok { // 顺序同参考源码：曝光之后、对比之前
+		ops = append(ops, cssOp{fn: "tone"})
 	}
 	if g.Contrast != 0 {
 		ops = append(ops, cssOp{"contrast", 1 + g.Contrast*0.6})
@@ -277,7 +280,8 @@ func cssMatrix(op cssOp) mat3 {
 
 // gradeFilters 按 CSS 的执行顺序生成滤镜：亮度 / 对比度用 lutrgb（每步截断，与 CSS 一致），
 // 色彩矩阵合并成一个 colorchannelmixer。
-func gradeFilters(g *Grade) []string {
+// 三段调色用查找表，文件写在 dir。
+func gradeFilters(g *Grade, dir string) []string {
 	var out []string
 	var lut string // 当前累积的逐通道表达式（以 val 为输入）
 	m := ident()
@@ -310,6 +314,12 @@ func gradeFilters(g *Grade) []string {
 				lut = fmt.Sprintf("clip((%s)*%s,0,255)", in, ff(op.v))
 			} else {
 				lut = fmt.Sprintf("clip(((%s)-127.5)*%s+127.5,0,255)", in, ff(op.v))
+			}
+		case "tone":
+			flushM()
+			flushL()
+			if f := toneFilter(g, dir); f != "" {
+				out = append(out, f)
 			}
 		default:
 			flushL()
@@ -702,7 +712,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if tr.FlipY {
 			chain = append(chain, "vflip")
 		}
-		chain = append(chain, gradeFilters(c.Grade)...)
+		chain = append(chain, gradeFilters(c.Grade, spec.WorkDir)...)
 		if gr := c.Grade; gr != nil {
 			if gr.Sharpen > 0 && caps.Filters["unsharp"] {
 				chain = append(chain, fmt.Sprintf("unsharp=5:5:%s", ff(gr.Sharpen*1.5)), "format=rgba")

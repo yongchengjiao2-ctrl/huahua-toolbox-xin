@@ -1,4 +1,5 @@
 import type { Grade } from "@/lib/types";
+import { toneFilter } from "./tone";
 
 /** 内置滤镜：名称 → 预览用 CSS filter（导出时由引擎换成等效 FFmpeg 滤镜 / LUT） */
 export const LOOKS: { id: string; name: string; css: string }[] = [
@@ -53,6 +54,8 @@ export function gradeCss(g?: Grade): string {
   const look = LOOKS.find((l) => l.id === g.look);
   if (look && g.intensity > 0) parts.push(look.css);
   if (g.exposure) parts.push(`brightness(${1 + g.exposure * 0.6})`);
+  const tone = toneFilter(g); // 三段调色，顺序与引擎 gradeOps 相同
+  if (tone) parts.push(tone);
   if (g.contrast) parts.push(`contrast(${1 + g.contrast * 0.6})`);
   if (g.saturation) parts.push(`saturate(${1 + g.saturation})`);
   if (g.temperature) parts.push(`sepia(${Math.max(0, g.temperature) * 0.35}) hue-rotate(${-g.temperature * 12}deg)`);
@@ -60,4 +63,6 @@ export function gradeCss(g?: Grade): string {
   return parts.join(" ");
 }
 
-export const DEFAULT_GRADE: Grade = { intensity: 1, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 };
+export const DEFAULT_GRADE: Grade = { intensity: 1, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0,
+  // 引擎按字段合并，重置时要把这些也写回去
+  midtones: 0, shadowWheel: null, midtoneWheel: null, highlightWheel: null, sharpen: 0, vignette: 0 };

@@ -452,20 +452,23 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 		var a struct {
 			ClipIDs                                                      []string `json:"clipIds"`
 			Exposure, Contrast, Saturation, Temperature, Tint, Intensity *float64
+			Shadows, Midtones, Highlights                                *float64
 			Look                                                         *string
 		}
 		if err = strict(raw, &a); err != nil {
 			return
 		}
 		if err = errors.Join(within("exposure", a.Exposure, -2, 2), within("contrast", a.Contrast, -50, 50), within("saturation", a.Saturation, -100, 100),
-			within("temperature", a.Temperature, -50, 50), within("tint", a.Tint, -50, 50), within("intensity", a.Intensity, 0, 1)); err != nil {
+			within("temperature", a.Temperature, -50, 50), within("tint", a.Tint, -50, 50), within("intensity", a.Intensity, 0, 1),
+			within("shadows", a.Shadows, -100, 100), within("midtones", a.Midtones, -100, 100), within("highlights", a.Highlights, -100, 100)); err != nil {
 			return
 		}
 		grade := map[string]any{}
 		for k, v := range map[string]struct {
 			p     *float64
 			scale float64
-		}{"exposure": {a.Exposure, 2}, "contrast": {a.Contrast, 50}, "saturation": {a.Saturation, 100}, "temperature": {a.Temperature, 50}, "tint": {a.Tint, 50}, "intensity": {a.Intensity, 1}} {
+		}{"exposure": {a.Exposure, 2}, "contrast": {a.Contrast, 50}, "saturation": {a.Saturation, 100}, "temperature": {a.Temperature, 50}, "tint": {a.Tint, 50}, "intensity": {a.Intensity, 1},
+			"shadows": {a.Shadows, 100}, "midtones": {a.Midtones, 100}, "highlights": {a.Highlights, 100}} {
 			if v.p != nil {
 				grade[k] = *v.p / v.scale
 			}
