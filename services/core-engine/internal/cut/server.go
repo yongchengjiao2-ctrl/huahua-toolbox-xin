@@ -275,6 +275,25 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, d)
 	})
+	// 预览压低音乐用的人声区间，与导出同一个结果。wait=1 时没有波形就先生成
+	api("GET /api/cut/projects/{id}/voice-spans", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.E.GetProject(r.PathValue("id"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		wait := r.URL.Query().Get("wait") == "1"
+		spans, rough, err := s.E.duckSpans(r.Context(), p, wait)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		out := make([][2]int64, len(spans))
+		for i, v := range spans {
+			out[i] = [2]int64{v.a, v.b}
+		}
+		writeJSON(w, 200, map[string]any{"rev": p.Rev, "spans": out, "pending": !wait && len(rough) > 0})
+	})
 	// ---- 素材分析 / 分镜表（AI 粗剪） ----
 	api("GET /api/cut/projects/{id}/analysis", func(w http.ResponseWriter, r *http.Request) {
 		st, err := s.E.Analysis(r.PathValue("id"))

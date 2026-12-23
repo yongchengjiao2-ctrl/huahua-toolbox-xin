@@ -442,6 +442,11 @@ func TestCrewStepEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i, want := range []string{"media 素材 拖入画面", "caption 字幕 写入字幕", "edit 剪辑 修剪开头"} { // 等待确认时计划卡就要能取色
+		if s := plan.Steps[i]; s.Role+" "+s.RoleName+" "+s.Verb != want {
+			t.Fatal(i, s.Role, s.RoleName, s.Verb)
+		}
+	}
 	if err := e.ApprovePlan(plan.ID, 6, 5); err != nil {
 		t.Fatal(err)
 	}

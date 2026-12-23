@@ -195,6 +195,28 @@ try {
     await api("POST", `/plans/${plan}/stop`);
     await ended(plan);
   }
+  // ---- 预览里压低音乐：主轨原声 0–20 秒，配乐到 30 秒 ----
+  await page.evaluate(() => {
+    const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "volume");
+    Object.defineProperty(HTMLMediaElement.prototype, "volume", { ...d, set(v) { if (this.tagName === "AUDIO") window.musicVolume = v; d.set.call(this, v); } });
+    document.activeElement?.blur();
+  });
+  const volumeAt = async (sec) => {
+    await page.keyboard.press("Home");
+    for (let i = 0; i < sec; i++) await page.keyboard.press("Shift+ArrowRight");
+    await page.evaluate(() => { window.musicVolume = undefined; });
+    await page.waitForFunction(() => window.musicVolume !== undefined);
+    return page.evaluate(() => window.musicVolume);
+  };
+  assert.equal(await volumeAt(5), 1);
+  await ops(["mix_audio", { action: "duck", clipIds: [music] }]);
+  await page.waitForFunction(() => window.musicVolume < 0.26);
+  const loud = [await volumeAt(5), await volumeAt(25)];
+  assert.ok(Math.abs(loud[0] - 10 ** (-12 / 20)) < 1e-3 && loud[1] === 1, `预览音量 ${loud}`);
+  const { spans: voices } = await api("GET", `/projects/${id}/voice-spans`);
+  assert.ok(voices.length === 1 && voices[0][0] === 0 && Math.abs(voices[0][1] - 20 * S) < 0.1 * S, JSON.stringify(voices));
+  console.log("预览音量：人声处", loud[0].toFixed(3), "人声后", loud[1]);
+  await api("POST", `/projects/${id}/undo`);
   await page.close();
 
   // ---- 5. 减少动态效果：光标直接在落点 ----
