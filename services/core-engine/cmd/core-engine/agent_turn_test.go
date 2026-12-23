@@ -185,6 +185,7 @@ type agentRig struct {
 	ui            http.Handler
 	dataDir       string
 	member, other string
+	admin         string
 	memberID      string
 	balance       func() int64
 	hash          map[string]string
@@ -219,7 +220,7 @@ func newAgentRig(t *testing.T) *agentRig {
 	setup := httptest.NewServer(app.Handler)
 	admin, uid := bootstrapAdminHelper(t, app, setup.URL, "agent_admin", "Test#2026!")
 	setup.Close()
-	rig := &agentRig{t: t, model: &fakeModel{}, hash: map[string]string{}}
+	rig := &agentRig{t: t, admin: admin, model: &fakeModel{}, hash: map[string]string{}}
 	rig.member, rig.memberID = seedSiteMember(t, app, "agent_member", "Test#2026!", "会员")
 	rig.other, _ = seedSiteMember(t, app, "agent_other", "Test#2026!", "别人")
 	wallet := app.Membership
@@ -1022,6 +1023,54 @@ func TestAgentSpeechLimit(t *testing.T) {
 	send(run.ID, first, 200)
 	if heard() != 2 || len(rig.attempts(run.ID)) != attempts {
 		t.Fatal("超出后仍然调用了上游")
+	}
+}
+
+// Per-call prices with speech are pointed out; per-minute ones are fine.
+func TestAgentSpeechPriceHint(t *testing.T) {
+	rig := newAgentRig(t)
+	call := func(method, query string, body any) object {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		r, _ := http.NewRequest(method, rig.cloud.URL+"/api/v1/cut/admin/edit-skills"+query, bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+rig.admin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Admin-Reason", "configuration")
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var v object
+		_ = json.NewDecoder(res.Body).Decode(&v)
+		if res.StatusCode != 200 {
+			t.Fatal(method, query, v)
+		}
+		return v
+	}
+	speech := func(id string) string {
+		for _, x := range call("GET", "?check="+id, nil)["items"].([]any) {
+			if x.(object)["key"] == "speech" {
+				return fmt.Sprint(x.(object)["level"], x.(object)["detail"])
+			}
+		}
+		return ""
+	}
+	if v := speech(skillCaptions); !strings.HasPrefix(v, "warn") || !strings.Contains(v, "按分钟收费") {
+		t.Fatal(v)
+	}
+	if v := speech(skillAll); !strings.Contains(v, "没配识别台词") {
+		t.Fatal(v)
+	}
+	v := call("GET", "", nil)
+	for _, x := range v["skills"].([]any) {
+		if s := x.(object); s["id"] == skillCaptions {
+			s["pricing"] = object{"unit": "minute", "points": 2, "basis": "input", "rounding": "ceil"}
+			call("PUT", "?draft=1", object{"rev": v["rev"], "skill": s})
+		}
+	}
+	if v := speech(skillCaptions); !strings.HasPrefix(v, "ok") {
+		t.Fatal(v)
 	}
 }
 

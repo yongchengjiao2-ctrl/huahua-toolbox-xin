@@ -1,4 +1,4 @@
-// 由 TestAgentAdminBrowser 启动：后台「识别台词」不选 → 检查提醒 → 选上 → 检查通过。用法 node agent-admin.cjs <地址> [截图目录]
+// 由 TestAgentAdminBrowser 启动：后台「识别台词」不选 → 检查提醒 → 选上 → 按次收费的提醒。用法 node agent-admin.cjs <地址> [截图目录]
 const { chromium } = require('playwright'); const assert = require('assert'); const fs = require('fs');
 const [, , url, out] = process.argv; if (out) fs.mkdirSync(out, { recursive: true });
 (async () => {
@@ -17,6 +17,6 @@ const [, , url, out] = process.argv; if (out) fs.mkdirSync(out, { recursive: tru
     return p.locator('.ag-checks li', { hasText: '识别台词' }).innerText();
   };
   assert.match(await choose(/不识别/), /请留意[\s\S]*没配识别台词/); await shot('10-后台检查提醒'); await p.getByRole('button', { name: '关闭' }).last().click();
-  assert.match(await choose(/listen/), /通过[\s\S]*已选识别服务/);
+  assert.match(await choose(/listen/), /请留意[\s\S]*建议改用按分钟收费/); await shot('12-后台按次收费提醒');
   assert.deepEqual(flows, [['cut.agent'], ['cut.asr', 'cut.agent']]); assert.deepEqual(errors, []); console.log('PASS'); await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });
