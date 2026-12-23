@@ -131,6 +131,9 @@ func (e *Engine) MediaDetail(ctx context.Context, projectID, mediaID string) (*M
 	}
 	if info, err := e.probeSrc(ctx, m.Path); err == nil {
 		d.Rotate = info.Rotate
+		if m.Kind == "video" && info.W > 0 && info.H > 0 {
+			d.Width, d.Height = info.W, info.H
+		}
 	}
 	return d, nil
 }

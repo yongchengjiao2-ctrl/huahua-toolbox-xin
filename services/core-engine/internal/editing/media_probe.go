@@ -123,6 +123,7 @@ type ProbedMedia struct {
 	Kind        string  `json:"kind"` // video | audio | image
 	Width       int     `json:"width,omitempty"`
 	Height      int     `json:"height,omitempty"`
+	Turn        int     `json:"-"` // Width、Height 是存储宽高，显示宽高用 DisplaySize
 	DurationUs  int64   `json:"durationUs"`
 	DurationSec float64 `json:"durationSec"`
 	HasAudio    bool    `json:"hasAudio"`
@@ -231,6 +232,7 @@ func ProbeMediaFile(ctx context.Context, tc FFmpegToolchain, absPath string) (*P
 					AvgFrameRate string         `json:"avg_frame_rate"`
 					RFrameRate   string         `json:"r_frame_rate"`
 					Disposition  map[string]int `json:"disposition"`
+					StreamTurn
 				} `json:"streams"`
 				Format struct {
 					Duration string `json:"duration"`
@@ -255,6 +257,7 @@ func ProbeMediaFile(ctx context.Context, tc FFmpegToolchain, absPath string) (*P
 						hasVideo = true
 						out.Width = st.Width
 						out.Height = st.Height
+						out.Turn = st.Turn()
 						rateStr := st.AvgFrameRate
 						if rateStr == "" || rateStr == "0/0" || rateStr == "0/1" {
 							rateStr = st.RFrameRate

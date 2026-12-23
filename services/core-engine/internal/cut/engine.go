@@ -847,6 +847,10 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 			if ex.Path == m.Path {
 				dup = true
 				m.ID = ex.ID
+				// 旧草稿里竖拍素材的宽高可能记反了：重新导入时改正素材，画布不动
+				if m.Width > 0 && m.Height > 0 {
+					ex.Width, ex.Height = m.Width, m.Height
+				}
 				break
 			}
 		}

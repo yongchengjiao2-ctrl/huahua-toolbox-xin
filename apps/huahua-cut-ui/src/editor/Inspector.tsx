@@ -552,7 +552,7 @@ function MediaFields({ clip }: { clip: Clip }) {
   if (!d) return <div className="empty-note"><p>读取中…</p></div>;
   const rows: [string, ReactNode][] = [
     ["类型", KIND_NAMES[d.kind] || d.kind],
-    ["分辨率", d.width ? `${d.width} × ${d.height}${d.rotate ? `（旋转 ${d.rotate}°）` : ""}` : ""],
+    ["分辨率", d.width ? `${d.width} × ${d.height}${d.rotate ? "（已按拍摄方向转正）" : ""}` : ""],
     ["帧率", d.fps ? `${+d.fps.toFixed(3)} fps` : ""],
     ["时长", d.durationUs ? tc(d.durationUs) : ""],
     ["视频编码", d.vcodec ? `${d.vcodec}${d.pixFmt ? ` · ${d.pixFmt}` : ""}` : ""],

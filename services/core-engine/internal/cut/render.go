@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"huahua-toolbox/core-engine/internal/editing"
 )
 
 // ---------- FFmpeg 能力探测 ----------
@@ -117,14 +119,11 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 	}
 	var r struct {
 		Streams []struct {
-			CodecType   string            `json:"codec_type"`
-			Width       int               `json:"width"`
-			Height      int               `json:"height"`
-			Tags        map[string]string `json:"tags"`
-			Disposition map[string]int    `json:"disposition"`
-			SideData    []struct {
-				Rotation float64 `json:"rotation"`
-			} `json:"side_data_list"`
+			CodecType   string         `json:"codec_type"`
+			Width       int            `json:"width"`
+			Height      int            `json:"height"`
+			Disposition map[string]int `json:"disposition"`
+			editing.StreamTurn
 		} `json:"streams"`
 		Format struct {
 			StartTime string `json:"start_time"`
@@ -144,21 +143,8 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 				continue
 			}
 			info.HasVideo = true
-			info.W, info.H = s.Width, s.Height
-			theta := 0.0
-			if v, ok := s.Tags["rotate"]; ok {
-				theta, _ = strconv.ParseFloat(v, 64)
-			}
-			for _, sd := range s.SideData {
-				if sd.Rotation != 0 {
-					theta = -sd.Rotation
-				}
-			}
-			rot := ((int(math.Round(theta/90))*90)%360 + 360) % 360
-			info.Rotate = rot
-			if rot == 90 || rot == 270 {
-				info.W, info.H = info.H, info.W
-			}
+			info.Rotate = s.Turn()
+			info.W, info.H = editing.DisplaySize(s.Width, s.Height, info.Rotate)
 		case "audio":
 			info.HasAudio = true
 		}

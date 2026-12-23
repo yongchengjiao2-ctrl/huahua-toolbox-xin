@@ -153,7 +153,8 @@ func (e *Engine) probe(ctx context.Context, path string) (*Media, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Media{ID: newID("m"), Name: pm.Name, Path: path, Kind: pm.Kind, DurationUs: pm.DurationUs, Width: pm.Width, Height: pm.Height, HasAudio: pm.HasAudio, Source: "local"}, nil
+	w, h := editing.DisplaySize(pm.Width, pm.Height, pm.Turn)
+	return &Media{ID: newID("m"), Name: pm.Name, Path: path, Kind: pm.Kind, DurationUs: pm.DurationUs, Width: w, Height: h, HasAudio: pm.HasAudio, Source: "local"}, nil
 }
 
 func (e *Engine) cacheDir(projectID string) string {
