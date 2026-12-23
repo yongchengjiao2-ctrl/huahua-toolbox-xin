@@ -35,24 +35,6 @@ func (r *Registry) CutTurn(task, uid, key string) ([]byte, bool, error) {
 	return body, err == nil, err
 }
 
-// CutTurnKeys lists the stored answers of a task whose key starts with prefix.
-func (r *Registry) CutTurnKeys(task, uid, prefix string) ([]string, error) {
-	rows, err := r.db.Query("SELECT key FROM cut_turns WHERE task_id=? AND user_id=? AND substr(key,1,?)=?", task, uid, len(prefix), prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		out = append(out, key)
-	}
-	return out, rows.Err()
-}
-
 // HoldCut admits one provider request of a task at a time and makes it
 // abortable by a cancellation.
 func (r *Registry) HoldCut(ctx context.Context, task string) (context.Context, func(), error) {

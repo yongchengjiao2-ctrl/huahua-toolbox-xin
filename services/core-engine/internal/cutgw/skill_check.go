@@ -117,7 +117,7 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 		if n >= 0 && slices.ContainsFunc(d.Workflows[n].activeSteps(), func(s WorkflowStep) bool { return s.FeatureID == "cut.asr" }) {
 			add("speech", "识别台词", "ok", "已选识别服务，素材没有逐字稿时自动识别")
 		} else {
-			add("speech", "识别台词", "warn", "没有选识别服务。素材没有逐字稿时，Agent 读不到台词，也写不了字幕。请在编辑页的「识别台词」里选一个")
+			add("speech", "识别台词", "warn", "没配识别台词，用户没有字幕的素材读不到台词。请在编辑页的「识别台词」里选一个")
 		}
 	}
 

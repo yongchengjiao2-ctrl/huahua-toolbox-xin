@@ -593,6 +593,9 @@ func (e *Engine) agentSpeech(ctx context.Context, s *agentSession, m *Media) (se
 			if gatewayCode(err) == "agent_speech_limit" {
 				return nil, "", errors.New("这次任务能识别的声音已经用完，上限是发起任务时素材的总时长。后来加入的素材要请用户重新发起任务，不要编造台词")
 			}
+			if gatewayCode(err) == "agent_speech_tries" {
+				return nil, "", errors.New("识别服务多次没有成功，这次任务不会再识别了。请如实告诉用户读不到台词，不要编造台词")
+			}
 			return nil, "", fmt.Errorf("识别台词没有成功：%v。不要编造台词", err)
 		}
 		for _, v := range got.Segments {
