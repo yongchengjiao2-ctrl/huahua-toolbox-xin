@@ -250,12 +250,12 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 	const fps = 25
 	const frameUs = Second / fps
 	atUs = min(atUs, total-1)
-	// 正在转场时要从转场开头算起
-	from := atUs
+	// 正在转场时要把整个转场都合成出来，只取其中一帧，进度才对
+	from, to := atUs, atUs+1
 	for _, t := range p.Tracks {
 		for _, c := range t.Clips {
 			if tr := c.Transition; t.Kind == TrackVideo && !t.Hidden && tr != nil && atUs >= c.StartUs && atUs < c.StartUs+tr.DurationUs {
-				from = min(from, max(0, c.StartUs))
+				from, to = min(from, max(0, c.StartUs)), max(to, c.StartUs+min(tr.DurationUs, c.DurationUs))
 			}
 		}
 	}
@@ -312,7 +312,8 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 		return nil, "", err
 	}
 	a := from * fps / Second
-	b := max(a, atUs*fps/Second) + 1
+	target := max(a, atUs*fps/Second)
+	b := max(target+1, (to*fps+Second-1)/Second)
 	lists := map[string]string{}
 	if len(shown) > 0 {
 		wait, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -341,7 +342,9 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 	caps := e.caps(ctx, false)
 	layers := buildLayers(still, prep.vis, spec.TextSprites)
 	graph := strings.Replace(segmentGraph(spec, caps, layers, segment{a, b}, lists), "[vout]", "[whole]", 1)
-	graph = strings.TrimRight(graph, "\n") + fmt.Sprintf(";\n[whole]trim=start_frame=%d,setpts=PTS-STARTPTS[vout]\n", b-a-1)
+	// 直接出 RGB：转成视频用的颜色再转回来会偏色
+	graph = strings.Replace(graph, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[whole]", "format=rgb24[whole]", 1)
+	graph = strings.TrimRight(graph, "\n") + fmt.Sprintf(";\n[whole]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[vout]\n", target-a, target-a+1)
 	script := filepath.Join(work, "still.graph")
 	if err = os.WriteFile(script, []byte(graph), 0o644); err != nil {
 		return nil, "", errors.New("无法创建临时文件")

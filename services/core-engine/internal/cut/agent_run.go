@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/cutjob"
@@ -587,7 +588,7 @@ func (e *Engine) askAgent(ctx context.Context, s *agentSession) (cutjob.AgentTur
 			if tries++; tries > 2 {
 				return out, err
 			}
-			pause = time.Duration(tries*tries) * agentRetryUnit
+			pause = time.Duration(tries*tries) * agentRetryUnit()
 		}
 		select {
 		case <-ctx.Done():
@@ -597,7 +598,14 @@ func (e *Engine) askAgent(ctx context.Context, s *agentSession) (cutjob.AgentTur
 	}
 }
 
-var agentRetryUnit = 2 * time.Second // 测试里调短
+var agentRetry atomic.Int64 // 重试间隔的单位，测试里调短
+
+func agentRetryUnit() time.Duration {
+	if v := agentRetry.Load(); v > 0 {
+		return time.Duration(v)
+	}
+	return 2 * time.Second
+}
 
 // ---------- 上下文整理 ----------
 
@@ -790,7 +798,8 @@ func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, su
 	s.Digest, s.Steps = digest, steps
 	_ = e.saveAgentLocked(s)
 	s.mu.Unlock()
-	plan, err := e.submitPlanAt(s.ProjectID, "花花 Agent", title, summary, steps, true, nil, func(v *EditPlan) {
+	// 计划执行时会改每一步的状态，所以交出去的是另一份
+	plan, err := e.submitPlanAt(s.ProjectID, "花花 Agent", title, summary, copySteps(steps), true, nil, func(v *EditPlan) {
 		v.TaskID, v.digest, v.base = s.ID, digest, s.Base
 	})
 	if err != nil {
@@ -800,6 +809,16 @@ func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, su
 		s.PlanID, s.Plan = plan.ID, plan
 	})
 	return nil
+}
+
+func copySteps(steps []*PlanStep) []*PlanStep {
+	out := make([]*PlanStep, len(steps))
+	for i, s := range steps {
+		cp := *s
+		cp.DependsOn = slices.Clone(s.DependsOn)
+		out[i] = &cp
+	}
+	return out
 }
 
 // agentSubmitError：计划本身没问题，是云端没有接受。模型改不了，直接中断。
@@ -903,7 +922,7 @@ func (e *Engine) settleAgent(s *agentSession) {
 	s.settling = true
 	s.mu.Unlock()
 	go func() {
-		wait := agentRetryUnit
+		wait := agentRetryUnit()
 		for !e.settleOnce(s) {
 			time.Sleep(wait)
 			wait = min(2*wait, 5*time.Minute)
@@ -1060,4 +1079,4 @@ func (e *Engine) ListAgents(pid string) []*AgentRun {
 }
 
 // SetAgentRetry 供测试缩短重试间隔。
-func SetAgentRetry(d time.Duration) { agentRetryUnit = d }
+func SetAgentRetry(d time.Duration) { agentRetry.Store(int64(d)) }
