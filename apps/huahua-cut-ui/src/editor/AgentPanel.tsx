@@ -227,6 +227,8 @@ const PLAN_STATUS: Record<EditPlan["status"], string> = {
   pending: "等待确认", queued: "排队中", running: "正在执行", paused: "已暂停", done: "已完成",
   failed: "未应用", stopped: "已停止", discarded: "已取消",
 };
+/** 自己点「取消」没有原因；时间线变了被引擎作废的带原因 */
+const planStatus = (plan: EditPlan) => plan.status === "discarded" && plan.error ? "已作废" : PLAN_STATUS[plan.status];
 const planState = (plan: EditPlan): PlanState => plan.undone ? "undone" :
   plan.status === "pending" ? "confirm" : plan.status === "done" ? "done" :
   plan.status === "running" || plan.status === "queued" || plan.status === "paused" ? "running" : "stopped";
@@ -267,9 +269,9 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   return (
     <div className={`plan ${plan.status}${plan.undone ? " undone" : ""}`} onMouseEnter={() => setHoverPlan(plan.id)} onMouseLeave={() => setHoverPlan(undefined)}>
       <PlanCardView
-        state={state} title={state === "stopped" ? (plan.status === "failed" ? "剪辑未应用" : undefined) : undefined}
+        state={state} title={state === "stopped" ? (plan.status === "failed" ? "剪辑未应用" : plan.status === "discarded" ? planStatus(plan) : undefined) : undefined}
         total={total} done={done} text={text} steps={plan.steps} workers={workers} paused={plan.status === "paused"} queued={plan.status === "queued"}
-        restored={restored} reason={restored ? undefined : plan.error} alert={approvalError || undefined}
+        restored={restored} reason={restored ? undefined : plan.error} alert={(state === "confirm" && approvalError) || undefined}
         extra={state === "confirm" && stat.length > 0 && (
           <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
         )}
@@ -365,7 +367,7 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
       {local.length > 0 && <section><h4>工具</h4>{local.map((t) => <TaskRow key={t.id} t={t} capName={capName} />)}</section>}
       {past.length > 0 && <section><h4>剪辑计划</h4>{past.map((p) => (
         <div className="trow" key={p.id}>
-          <div className="trow__h"><b>{p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{p.undone ? "已撤销" : PLAN_STATUS[p.status]}</span></div>
+          <div className="trow__h"><b>{p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{p.undone ? "已撤销" : planStatus(p)}</span></div>
           <p>{[when(p.createdAt), p.source, `${p.steps.filter((s) => s.status === "done").length} / ${p.steps.length} 步`].filter(Boolean).join(" · ")}</p>
           {p.error && <p className="is-bad">{p.error}</p>}
           <details className="pc__s"><summary>查看步骤</summary><ol>{p.steps.map((s, i) => <li key={i} className={s.status}><span>{s.label}</span></li>)}</ol></details>
@@ -448,7 +450,7 @@ export function AgentPanel() {
       const done=plan?.status==="done"&&!plan.undone;
       const status=row.pending?(row.audio?"正在本机挑选声音…":"正在本机分析…"):error?"修改失败":plan?.undone?"已撤销":
         done?"已成功应用":plan?.status==="pending"?row.message||"请确认预览":
-        plan?PLAN_STATUS[plan.status]:row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
+        plan?planStatus(plan):row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
       const caption=plan?.status==="pending"&&plan.steps.length===1&&plan.steps[0].op?.type==="add_text"
         ?plan.steps[0].op.args:undefined;
       out.push({at:row.at,key,node:<ChatRound local at={row.at} text={row.instruction} status={status}
@@ -469,7 +471,7 @@ export function AgentPanel() {
     // The plan event can precede the local response. Wait for the named candidates
     // before exposing a separate approval button for the same plan.
     const awaitingAudio=Object.values(localRounds).some(r=>r.scope===session&&r.audio&&r.pending);
-    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !chatPlans.has(p.id) && p.status !== "discarded" && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
+    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !chatPlans.has(p.id) && (p.status !== "discarded" || !!p.error) && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
     Object.values(tasks)
       .filter((t) => !t.cloud && t.projectId === projectId)
       .forEach((t) => out.push({ at: Date.parse(t.createdAt), key: t.id, node: <TaskRow t={t} capName={capName} /> }));
