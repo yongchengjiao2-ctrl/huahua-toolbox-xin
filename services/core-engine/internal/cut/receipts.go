@@ -20,6 +20,9 @@ type cloudReceipt struct {
 	Simulated      bool   `json:"simulated"`
 	Attempted      bool   `json:"attempted"`
 	Success        bool   `json:"success"`
+	SkillName      string `json:"skillName,omitempty"`
+	ProjectName    string `json:"projectName,omitempty"`
+	ProjectID      string `json:"projectId,omitempty"`
 }
 type receiptList struct {
 	Items []cloudReceipt `json:"items"`

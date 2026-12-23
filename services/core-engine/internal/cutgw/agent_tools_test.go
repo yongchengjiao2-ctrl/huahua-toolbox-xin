@@ -45,3 +45,37 @@ func TestFrozenToolsLimitActions(t *testing.T) {
 		t.Fatal("tools leaked to another feature")
 	}
 }
+
+// Cover images and stem separation can be drafted but never released. The
+// console learns that while saving, and existing drafts stay intact.
+func TestUnpublishableFeatureNotice(t *testing.T) {
+	e := newEnv(t)
+	save := func(rev int, id, feature string) string {
+		return string(e.admin("PUT", "/admin/edit-skills?draft=1", map[string]any{"rev": rev, "skill": map[string]any{"id": id, "featureId": feature, "name": id, "prompt": "x", "category": "自由", "enabled": true}}, 200))
+	}
+	for i, feature := range []string{"cut.cover", "cut.sfx.separate"} {
+		id := []string{"cover-a", "stems-a"}[i]
+		if out := save(i, id, feature); !strings.Contains(out, "暂不支持发布") || !strings.Contains(out, id) {
+			t.Fatal(out)
+		}
+		if out := string(e.admin("GET", "/admin/edit-skills?check="+id, nil, 200)); !strings.Contains(out, "暂不支持发布") {
+			t.Fatal(out)
+		}
+	}
+	if out := save(2, "title-a", "cut.title"); strings.Contains(out, "暂不支持发布") || !strings.Contains(out, "还没发布，剪辑端仍是旧版") {
+		t.Fatal(out)
+	}
+}
+
+func TestSkillCheckFindsProblems(t *testing.T) {
+	e := newEnv(t)
+	e.admin("PUT", "/admin/edit-skills?draft=1", map[string]any{"rev": 0, "skill": map[string]any{"id": "broken", "featureId": "cut.agent", "name": "broken", "category": "自由", "enabled": true,
+		"prompt": "{{语气}} 用 export 导出", "variables": map[string]string{"没用到": "x"}, "tools": []string{"get_project"}}}, 200)
+	out := string(e.admin("GET", "/admin/edit-skills?check=broken", nil, 200))
+	for _, want := range []string{"没有填值：语气", "执行时用不了：导出成片", "还没有选模型"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+	e.admin("GET", "/admin/edit-skills?check=nothing", nil, 404)
+}

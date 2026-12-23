@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -17,6 +19,45 @@ type Attempt struct {
 	Status                                                            string
 	HTTP                                                              int
 	ProviderID, ReportedModel, ResponseDigest                         string
+
+	// Sent is set right before the request leaves the server. Images counts the
+	// pictures inside it. Quantity is in millionths of Unit, like a quote.
+	Sent     bool   `json:",omitempty"`
+	Images   int    `json:",omitempty"`
+	Unit     string `json:",omitempty"`
+	Quantity int64  `json:",omitempty"`
+}
+
+// AttemptReceipt is the receipt number of one attempt in every report.
+func AttemptReceipt(task string, number int) string { return fmt.Sprintf("task:%s:%d", task, number) }
+
+// Called reports whether the provider was contacted. Attempts stored before
+// the Sent field are recognized by their outcome.
+func (a Attempt) Called() bool { return a.Sent || a.HTTP != 0 || a.Status == "success" }
+
+// WalkAttempts reads every stored attempt once, including failed ones: the
+// site pays the provider for those too.
+func (r *Registry) WalkAttempts(ctx context.Context, visit func(task string, a Attempt) error) error {
+	rows, err := r.db.QueryContext(ctx, "SELECT task_id,body FROM cut_attempts ORDER BY task_id,attempt")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var task string
+		var raw []byte
+		var a Attempt
+		if err := rows.Scan(&task, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return err
+		}
+		if err := visit(task, a); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (r *Registry) SaveAttempt(task string, a Attempt) error {

@@ -212,6 +212,7 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 			spec.MediaBase64 = base64.StdEncoding.EncodeToString(in.SoundVideo)
 			spec.MIME = "video/mp4"
 		}
+		a.Sent = true
 		var res sfxseed.Result
 		if r.BaseURL == mockURL && g.opt.AllowMockSFX {
 			res = mockAudio(spec)
@@ -230,6 +231,10 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 		return out, nil
 	default:
 		return out, ErrFrozenUnavailable
+	}
+	a.Sent = true
+	if step.FeatureID == "cut.vision" {
+		a.Images = len(in.Frames)
 	}
 	resp, err := g.upstream(ctx, r, key, path, ct, body)
 	if err != nil {

@@ -209,6 +209,9 @@ func (s Service) build(q Request) ([]byte, error) {
 
 		case "cut.vision", "cut.asr", "cut.copywrite", "cut.agent", "cut.title", "cut.translate", "cut.tts", "cut.sfx.text":
 		default:
+			if issue := catalog.PublishIssue(id); issue != "" {
+				return nil, errors.New(issue)
+			}
 			return nil, fmt.Errorf("步骤 %s 暂无发布任务执行器", step.ID)
 		}
 		if !slices.Contains(d.Requires.Features, id) {

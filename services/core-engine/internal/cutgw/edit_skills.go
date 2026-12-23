@@ -313,6 +313,15 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		adminaccess.RevisionDiff(r, set.Rev, in.Rev)
 		set = in
 	}
+	if id := r.URL.Query().Get("check"); admin && r.Method == "GET" && id != "" {
+		checks, err := g.checkSkill(data, set, id)
+		if err != nil {
+			apiError(w, 404, "check", err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": checks, "rev": set.Rev})
+		return
+	}
 	if id := r.URL.Query().Get("preview"); admin && r.Method == "GET" && id != "" {
 		steps, err := set.preview(id)
 		if err != nil {
@@ -338,6 +347,13 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		items = append(items, map[string]any{"featureId": v.FeatureID, "skillId": v.ID, "id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
 	}
 	result := map[string]any{"skills": items, "billingLocked": g.legacyLocked() || g.opt.Preview, "rev": set.Rev}
+	if admin && r.Method == http.MethodPut {
+		feature := ""
+		if request.Skill != nil {
+			feature = request.Skill.FeatureID
+		}
+		result["notice"] = draftNotice(feature)
+	}
 	if admin {
 		result["rules"] = set.Rules
 		result["categories"] = set.Categories

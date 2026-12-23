@@ -235,7 +235,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 				Number: number, Step: step.ID, Feature: step.FeatureID, Channel: route.ChannelID,
 				Route: route.ID, Account: route.AccountID, Supplier: route.SupplierID, Model: route.Model,
 				Protocol: t.Protocol, CredentialVersion: route.CredentialVersion, Skills: skills,
-				Started: time.Now().UTC(), Status: "started",
+				Started: time.Now().UTC(), Status: "started", Unit: route.Unit, Quantity: price.Steps[i].Quantity,
 			}
 			if err := reg.SaveAttempt(req.Task, a); err != nil {
 				return cutjob.Result{}, err
