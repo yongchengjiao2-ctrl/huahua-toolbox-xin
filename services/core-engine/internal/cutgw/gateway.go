@@ -59,11 +59,13 @@ type Gateway struct {
 	skillUsage func(context.Context) ([]skillUsageItem, error)
 	CanvasRows func() []json.RawMessage
 	TaskRows   func() ([]json.RawMessage, error)
-	reportMu   sync.Mutex
-	sfx        sfxQueue
-	store      *Store
-	opt        RouteOptions
-	client     *http.Client
+	// UserTasks lists one public receipt per published task of a single user.
+	UserTasks func(userID string) []json.RawMessage
+	reportMu  sync.Mutex
+	sfx       sfxQueue
+	store     *Store
+	opt       RouteOptions
+	client    *http.Client
 
 	usageMu sync.Mutex
 	turnMu  sync.Mutex

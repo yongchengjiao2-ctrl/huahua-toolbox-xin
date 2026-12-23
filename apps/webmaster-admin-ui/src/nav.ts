@@ -1,4 +1,4 @@
-/* 导航：方案第 4 节，5 组 14 项。
+/* 导航：方案第 4 节，5 组 15 项。
  * legacy：旧后台对应页面的 hash（旧版 switchTab 读 location.hash，别名见 app.js TAB_ALIAS）。
  * owner：负责迁移的任务；UI-04 只实现「总览」「用户与会员」，其余显示占位卡并直达旧版。
  */
@@ -17,6 +17,7 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
+  Sparkles,
   Users,
   Wallet,
 } from "lucide-react";
@@ -33,6 +34,7 @@ export type PageKey =
   | "payments"
   | "runtime"
   | "features"
+  | "agents"
   | "channels"
   | "website"
   | "system";
@@ -42,7 +44,7 @@ export interface NavPage {
   label: string;
   subtitle: string;
   icon: LucideIcon;
-  owner: "UI-04" | "UI-05" | "UI-06";
+  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02";
   /** 旧版页面：/admin/#<hash> */
   legacy: { hash: string; label: string }[];
   keywords?: string[];
@@ -122,6 +124,15 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
           { hash: "applications", label: "应用登记" },
         ],
         keywords: ["gnyjjfa"],
+      },
+      {
+        key: "agents",
+        label: "Agent Skill",
+        subtitle: "剪辑 Agent 的 Skill、可用工具、价格与发布",
+        icon: Sparkles,
+        owner: "AE-02",
+        legacy: [{ hash: "models", label: "功能管理 · 对话改片" }],
+        keywords: ["agentskill", "duihua", "jineng", "fabu"],
       },
       {
         key: "channels",

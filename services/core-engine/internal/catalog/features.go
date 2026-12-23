@@ -89,6 +89,23 @@ func cutFeatures() []Feature {
 
 var features = cutFeatures()
 
+// The task executor has no step for these two. Their Skills and bindings can be
+// kept as drafts, but no release will ever contain them.
+var unpublishable = map[string]string{
+	"cut.cover":        "封面生成",
+	"cut.sfx.separate": "音乐与人声分离",
+}
+
+// PublishIssue explains, before any release work starts, why a feature cannot
+// be published. Empty means it can.
+func PublishIssue(feature string) string {
+	name := unpublishable[feature]
+	if name == "" {
+		return ""
+	}
+	return name + "暂不支持发布。草稿和模型绑定可以保存，剪辑端暂时用不到"
+}
+
 // CutFeatureID returns no binding for unsupported capability/mode combinations.
 func CutFeatureID(capability, mode string) string {
 	if capability == "" {

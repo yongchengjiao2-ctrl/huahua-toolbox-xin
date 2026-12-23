@@ -19,8 +19,9 @@ type Action struct {
 
 var actionKinds = strings.Fields("trim split move delete subtitle caption volume music sfx transition")
 
-func ActionSchema() map[string]any {
-	props := map[string]any{"kind": map[string]any{"type": "string", "description": "caption 新增字幕(text,atUs,durationUs)，subtitle 修改已有字幕(clipId,text)，split 分割视频(clipId,atUs)，仅填写该动作所需字段", "enum": slices.Clone(actionKinds)}}
+// ActionSchema offers only the actions covered by the frozen whitelist.
+func ActionSchema(tools ...string) map[string]any {
+	props := map[string]any{"kind": map[string]any{"type": "string", "description": "caption 新增字幕(text,atUs,durationUs)，subtitle 修改已有字幕(clipId,text)，split 分割视频(clipId,atUs)，仅填写该动作所需字段", "enum": AllowedActions(EffectiveTools(tools))}}
 	for _, k := range []string{"clipId", "mediaId", "text", "transition"} {
 		props[k] = map[string]string{"type": "string"}
 	}

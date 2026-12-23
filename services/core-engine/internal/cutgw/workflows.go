@@ -470,5 +470,8 @@ func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adminaccess.RevisionDiff(r, in.Revision-1, in.Revision)
-	writeJSON(w, 200, in)
+	writeJSON(w, 200, struct {
+		*Workflow
+		Notice string `json:"notice"`
+	}{in, draftNotice(in.FeatureID)})
 }
