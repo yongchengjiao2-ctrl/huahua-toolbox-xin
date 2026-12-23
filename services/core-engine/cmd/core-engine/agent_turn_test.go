@@ -711,6 +711,37 @@ func TestAgentInjectionAndGrant(t *testing.T) {
 	rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", nil, 400)
 }
 
+// 空项目：四个 Skill 都在报价时说清楚，不冻结；只要素材库里有东西就能发。
+func TestAgentEmptyProject(t *testing.T) {
+	rig := newAgentRig(t)
+	start := rig.balance()
+	p, err := rig.engine.CreateProject("空项目", "9:16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(want int) string {
+		p, _ = rig.engine.GetProject(p.ID)
+		out := ""
+		for skill, hash := range rig.hash {
+			agent := object{"instruction": "收紧节奏", "hash": hash, "owner": rig.memberID, "projectId": p.ID, "revision": p.Rev, "multi": true}
+			b := string(rig.api("POST", "/api/cut/task-quotes", object{"projectId": p.ID, "hash": hash, "agent": agent}, want))
+			if want != 200 && !strings.Contains(b, "还没有素材，请先导入") {
+				t.Fatal(skill, b)
+			}
+			out += b
+		}
+		return out
+	}
+	ask(400)
+	if rig.balance() != start || rig.model.count() != 0 {
+		t.Fatal("空项目动了积分或请求了模型")
+	}
+	if _, _, _, err = rig.engine.ImportPaths(context.Background(), p.ID, cut.Actor{Kind: "ui"}, []string{rig.draft().Media[0].Path}); err != nil {
+		t.Fatal(err)
+	}
+	ask(200)
+}
+
 func TestAgentStopsReturnHold(t *testing.T) {
 	rig := newAgentRig(t)
 	start, before := rig.balance(), rig.shape()

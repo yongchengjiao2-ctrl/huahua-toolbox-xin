@@ -25,6 +25,7 @@ export function chatReason(raw = "") {
   const guide = guidanceFor(raw);
   if (guide) return guide[1];
   const reasons: [RegExp,string][] = [
+    [/还没有素材/, "项目里还没有素材，先导入视频、图片或声音再发送"],
     [/agent_invalid_stream|中途断了/, "模型的回复中途断了"],
     [/agent_empty_body|没有给出内容/, "模型没有给出内容"],
     [/agent_invalid_tool|没有的工具/, "模型用了这个 Skill 没有的工具"],

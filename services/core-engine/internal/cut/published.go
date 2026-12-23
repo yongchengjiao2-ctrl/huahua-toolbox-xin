@@ -216,7 +216,7 @@ func (e *Engine) turnInput(ctx context.Context, p *Project, features []string, t
 	if t.Multi {
 		in, err := e.roughInput(ctx, &view, features, nil)
 		if err == nil && len(in.Clips)+len(in.Sources) == 0 {
-			err = errors.New("请先导入素材")
+			err = errors.New("项目里还没有素材，请先导入视频、图片或声音再发送")
 		}
 		return in, err
 	}
