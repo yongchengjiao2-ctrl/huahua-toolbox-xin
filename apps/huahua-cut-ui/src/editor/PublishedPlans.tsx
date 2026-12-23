@@ -15,10 +15,11 @@ import { ask } from "@/fx/confirm";
 import { agentPlans, skillName } from "@/lib/agentSkill";
 import { planPrice,testPlan } from "./releasePrice";
 import { create } from "zustand";
+import { AgentRound } from "./AgentRound";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
 import type { AICatalog, Project } from "@/lib/types";
 
-type QuoteAPI = Pick<typeof import("@/lib/api").api, "taskQuote" | "taskConfirm" | "runPublished" | "applyPublished" | "taskProgress" | "cancelPublished" | "previewPublished">;
+type QuoteAPI = Pick<typeof import("@/lib/api").api, "taskQuote" | "taskConfirm" | "runPublished" | "applyPublished" | "taskProgress" | "cancelPublished" | "previewPublished" | "agentStart">;
 
 export function PublishedPlans({ catalog, project, api, owner, refresh }: { refresh?: () => Promise<void>; owner?: string; catalog: AICatalog; project?: Project; api: QuoteAPI }) {
   const { release } = catalog;
@@ -210,6 +211,14 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
         }
         check(input);
         void refreshAccountBalance();
+        const goal=agentTurn(input);
+        if(agent&&goal?.multi){
+          // 从这里起过程由引擎推送；这一条交给 AgentRound 显示
+          const run=await client.agentStart(id,goal);
+          useCut.setState(s=>s.project?.id===projectId&&!s.agentRuns.some(r=>r.id===run.id)?{agentRuns:[run,...s.agentRuns]}:{});
+          patch({pending:false});
+          return;
+        }
         const preview=await client.runPublished(projectId,id,agentTurn(input),agent?partial=>patch({partial}):undefined);
         patch({preview,pending:false,partial:undefined});
         if(!agent)onDone?.();
@@ -342,7 +351,9 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
     }
   }
   const latest=useRef<HTMLElement>(null);
-  const visible=Object.values(tasks).filter(t => t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !t.checking&&(!onSupplement || !t.fromAgent)));
+  const runs=useCut(s=>s.agentRuns);
+  const plans=useCut(s=>s.plans);
+  const visible=Object.values(tasks).filter(t => !runs.some(r=>r.id===t.taskId) && t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !t.checking&&(!onSupplement || !t.fromAgent)));
   // Chat ordering is fixed at send time. Later progress and settlement events must not move a row.
   if(!agentView)visible.reverse().sort((a,b)=>(b.event?.seq??Infinity)-(a.event?.seq??Infinity));
   const newest=visible[0];
@@ -352,6 +363,13 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
   },[newest?.taskId,newest?.preview,newest?.pending]);
   if(agentView){
     const merged=feed.slice();
+    for(const run of runs){
+      if(run.projectId!==projectId)continue;
+      const task=tasks[run.id];
+      const plan=run.planId?plans.find(p=>p.id===run.planId):undefined;
+      merged.push({at:task?.sentAt||Date.parse(run.createdAt),key:"task:"+run.id,node:<AgentRound run={run} plan={plan} micros={task?.micros}
+        test={task?.runtime!=null&&catalog?.runtimeMode==="test"} onEdit={onEdit?()=>onEdit(run.instruction):undefined}/>});
+    }
     for(const task of visible){
       const at=task.sentAt||task.event?.at||0;
       const state=task.event?.state;

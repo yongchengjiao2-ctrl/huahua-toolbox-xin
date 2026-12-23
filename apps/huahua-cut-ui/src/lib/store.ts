@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep } from "@/editor/crew/state";
 
@@ -58,6 +58,8 @@ interface State {
   projects: ProjectSummary[];
   project?: Project;
   history: HistoryInfo;
+  /** 这个草稿的 Agent 任务 */
+  agentRuns: AgentRun[];
   selection: string[];
   playheadUs: number;
   playing: boolean;
@@ -209,7 +211,16 @@ export async function syncPlans() {
   const r = await api.plans(id).catch(() => undefined);
   if (!r || useCut.getState().project?.id !== id) return;
   useCut.setState({ plans: r.plans });
+  void syncAgentRuns();
   if (!livePlan(useCut.getState())) clearCrew(undefined, true);
+}
+
+/** 以引擎为准刷新 Agent 任务：断线重连、重新打开草稿后接上当前状态 */
+export async function syncAgentRuns() {
+  const id = useCut.getState().project?.id;
+  if (!id) return;
+  const r = await api.agentRuns(id).catch(() => undefined);
+  if (r && useCut.getState().project?.id === id) useCut.setState({ agentRuns: r.runs });
 }
 
 export const useCut = create<State>((set, get) => ({
@@ -225,6 +236,7 @@ export const useCut = create<State>((set, get) => ({
   agentTab: storedDockTab(),
   openTabs: storedTabs(),
   running: {},
+  agentRuns: [],
   setAgentTab: (t) => {
     localStorage.setItem(DOCK_TAB, t);
     localStorage.setItem(DOCK_COLLAPSED, "");
@@ -414,7 +426,8 @@ export const useCut = create<State>((set, get) => ({
     const at = views.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : {}) });
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
+    void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
       .catch(() => undefined);
@@ -734,6 +747,16 @@ export const useCut = create<State>((set, get) => ({
       case "chat":
         if (cur && ev.projectId === cur.id) set({ chat: ev.data as ChatState });
         return;
+      case "agent": {
+        const run = ev.data as AgentRun;
+        if (!cur || run.projectId !== cur.id) return;
+        const before = st.agentRuns.find((r) => r.id === run.id);
+        // 流式推送可能晚到，旧状态不能盖住新状态
+        if (before && Date.parse(before.updatedAt) > Date.parse(run.updatedAt)) return;
+        set({ agentRuns: [run, ...st.agentRuns.filter((r) => r.id !== run.id)] });
+        if (before && before.billing !== run.billing) void st.loadCloud().catch(() => undefined);
+        return;
+      }
       case "storyboard.progress":
         if (cur && ev.projectId === cur.id) set({ sbStage: ev.data?.stage || "" });
         return;

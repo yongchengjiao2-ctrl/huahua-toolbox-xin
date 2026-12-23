@@ -52,6 +52,7 @@ type AgentRun struct {
 	ProjectID   string          `json:"projectId"`
 	Skill       string          `json:"skill"`
 	Instruction string          `json:"instruction"`
+	Selection   []string        `json:"selection,omitempty"` // 发送时选中的片段
 	Status      string          `json:"status"`
 	Doing       string          `json:"doing,omitempty"` // 此刻在做什么
 	Typing      string          `json:"typing,omitempty"`
@@ -305,7 +306,7 @@ func (e *Engine) newAgent(ctx context.Context, task string, turn agentTurn) (*ag
 		}
 	}
 	now := time.Now()
-	s := &agentSession{AgentRun: AgentRun{ID: task, ProjectID: p.ID, Skill: firstNonEmpty(plan.PlanName, plan.Name), Instruction: turn.Instruction, Status: agentInterrupted, CreatedAt: now, UpdatedAt: now},
+	s := &agentSession{AgentRun: AgentRun{ID: task, ProjectID: p.ID, Skill: firstNonEmpty(plan.PlanName, plan.Name), Instruction: turn.Instruction, Selection: turn.Selected, Status: agentInterrupted, CreatedAt: now, UpdatedAt: now},
 		Owner: turn.Owner, Input: in, Base: timelineHash(p), Seq: 1, IDs: map[string]string{}, work: p}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -12,8 +12,9 @@ function LocalStatus() {
   const pid = useCut((s) => s.project?.id);
   const chatting = useCut((s) => s.chat?.projectId === pid && !!s.chat?.busy);
   const running = useCut((s) => Object.values(s.tasks).filter((t) => t.projectId === pid && (t.status === "queued" || t.status === "running")).length);
-  if (!chatting && !running) return null;
-  return <span className="ag-status" role="status"><i aria-hidden />{chatting ? "对话处理中" : `本机 ${running} 项进行中`}</span>;
+  const agent = useCut((s) => s.agentRuns.find((r) => r.projectId === pid && r.status === "planning"));
+  if (!chatting && !running && !agent) return null;
+  return <span className="ag-status" role="status"><i aria-hidden />{chatting || agent ? "对话处理中" : `本机 ${running} 项进行中`}</span>;
 }
 
 /**

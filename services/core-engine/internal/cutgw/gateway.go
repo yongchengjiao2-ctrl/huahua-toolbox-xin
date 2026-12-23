@@ -958,7 +958,7 @@ func (g *Gateway) catalogFor(uid string) map[string]any {
 		}
 	}
 	fmt.Fprintf(h, "/%s/%d/%t", stamp.Mode, stamp.Rev, locked)
-	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
+	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "agentTurns": true, "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
 		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
 		"capabilities": caps}
 }

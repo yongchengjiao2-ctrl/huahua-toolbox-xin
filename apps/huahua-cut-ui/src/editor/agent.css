@@ -41,6 +41,10 @@
 .lookat__row em { position: absolute; left: 5px; top: 5px; font: 600 10px/1 var(--hh-font-sans); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .lookat__row b { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; }
 
+.agent-reply { white-space: pre-wrap; }
+.agent-notice { margin: 0; color: var(--hh-danger-text); font-size: var(--hh-fs-13); }
+.chat-round > .chat-cost { margin-top: -8px; }
+
 /* 计划卡 */
 .plan { margin: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
 .plan.undone { opacity: 1; }

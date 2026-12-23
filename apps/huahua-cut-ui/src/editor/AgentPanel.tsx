@@ -293,11 +293,11 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
               setHoverPlan(undefined);
               try {
                 await api.approve(plan.id, cursors, pace);
-              } catch {
-                setApprovalError("未确认应用，请先核对草稿进度");
+              } catch (e) {
+                setApprovalError(plan.taskId ? (e as Error).message : "未确认应用，请先核对草稿进度");
                 setApproving(false);
               }
-            }}>{plan.manual ? "应用" : "执行"}</button>
+            }}>{plan.manual && !plan.taskId ? "应用" : "执行"}</button>
           </> : state === "running" ? <>
             {plan.status === "running" && <button type="button" className="btn ghost" onClick={() => planAction(plan.id, "pause")}>暂停</button>}
             {plan.status === "paused" && <button type="button" className="btn" onClick={() => planAction(plan.id, "resume")}>继续</button>}
@@ -470,7 +470,7 @@ export function AgentPanel() {
     // The plan event can precede the local response. Wait for the named candidates
     // before exposing a separate approval button for the same plan.
     const awaitingAudio=Object.values(localRounds).some(r=>r.scope===session&&r.audio&&r.pending);
-    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !chatPlans.has(p.id) && (p.status !== "discarded" || !!p.error) && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
+    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !p.taskId && !chatPlans.has(p.id) && (p.status !== "discarded" || !!p.error) && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
     Object.values(tasks)
       .filter((t) => !t.cloud && t.projectId === projectId)
       .forEach((t) => out.push({ at: Date.parse(t.createdAt), key: t.id, node: <TaskRow t={t} capName={capName} /> }));
@@ -489,7 +489,7 @@ export function AgentPanel() {
     <b>{mode==="local"?"在这台电脑上改片，不花积分":"说说想怎么剪"}</b>
     <span>{mode==="local"
       ?"先出方案并在预览里标出来，点「应用」才会改，改完可整组撤销。本机能做这些："
-      :agentPlan||svc?`${skill?`正在用「${skillName(skill)}」。`:""}先排好计划给你看，点「应用」才会动时间线。`:"站长还没有开放云端对话，可以先用「本机指令」。"}</span>
+      :agentPlan||svc?`${skill?`正在用「${skillName(skill)}」。`:""}${catalog?.agentTurns?"它会先看画面、排好计划给你看，点「执行」才会动时间线。":"先排好计划给你看，点「应用」才会动时间线。"}`:"站长还没有开放云端对话，可以先用「本机指令」。"}</span>
     <div className="ex">
       {examples.map((x) => <button key={x} type="button" onClick={() => setText(x)}>{x}</button>)}
     </div>
