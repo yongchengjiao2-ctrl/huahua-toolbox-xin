@@ -29,6 +29,11 @@ func (e *Engine) publishedInput(ctx context.Context, p *Project, features []stri
 }
 func (e *Engine) roughInput(ctx context.Context, p *Project, features []string, ranges []cutjob.FrameRange) (cutjob.Input, error) {
 	in := cutjob.Input{Project: p.ID, Rev: p.Rev, Script: p.Script}
+	if len(features) == 1 && features[0] == "cut.translate" {
+		if lines := translateScript(p); lines != "" {
+			in.Script = lines
+		}
+	}
 	total := 0
 	for _, m := range p.Media {
 		in.Sources = append(in.Sources, cutjob.Source{ID: m.ID, Kind: m.Kind, Duration: m.DurationUs})
@@ -294,7 +299,11 @@ func writePreview(w http.ResponseWriter, out cutjob.Output) {
 	writeJSON(w, 200, previewData(out))
 }
 func previewData(out cutjob.Output) any {
-	return map[string]any{"digest": cutjob.Hash(out), "text": out.Result.Text, "edit": out.Result.Edit, "audioUs": cutjob.WAVDuration(out.Result.Audio), "audioTracks": out.Result.AudioTracks}
+	text := out.Result.Text
+	if out.Result.Feature == "cut.asr" {
+		_, text = asrSegments(out.Result) // 带时间的结果不把原始数据给用户看
+	}
+	return map[string]any{"digest": cutjob.Hash(out), "text": text, "edit": out.Result.Edit, "audioUs": cutjob.WAVDuration(out.Result.Audio), "audioTracks": out.Result.AudioTracks}
 }
 
 func (s *Server) applyPublished(w http.ResponseWriter, r *http.Request) {
@@ -360,6 +369,9 @@ func (e *Engine) commitPublishedContext(ctx context.Context, out cutjob.Output) 
 	if p == nil {
 		return errChanged
 	}
+	if err := e.planBusyLocked(p.ID); err != nil {
+		return err // 还没写入，也没有回执，计划结束后可以再点一次
+	}
 	digest := cutjob.Hash(out)
 	if p.AppliedTasks[out.Task] == digest {
 		return nil
@@ -370,6 +382,7 @@ func (e *Engine) commitPublishedContext(ctx context.Context, out cutjob.Output) 
 	before := snapshot(p)
 	work := restore(before)
 	var ops []Op
+	label := "应用已确认的剪辑方案"
 	result := out.Result
 	var file string
 	var roughFiles []string
@@ -404,11 +417,40 @@ func (e *Engine) commitPublishedContext(ctx context.Context, out cutjob.Output) 
 		}
 		work.Media = append(work.Media, &Media{ID: mid, Kind: "audio", Path: file, Name: "AI 声音", DurationUs: duration, Source: "ai", HasAudio: true})
 		ops = append(ops, mustOp("add_clip", map[string]any{"mediaId": mid, "startUs": 0, "durationUs": duration}))
-	case "cut.title", "cut.translate", "cut.vision", "cut.asr":
-		if result.Text == "" {
+	case "cut.asr":
+		var estimated bool
+		var err error
+		if ops, estimated, err = asrOps(p, result); err != nil {
+			return err
+		}
+		if label = "识别字幕"; estimated {
+			label = "识别字幕（时间为估算，请核对）"
+		}
+	case "cut.title", "cut.translate", "cut.vision":
+		if strings.TrimSpace(result.Text) == "" {
 			return errChanged
 		}
-		ops = append(ops, mustOp("add_text", map[string]any{"text": result.Text, "startUs": 0, "durationUs": max(p.DurationUs(), 3*Second)}))
+		switch result.Feature {
+		case "cut.title":
+			ops = append(ops, mustOp("add_text", map[string]any{"text": result.Text, "startUs": 0, "durationUs": 3 * Second}))
+		case "cut.translate":
+			var err error
+			if ops, err = translateOps(work, result.Text); err != nil {
+				return err
+			}
+			label = "字幕翻译"
+		case "cut.vision":
+			notes := sceneNotes(p, result.Text)
+			for _, m := range p.Media { // 按素材顺序，结果稳定
+				if text := notes[m.ID]; text != "" {
+					ops = append(ops, mustOp("note_media", map[string]any{"mediaId": m.ID, "text": text}))
+				}
+			}
+			label = "记下画面笔记"
+		}
+		if len(ops) == 0 {
+			return errChanged
+		}
 	default:
 		return errChanged
 	}
@@ -429,7 +471,7 @@ func (e *Engine) commitPublishedContext(ctx context.Context, out cutjob.Output) 
 		}
 	}
 	if err == nil {
-		_, _, err = e.commitOperations(p, work, before, Actor{Kind: "ai"}, "应用已确认的剪辑方案", ops, results, true)
+		_, _, err = e.commitOperations(p, work, before, Actor{Kind: "ai"}, label, ops, results, true)
 	}
 	if err != nil {
 		for _, path := range roughFiles {

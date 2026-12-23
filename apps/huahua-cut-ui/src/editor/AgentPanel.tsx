@@ -218,7 +218,7 @@ const PACES = [1, 1.5, 2, 5];
 
 const PLAN_STATUS: Record<EditPlan["status"], [string, string]> = {
   pending: ["待应用", "hot"], queued: ["排队中", ""], running: ["执行中", ""], paused: ["已暂停", ""], done: ["已应用", "ok"],
-  failed: ["部分失败", ""], stopped: ["已停止", ""], discarded: ["已放弃", ""],
+  failed: ["未应用", ""], stopped: ["已停止", ""], discarded: ["已放弃", ""],
 };
 
 /** 计划卡：待应用时可调光标数与节奏；执行中可暂停 / 停止；完成后可「撤销这一轮」。悬停时在时间线上高亮改动 */
@@ -314,7 +314,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
           {plan.status === "queued" && <span className="src" style={{ padding: 0 }}>等上一轮完成后开始</span>}
           {plan.status === "running" && <button className="btn" onClick={() => planAction(plan.id, "pause")}><Pause size={13} /> 暂停</button>}
           {plan.status === "paused" && <button className="btn" onClick={() => planAction(plan.id, "resume")}><Play size={13} /> 继续</button>}
-          <button className="btn" title={plan.status === "queued" ? "不执行这一轮" : "停在这里，已完成的步骤保留"} onClick={() => planAction(plan.id, "stop")}><Square size={12} /> {plan.status === "queued" ? "取消" : "停止"}</button>
+          <button className="btn" title={plan.status === "queued" ? "不执行这一轮" : "停止后时间线回到执行前"} onClick={() => planAction(plan.id, "stop")}><Square size={12} /> {plan.status === "queued" ? "取消" : "停止"}</button>
         </div>
       )}
       {(plan.status === "done" || plan.status === "failed" || plan.status === "stopped") && !plan.undone && (onTop || plan.error) && (

@@ -26,7 +26,10 @@
 | type | args |
 |---|---|
 | `add_track` | `{kind: "video"\|"audio"\|"text", name}` |
-| `set_track` | `{trackId, name?, muted?, locked?, hidden?}` |
+| `set_track` | `{trackId, name?, muted?, locked?, hidden?, solo?, volumeDb?}`（`solo` 只听这条轨道；`volumeDb` 整轨音量 -60..12） |
+| `mix_audio` | `{action: "duck"\|"unduck"\|"normalize", clipIds?, amountDb?, targetDb?}`（人声处压低音乐默认 -12 dB；不传 clipIds 自动找） |
+| `close_gaps` | `{trackIds?}`（不传 = 全部未锁定的视频和音频轨） |
+| `note_media` | `{mediaId, text}`（画面笔记，最多 800 字，不会出现在画面上） |
 | `add_clip` | `{mediaId, trackId?, startUs?, inUs, durationUs, asAudio?}`（不传 trackId 进主轨 / 对应轨） |
 | `add_text` | `{text, trackId?, startUs, durationUs, style?, y?}` |
 | `add_solid` | `{color, startUs?, durationUs, trackId?}` |

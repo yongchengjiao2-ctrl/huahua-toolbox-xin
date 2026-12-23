@@ -168,7 +168,7 @@ func (e *Engine) prepareDialogAudio(ctx context.Context, p *Project, plan *EditP
 		}
 	}
 	for i, it := range a.items {
-		if ctx.Err() != nil || apply && !e.planGate(plan.ID) {
+		if ctx.Err() != nil || apply && !e.planGate(ctx, plan.ID) {
 			return nil, nil, nil, context.Canceled
 		}
 		if it.AtUs < 0 || it.DurationUs <= 0 || it.DurationUs > p.DurationUs()-it.AtUs {
@@ -244,8 +244,8 @@ func (e *Engine) prepareDialogAudio(ctx context.Context, p *Project, plan *EditP
 	return work, ops, results, nil
 }
 
-func (e *Engine) runDialogAudio(plan *EditPlan, before []byte, finished chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+func (e *Engine) runDialogAudio(ctx context.Context, plan *EditPlan, before []byte, finished chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	p := restore(before)
 	scratch, err := e.audioScratch()
@@ -268,7 +268,7 @@ func (e *Engine) runDialogAudio(plan *EditPlan, before []byte, finished chan str
 	current := e.projects[p.ID]
 	switch {
 	case plan.stopped:
-		plan.Status, plan.Error = "stopped", "已停止，未修改时间线"
+		plan.Status, plan.Error = "stopped", planStopped
 	case current == nil || current.Rev != p.Rev:
 		plan.Status, plan.Error = "failed", "工程已更新，请重新预览"
 	case err != nil || ctx.Err() != nil:

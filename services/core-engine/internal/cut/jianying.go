@@ -576,7 +576,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		seg["speed"] = constSpeed(c)
 	}
 	vol := 0.0
-	if hasSound && !t.Muted {
+	if hasSound && !trackSilent(w.p, t) {
 		vol = math.Max(0, c.Volume)
 	}
 	seg["volume"] = vol
@@ -713,7 +713,7 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	seg["hdr_settings"] = nil
 	seg["speed"] = constSpeed(c)
 	vol := math.Max(0, c.Volume)
-	if t.Muted {
+	if trackSilent(w.p, t) {
 		vol = 0
 	}
 	seg["volume"] = vol
@@ -891,6 +891,7 @@ func (w *jyWriter) build() error {
 			}
 		}
 	}
+	spans := voiceSpans(w.p)
 	for _, t := range order {
 		if w.ctx.Err() != nil {
 			return w.ctx.Err()
@@ -912,9 +913,9 @@ func (w *jyWriter) build() error {
 				}
 				seg = w.textSegment(t, c)
 			case t.Kind == TrackAudio:
-				seg, err = w.audioSegment(t, c, infos)
+				seg, err = w.audioSegment(t, mixedClip(w.p, t, c, spans), infos)
 			case t.Kind == TrackVideo:
-				seg, err = w.visualSegment(t, c, infos)
+				seg, err = w.visualSegment(t, mixedClip(w.p, t, c, spans), infos)
 			}
 			w.step("生成剪映草稿")
 			if err != nil {

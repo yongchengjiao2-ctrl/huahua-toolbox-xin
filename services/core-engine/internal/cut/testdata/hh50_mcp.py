@@ -21,12 +21,12 @@ with sync_playwright() as pw:
     window.EventSource=class extends EventSource{constructor(...args){super(...args);this.addEventListener('message',m=>{let e=JSON.parse(m.data);if(['plan.step','plan.patch','plan','project.changed','mcp.step','mcp.cancel'].includes(e.type))record50(e.type,e.data?.status||e.label,e.data?.needsApproval,e.rev,e.actor?.cursor??e.data?.cursor)})}};
     let f=CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText=function(t,...a){let v=f.call(this,t,...a);if(this.canvas.title?.startsWith('拖动播放线')&&/^Z[0-9]/.test(t)&&!log50.some(r=>r[1]=='paint'&&r[2]==t))record50('paint',t,document.querySelector('[data-mcp-preview]')?.dataset.mcpPreview);return v};
-    let prev='';function frame(){let c=[...document.querySelectorAll('.tl-cursors .lc')].map(x=>x.innerText+'@'+Math.round(x.getBoundingClientRect().x)).join();if(c!=prev){prev=c;record50('cursor',c)}requestAnimationFrame(frame)}frame();
+    let prev='';function frame(){let c=[...document.querySelectorAll('.crew .crew-cursor')].map(x=>x.innerText+'@'+Math.round(x.getBoundingClientRect().x)).join();if(c!=prev){prev=c;record50('cursor',c)}requestAnimationFrame(frame)}frame();
     window.start50=()=>{first=performance.now();window.log50=[]}""")
     p.goto(url+'/?token=fixture50')
     p.wait_for_timeout(800)
-    if not p.locator('.tl-cursors').count(): p.locator('.draft').first.evaluate('e=>e.click()')
-    p.wait_for_selector('.tl-cursors',state='attached')
+    if not p.locator('.tl-scroll').count(): p.locator('.draft').first.evaluate('e=>e.click()')
+    p.wait_for_selector('.tl-scroll',state='attached')
     p.wait_for_timeout(400)
     for k,kind in enumerate(['batch_edit','submit_edit_plan','single']):
         ops=[dict(type='add_text',args=dict(text='Z'+str(i),startUs=i*1000000,durationUs=900000)) for i in range(k*3,k*3+3)]

@@ -1,0 +1,1505 @@
+[
+ {
+  "name": "普通",
+  "project": {
+   "id": "",
+   "name": "",
+   "ratio": "",
+   "width": 0,
+   "height": 0,
+   "fps": 0,
+   "rev": 0,
+   "createdAt": "0001-01-01T00:00:00Z",
+   "updatedAt": "0001-01-01T00:00:00Z",
+   "media": [
+    {
+     "id": "v",
+     "name": "采访",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "s",
+     "name": "空镜",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": false
+    },
+    {
+     "id": "a",
+     "name": "录音 01",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "b",
+     "name": "鼓点",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    }
+   ],
+   "tracks": [
+    {
+     "id": "main",
+     "kind": "video",
+     "name": "",
+     "main": true,
+     "clips": [
+      {
+       "id": "m1",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m2",
+       "mediaId": "s",
+       "kind": "video",
+       "startUs": 2000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m3",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 4000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 0,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "vo",
+     "kind": "audio",
+     "name": "音频",
+     "clips": [
+      {
+       "id": "a1",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 4250000,
+       "inUs": 0,
+       "durationUs": 750000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a2",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 5250000,
+       "inUs": 0,
+       "durationUs": 1500000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a3",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 8000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "bgm",
+     "kind": "audio",
+     "name": "音乐",
+     "volumeDb": -3,
+     "clips": [
+      {
+       "id": "b1",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 12000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -12
+      }
+     ]
+    },
+    {
+     "audioRole": "music",
+     "id": "bgm2",
+     "kind": "audio",
+     "name": "",
+     "clips": [
+      {
+       "id": "b2",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 5000000,
+       "inUs": 0,
+       "durationUs": 5000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -60
+      },
+      {
+       "id": "b3",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 11000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    }
+   ],
+   "markers": null
+  },
+  "points": {
+   "a1": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "a2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "a3": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "b1": [
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784
+   ],
+   "b2": [
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.714571429,
+    1,
+    1,
+    1,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.714571429,
+    1,
+    1,
+    1
+   ],
+   "b3": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m1": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m3": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  }
+ },
+ {
+  "name": "独奏音乐",
+  "project": {
+   "id": "",
+   "name": "",
+   "ratio": "",
+   "width": 0,
+   "height": 0,
+   "fps": 0,
+   "rev": 0,
+   "createdAt": "0001-01-01T00:00:00Z",
+   "updatedAt": "0001-01-01T00:00:00Z",
+   "media": [
+    {
+     "id": "v",
+     "name": "采访",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "s",
+     "name": "空镜",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": false
+    },
+    {
+     "id": "a",
+     "name": "录音 01",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "b",
+     "name": "鼓点",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    }
+   ],
+   "tracks": [
+    {
+     "id": "main",
+     "kind": "video",
+     "name": "",
+     "main": true,
+     "clips": [
+      {
+       "id": "m1",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m2",
+       "mediaId": "s",
+       "kind": "video",
+       "startUs": 2000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m3",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 4000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 0,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "vo",
+     "kind": "audio",
+     "name": "音频",
+     "clips": [
+      {
+       "id": "a1",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 4250000,
+       "inUs": 0,
+       "durationUs": 750000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a2",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 5250000,
+       "inUs": 0,
+       "durationUs": 1500000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a3",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 8000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "bgm",
+     "kind": "audio",
+     "name": "音乐",
+     "solo": true,
+     "volumeDb": -3,
+     "clips": [
+      {
+       "id": "b1",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 12000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -12
+      }
+     ]
+    },
+    {
+     "audioRole": "music",
+     "id": "bgm2",
+     "kind": "audio",
+     "name": "",
+     "clips": [
+      {
+       "id": "b2",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 5000000,
+       "inUs": 0,
+       "durationUs": 5000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -60
+      },
+      {
+       "id": "b3",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 11000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    }
+   ],
+   "markers": null
+  },
+  "points": {
+   "a1": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "a2": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "a3": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "b1": [
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784
+   ],
+   "b2": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "b3": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m1": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m2": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m3": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "隐藏主轨",
+  "project": {
+   "id": "",
+   "name": "",
+   "ratio": "",
+   "width": 0,
+   "height": 0,
+   "fps": 0,
+   "rev": 0,
+   "createdAt": "0001-01-01T00:00:00Z",
+   "updatedAt": "0001-01-01T00:00:00Z",
+   "media": [
+    {
+     "id": "v",
+     "name": "采访",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "s",
+     "name": "空镜",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": false
+    },
+    {
+     "id": "a",
+     "name": "录音 01",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "b",
+     "name": "鼓点",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    }
+   ],
+   "tracks": [
+    {
+     "id": "main",
+     "kind": "video",
+     "name": "",
+     "main": true,
+     "hidden": true,
+     "clips": [
+      {
+       "id": "m1",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m2",
+       "mediaId": "s",
+       "kind": "video",
+       "startUs": 2000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m3",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 4000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 0,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "vo",
+     "kind": "audio",
+     "name": "音频",
+     "clips": [
+      {
+       "id": "a1",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 4250000,
+       "inUs": 0,
+       "durationUs": 750000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a2",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 5250000,
+       "inUs": 0,
+       "durationUs": 1500000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a3",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 8000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "bgm",
+     "kind": "audio",
+     "name": "音乐",
+     "volumeDb": -3,
+     "clips": [
+      {
+       "id": "b1",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 12000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -12
+      }
+     ]
+    },
+    {
+     "audioRole": "music",
+     "id": "bgm2",
+     "kind": "audio",
+     "name": "",
+     "clips": [
+      {
+       "id": "b2",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 5000000,
+       "inUs": 0,
+       "durationUs": 5000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -60
+      },
+      {
+       "id": "b3",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 11000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    }
+   ],
+   "markers": null
+  },
+  "points": {
+   "a1": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "a2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "a3": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "b1": [
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784
+   ],
+   "b2": [
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.714571429,
+    1,
+    1,
+    1,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.001,
+    0.714571429,
+    1,
+    1,
+    1
+   ],
+   "b3": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m1": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m3": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  }
+ },
+ {
+  "name": "人声静音",
+  "project": {
+   "id": "",
+   "name": "",
+   "ratio": "",
+   "width": 0,
+   "height": 0,
+   "fps": 0,
+   "rev": 0,
+   "createdAt": "0001-01-01T00:00:00Z",
+   "updatedAt": "0001-01-01T00:00:00Z",
+   "media": [
+    {
+     "id": "v",
+     "name": "采访",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "s",
+     "name": "空镜",
+     "path": "",
+     "kind": "video",
+     "durationUs": 0,
+     "hasAudio": false
+    },
+    {
+     "id": "a",
+     "name": "录音 01",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    },
+    {
+     "id": "b",
+     "name": "鼓点",
+     "path": "",
+     "kind": "audio",
+     "durationUs": 0,
+     "hasAudio": true
+    }
+   ],
+   "tracks": [
+    {
+     "id": "main",
+     "kind": "video",
+     "name": "",
+     "main": true,
+     "clips": [
+      {
+       "id": "m1",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m2",
+       "mediaId": "s",
+       "kind": "video",
+       "startUs": 2000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "m3",
+       "mediaId": "v",
+       "kind": "video",
+       "startUs": 4000000,
+       "inUs": 0,
+       "durationUs": 2000000,
+       "speed": 1,
+       "volume": 0,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "vo",
+     "kind": "audio",
+     "name": "音频",
+     "muted": true,
+     "clips": [
+      {
+       "id": "a1",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 4250000,
+       "inUs": 0,
+       "durationUs": 750000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a2",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 5250000,
+       "inUs": 0,
+       "durationUs": 1500000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      },
+      {
+       "id": "a3",
+       "mediaId": "a",
+       "kind": "audio",
+       "startUs": 8000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "bgm",
+     "kind": "audio",
+     "name": "音乐",
+     "volumeDb": -3,
+     "clips": [
+      {
+       "id": "b1",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 0,
+       "inUs": 0,
+       "durationUs": 12000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -12
+      }
+     ]
+    },
+    {
+     "audioRole": "music",
+     "id": "bgm2",
+     "kind": "audio",
+     "name": "",
+     "clips": [
+      {
+       "id": "b2",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 5000000,
+       "inUs": 0,
+       "durationUs": 5000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       },
+       "duckDb": -60
+      },
+      {
+       "id": "b3",
+       "mediaId": "b",
+       "kind": "audio",
+       "startUs": 11000000,
+       "inUs": 0,
+       "durationUs": 1000000,
+       "speed": 1,
+       "volume": 1,
+       "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0,
+        "rotation": 0,
+        "opacity": 0
+       }
+      }
+     ]
+    }
+   ],
+   "markers": null
+  },
+  "points": {
+   "a1": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "a2": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "a3": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "b1": [
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.177827941,
+    0.556483543,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784,
+    0.707945784
+   ],
+   "b2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "b3": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m1": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m2": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "m3": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  }
+ }
+]

@@ -263,7 +263,16 @@ func (x *Exporter) Enqueue(projectID, by string, o ExportOptions) (*ExportJob, e
 	if !x.e.FFmpeg.Available {
 		return nil, errors.New("未找到 FFmpeg，无法导出")
 	}
-	p, err := x.e.GetProject(projectID)
+	x.e.mu.Lock()
+	err := x.e.planBusyLocked(x.e.resolveID(projectID)) // 执行到一半的时间线不能拿去导出
+	p := x.e.projects[x.e.resolveID(projectID)]
+	if err == nil && p == nil {
+		err = errors.New("草稿不存在")
+	}
+	if err == nil {
+		p = cloneProject(p)
+	}
+	x.e.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +322,13 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 	j.Output = uniquePath(dir, o.Name, ext, x.takenLocked)
 	x.jobs = append([]*ExportJob{j}, x.jobs...)
 	x.saveLocked()
+	cp := *j // 解锁后导出线程随时会改它
 	x.mu.Unlock()
 	x.publish(j, true)
 	select {
 	case x.wake <- struct{}{}:
 	default:
 	}
-	cp := *j
 	return &cp, nil
 }
 

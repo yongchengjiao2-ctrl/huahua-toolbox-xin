@@ -61,6 +61,8 @@ type Media struct {
 	Note       string `json:"note,omitempty"`
 	// Folder：素材面板里所在的文件夹，「a/b」形式，空 = 最外层
 	Folder string `json:"folder,omitempty"`
+	// Scene：看过画面后记下的笔记，只给剪辑参考，不会出现在画面上
+	Scene *MediaNote `json:"scene,omitempty"`
 }
 
 type Track struct {
@@ -70,11 +72,15 @@ type Track struct {
 	Name      string    `json:"name"`
 	Main      bool      `json:"main,omitempty"`
 	// Free：主轨关掉磁吸。片段之间可以留空，不再自动首尾相接（只对主轨有意义）
-	Free   bool    `json:"free,omitempty"`
-	Muted  bool    `json:"muted,omitempty"`
-	Locked bool    `json:"locked,omitempty"`
-	Hidden bool    `json:"hidden,omitempty"`
-	Clips  []*Clip `json:"clips"`
+	Free   bool `json:"free,omitempty"`
+	Muted  bool `json:"muted,omitempty"`
+	Locked bool `json:"locked,omitempty"`
+	Hidden bool `json:"hidden,omitempty"`
+	// Solo：独奏。有轨道独奏时，其他轨道都不出声
+	Solo bool `json:"solo,omitempty"`
+	// VolumeDB：整轨音量，-60..12，0 = 不变
+	VolumeDB float64 `json:"volumeDb,omitempty"`
+	Clips    []*Clip `json:"clips"`
 }
 
 type Transform struct {
@@ -199,6 +205,7 @@ type Clip struct {
 	Color      string      `json:"color,omitempty"` // solid 色块
 	Keyframes  []Keyframe  `json:"keyframes,omitempty"`
 	LinkedTo   string      `json:"linkedTo,omitempty"` // 字幕 ↔ 对白片段
+	DuckDB     float64     `json:"duckDb,omitempty"`   // 有人声时压低多少，-60..0，0 = 不压低
 	Crop       *Crop       `json:"crop,omitempty"`
 	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
 	Background *Background `json:"background,omitempty"`

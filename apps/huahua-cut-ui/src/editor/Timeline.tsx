@@ -1,5 +1,6 @@
 
 import { useMCPPreview } from "./useMCPPreview";
+import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
@@ -8,7 +9,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
-import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
+import { livePlan, syncPlans, timelineEnd, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
 import { TRANSITIONS } from "./looks";
@@ -199,7 +200,6 @@ export function Timeline() {
   const selection = useCut((s) => s.selection);
   const pxPerSec = useCut((s) => s.pxPerSec);
 
-  const cursors = useCut((s) => s.cursors);
   const plans = useCut((s) => s.plans);
   const hoverPlan = useCut((s) => s.hoverPlan);
   // 悬停的计划，否则最新一份待应用的计划：在时间线上标出会改动的地方
@@ -217,6 +217,7 @@ export function Timeline() {
   const paused = !!batch && plans.some(p => p.id === batch.batch && p.status === "paused");
   const displayed = batch?.project ?? project;
   const rows = useMemo(() => layout(displayed), [displayed]);
+  useCrewTimeline(scrollRef, canvasRef, rows, PAD, RULER);
   const end = timelineEnd(displayed);
   const ppx = pxPerSec / US;
   const contentW = Math.max(view.w, (end / US + 30) * pxPerSec + PAD * 2);
@@ -257,21 +258,6 @@ export function Timeline() {
     el.addEventListener("wheel",wheel,{passive:false});
     return ()=>el.removeEventListener("wheel",wheel);
   },[]);
-
-  // Reveal edits outside the viewport without seeking or touching selection.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el || dragRef.current || st().playing) return;
-    const latest = Object.values(cursors).filter(c => c.state === "moving" || c.state === "acting")
-      .sort((a, b) => b.ts - a.ts)[0];
-    if (!latest) return;
-    const x = PAD + latest.atUs * ppx;
-    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 48)
-      el.scrollLeft = Math.max(0, x - el.clientWidth / 3);
-    const row = rows.find(r => r.track.id === latest.trackId);
-    if (row && (row.y < el.scrollTop + RULER || row.y + row.h > el.scrollTop + el.clientHeight))
-      el.scrollTop = Math.max(0, row.y - RULER - 8);
-  }, [cursors, rows, ppx, st]);
 
   // ---------- 绘制 ----------
   useLayoutEffect(() => {
@@ -321,9 +307,6 @@ export function Timeline() {
       const rowsNow = layout(p);
       const sel = new Set(s.selection);
       for (const id of batch?.clipIds ?? []) sel.add(id);
-      const latest = Object.values(s.cursors).filter(c => c.state === "moving" || c.state === "acting").sort((a,b) => b.ts-a.ts)[0];
-      const active = latest && p.tracks.find(t=>t.id===latest.trackId)?.clips.find(c=>c.startUs<=latest.atUs && latest.atUs<c.startUs+c.durationUs);
-      if (active) sel.add(active.id);
       const drag = dragRef.current;
       const P = pal();
       const beatsOf = new Map((s.analysis?.media || []).filter((m) => m.beats?.length).map((m) => [m.mediaId, m.beats!]));
@@ -566,6 +549,7 @@ export function Timeline() {
     if (h.clip && h.row) {
       if (h.row.track.locked) return;
       const s = st();
+      if (livePlan(s)) { s.select([h.clip.id]); void syncPlans(); return; } // 执行中只能选中查看，不能拖动修剪
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
         s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
       } else if (!s.selection.includes(h.clip.id)) s.select([h.clip.id]);
@@ -964,11 +948,6 @@ export function Timeline() {
             </span>
           </div>
         )}
-        <div className="tl-cursors" style={{ left: HEAD_W }}>
-          {Object.values(cursors).map((c, i, all) => (
-            <CursorSprite key={c.key} c={c} stack={all.slice(0,i).filter(other => other.trackId === c.trackId && Math.abs(xOf(other.atUs)-xOf(c.atUs)) < 100).length} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />
-          ))}
-        </div>
       </div>
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
@@ -1013,21 +992,6 @@ function TrackHead({ row, top }: { row: Row; top: number }) {
       <button className={t.locked ? "on" : ""} title="锁定" onClick={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</button>
       {t.kind !== "audio" && <button className={t.hidden ? "on" : ""} title="隐藏" onClick={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</button>}
       {t.kind !== "text" && t.kind !== "sticker" && t.kind !== "effect" && <button className={t.muted ? "on" : ""} title="静音" onClick={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</button>}
-    </div>
-  );
-}
-
-function CursorSprite({ c, rows, x, scrollTop, stack }: { stack: number; c: LiveCursor; rows: Row[]; x: number; scrollTop: number }) {
-  const row = rows.find((r) => r.track.id === c.trackId) || rows.find((r) => r.track.main) || rows[0];
-  const y = (row ? row.y + row.h / 2 : 60) - scrollTop;
-  return (
-    <div className={`lc ${c.state}`} style={{ transitionDuration:"110ms", transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, ["--c" as any]: c.color }}>
-      <div className="ring" key={c.ts} />
-      <svg viewBox="0 0 24 24">
-        <path d="M3 2 L20 11 L12.5 13 L9.5 21 Z" fill={c.color} stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
-        <circle cx="16" cy="18" r="3" fill="#fff" opacity="0.9" />
-      </svg>
-      <span className="tag" style={{ top: 16 + stack*23, maxWidth: 205, overflow:"hidden", textOverflow:"ellipsis" }}>{c.who}<small>{c.label}</small></span>
     </div>
   );
 }

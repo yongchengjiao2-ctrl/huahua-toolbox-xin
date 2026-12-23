@@ -68,6 +68,7 @@ function MediaCard({ m }: { m: Media }) {
   return (
     <div
       className="mcard"
+      data-media-id={m.id}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData("application/x-cut-media", m.id);
@@ -467,7 +468,7 @@ export function Library() {
   const tab = TABS.find((t) => t.id === leftTab)!;
   const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
   return (
-    <div className="panel">
+    <div className="panel" data-crew-library>
       <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b></div>
       <div className="panel-body">
         {leftTab === "media" && <MediaTab />}

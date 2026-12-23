@@ -7,6 +7,7 @@ import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
+import { mixGain } from "./mix";
 import { gradeCss } from "./looks";
 import { drawText } from "./textdraw";
 
@@ -52,20 +53,21 @@ function srcTime(c: Clip, t: number): number {
   return srcAt(c, t - c.startUs) / US;
 }
 
-function envelope(c: Clip, t: number): number {
+function envelope(c: Clip, t: number, mix: number): number {
   const local = t - c.startUs;
   let v = animClamped(c, "volume", local);
   if (c.fadeInUs && local < c.fadeInUs) v *= local / c.fadeInUs;
   const left = c.startUs + c.durationUs - t;
   if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
-  return Math.max(0, Math.min(1, v));
+  return Math.max(0, Math.min(1, v * mix));
 }
 
-function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法 */
+function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number) {
   const want = srcTime(c, t);
   const canPlay = playing && c.kind !== "freeze" && !c.reversed;
   el.muted = muted;
-  el.volume = envelope(c, t);
+  el.volume = envelope(c, t, mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
@@ -320,11 +322,11 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       live.add(c.id);
       if (c.kind === "audio") {
         const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, playing, !!tr.muted);
+        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t));
       } else if (c.kind === "video" || c.kind === "freeze") {
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio);
+        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t));
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
         else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
