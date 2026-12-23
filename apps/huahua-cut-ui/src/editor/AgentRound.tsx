@@ -35,13 +35,16 @@ function billingText(run: AgentRun, micros?: number, test?: boolean) {
 /** 一轮会看画面的 Agent：要求 → 看过的画面 → 回复 → 计划卡。内容全部来自引擎里的真实任务 */
 export function AgentRound({ run, plan, micros, test, onEdit }: { run: AgentRun; plan?: EditPlan; micros?: number; test?: boolean; onEdit?: () => void }) {
   const ref = useRef<HTMLElement>(null);
+  const shown = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { setBusy(false); setError(""); }, [run.status]);
   useLayoutEffect(() => { // 新内容在最后一轮时跟到底部；用户往上翻看时不打扰
     const row = ref.current, body = row?.closest(".chat-body");
     if (!row || !body || row !== Array.from(body.querySelectorAll(".chat-round")).at(-1)) return;
-    if (body.scrollHeight - body.scrollTop - body.clientHeight < 260) body.scrollTop = body.scrollHeight;
+    // 刚打开草稿、刚发出一条时直接到最后一轮
+    if (!shown.current || body.scrollHeight - body.scrollTop - body.clientHeight < 260) body.scrollTop = body.scrollHeight;
+    shown.current = true;
   }, [run.activity.length, run.typing, run.status, plan?.status]);
   const act = async (call: (id: string) => Promise<unknown>) => {
     if (busy) return;
@@ -70,8 +73,8 @@ export function AgentRound({ run, plan, micros, test, onEdit }: { run: AgentRun;
     if (run.status === "waiting" || run.status === "running") return <PlanCardView state="planning" total={0} looking="正在读取计划" />;
     if (run.status === "done") return <PlanCardView state="done" total={0} />;
     if (run.status === "answered") return null;
-    const title = run.status === "failed" ? "规划没有完成" : run.status === "cancelled" ? "已取消" : undefined;
-    return <PlanCardView state="stopped" title={title} total={0} reason={run.error} extra={process} actions={retry} />;
+    const title = run.status === "failed" ? "规划没有完成" : run.status === "cancelled" ? (run.planId ? "已取消" : "规划已停止") : undefined;
+    return <PlanCardView state="stopped" title={title} total={0} text={run.error} extra={process} actions={retry} />;
   };
   return (
     <article className="chat-round" ref={ref} data-agent-run={run.id} data-agent-status={run.status}>

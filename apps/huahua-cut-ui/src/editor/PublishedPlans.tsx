@@ -262,8 +262,10 @@ const useConfirmed = create<Record<string, Confirmed>>(() => ({}));
 const TERMINAL = ["cancelled","failed","expired","timed_out","interrupted"];
 /** 本次打开后这个草稿的云端对话花了多少积分：已结算按实扣，未结算按冻结，取消 / 失败按 0（失败自动退回） */
 export function useAgentSpend(owner?: string, projectId?: string) {
+  // 引擎比进度轮询更早知道多轮任务已经退回
+  const returned = useCut(s => s.agentRuns.filter(r => r.billing === "returned").map(r => r.id).join(" "));
   return useConfirmed(tasks => Object.values(tasks).reduce((n, t) => {
-    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking) return n;
+    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking || returned.split(" ").includes(t.taskId)) return n;
     const e = t.event;
     if (e?.bill) return n + e.bill.chargedMicros / 1e6;
     if (e && TERMINAL.includes(e.state)) return n;
