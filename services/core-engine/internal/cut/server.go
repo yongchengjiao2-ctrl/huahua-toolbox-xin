@@ -288,11 +288,18 @@ func (s *Server) Handler() http.Handler {
 			fail(w, 500, err)
 			return
 		}
-		out := make([][2]int64, len(spans))
-		for i, v := range spans {
-			out[i] = [2]int64{v.a, v.b}
+		pairs := func(spans []timeSpan) [][2]int64 {
+			out := make([][2]int64, len(spans))
+			for i, v := range spans {
+				out[i] = [2]int64{v.a, v.b}
+			}
+			return out
 		}
-		writeJSON(w, 200, map[string]any{"rev": p.Rev, "spans": out, "pending": !wait && len(rough) > 0})
+		under := map[string][][2]int64{} // 指定了轨道的音乐，键是轨道编号用逗号连起来
+		for k, v := range spans.under {
+			under[k] = pairs(v)
+		}
+		writeJSON(w, 200, map[string]any{"rev": p.Rev, "spans": pairs(spans.auto), "under": under, "pending": !wait && len(rough) > 0})
 	})
 	// ---- 素材分析 / 分镜表（AI 粗剪） ----
 	api("GET /api/cut/projects/{id}/analysis", func(w http.ResponseWriter, r *http.Request) {

@@ -922,9 +922,9 @@ func (w *jyWriter) build() error {
 				}
 				seg = w.textSegment(t, c)
 			case t.Kind == TrackAudio:
-				seg, err = w.audioSegment(t, mixedClip(w.p, t, c, spans), infos)
+				seg, err = w.audioSegment(t, mixedClip(w.p, t, c, spans.of(c)), infos)
 			case t.Kind == TrackVideo:
-				seg, err = w.visualSegment(t, mixedClip(w.p, t, c, spans), infos)
+				seg, err = w.visualSegment(t, mixedClip(w.p, t, c, spans.of(c)), infos)
 			}
 			w.step("生成剪映草稿")
 			if err != nil {

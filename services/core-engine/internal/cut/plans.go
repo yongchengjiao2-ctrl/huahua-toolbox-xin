@@ -578,6 +578,9 @@ func (e *Engine) markPlanUndone(id string, undone bool) {
 		var cp EditPlan
 		_ = json.Unmarshal(b, &cp)
 		e.Hub.Publish(Event{Type: "plan", ProjectID: p.ProjectID, Data: &cp})
+		if p.TaskID != "" {
+			go e.agentPlanUndone(p.TaskID, id) // 这里持有 e.mu，不能等任务的锁
+		}
 	}
 }
 

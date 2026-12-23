@@ -237,7 +237,7 @@ func mcpTools() []mcpTool {
 		opTool("close_gaps", "补空位", "同一轨道里后面的片段依次往前接。不传 trackIds 时处理全部未锁定的视频和音频轨；字幕等轨道要指明才会动。",
 			map[string]any{"trackIds": arr(str("轨道 ID"), "只处理这些轨道")}),
 		opTool("mix_audio", "混音", "duck：有人声的地方自动压低音乐；unduck：取消压低；normalize：测量并统一响度。不传 clipIds 时 duck 自动找音乐片段，normalize 处理全部有声片段。",
-			map[string]any{"action": str("duck | unduck | normalize"), "clipIds": arr(str("片段 ID"), "只处理这些片段"), "amountDb": num("duck：压低幅度，-60 到 0，默认 -12"), "targetDb": num("normalize：目标响度 LUFS，-40 到 -5，默认 -16")}, "action"),
+			map[string]any{"action": str("duck | unduck | normalize"), "clipIds": arr(str("片段 ID"), "只处理这些片段"), "amountDb": num("duck：压低幅度，-60 到 0，默认 -12"), "under": arr(str("轨道 ID"), "duck：只在这些轨道有声时压低，不传则自动判断人声"), "targetDb": num("normalize：目标响度 LUFS，-40 到 -5，默认 -16")}, "action"),
 		opTool("move_clip", "移动片段", "移动片段到新起点 / 其它轨道。主轨上移动 = 调整顺序。",
 			map[string]any{"clipId": str("片段 ID"), "startUs": us("新起点"), "trackId": str("目标轨道 ID"), "newTrack": boo("放到新建的同类轨道（视频 = 画中画轨）")}, "clipId", "startUs"),
 		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。",

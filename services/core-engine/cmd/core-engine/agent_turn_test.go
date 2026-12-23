@@ -782,7 +782,9 @@ func TestAgentStopsReturnHold(t *testing.T) {
 		}
 	})
 	t.Run("只回答问题", func(t *testing.T) {
-		rig.model.reset(func(modelRequest) modelReply { return modelReply{Text: "这段是测试画面，没有需要剪的地方。"} })
+		rig.model.reset(func(modelRequest) modelReply {
+			return modelReply{Text: "这段是测试画面，没有需要剪的地方。"}
+		})
 		run := rig.begin(skillAll, "这段拍的是什么")
 		v := rig.wait(run.ID, "answered")
 		rig.billing(run.ID, "returned")
@@ -896,6 +898,55 @@ func TestAgentResumes(t *testing.T) {
 	rig.billing(run.ID, "returned")
 	if rig.balance() != start {
 		t.Fatal("没有退回")
+	}
+}
+
+// The program closes before anything was staged; the file still says planning.
+func TestAgentReopened(t *testing.T) {
+	rig := newAgentRig(t)
+	cut.SetAgentRetry(20 * time.Millisecond)
+	start := rig.balance()
+	rig.model.reset(func(modelRequest) modelReply { return modelReply{Text: "半句，", Cut: true} })
+	run := rig.begin(skillAll, "切开第一段")
+	rig.wait(run.ID, "interrupted")
+	file := filepath.Join(rig.engine.ProjectDir(rig.project), "agent", run.ID+".json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v object
+	_ = json.Unmarshal(raw, &v)
+	v["status"] = "planning"
+	raw, _ = json.Marshal(v)
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rig.open()
+	if v := rig.run(run.ID); v.Status != "interrupted" || !strings.Contains(v.Error, "软件关闭时") {
+		t.Fatalf("%+v", v)
+	}
+	first := rig.draft().MainTrack().Clips[0].ID
+	rig.model.reset(func(r modelRequest) modelReply {
+		if r.Turn == 1 {
+			return modelReply{Calls: []modelCall{{"split_clip", object{"clipId": first, "at": 2}}}}
+		}
+		return submit()
+	})
+	rig.api("POST", "/api/cut/agent/runs/"+run.ID+"/continue", nil, 200)
+	got := rig.wait(run.ID, "waiting")
+	rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", object{"still": true}, 200)
+	rig.wait(run.ID, "done")
+	rig.billing(run.ID, "charged")
+	if len(rig.draft().MainTrack().Clips) != 2 || start-rig.balance() != 3000000 {
+		t.Fatal(start - rig.balance())
+	}
+	// An undone plan stays undone in the record after another restart.
+	rig.api("POST", "/api/cut/plans/"+got.PlanID+"/undo", nil, 200)
+	rig.until("记下撤销", func() bool { raw, _ := os.ReadFile(file); return strings.Contains(string(raw), `"undone"`) })
+	rig.open()
+	plan, err := rig.engine.GetPlan(got.PlanID)
+	if err != nil || !plan.Undone || plan.Status != "done" || plan.NeedsApproval || len(plan.Steps) != 1 {
+		t.Fatalf("%+v %v", plan, err)
 	}
 }
 

@@ -1,4 +1,4 @@
-import type { ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -63,7 +63,7 @@ export type ExecutionPreview = {
   audioTracks?:{featureId:string;startUs:number;durationUs:number;audio:string}[];
   edit?: { actions?: EditAction[]; frameRanges?: FrameRange[]; cuts?: { mediaId: string; inUs: number; durationUs: number }[]; clipId?: string; toUs?: number };
 };
-export type AgentTurn = { selected?:string[];frameRanges?:FrameRange[]; instruction: string; hash: string; projectId: string; revision: number; owner: string };
+export type AgentTurn = { multi?:boolean; selected?:string[];frameRanges?:FrameRange[]; instruction: string; hash: string; projectId: string; revision: number; owner: string };
 export type PlanQuote = {
   runtimeRev?:number;testAccess?:boolean;
   quoteId: string; requestDigest: string; expiresAt: string; finalMicros: number;
@@ -117,6 +117,10 @@ export const api = {
     req<{taskId: string; reservationId: string; confirmedMicros: number}>("POST", "/api/cut/task-confirmations", {
       agent, quoteId: q.quoteId, requestId, requestDigest: q.requestDigest, acceptedMicros: q.finalMicros,
     }),
+  agentRuns: (projectId: string) => req<{ runs: AgentRun[] }>("GET", `/api/cut/agent/runs?projectId=${encodeURIComponent(projectId)}`),
+  agentStart: (taskId: string, agent: AgentTurn) => req<AgentRun>("POST", "/api/cut/agent/runs", { taskId, agent }),
+  agentStop: (id: string) => req("POST", `/api/cut/agent/runs/${id}/stop`),
+  agentContinue: (id: string) => req("POST", `/api/cut/agent/runs/${id}/continue`),
   receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
   wallet: () => req<Wallet>("GET", "/api/cut/cloud/wallet"),
   info: () => req<EngineInfo>("GET", "/api/cut/info"),
@@ -147,7 +151,7 @@ export const api = {
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
-  voiceSpans: (id: string, wait: boolean) => req<{ rev: number; spans: [number, number][]; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans${wait ? "?wait=1" : ""}`),
+  voiceSpans: (id: string, wait: boolean) => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans${wait ? "?wait=1" : ""}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
@@ -210,6 +214,8 @@ export const api = {
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
 export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q()}`;
 export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
+/** Agent 看过的那张图 */
+export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
 export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
 export const eventsUrl = () => `/api/cut/events?${q()}`;

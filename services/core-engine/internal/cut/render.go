@@ -1167,7 +1167,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			hearable := !trackSilent(p, t) && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
 				(t.Kind == TrackAudio || (t.Kind == TrackVideo && !t.Hidden && c.Kind == "video"))
 			if hearable {
-				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start, gain: dbGain(t.VolumeDB), duck: duckKeys(spans, c)})
+				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start, gain: dbGain(t.VolumeDB), duck: duckKeys(spans.of(c), c)})
 			}
 		}
 	}

@@ -164,6 +164,7 @@ type mixArgs struct {
 	ClipIDs  []string           `json:"clipIds"`
 	AmountDB *float64           `json:"amountDb"`
 	TargetDB *float64           `json:"targetDb"`
+	Under    []string           `json:"under,omitempty"` // duck：只在这些轨道有声时压低，空 = 自动判断人声
 	Gains    map[string]float64 `json:"gains,omitempty"` // normalize：引擎测量后填入，单位分贝
 	Note     string             `json:"note,omitempty"`  // duck：引擎填入，哪些素材没有波形
 }
@@ -258,12 +259,26 @@ func opMixAudio(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.Action == "normalize" && a.Gains == nil {
 		return nil, errors.New("还没有测量响度")
 	}
+	if len(a.Under) > 0 {
+		if a.Action != "duck" {
+			return nil, errors.New("under 只用于压低音乐")
+		}
+		for _, id := range a.Under {
+			t := p.FindTrack(id)
+			if t == nil {
+				return nil, errors.New("指定的人声轨道不存在")
+			}
+			if t.Kind != TrackAudio && t.Kind != TrackVideo {
+				return nil, errors.New("指定的人声轨道没有声音")
+			}
+		}
+	}
 	for _, c := range clips {
 		switch a.Action {
 		case "duck":
-			c.DuckDB = amount
+			c.DuckDB, c.DuckUnder = amount, a.Under
 		case "unduck":
-			c.DuckDB = 0
+			c.DuckDB, c.DuckUnder = 0, nil
 		case "normalize":
 			db, ok := a.Gains[c.ID]
 			if !ok {

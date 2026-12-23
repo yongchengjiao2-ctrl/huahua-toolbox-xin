@@ -208,9 +208,77 @@ func mergeSpans(out []timeSpan) []timeSpan {
 
 // voiceSpans 时间线上有人声的区间。拿不到波形的片段整段算有声，名字放进 rough。
 func voiceSpans(p *Project, peaks peakSource) (spans []timeSpan, rough []string) {
+	return activeSpans(p, peaks, func(t *Track, c *Clip) bool { return isVoice(p, t, c) })
+}
+
+// voiceMap 每段音乐该在哪里压低：指定了轨道的按那些轨道，其余用自动判断的人声。
+type voiceMap struct {
+	auto  []timeSpan
+	under map[string][]timeSpan
+}
+
+func underKey(ids []string) string { return strings.Join(ids, ",") }
+
+// underTracks 指定的轨道里还在的。全被删掉时回到自动判断，不会变成从不压低。
+func underTracks(p *Project, c *Clip) []string {
+	var ids []string
+	for _, id := range c.DuckUnder {
+		if p.FindTrack(id) != nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (v voiceMap) of(c *Clip) []timeSpan {
+	if s, ok := v.under[underKey(c.DuckUnder)]; ok {
+		return s
+	}
+	return v.auto
+}
+
+func duckVoices(p *Project, peaks peakSource) (voiceMap, []string) {
+	out := voiceMap{under: map[string][]timeSpan{}}
+	var rough []string
+	note := func(names []string) {
+		for _, n := range names {
+			if !slices.Contains(rough, n) {
+				rough = append(rough, n)
+			}
+		}
+	}
+	auto := false
 	for _, t := range p.Tracks {
 		for _, c := range t.Clips {
-			if !clipAudible(p, t, c) || !isVoice(p, t, c) {
+			if c.DuckDB >= 0 {
+				continue
+			}
+			ids := underTracks(p, c)
+			if len(ids) == 0 {
+				auto = true
+				continue
+			}
+			key := underKey(c.DuckUnder)
+			if _, done := out.under[key]; done {
+				continue
+			}
+			spans, names := activeSpans(p, peaks, func(t *Track, c *Clip) bool { return slices.Contains(ids, t.ID) && c.DuckDB == 0 })
+			out.under[key] = spans
+			note(names)
+		}
+	}
+	if auto {
+		spans, names := voiceSpans(p, peaks)
+		out.auto = spans
+		note(names)
+	}
+	return out, rough
+}
+
+func activeSpans(p *Project, peaks peakSource, want func(*Track, *Clip) bool) (spans []timeSpan, rough []string) {
+	for _, t := range p.Tracks {
+		for _, c := range t.Clips {
+			if !clipAudible(p, t, c) || !want(t, c) {
 				continue
 			}
 			m := p.FindMedia(c.MediaID)
@@ -244,12 +312,12 @@ func ducking(p *Project) bool {
 
 // duckSpans 压低音乐要用的人声区间；没有要压低的片段时不去读波形。
 // wait 为真时没有波形就先生成。不能持有 e.mu。
-func (e *Engine) duckSpans(ctx context.Context, p *Project, wait bool) ([]timeSpan, []string, error) {
+func (e *Engine) duckSpans(ctx context.Context, p *Project, wait bool) (voiceMap, []string, error) {
 	if !ducking(p) {
-		return nil, nil, nil
+		return voiceMap{}, nil, nil
 	}
 	seen := map[string][]float32{}
-	spans, rough := voiceSpans(p, func(m *Media) []float32 {
+	spans, rough := duckVoices(p, func(m *Media) []float32 {
 		if v, ok := seen[m.ID]; ok {
 			return v
 		}

@@ -47,7 +47,7 @@ export interface Clip {
   fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
   /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
-  duckDb?: number; sfxMeta?: unknown;
+  duckDb?: number; duckUnder?: string[]; sfxMeta?: unknown;
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
@@ -80,13 +80,27 @@ export interface EditPlan {
   status: "pending" | "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
   /** 必须点「应用」才执行（对话改片的计划） */
   manual?: boolean;
+  /** 所属的 Agent 任务，完整执行后才结算 */
+  taskId?: string;
   /** 已整组撤销 */
   undone?: boolean;
   marks?: PlanMark[];
 }
 
-/** 规划时看过的一帧画面：素材编号 + 时间（AE-04 提供） */
-export interface LookedFrame { mediaId: string; atUs: number }
+/** 规划时看过的一帧画面：素材编号 + 时间；成片画面没有素材编号，直接给图片地址 */
+export interface LookedFrame { mediaId: string; atUs: number; src?: string }
+
+/** 会看画面的多轮 Agent 的一次任务，由引擎推送（事件 agent） */
+export interface AgentRun {
+  id: string; projectId: string; skill: string; instruction: string; selection?: string[];
+  status: "planning" | "interrupted" | "waiting" | "running" | "done" | "stopped" | "answered" | "failed" | "cancelled";
+  /** 此刻在做什么、正在输出的文字 */
+  doing?: string; typing?: string; reply?: string; error?: string; notice?: string;
+  turn: number; looks: number; stagedSteps: number; planId?: string;
+  activity: { at: number; kind: "text" | "look" | "read" | "edit" | "plan"; tool?: string; text: string; look?: number; mediaId?: string; atUs?: number; timesUs?: number[]; error?: boolean }[];
+  billing: "held" | "charging" | "charged" | "returning" | "returned";
+  createdAt: string; updatedAt: string;
+}
 
 /** 对话改片 */
 export interface ChatMsg {
@@ -187,6 +201,8 @@ export interface AICatalog {
   release?: { revision: number; version: string; restricted?: boolean; plans: ClientPlan[] };
   configOffline?: boolean;
   configOwner?: string;
+  /** 云端支持会看画面的多轮 Agent */
+  agentTurns?: boolean;
   billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
 export interface AITask {
   id: string; projectId: string; capability: string; serviceId: string; service?: string; cloud?: boolean; input?: AIInput;

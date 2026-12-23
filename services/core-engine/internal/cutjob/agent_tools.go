@@ -105,7 +105,7 @@ var agentTools = map[string]agentTool{
 	"set_audio": {"调整片段音量和淡入淡出。", schema(map[string]any{"clipIds": list(text("片段编号"), "有声音的片段"), "volumeDb": number("音量，分贝，0 是原声，-60 是静音", -60, 12),
 		"fadeIn": number("淡入" + seconds), "fadeOut": number("淡出" + seconds)}, "clipIds")},
 	"mix_audio": {"duck：人声下自动压低音乐；unduck：取消压低；normalize：统一响度。不给 clipIds 时自动选择。",
-		schema(map[string]any{"action": choice("动作", "duck", "unduck", "normalize"), "clipIds": list(text("片段编号"), "只处理这些片段"), "amountDb": number("压低多少分贝，默认 -12", -60, 0)}, "action")},
+		schema(map[string]any{"action": choice("动作", "duck", "unduck", "normalize"), "clipIds": list(text("片段编号"), "只处理这些片段"), "amountDb": number("压低多少分贝，默认 -12", -60, 0), "under": list(text("轨道编号"), "duck：只在这些人声轨有声时压低，不给则自动判断")}, "action")},
 	"set_transition": {"设置片段开头的转场。", schema(map[string]any{"clipId": text("后一个片段"), "kind": choice("dissolve 叠化，fade_black 淡黑，wipe 擦除，none 去掉", "dissolve", "fade_black", "wipe", "none"),
 		"duration": number("时长"+seconds+"，默认 .5", 0.04, 5)}, "clipId", "kind")},
 	"set_transform": {"调整画面大小、位置，或加缓慢推拉。",

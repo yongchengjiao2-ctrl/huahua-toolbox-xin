@@ -16,8 +16,8 @@ export interface PlanWorker { key: string; role: string; text: string }
 
 /**
  * 计划卡的外观，只管显示。
- * - planning：looking = 正在看什么，steps.length = 排到第几步（AE-04 接）
- * - interrupted：actions 放「继续」「放弃草案」（AE-04 接）
+ * - planning：looking = 正在看什么，steps.length = 排到第几步
+ * - interrupted：actions 放「继续」「放弃草案」
  * - confirm：取消、执行；步骤可展开
  * - running：完成数 / 总数、每个光标在做什么、停止执行
  * - done：撤销整组

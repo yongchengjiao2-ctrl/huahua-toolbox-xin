@@ -324,11 +324,11 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       live.add(c.id);
       if (c.kind === "audio") {
         const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans));
+        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans(c)));
       } else if (c.kind === "video" || c.kind === "freeze") {
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans));
+        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)));
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
         else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {

@@ -384,7 +384,8 @@ func TestMixDuckFollowsWaveform(t *testing.T) {
 			}
 		}
 		// 预览接口拿到的就是导出用的区间
-		spans, _, _ := e.duckSpans(t.Context(), p, false)
+		voices, _, _ := e.duckSpans(t.Context(), p, false)
+		spans := voices.auto
 		w := httptest.NewRecorder()
 		NewServer(e, "", "").Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/cut/projects/"+p.ID+"/voice-spans", nil))
 		var out struct {
@@ -426,7 +427,8 @@ func TestMixDuckWithoutWaveform(t *testing.T) {
 	if err != nil || !strings.Contains(res[0].Info, "旁白") || !strings.Contains(res[0].Info, "按片段范围") {
 		t.Fatal(res, err)
 	}
-	spans, rough, err := e.duckSpans(t.Context(), p, true)
+	voices, rough, err := e.duckSpans(t.Context(), p, true)
+	spans := voices.auto
 	if err != nil || len(rough) != 1 || len(spans) != 1 || spans[0] != (timeSpan{3 * Second, 6 * Second}) {
 		t.Fatal(spans, rough, err)
 	}
@@ -513,5 +515,69 @@ func TestMixDuckManySpans(t *testing.T) {
 	x := levelMeter{t, e, out}
 	if d := x.level(strconv.Itoa(n-1)+".25", strconv.Itoa(n-1)+".38") - x.level(strconv.Itoa(n-1)+".95", strconv.Itoa(n)); d > -10 {
 		t.Fatal("最后一段没有压低", d)
+	}
+}
+
+// 指定人声轨：只在那条轨道有声时压低。预览接口、导出、剪映换算用同一份区间；轨道删掉后回到自动判断。
+func TestMixDuckUnderTrack(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("需要 ffmpeg")
+	}
+	p, music, voice := mixProject(t, e)
+	p, res, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_track", map[string]any{"kind": "audio", "name": "解说"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := res[0].TrackID
+	song := p.FindTrack(music.ID).Clips[0]
+	do := func(typ string, args map[string]any) *Project {
+		t.Helper()
+		p, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op(typ, args)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	do("add_clip", map[string]any{"mediaId": "vo", "trackId": guide, "startUs": 7 * Second, "durationUs": Second})
+	p = do("mix_audio", map[string]any{"action": "duck", "clipIds": []string{song.ID}, "under": []string{guide}})
+	song = p.FindTrack(music.ID).Clips[0]
+	near := func(s []timeSpan, a, b int64) bool {
+		return len(s) == 1 && abs64(s[0].a-a) <= voiceStepUs && abs64(s[0].b-b) <= voiceStepUs
+	}
+	voices, _, err := e.duckSpans(t.Context(), p, true)
+	if err != nil || !near(voices.of(song), 7*Second, 8*Second) {
+		t.Fatal(voices, err)
+	}
+	x := exportWAV(t, e, p.ID)
+	base := x.level("0.1", "0.7")
+	if at := x.level("7.2", "7.8") - base; math.Abs(at+12) > 1 {
+		t.Fatalf("解说处应压低 12 dB，实际 %.1f", at)
+	}
+	if at := x.level("4", "5") - base; math.Abs(at) > 1 {
+		t.Fatalf("其他人声处不该压低，实际 %.1f", at)
+	}
+	w := httptest.NewRecorder()
+	NewServer(e, "", "").Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/cut/projects/"+p.ID+"/voice-spans", nil))
+	var out struct{ Under map[string][][2]int64 }
+	if s := voices.of(song); json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Under[guide]) != 1 || out.Under[guide][0] != [2]int64{s[0].a, s[0].b} {
+		t.Fatal(w.Body.String())
+	}
+	mixed, keys := mixedClip(p, p.FindTrack(music.ID), song, voices.of(song)), duckKeys(voices.of(song), song)
+	for at := int64(0); at <= song.DurationUs; at += Second / 20 {
+		if math.Abs(AnimValue(mixed, "volume", at)-keysValue(keys, at)) > 1e-9 {
+			t.Fatal("剪映换算不一致", at)
+		}
+	}
+	p = do("delete_track", map[string]any{"trackId": guide})
+	if voices, _, _ = e.duckSpans(t.Context(), p, true); !near(voices.of(p.FindTrack(music.ID).Clips[0]), voice.Clips[0].StartUs, voice.Clips[0].EndUs()) {
+		t.Fatal("轨道删掉后应回到自动判断", voices)
+	}
+	if _, _, err = e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("mix_audio", map[string]any{"action": "duck", "under": []string{guide}})}); err == nil {
+		t.Fatal("不存在的轨道")
+	}
+	p = do("mix_audio", map[string]any{"action": "unduck"})
+	if c := p.FindTrack(music.ID).Clips[0]; c.DuckDB != 0 || c.DuckUnder != nil {
+		t.Fatal(c)
 	}
 }

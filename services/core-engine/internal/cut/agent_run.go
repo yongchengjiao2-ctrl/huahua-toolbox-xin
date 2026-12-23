@@ -52,6 +52,7 @@ type AgentRun struct {
 	ProjectID   string          `json:"projectId"`
 	Skill       string          `json:"skill"`
 	Instruction string          `json:"instruction"`
+	Selection   []string        `json:"selection,omitempty"` // 发送时选中的片段
 	Status      string          `json:"status"`
 	Doing       string          `json:"doing,omitempty"` // 此刻在做什么
 	Typing      string          `json:"typing,omitempty"`
@@ -305,7 +306,7 @@ func (e *Engine) newAgent(ctx context.Context, task string, turn agentTurn) (*ag
 		}
 	}
 	now := time.Now()
-	s := &agentSession{AgentRun: AgentRun{ID: task, ProjectID: p.ID, Skill: firstNonEmpty(plan.PlanName, plan.Name), Instruction: turn.Instruction, Status: agentInterrupted, CreatedAt: now, UpdatedAt: now},
+	s := &agentSession{AgentRun: AgentRun{ID: task, ProjectID: p.ID, Skill: firstNonEmpty(plan.PlanName, plan.Name), Instruction: turn.Instruction, Selection: turn.Selected, Status: agentInterrupted, CreatedAt: now, UpdatedAt: now},
 		Owner: turn.Owner, Input: in, Base: timelineHash(p), Seq: 1, IDs: map[string]string{}, work: p}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -904,6 +905,17 @@ func (e *Engine) agentPlanChanged(p *EditPlan) {
 	}
 }
 
+// agentPlanUndone 把撤销 / 重做记进任务，重新打开软件后计划卡仍然如实显示。
+func (e *Engine) agentPlanUndone(task, planID string) {
+	if s := e.agentSession(task); s != nil {
+		e.updateAgent(s, func() {
+			if p, err := e.GetPlan(planID); err == nil && s.Plan != nil {
+				s.Plan = p
+			}
+		})
+	}
+}
+
 func (e *Engine) agentNotice(task, msg string) {
 	if s := e.agentSession(task); s != nil {
 		e.updateAgent(s, func() { s.Notice = msg })
@@ -989,6 +1001,9 @@ func (e *Engine) loadAgents() {
 			if err != nil || json.Unmarshal(b, s) != nil || s.ID == "" || s.ProjectID != pid {
 				continue
 			}
+			if s.IDs == nil { // 还没排过步骤时，空表不写进文件
+				s.IDs = map[string]string{}
+			}
 			list = append(list, s)
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.After(list[j].CreatedAt) })
@@ -1006,6 +1021,15 @@ func (e *Engine) loadAgents() {
 			e.agents.mu.Unlock()
 			if !settled {
 				e.reopenAgent(s, p)
+			}
+			// 结束的计划也放回来，计划卡才有步骤可看。撤销记录不跨重启，所以不能再从卡上撤销
+			if s.Plan != nil && (s.Status == agentDone || s.Status == agentStopped) {
+				plan := *s.Plan
+				plan.NeedsApproval = false
+				if s.Status == agentStopped && plan.Status != "failed" {
+					plan.Status, plan.Error = "stopped", s.Error
+				}
+				e.plans[plan.ID] = &plan
 			}
 		}
 	}
