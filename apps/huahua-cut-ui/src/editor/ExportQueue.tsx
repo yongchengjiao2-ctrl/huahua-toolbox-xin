@@ -85,7 +85,7 @@ export function ExportQueue() {
 
   const pct = running ? Math.round(running.progress * 100) : 0;
   return (
-    <div className="xq">
+    <div className={`xq ${jobs.length ? "" : "xq--none"}`}>
       <button type="button" ref={ref} className={`ic xq-btn ${running ? "xq-live" : ""}`} aria-expanded={open} aria-label={live.length ? `导出队列，${live.length} 个进行中` : "导出队列"} title="导出队列" onClick={() => setOpen(!open)}>
         {running ? <span className="xq-ring" style={{ "--p": pct } as React.CSSProperties}><b>{pct}</b></span> : <ListVideo />}
         {live.length > 1 && <i className="xq-n">{live.length}</i>}

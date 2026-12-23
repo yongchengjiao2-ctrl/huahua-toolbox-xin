@@ -96,7 +96,7 @@
 .xq-ring::before { background: var(--hh-surface); }
 .xq-ring b { color: var(--hh-text); font-family: var(--hh-font-sans); }
 .xq-n { position: absolute; right: 0; top: 0; min-width: 14px; height: 14px; border-radius: 7px; background: var(--hh-go); color: #fff; font: 600 9.5px/14px var(--hh-font-sans); font-style: normal; }
-.xq-pop.hh-pop { position: fixed; right: auto; width: 380px; max-height: 70vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--hh-surface-2); }
+.xq-pop.hh-pop { position: fixed; right: auto; width: min(380px, calc(100vw - 20px)); max-height: 70vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--hh-surface-2); }
 .xq-hd { min-height: 44px; font-weight: 600; }
 .xq-none { margin: 0; padding: 14px 10px 18px; color: var(--hh-text-2); line-height: 1.6; }
 .xq-row .hh-progress { margin: 6px 0 2px; }
@@ -122,7 +122,7 @@
 .fxt button { flex: 1; height: 25px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--hh-text-2); font-size: var(--hh-fs-12); cursor: pointer; white-space: nowrap; }
 .fxt button:hover { color: var(--hh-text); }
 .fxt button.on { background: var(--hh-seg-on-bg); color: var(--hh-text); font-weight: 600; }
-.lib-body { padding: 11px 14px 16px; overflow-x: hidden; scrollbar-gutter: auto; }
+.lib-body { --lib-x: 14px; padding: 11px var(--lib-x) 16px; overflow-x: hidden; scrollbar-gutter: auto; }
 .lib-body::-webkit-scrollbar { width: 6px; }
 .lib .srch { margin-bottom: 13px; }
 .lib .srch select { border: 0; background: transparent; color: var(--hh-text-3); font-size: var(--hh-fs-12); outline: none; cursor: pointer; max-width: 70px; text-align: right; appearance: none; }
@@ -206,7 +206,7 @@
 .stagebox canvas { border-radius: 0; box-shadow: none; }
 .pbar { height: 82px; padding: 0 16px; border: 0; background: transparent; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
 .pbar .tc { font: 600 15px var(--hh-font-mono); color: var(--hh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pbar .tc small { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--hh-text-faint); letter-spacing: -0.03em; }
+.pbar .tc small { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--hh-text-3); letter-spacing: -0.03em; }
 .pbar .mid { gap: 8px; }
 .playbtn, .playbtn:hover { width: 46px; height: 46px; margin: 0 8px; background: var(--hh-accent); color: var(--hh-on-accent); transform: none; }
 .playbtn:hover { background: var(--hh-accent-hover); }
@@ -406,7 +406,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .set-nav button:hover { color: var(--hh-text); }
 .set-nav button.on { background: var(--hh-surface-3); color: var(--hh-text); font-weight: 600; }
 .set-body { padding: 22px 54px 22px 28px; overflow-y: auto; min-width: 0; scrollbar-width: thin; }
-.set-body > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.set-body > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .set-body > header h2 { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.3; }
 .set-body > header span { color: var(--hh-text-2); font-size: var(--hh-fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set .set-x { position: absolute; right: 12px; top: 18px; }
@@ -431,6 +431,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .srange em { min-width: 48px; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--hh-field); font: 600 12px/26px var(--hh-font-mono); font-style: normal; text-align: right; color: var(--hh-text); white-space: nowrap; }
 .ex-dir { min-width: 0; width: 100%; display: flex; align-items: center; gap: 8px; }
 .ex-dir > span { flex: 1 1 120px; border: 0; border-radius: 7px; background: var(--hh-field); color: var(--hh-text-2); font: 12px var(--hh-font-mono); }
+.ex-dir .hh-btn span { flex: none; height: auto; line-height: inherit; padding: 0; border: 0; background: none; white-space: nowrap; overflow: visible; color: inherit; font: inherit; }
 .keys { columns: 2; column-gap: 34px; margin-top: 4px; display: block; }
 .keys > div { display: flex; align-items: center; justify-content: space-between; height: 34px; border-bottom: 1px solid var(--hh-border); break-inside: avoid; color: var(--hh-text-2); padding: 0; background: none; border-radius: 0; }
 .keys kbd { border: 0; background: var(--hh-surface-3); color: var(--hh-text); border-radius: 6px; padding: 2px 7px; font: 600 11px var(--hh-font-mono); }
@@ -541,10 +542,11 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 }
 @media (max-width: 760px) {
   .topbar { padding: 0 8px; gap: 2px; }
-  .topbar .vl, .topbar .tb-long, .topbar .xq, .topbar .hh-iconbtn[aria-label="项目列表"] { display: none; }
+  .topbar .vl, .topbar .tb-long, .topbar .xq--none, .topbar .hh-iconbtn[aria-label="项目列表"] { display: none; }
   .topbar .pill { padding: 0 10px; }
-  .topbar .tb-mcp { font-size: 0; gap: 0; width: 26px; padding: 0; background: none; }
-  .tabs { flex: 1 1 0; }
+  /* MCP 和设置在账号菜单里也有，窄屏让给草稿名 */
+  .topbar .tb-mcp, .topbar .hh-iconbtn[aria-label="设置"] { display: none; }
+  .tabs { flex: 1 1 0; min-width: 60px; }
   .topbar .drag { flex: 0 0 0; }
   .tab:not(.on) { display: none; }
   .tab { max-width: 100%; min-width: 0; flex: 0 1 auto; }
@@ -558,7 +560,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
   .is-phone .tl-tools { overflow-x: auto; scrollbar-width: none; }
   .is-phone .gd { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .set { height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .set-nav { display: flex; gap: 2px; padding: 10px 48px 8px 8px; border-right: 0; border-bottom: 1px solid var(--hh-border); overflow-x: auto; scrollbar-width: none; }
+  .set-nav { display: flex; gap: 2px; padding: 10px 0 8px 8px; margin-right: 48px; border-right: 0; border-bottom: 1px solid var(--hh-border); overflow-x: auto; scrollbar-width: none; }
   .set-nav h2 { display: none; }
   .set-nav button { width: auto; height: 32px; }
   .set-nav button svg { display: none; }

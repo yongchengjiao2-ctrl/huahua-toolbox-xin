@@ -47,7 +47,7 @@ export function SettingsCenter() {
       <div className="hh-layer hh-layer--dialog set-layer">
         <div className="hh-layer__mask" onClick={close} aria-hidden />
         <div className="set" role="dialog" aria-modal aria-label="设置" tabIndex={-1} ref={box}>
-          <nav className="set-nav" aria-label="设置分类">
+          <nav className="set-nav" aria-label="设置分类" ref={(n) => { if (n && n.scrollWidth > n.clientWidth) n.querySelector<HTMLElement>(".on")?.scrollIntoView({ block: "nearest", inline: "center" }); }}>
             <h2>设置</h2>
             {TABS.map((t) => (
               <button key={t.id} type="button" className={cur.id === t.id ? "on" : ""} data-autofocus={cur.id === t.id || undefined} aria-current={cur.id === t.id ? "page" : undefined} onClick={() => openSettings(t.id)}>{t.icon}{t.name}</button>

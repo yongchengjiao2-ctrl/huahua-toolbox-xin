@@ -59,7 +59,7 @@ textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-s
 .sd-hint svg.lucide { width: 11px; height: 11px; }
 
 /* 费用条：贴在面板底部 */
-.music-tab .sound-design .hh-costbar.sd-checkout { position: sticky; bottom: calc(-1 * var(--hh-sp-4)); z-index: 3; margin: auto -14px -16px; background: var(--hh-bg-2); font-variant-numeric: tabular-nums; }
+.music-tab .sound-design .hh-costbar.sd-checkout { position: sticky; bottom: calc(-1 * var(--hh-sp-4)); z-index: 3; margin: auto calc(-1 * var(--lib-x, 0px)) calc(-1 * var(--hh-sp-4)); background: var(--hh-bg-2); font-variant-numeric: tabular-nums; }
 .sd-checkout__head { display: flex; align-items: center; justify-content: space-between; font-weight: var(--hh-fw-semibold); color: var(--hh-text-2); }
 .sound-design .sd-warning { color: var(--hh-warning-text); font-size: var(--hh-fs-12); }
 .sound-design .sd-status { font-size: var(--hh-fs-12); color: var(--hh-info-text); }

@@ -26,7 +26,7 @@
 .hm-none button { border: 0; background: none; color: var(--hh-go-text); cursor: pointer; }
 .hm-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 46px 20px 60px; text-align: center; }
 .hm-empty b { margin-top: 8px; font-size: 17px; }
-.hm-empty span { max-width: 420px; color: var(--hh-text-2); line-height: 1.7; }
+.hm-empty > span { max-width: 420px; color: var(--hh-text-2); line-height: 1.7; }
 .hm-empty > div { display: flex; gap: 8px; margin-top: 12px; }
 .tools { margin-bottom: 34px; }
 .tools h2 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }

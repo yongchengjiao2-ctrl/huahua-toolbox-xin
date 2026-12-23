@@ -103,7 +103,7 @@
 
   --hh-text: #f2f2f0;
   --hh-text-2: #9a9a96;
-  --hh-text-3: #7a7a76; /* 说明文字，面板上对比度 4.5 以上 */
+  --hh-text-3: #888883; /* 说明小字：面板和抬起的底上对比度都在 4.5 以上 */
   --hh-text-faint: #6d6d69; /* 更弱：标尺、分组名、占位 */
 
   /* 强调＝白。没有渐变，没有发光 */
@@ -191,7 +191,7 @@
   --hh-go-text: #1f56b8;
 
   --hh-success: #1f8f5a;
-  --hh-warning: #b97a10;
+  --hh-warning: #94620a;
   --hh-danger: #cf3f38;
   --hh-info: #2a66c8;
   --hh-success-soft: #e4f4eb;

@@ -99,7 +99,7 @@
 .hh-seg__item.is-on { background: var(--hh-seg-on-bg); color: var(--hh-text); box-shadow: var(--hh-seg-on-shadow); }
 .hh-seg__item:disabled { opacity: 0.45; cursor: not-allowed; }
 .hh-seg__item svg.lucide { width: 14px; height: 14px; }
-.hh-seg__count { font: 700 11px var(--hh-font-mono); color: var(--hh-text-3); }
+.hh-seg__count { font: 600 11px var(--hh-font-mono); color: var(--hh-text-2); }
 .hh-seg__item.is-on .hh-seg__count { color: var(--hh-accent-text); }
 
 /* ---------------------------------------------------------------- Tabs */

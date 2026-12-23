@@ -621,7 +621,7 @@ select.gen-in { width: auto; flex: 1; }
 .wz-side li:hover { background: color-mix(in srgb, var(--hh-text) 5%, transparent); }
 .wz-side li i { grid-row: span 2; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--hh-text) 8%, transparent); align-self: center; }
 .wz-side li span { font-weight: 600; }
-.wz-side li em { font-style: normal; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wz-side li em { font-style: normal; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wz-side li.on { background: color-mix(in srgb, var(--hh-text) 8%, transparent); color: var(--hh-text); }
 .wz-side li.on i { background: var(--hh-accent); color: var(--hh-on-accent); box-shadow: none; }
 .wz-side li.done i { background: color-mix(in srgb, var(--hh-success) 25%, transparent); color: var(--hh-success-text); }
@@ -644,7 +644,7 @@ select.gen-in { width: auto; flex: 1; }
 .rcard .shape i { border-radius: 5px; border: 2px solid color-mix(in srgb, var(--hh-text) 35%, transparent); background: color-mix(in srgb, var(--hh-text) 4%, transparent); transition: all 0.2s; }
 .rcard b { font: 700 15px var(--mono); }
 .rcard span { font-size: 12.5px; color: var(--text-2); }
-.rcard em { font-style: normal; font-size: 11px; color: var(--text-3); }
+.rcard em { font-style: normal; font-size: 11px; color: var(--text-2); }
 .rcard.on { border-color: color-mix(in srgb, var(--hh-accent-2) 70%, transparent); background: color-mix(in srgb, var(--hh-accent-2) 8%, transparent); box-shadow: none; }
 .rcard .shape i.orig { width: 46px; height: 34px; border-style: dashed; }
 .rcard.on .shape i { border-color: var(--hh-accent-text); background: var(--hh-accent-soft); box-shadow: none; }

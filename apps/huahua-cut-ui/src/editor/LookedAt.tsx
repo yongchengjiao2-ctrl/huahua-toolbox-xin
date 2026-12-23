@@ -18,9 +18,9 @@ export function LookedAt({ frames, busy, max = 6 }: { frames: LookedFrame[]; bus
   const name = (project.media.find((m) => m.id === lead)?.name || "素材").replace(/\.[a-z0-9]{2,4}$/i, "");
   const shown = busy ? seen.slice(-max) : seen.slice(0, max);
   return (
-    <div className="look" aria-label="看过的画面">
-      <div className="look__t"><ScanEye aria-hidden />{busy ? `正在看「${name}」` : ids.length > 1 ? `看了「${name}」等 ${ids.length} 段素材的画面` : `看了「${name}」的画面`}</div>
-      <div className="look__row">
+    <div className="lookat" aria-label="看过的画面">
+      <div className="lookat__t"><ScanEye aria-hidden />{busy ? `正在看「${name}」` : ids.length > 1 ? `看了「${name}」等 ${ids.length} 段素材的画面` : `看了「${name}」的画面`}</div>
+      <div className="lookat__row">
         {shown.map((f, i) => (
           <i key={`${f.mediaId}:${f.atUs}:${i}`} style={{ backgroundImage: `url("${thumbUrl(project.id, f.mediaId, f.atUs, 200)}")` }}>
             <em>{(f.atUs / US).toFixed(1)}s</em>

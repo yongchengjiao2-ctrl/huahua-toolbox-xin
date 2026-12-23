@@ -34,12 +34,12 @@
 .chat-token button:hover { color: var(--hh-text); }
 
 /* 看过的画面 */
-.look__t { display: flex; align-items: center; gap: 8px; color: var(--hh-text-2); font-size: var(--hh-fs-13); }
-.look__t svg { width: 16px; height: 16px; stroke-width: 1.6; flex: none; }
-.look__row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
-.look__row i { position: relative; height: 92px; border-radius: 3px; background: var(--hh-field) center 35% / cover; }
-.look__row em { position: absolute; left: 5px; top: 5px; font: 600 10px/1 var(--hh-font-sans); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
-.look__row b { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; }
+.lookat__t { display: flex; align-items: center; gap: 8px; color: var(--hh-text-2); font-size: var(--hh-fs-13); }
+.lookat__t svg { width: 16px; height: 16px; stroke-width: 1.6; flex: none; }
+.lookat__row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
+.lookat__row i { position: relative; height: 92px; border-radius: 3px; background: var(--hh-field) center 35% / cover; }
+.lookat__row em { position: absolute; left: 5px; top: 5px; font: 600 10px/1 var(--hh-font-sans); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.lookat__row b { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 3px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; }
 
 /* 计划卡 */
 .plan { margin: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
@@ -204,5 +204,5 @@
 }
 @container (max-width: 300px) {
   .skill-btn > svg:first-child { display: none; }
-  .look__row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lookat__row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
