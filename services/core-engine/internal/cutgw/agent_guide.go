@@ -53,6 +53,16 @@ func AgentCode(err error) string {
 		return "agent_invalid_tool"
 	case ErrAgentBody:
 		return "agent_empty_body"
+	case ErrAgentVision:
+		return "agent_no_vision"
+	case ErrAgentNoTools:
+		return "agent_no_tools"
+	case ErrAgentRefused:
+		return "agent_model_refused"
+	case ErrAgentContext:
+		return "agent_context_long"
+	case ErrAgentUpdate:
+		return "agent_update_required"
 	}
 	return ""
 }

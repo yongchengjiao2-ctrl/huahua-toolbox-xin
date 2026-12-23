@@ -83,6 +83,7 @@ type Engine struct {
 	ffcaps           *ffCaps
 	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
 	AutoAnalyze bool
+	agents      agentBook
 	anOnce      sync.Once
 	analysis    *analyzer
 }
@@ -133,6 +134,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		return nil, err
 	}
 	e.Export = newExporter(e)
+	e.loadAgents()
 	return e, nil
 }
 
@@ -353,6 +355,7 @@ func (e *Engine) DeleteProject(id string) error {
 	if err := e.planBusyLocked(id); err != nil {
 		return err
 	}
+	go e.dropAgents(id) // 还没执行的任务退回积分
 	delete(e.projects, id)
 	delete(e.mcpNext, id)
 	delete(e.hist, id)

@@ -15,6 +15,8 @@ func writeAgentError(w http.ResponseWriter, err error) bool {
 	switch err {
 	case cutgw.ErrAgentFormat, cutgw.ErrAgentStream, cutgw.ErrAgentTool, cutgw.ErrAgentBody:
 		status = http.StatusBadGateway
+	case cutgw.ErrAgentContext:
+		status = http.StatusRequestEntityTooLarge
 	}
 	writeJSON(w, status, map[string]string{"code": code, "error": err.Error()})
 	return true

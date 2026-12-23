@@ -1,7 +1,6 @@
 package cut
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -16,32 +15,8 @@ import (
 
 const captionMinUs = 100_000
 
-// asrSegments 取出识别结果里带时间的分段。云端有两种写法：result.segments，
-// 或者文字本身是 {"transcript","segmentsSeconds"}。text 是去掉包装后的纯文字。
-func asrSegments(r cutjob.Result) (segs []cutjob.Segment, text string) {
-	text = strings.TrimSpace(r.Text)
-	var v struct {
-		Transcript string `json:"transcript"`
-		Segments   []struct {
-			Start float64 `json:"start"`
-			End   float64 `json:"end"`
-			Text  string  `json:"text"`
-		} `json:"segmentsSeconds"`
-	}
-	wrapped := strings.HasPrefix(text, "{") && json.Unmarshal([]byte(text), &v) == nil && len(v.Segments) > 0
-	if wrapped {
-		text = strings.TrimSpace(v.Transcript)
-	}
-	if len(r.Segments) > 0 {
-		return r.Segments, text
-	}
-	if wrapped {
-		for _, s := range v.Segments {
-			segs = append(segs, cutjob.Segment{Start: int64(math.Round(s.Start * 1e6)), End: int64(math.Round(s.End * 1e6)), Text: s.Text})
-		}
-	}
-	return segs, text
-}
+// asrSegments 取出识别结果里带时间的分段，text 是去掉包装后的纯文字。
+func asrSegments(r cutjob.Result) ([]cutjob.Segment, string) { return cutjob.Timed(r) }
 
 // captionSentences 按句末标点断句，标点留在句尾。
 func captionSentences(s string) []string {

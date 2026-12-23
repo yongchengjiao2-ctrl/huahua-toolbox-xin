@@ -165,6 +165,10 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opCloseGaps(p, op.Args)
 	case "note_media":
 		return opNoteMedia(p, op.Args)
+	case opAddMedia:
+		return applyAddMedia(p, op.Args)
+	case opExport:
+		return &OpResult{AtUs: p.DurationUs(), Info: "剪辑执行完后导出"}, nil
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnknownOp, op.Type)
 }
@@ -607,6 +611,7 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		Cues    []CaptionCue `json:"cues"`
 		Style   *TextStyle   `json:"style"`
 		Replace bool         `json:"replace"`
+		Y       *float64     `json:"y"` // 垂直位置，-1（底）到 1（顶）
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -635,6 +640,9 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		st := *style
 		c := &Clip{ID: newID("c"), Kind: "caption", Text: cue.Text, StartUs: cue.StartUs, DurationUs: cue.DurationUs, Speed: 1, Volume: 1, Transform: defaultTransform(), Style: &st, LinkedTo: cue.LinkedTo}
 		c.Transform.Y = -0.62
+		if a.Y != nil {
+			c.Transform.Y = min(1, max(-1, *a.Y))
+		}
 		t.Clips = append(t.Clips, c)
 		ids = append(ids, c.ID)
 	}
@@ -1056,7 +1064,7 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 		a.AtUs = c.StartUs + c.DurationUs/2
 	}
 	frameAt := int64(math.Round(srcAt(c, float64(a.AtUs-c.StartUs))))
-	splitAt(t, idx, c, a.AtUs)
+	rest := splitAt(t, idx, c, a.AtUs)
 	fr := cloneClip(c)
 	fr.Kind = "freeze"
 	fr.Name = "定格"
@@ -1082,7 +1090,8 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 			x.StartUs += a.DurationUs
 		}
 	}
-	return &OpResult{ClipIDs: []string{fr.ID}, TrackID: t.ID, AtUs: fr.StartUs}, nil
+	// 第二个是定格后面的那一段，后续步骤要能引用它
+	return &OpResult{ClipIDs: []string{fr.ID, rest.ID}, TrackID: t.ID, AtUs: fr.StartUs}, nil
 }
 
 // opSetClip 局部更新片段属性（变速、音量、淡入淡出、变换、调色、特效、转场、文字、样式…）。

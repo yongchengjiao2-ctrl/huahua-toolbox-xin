@@ -26,6 +26,9 @@ type Attempt struct {
 	Images   int    `json:",omitempty"`
 	Unit     string `json:",omitempty"`
 	Quantity int64  `json:",omitempty"`
+	// Tokens are what the provider reported, if it did.
+	PromptTokens     int64 `json:",omitempty"`
+	CompletionTokens int64 `json:",omitempty"`
 }
 
 // AttemptReceipt is the receipt number of one attempt in every report.

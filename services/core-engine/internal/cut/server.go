@@ -495,6 +495,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ----------
+	s.registerAgent(api)
 	s.registerSFXLibrary(api)
 	s.registerListener(api)
 	s.registerAutoSound(api)

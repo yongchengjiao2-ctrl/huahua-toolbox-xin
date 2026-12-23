@@ -120,7 +120,7 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 				return zero, ErrQuoteInput
 			}
 		case "cut.asr":
-			if in.DurationUs <= 0 || in.DurationUs > 600000000 {
+			if view.FeatureID != agentFeature && (in.DurationUs <= 0 || in.DurationUs > 600000000) {
 				return zero, ErrQuoteInput
 			}
 		case "cut.sfx.video":

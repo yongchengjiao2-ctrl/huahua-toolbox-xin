@@ -291,6 +291,7 @@ func (e *Engine) runPlan(parent context.Context, plan *EditPlan, before []byte, 
 func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, failed int, cause error, finished chan struct{}) {
 	e.mu.Lock()
 	pid := plan.ProjectID
+	var exports []ExportOptions
 	undo := func(status, why string) {
 		e.restorePlanLocked(plan, before)
 		plan.Status, plan.Error = status, why
@@ -311,18 +312,30 @@ func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, faile
 	default:
 		e.syncPlanVoiceLocked(pid, before, plan.Steps, applied)
 		delete(e.planHold, pid)
+		if plan.TaskID != "" { // 完成标记和改动在同一次写盘里，崩溃后也分得清
+			if e.projects[pid].AppliedTasks == nil {
+				e.projects[pid].AppliedTasks = map[string]string{}
+			}
+			e.projects[pid].AppliedTasks[plan.TaskID] = plan.digest
+		}
 		if err := e.saveLocked(e.projects[pid]); err != nil {
 			undo("failed", "草稿保存失败，时间线已恢复，请检查磁盘空间")
 			break
 		}
 		e.histFor(pid).pushUndo(before, "计划："+plan.Title, plan.ID)
 		plan.Status = "done"
+		exports = planExports(plan)
 	}
 	now := time.Now()
 	plan.DoneAt, plan.paused = &now, false
 	e.releasePlanLocked(plan, finished)
 	e.mu.Unlock()
 	e.publishPlan(plan.ID, pid)
+	for _, o := range exports {
+		if _, err := e.Export.Enqueue(pid, plan.Source, o); err != nil {
+			e.agentNotice(plan.TaskID, "剪辑已完成，但导出没有开始："+err.Error())
+		}
+	}
 }
 
 // restorePlanLocked 把草稿恢复到执行前。版本号继续往上走，界面才知道要刷新；内容与执行前一致。

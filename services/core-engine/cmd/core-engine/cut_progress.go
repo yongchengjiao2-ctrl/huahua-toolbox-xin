@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/configdraft"
+	"huahua-toolbox/core-engine/internal/cutjob"
 	"log"
 	"net/http"
 	"strconv"
@@ -77,13 +78,18 @@ func registerCutProgress(mux *http.ServeMux, s configdraft.Service) {
 			return
 		}
 		var in struct {
-			Task string `json:"taskId"`
+			Task   string `json:"taskId"`
+			Reason string `json:"reason"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in.Task == "" {
 			writeErr(w, 400, "任务编号无效")
 			return
 		}
-		if err := reg.CancelCut(in.Task, u.ID); err != nil {
+		reason, known := cutjob.AgentCancelReasons[in.Reason]
+		if !known {
+			reason = "用户取消"
+		}
+		if err := reg.StopCut(in.Task, u.ID, reason); err != nil {
 			writeErr(w, 409, "任务无法取消")
 			return
 		}
