@@ -116,7 +116,8 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   // 按分钟的先在本机算出这次大约多少，时间线一变就跟着变；服务器的报价回来后以它为准
   const minute=!test&&agent?minuteEstimate(plan,project):undefined;
   const quoted=offer?.binding===binding?offer:undefined;
-  const measure=quoted?.measure??minute;
+  const raw=quoted?.measure??minute;
+  const measure=raw&&{...raw,media:minute?.media};
   const amount=quoted?.micros??estimate??minute?.micros;
   const low=account.status==="ready"&&account.owner===owner&&account.balance!=null&&amount!=null&&amount>0&&Math.round(account.balance*1e6)<amount;
   function check(t:GenerationInput){
@@ -155,7 +156,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     const limit=useCut.getState().settings.confirmCost||0;
     if(limit>0&&amount!=null&&amount>limit*1e6){
       submitting.current=true;
-      const go=await ask({title:"这次预计 "+amount/1e6+" 积分，继续吗？",body:"超过了你设置的 "+limit+" 积分提醒线。成功才扣，失败自动退回。",ok:"继续"});
+      const go=await ask({title:"这次预计 "+amount/1e6+" 积分，继续吗？",body:(measure?measureText(measure)+"。":"")+"超过了你设置的 "+limit+" 积分提醒线。成功才扣，失败自动退回。",ok:"继续"});
       submitting.current=false;
       if(!go||!active.current)return;
     }
