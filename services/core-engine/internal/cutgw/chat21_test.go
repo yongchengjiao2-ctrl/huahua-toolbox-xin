@@ -22,7 +22,7 @@ func TestChat21PromptAndGuard(t *testing.T) {
 		{"给选中的片段调整音量", ErrAgentTarget},
 		{"为我增加一个背景音乐字幕", nil},
 		{"把音量调低", nil},
- {"增加背景音乐的音量",nil},
+		{"增加背景音乐的音量", nil},
 	} {
 		b, _ := json.Marshal(agentTurn{Instruction: tc.cmd, Script: "PRIVATE_HISTORY"})
 		in.Script = string(b)

@@ -154,6 +154,10 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 						return FrozenTarget{}, errors.New("协议与能力冲突")
 					}
 					target.Protocol = m.Protocol
+					// Tested and found not to call tools: describe them in words.
+					if probe, ok := d.probeOf(c.ID, m.ID); ok && step.FeatureID == agentFeature && m.Protocol == "chat" && probe.Tools.Known && !probe.Tools.OK {
+						target.Protocol = "json"
+					}
 				}
 			}
 		}
@@ -169,7 +173,9 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 			if err != nil {
 				return FrozenWorkflow{}, err
 			}
-			if b.Protocol != item.Primary.Protocol || b.Route.Unit != item.Primary.Route.Unit {
+			chat := []string{"chat", "json"} // the agent speaks both
+			sameKind := b.Protocol == item.Primary.Protocol || step.FeatureID == agentFeature && slices.Contains(chat, b.Protocol) && slices.Contains(chat, item.Primary.Protocol)
+			if !sameKind || b.Route.Unit != item.Primary.Route.Unit {
 				return FrozenWorkflow{}, errors.New("主备协议或计价单位冲突")
 			}
 			item.Backup = &b

@@ -195,7 +195,9 @@ func TestToneExportAndStillAgree(t *testing.T) {
 	}
 	const cols, rows = 8, 4
 	img := image.NewNRGBA(image.Rect(0, 0, 640, 360))
-	patch := func(i int) color.NRGBA { return color.NRGBA{uint8(i * 8), uint8(i * 37 % 256), uint8(255 - i*61%256), 255} }
+	patch := func(i int) color.NRGBA {
+		return color.NRGBA{uint8(i * 8), uint8(i * 37 % 256), uint8(255 - i*61%256), 255}
+	}
 	for y := 0; y < 360; y++ {
 		for x := 0; x < 640; x++ {
 			img.SetNRGBA(x, y, patch(y*rows/360*cols+x*cols/640))

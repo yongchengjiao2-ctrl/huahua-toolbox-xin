@@ -20,7 +20,7 @@ func TestStoryboardDialoguePriority(t *testing.T) {
 				desc = "眼睛特写"
 			}
 			a.Shots = []Shot{{0, 8 * Second, desc, nil}}
-			a.Speech = []SpeechSeg{{0, 2 * Second, "快跑"}, {2 * Second, 4 * Second, "马上离开"}}
+			a.Speech = []SpeechSeg{{StartUs: 0, EndUs: 2 * Second, Text: "快跑"}, {StartUs: 2 * Second, EndUs: 4 * Second, Text: "马上离开"}}
 		})
 	}
 	o := BuildOptions{EditSkillID: "manju-single", SoundMode: "local", EditPrompt: "眼睛特写", Script: "快跑【眼睛特写】\n快跑！【眼睛特写】\n马上离开【眼睛特写】"}

@@ -2,6 +2,7 @@
 //
 //	cut-engine [--data DIR] [--addr 127.0.0.1:18688] [--ui DIR] [--watch-stdin]   启动引擎
 //	cut-engine mcp-stdio                                                       stdio MCP 桥接（给编程工具用）
+//	cut-engine speech ...                                                      本机语音识别：安装、做离线包、查看状态
 //	cut-engine mcp-config                                                      打印各编程工具的 MCP 配置
 package main
 
@@ -50,6 +51,8 @@ func main() {
 		switch os.Args[1] {
 		case "mcp-stdio":
 			os.Exit(runStdio(defaultDataDir()))
+		case "speech":
+			os.Exit(runSpeech(os.Args[2:]))
 		case "mcp-config":
 			printConfig(defaultDataDir())
 			return

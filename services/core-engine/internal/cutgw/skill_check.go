@@ -118,20 +118,16 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 			// The material length is reported by the client. Only a price per
 			// minute makes a longer one cost more.
 			if v.Pricing != nil && v.Pricing.Unit == "call" {
-				add("speech", "识别台词", "warn", "已选识别服务，但这个 Skill 按次收费。识别按素材时长花钱，素材越长你付得越多，建议改用按分钟收费")
+				add("speech", "识别台词", "warn", "已选识别服务，但这个 Skill 按次收费。用户没装本机识别时，识别按素材时长花钱，素材越长你付得越多，建议改用按分钟收费")
 			} else {
-				detail := "已选识别服务，素材没有逐字稿时自动识别"
+				detail := "用户电脑上本机识别，免费。没有安装时才用你选的识别服务"
 				if v.Pricing != nil && v.Pricing.Unit == "minute" && v.Pricing.Basis == "output" {
 					detail += "。识别按素材时长花钱，这个 Skill 按时间线时长收费，素材比成片长出来的部分由你承担"
 				}
 				add("speech", "识别台词", "ok", detail)
 			}
 		} else {
-			detail := "没配识别台词，用户没有字幕的素材读不到台词。请在编辑页的「识别台词」里选一个"
-			if slices.Contains(cutjob.EffectiveTools(v.Tools), "set_bilingual_captions") {
-				detail = "没配识别台词：听不出念错的，字幕要靠剧本估时间。请在编辑页的「识别台词」里选一个"
-			}
-			add("speech", "识别台词", "warn", detail)
+			add("speech", "识别台词", "ok", "用户电脑上本机识别，免费。用户第一次用时会提示下载，只下载一次")
 		}
 	}
 
@@ -196,7 +192,27 @@ func (g *Gateway) checkModel(d channelFile, set *editSkillSet, v editSkill) (lev
 	}
 	detail = "已绑定 " + strings.Join(models, "、") + "，地址和密钥齐全"
 	if v.FeatureID == agentFeature {
-		return "warn", detail + "。模型须同时支持看图和工具调用，这里不调用模型，请自行确认"
+		tested, weak := true, ""
+		for _, step := range flow.activeSteps() {
+			for _, t := range []*StepTarget{&step.Primary, step.Backup} {
+				if t == nil || step.FeatureID != agentFeature {
+					continue
+				}
+				channel := strings.TrimPrefix(t.AccountID, "channel:")
+				p, ok := d.probeOf(channel, t.Model)
+				tested = tested && ok && p.Vision.Known && p.Vision.OK && p.Tools.Known
+				if ok && p.Tools.Known && !p.Tools.OK {
+					weak = "。模型不支持工具调用，会改用文字方式下达剪辑步骤，建议换成支持工具调用的"
+				}
+			}
+		}
+		if tested {
+			if weak != "" {
+				return "warn", detail + "，测过能看图" + weak
+			}
+			return "ok", detail + "，测过能看图、能调用工具"
+		}
+		return "warn", detail + "。还没有测过能不能看图、能不能调用工具，请到「渠道、模型与成本」点模型旁边的「测试」"
 	}
 	return "ok", detail
 }

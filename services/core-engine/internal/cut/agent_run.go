@@ -113,6 +113,8 @@ type agentSession struct {
 	Failed   string            `json:"failed,omitempty"` // 最近一次失败的工具、参数和错误
 	KeepText int               `json:"keepText,omitempty"`
 	KeepPics int               `json:"keepPics,omitempty"`
+	// Squeeze：模型嫌图片太多或太大时逐级收紧，见 squeezePictures
+	Squeeze int `json:"squeeze,omitempty"`
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc
@@ -608,6 +610,8 @@ func (e *Engine) agentTurnFailed(s *agentSession, err error) {
 			msg = "云端已经结束了这个任务，积分会退回。请重新发起。"
 		}
 		e.failAgent(s, agentFailed, "failed", msg)
+	case "agent_pictures":
+		e.failAgent(s, agentFailed, "failed", "这个 Skill 用的模型连一张小图都不收，没有画面剪不了。请换一个 Skill，或请站长换一个能看图的模型。")
 	case "agent_update_required", "agent_unavailable":
 		e.failAgent(s, agentFailed, "failed", err.Error())
 	default:
@@ -657,6 +661,10 @@ func (e *Engine) askAgent(ctx context.Context, s *agentSession) (cutjob.AgentTur
 		case code == "agent_context_long":
 			if !s.tighten() {
 				return out, errAgentTooLong
+			}
+		case code == "agent_pictures": // 图片太多或太大：拼起来、缩小了再发，不用用户管
+			if !s.squeeze() && !s.tighten() {
+				return out, err
 			}
 		case code != "" || errors.Is(err, ErrNeedLogin):
 			return out, err
@@ -837,6 +845,7 @@ func (e *Engine) agentRequestLocked(s *agentSession) cutjob.AgentRequest {
 		}
 		req.Rounds = append(req.Rounds, round)
 	}
+	squeezePictures(&req, s.Squeeze)
 	return req
 }
 

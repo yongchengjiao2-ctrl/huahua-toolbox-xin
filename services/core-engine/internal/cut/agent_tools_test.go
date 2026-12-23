@@ -97,7 +97,7 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.updateAnalysis(p.ID, video, func(a *MediaAnalysis) {
-		a.Speech = []SpeechSeg{{Second, 2 * Second, "第一句。"}, {4 * Second, 5 * Second, "第二句。"}, {14 * Second, 15 * Second, "没用到。"}}
+		a.Speech = []SpeechSeg{{StartUs: Second, EndUs: 2 * Second, Text: "第一句。"}, {StartUs: 4 * Second, EndUs: 5 * Second, Text: "第二句。"}, {StartUs: 14 * Second, EndUs: 15 * Second, Text: "没用到。"}}
 		a.mark("speech")
 	})
 	first := res[0].ClipIDs[0]

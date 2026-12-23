@@ -50,9 +50,9 @@ type CloudState struct {
 	Toolbox     bool       `json:"toolbox,omitempty"`
 	ToolboxUser *CloudUser `json:"toolboxUser,omitempty"`
 	// SignIn：用 HUAHUA_CUT_CLOUD_URL 指定了自己的服务器（本地启动、自建站点），没有工具箱同步账号，界面要给登录表单
-	SignIn bool `json:"signIn,omitempty"`
-	Balance     *float64   `json:"balance,omitempty"`
-	Error       string     `json:"error,omitempty"`
+	SignIn  bool     `json:"signIn,omitempty"`
+	Balance *float64 `json:"balance,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // cloudStatusError：云端返回的非 2xx（401、402 除外）。Error() 只是云端原因，和以前的 errors.New(msg) 一样；

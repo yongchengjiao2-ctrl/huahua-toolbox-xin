@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -53,8 +54,10 @@ type AICatalog struct {
 	Offline       bool                   `json:"configOffline,omitempty"`
 	BillingLocked bool                   `json:"billingLocked,omitempty"`
 	// AgentTurns：云端支持会看画面的多轮 Agent。旧云端没有这个字段，界面沿用单次改片
-	AgentTurns   bool           `json:"agentTurns,omitempty"`
-	AgentToolset int            `json:"agentToolset,omitempty"`
+	AgentTurns   bool `json:"agentTurns,omitempty"`
+	AgentToolset int  `json:"agentToolset,omitempty"`
+	// SpeechMirror 是站长给的本机语音识别下载地址
+	SpeechMirror string         `json:"speechMirror,omitempty"`
 	Version      string         `json:"version"`
 	Source       string         `json:"source"` // builtin | cloud | cache
 	Groups       []AIGroup      `json:"groups"`
@@ -85,6 +88,8 @@ type AITask struct {
 	Seq        int64           `json:"seq"` // 每次变化递增，界面据此丢弃乱序到达的旧状态
 	CreatedAt  time.Time       `json:"createdAt"`
 	UpdatedAt  time.Time       `json:"updatedAt"`
+
+	ctx context.Context // 本机任务用：暂停时取消
 }
 
 // LocalRunner 是本机实现的服务（如本地 TTS、本地字幕识别、响度统一）。
@@ -302,7 +307,7 @@ func hasRunner(capID string) bool {
 }
 
 func mergeCatalog(base, cloud *AICatalog) *AICatalog {
-	base.BillingLocked, base.AgentTurns, base.AgentToolset = cloud.BillingLocked, cloud.AgentTurns, cloud.AgentToolset
+	base.BillingLocked, base.AgentTurns, base.AgentToolset, base.SpeechMirror = cloud.BillingLocked, cloud.AgentTurns, cloud.AgentToolset, cloud.SpeechMirror
 	base.RuntimeRev, base.RuntimeMode, base.TestAccess = cloud.RuntimeRev, cloud.RuntimeMode, cloud.TestAccess
 	byCap := map[string][]AIService{}
 	order := []AICapability{}
@@ -357,6 +362,7 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 	b, _ := json.Marshal(c)
 	var out AICatalog
 	_ = json.Unmarshal(b, &out)
+	noSpeech := speechReason(h.e.Speech.Status()) // 它也要用 h.mu，先问好
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	logged := h.CloudTok != ""
@@ -381,6 +387,8 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 				s.Available = ok
 				if !ok {
 					s.Reason = "开发中"
+				} else if s.ID == localASR {
+					s.Reason, s.Available = noSpeech, noSpeech == ""
 				}
 			case s.Cloud:
 				_, ok := h.cloudRun[capID]
@@ -404,7 +412,22 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 		}
 	}
 	h.applyRelease(&out)
+	preferLocalSpeech(&out)
 	return &out
+}
+
+// preferLocalSpeech：本机能识别时默认用本机，免费；云端识别仍可以选。
+func preferLocalSpeech(c *AICatalog) {
+	for i := range c.Capabilities {
+		list := c.Capabilities[i].Services
+		n := slices.IndexFunc(list, func(s AIService) bool { return s.ID == localASR && s.Available })
+		if c.Capabilities[i].ID != "asr" || n < 0 {
+			continue
+		}
+		for k := range list {
+			list[k].Default = k == n
+		}
+	}
 }
 
 func (h *AIHub) findService(capID, svcID string) (*AIService, error) {
@@ -504,6 +527,7 @@ func (h *AIHub) run(ctx context.Context, cancel context.CancelFunc, t *AITask, r
 		if local == nil {
 			err = errors.New("本机服务未实现")
 		} else {
+			snap.ctx = ctx
 			res, err = local(h.e, &snap, func(p float64) { h.update(t, run, func(t *AITask) { t.Progress = p }) })
 		}
 	} else {
@@ -532,6 +556,8 @@ func (h *AIHub) run(ctx context.Context, cancel context.CancelFunc, t *AITask, r
 		t.Status, t.Progress, t.Result, t.Stage = "done", 1, res, ""
 		if snap.Cloud {
 			t.Applied = applied
+		} else {
+			t.Applied = snap.Applied
 		}
 	})
 	if snap.Cloud {
@@ -676,7 +702,7 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "loudness", Name: "响度统一", Icon: "gauge", Group: "voice", Services: []AIService{def(local("loudness.local", "响度统一", "免费"))}},
 			{ID: "denoise", Name: "人声降噪", Icon: "ear", Group: "voice", Services: []AIService{def(local("denoise.local", "降噪", "免费"))}},
 
-			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{def(svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"))}},
+			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{def(local(localASR, "本机识别", "免费")), svc("asr.pro", "云端识别", 0.3, "分钟")}},
 			{ID: "translate", Name: "字幕翻译", Icon: "languages", Group: "caption", Services: []AIService{def(svc("translate.std", "多语翻译", 0.2, "千字", "推荐"))}},
 
 			{ID: "autocut", Name: "去停顿", Icon: "scissors", Group: "edit", Services: []AIService{def(local("autocut.local", "去停顿", "免费"))}},

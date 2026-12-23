@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 // MCP（Model Context Protocol）服务：Streamable HTTP（POST /mcp）+ stdio 桥接。
@@ -214,11 +216,10 @@ func mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				mime := "image/jpeg"
-				if strings.HasSuffix(strings.ToLower(path), ".png") {
-					mime = "image/png"
+				if b, err = cutjob.JPEG(b); err != nil {
+					return nil, err
 				}
-				return imageContent{Data: base64.StdEncoding.EncodeToString(b), MIME: mime}, nil
+				return imageContent{Data: base64.StdEncoding.EncodeToString(b), MIME: "image/jpeg"}, nil
 			}},
 
 		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",

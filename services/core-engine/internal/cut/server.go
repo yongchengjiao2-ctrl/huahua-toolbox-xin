@@ -77,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true, "app": "huahua-cut", "version": s.E.Version})
 	})
 	api("GET /api/cut/info", s.info)
+	s.speechAPI(api)
 	// 漫剧预设与本地 Skill，共用 MCP 的读取路径
 	api("GET /api/cut/skills", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"skills": s.E.Skills.Methods()})

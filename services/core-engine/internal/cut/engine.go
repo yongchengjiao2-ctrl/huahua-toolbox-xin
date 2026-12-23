@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/editing"
+	"huahua-toolbox/core-engine/internal/speech"
 )
 
 const historyLimit = 300
@@ -89,6 +90,9 @@ type Engine struct {
 	agents      agentBook
 	anOnce      sync.Once
 	analysis    *analyzer
+	// Speech 在本机识别人声
+	Speech     *speech.Manager
+	speechRuns speechJobs
 }
 
 type Settings struct {
@@ -130,6 +134,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2, ConfirmCost: 5},
 	}
 	e.AI = NewAIHub(e)
+	e.initSpeech()
 	e.Music = newMusicLib(e)
 	e.Skills = newSkills(dataDir)
 	e.loadSettings()

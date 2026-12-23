@@ -67,6 +67,10 @@ func TestAgentRefusalText(t *testing.T) {
 		{422, "Unknown field: tools", true, ErrAgentNoTools},
 		{400, "This model's maximum context length is 8192 tokens", true, ErrAgentContext},
 		{413, "", false, ErrAgentContext},
+		{413, "", true, ErrAgentPictures},
+		{400, "At most 4 images are allowed per request", true, ErrAgentPictures},
+		{400, "image exceeds 5 MB maximum", true, ErrAgentPictures},
+		{400, "一次最多上传 1 张图片", true, ErrAgentPictures},
 		{400, "bad request", true, ErrAgentRefused},
 		{404, "model not found", false, ErrFrozenRejected},
 		{401, "invalid tool key", false, ErrFrozenRejected},
@@ -115,10 +119,10 @@ func TestAgentRequestBody(t *testing.T) {
 		t.Fatal("history check")
 	}
 	none := func(cutjob.AgentDelta) {}
-	if _, _, retry, err := e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, true, &catalog.Attempt{}, none); !retry || err == nil {
+	if _, _, next, retry, err := e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, AgentMode{Usage: true}, &catalog.Attempt{}, none); !retry || next.Usage || err == nil {
 		t.Fatal("unknown option", retry, err)
 	}
-	out, _, _, err := e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, false, &catalog.Attempt{}, none)
+	out, _, _, _, err := e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, AgentMode{}, &catalog.Attempt{}, none)
 	if err != nil || out.Text != "好" {
 		t.Fatal(out, err)
 	}
@@ -128,7 +132,10 @@ func TestAgentRequestBody(t *testing.T) {
 		}
 	}
 	target.Protocol = "json"
-	if _, _, _, err = e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, false, &catalog.Attempt{}, none); err != ErrAgentNoTools {
-		t.Fatal(err)
+	if out, m, _, _, err := e.gw.InvokeAgent(context.Background(), step, target, req, grant, memory, AgentMode{}, &catalog.Attempt{}, none); err != nil || out.Text != "好" || !m.Plain {
+		t.Fatal(out, m, err)
+	}
+	if last := bodies[len(bodies)-1]; strings.Contains(last, `"tools":`) || strings.Contains(last, `"role":"tool"`) || !strings.Contains(last, "look_at_media") {
+		t.Fatal("不支持工具调用的模型收到了工具定义", last)
 	}
 }

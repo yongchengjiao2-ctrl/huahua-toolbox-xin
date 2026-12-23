@@ -180,11 +180,15 @@ func encodeJPEG(img image.Image) ([]byte, error) {
 }
 
 func contactSheet(tiles []image.Image, labels []string) image.Image {
+	return sheetOf(tiles, labels, cutjob.LookColumns)
+}
+
+func sheetOf(tiles []image.Image, labels []string, columns int) image.Image {
 	cw, ch := 1, 1
 	for _, t := range tiles {
 		cw, ch = max(cw, t.Bounds().Dx()), max(ch, t.Bounds().Dy())
 	}
-	cols := min(cutjob.LookColumns, len(tiles))
+	cols := min(columns, len(tiles))
 	rows := (len(tiles) + cols - 1) / cols
 	out := image.NewRGBA(image.Rect(0, 0, cols*cw+(cols-1)*cutjob.LookGap, rows*ch+(rows-1)*cutjob.LookGap))
 	draw.Draw(out, out.Bounds(), image.Black, image.Point{}, draw.Src)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/speech"
 )
 
 // 本机执行模型要的工具。工具名必须在云端返回的白名单里；素材名、字幕、台词都只当数据返回。
@@ -251,11 +252,14 @@ func (e *Engine) agentTool(ctx context.Context, s *agentSession, call cutjob.Age
 		if err != nil {
 			return out, err
 		}
+		if b, err = cutjob.JPEG(b); err != nil {
+			return out, errors.New("画面转换失败")
+		}
 		value := ok("at", a.At, "picture", fmt.Sprintf("成片 %.2f 秒的画面", a.At))
 		if note != "" {
 			value["note"] = note
 		}
-		return toolOutput{Value: value, Image: b, MIME: "image/png", AtUs: &at, Say: fmt.Sprintf("看了成片 %.1f 秒", a.At)}, nil
+		return toolOutput{Value: value, Image: b, MIME: "image/jpeg", AtUs: &at, Say: fmt.Sprintf("看了成片 %.1f 秒", a.At)}, nil
 	case "get_transcript":
 		return e.agentTranscript(ctx, s, work, raw)
 	case "search_media":
@@ -533,8 +537,8 @@ func (e *Engine) agentAnalyze(ctx context.Context, pid string, m *Media) (any, e
 		}
 		for {
 			a = e.analysisOf(pid, m.ID)
-			if a != nil && (a.Status == "done" || a.Status == "failed" || a.Status == "paused") {
-				break
+			if a != nil && (a.Status == "done" || a.Status == "failed" || a.Status == "paused" || a.has("shots") || a.has("beats")) {
+				break // 镜头和节拍好了就够，不等后面的识别
 			}
 			select {
 			case <-ctx.Done():
@@ -542,7 +546,7 @@ func (e *Engine) agentAnalyze(ctx context.Context, pid string, m *Media) (any, e
 			case <-time.After(150 * time.Millisecond):
 			}
 		}
-		if a.Status != "done" {
+		if !a.has("shots") && !a.has("beats") {
 			return nil, errors.New(firstNonEmpty(a.Error, "分析被暂停了"))
 		}
 	}
@@ -572,15 +576,33 @@ func (e *Engine) agentAnalyze(ctx context.Context, pid string, m *Media) (any, e
 
 const agentSpeechChunk = 600 * Second
 
-var errNoTranscript = errors.New("没有逐字稿。这个 Skill 没有配置识别台词的服务，请用户先用「识别字幕」，或者改用其他依据，不要编造台词")
-
-// agentSpeech 先用本机已有的识别结果，没有时用这个任务冻结的识别步骤。识别过的会存下来，下次任务直接用。
+// agentSpeech 按顺序：已有的识别结果 → 本机识别 → 这个任务冻结的云端识别步骤。识别过的会存下来，下次直接用。
 func (e *Engine) agentSpeech(ctx context.Context, s *agentSession, m *Media) (segs []SpeechSeg, note string, err error) {
 	if a := e.analysisOf(s.ProjectID, m.ID); a != nil && a.has("speech") || a != nil && len(a.Speech) > 0 {
 		return a.Speech, "", nil
 	}
 	if m.Kind != "audio" && !m.HasAudio {
 		return nil, "", errors.New("这份素材没有声音")
+	}
+	segs, local := e.localSpeech(ctx, s.ProjectID, m, func(text string, v float64) {
+		s.mu.Lock()
+		s.Doing = text + "「" + clip(m.Name, 20) + "」"
+		if v > 0 {
+			s.Doing += fmt.Sprintf(" %d%%", int(v*100))
+		}
+		s.mu.Unlock()
+		e.pushAgent(s)
+	})
+	if local == nil {
+		return segs, "", nil
+	}
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	// 本机不能识别，才用站长配的云端识别
+	why := "本机识别没有成功：" + local.Error()
+	if errors.Is(local, speech.ErrNotInstalled) {
+		why = speechReason(e.Speech.Status())
 	}
 	plain := false
 	for from := int64(0); from < m.DurationUs; from += agentSpeechChunk {
@@ -596,7 +618,7 @@ func (e *Engine) agentSpeech(ctx context.Context, s *agentSession, m *Media) (se
 		var got cutjob.AgentTranscript
 		if err := e.AI.agentPost(ctx, s.Owner, "/agent-speech", cutjob.AgentSpeech{Task: s.ID, Audio: audio}, &got, nil); err != nil {
 			if gatewayCode(err) == "agent_no_speech" {
-				return nil, "", errNoTranscript
+				return nil, "", fmt.Errorf("读不到台词：%s。请改用画面、剧本等其他依据，在计划里写明没有听台词，不要编造台词", why)
 			}
 			if gatewayCode(err) == "agent_speech_limit" {
 				return nil, "", errors.New("这次任务能识别的声音已经用完，上限是发起任务时素材的总时长。后来加入的素材要请用户重新发起任务，不要编造台词")
@@ -619,7 +641,7 @@ func (e *Engine) agentSpeech(ctx context.Context, s *agentSession, m *Media) (se
 	if plain {
 		return segs, "识别服务只给了文字，没有分句时间；这里的起止时间是整段声音的范围，不能直接当字幕时间", nil
 	}
-	e.updateAnalysis(s.ProjectID, m.ID, func(a *MediaAnalysis) { a.Speech = segs; a.mark("speech") })
+	e.updateAnalysis(s.ProjectID, m.ID, func(a *MediaAnalysis) { a.Speech, a.SpeechBy = segs, speechCloud; a.mark("speech") })
 	return segs, "", nil
 }
 
@@ -637,10 +659,20 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 		End   float64 `json:"end"`
 		Text  string  `json:"text"`
 		Clip  string  `json:"clipId,omitempty"`
+		// Script 是剧本原句，只在和说的不一样时给出；Issue 说明哪里不一样
+		Script string  `json:"script,omitempty"`
+		Issue  string  `json:"issue,omitempty"`
+		Words  [][]any `json:"words,omitempty"`
 	}
 	lines, notes := []line{}, []string{}
-	if a.Words {
-		notes = append(notes, "没有逐词时间，只有分句时间")
+	timed := false
+	withWords := func(l line, words []speech.Word) line {
+		if a.Words {
+			for _, w := range words {
+				l.Words = append(l.Words, []any{roundSec(w.S), roundSec(w.E), w.T})
+			}
+		}
+		return l
 	}
 	switch {
 	case a.MediaID != "":
@@ -655,8 +687,23 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 		if note != "" {
 			notes = append(notes, note)
 		}
-		for _, v := range segs {
-			lines = append(lines, line{sec(v.StartUs), sec(v.EndUs), v.Text, ""})
+		timed = slices.ContainsFunc(segs, func(v SpeechSeg) bool { return len(v.Words) > 0 })
+		all, matched := heardOf(work, segs)
+		if matched == nil {
+			for _, v := range all {
+				lines = append(lines, withWords(line{Start: sec(v.S), End: sec(v.E), Text: v.Text()}, v.Words))
+			}
+		} else {
+			wrong := 0
+			for _, v := range matched {
+				l := withWords(line{Start: sec(v.S), End: sec(v.E), Text: v.Text(), Issue: v.Issue()}, v.Words)
+				if l.Issue != "" {
+					l.Script = v.Script
+					wrong++
+				}
+				lines = append(lines, l)
+			}
+			notes = append(notes, fmt.Sprintf("已经和剧本逐句对过，%d 句里有 %d 句不一样，看 issue。issue 里只有个别人名或近音字不同时，可能是听写误差；意思变了、漏词、说错的，不要选这一条", len(matched), wrong))
 		}
 		out.Media, out.Say = m.ID, "读了「"+clip(m.Name, 24)+"」的台词"
 		out.Value = ok("timebase", "素材内时间", "lines", lines)
@@ -669,7 +716,7 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 			notes = append(notes, note)
 		}
 		for _, v := range cues {
-			lines = append(lines, line{sec(v.StartUs), sec(v.StartUs + v.DurationUs), v.Text, v.LinkedTo})
+			lines = append(lines, line{Start: sec(v.StartUs), End: sec(v.StartUs + v.DurationUs), Text: v.Text, Clip: v.LinkedTo})
 		}
 		out.Say = "读了片段的台词"
 		out.Value = ok("timebase", "时间线时间", "lines", lines)
@@ -677,7 +724,7 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 		for _, t := range work.Tracks {
 			for _, c := range t.Clips {
 				if c.Kind == "caption" || t.Kind == TrackText && t.Name == "字幕" {
-					lines = append(lines, line{sec(c.StartUs), sec(c.EndUs()), c.Text, c.ID})
+					lines = append(lines, line{Start: sec(c.StartUs), End: sec(c.EndUs()), Text: c.Text, Clip: c.ID})
 				}
 			}
 		}
@@ -687,6 +734,9 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 		}
 		out.Say = "读了已有字幕"
 		out.Value = ok("timebase", "时间线时间", "lines", lines)
+	}
+	if a.Words && !timed {
+		notes = append(notes, "这里只有分句时间；逐词时间要传 mediaId，并且是本机识别的")
 	}
 	if len(lines) > 1500 {
 		out.Value.(map[string]any)["lines"] = lines[:1500]
@@ -712,7 +762,7 @@ func voiceElsewhere(p *Project, v *Clip) bool {
 
 // agentCues 把片段用到的台词换算成时间线时间，跟随修剪、变速和倒放。
 func (e *Engine) agentCues(ctx context.Context, s *agentSession, work *Project, ids []string) ([]CaptionCue, string, error) {
-	var segs []cutjob.Segment
+	var segs []timedSeg
 	want, seen := map[string]bool{}, map[string]bool{}
 	note := ""
 	for _, id := range ids {
@@ -734,18 +784,8 @@ func (e *Engine) agentCues(ctx context.Context, s *agentSession, work *Project, 
 			return nil, "", err
 		}
 		note = firstNonEmpty(note, n)
-		for _, v := range list {
-			segs = append(segs, cutjob.Segment{MediaID: m.ID, Start: v.StartUs, End: v.EndUs, Text: v.Text})
-		}
+		lines, _ := heardOf(work, list) // 有剧本时字用剧本的，没说过的不写
+		segs = append(segs, cueSegs(m.ID, lines)...)
 	}
-	only := cloneProject(work)
-	for _, t := range only.Tracks { // 只换算指定的片段，其他片段不参与去重
-		t.Clips = slices.DeleteFunc(t.Clips, func(c *Clip) bool { return !want[c.ID] })
-		for _, c := range t.Clips { // 原声分离出去以后，画面本身没有声音了，台词还是它的
-			if c.Kind == "video" && !clipAudible(work, t, c) && voiceElsewhere(work, c) {
-				c.Volume = 1
-			}
-		}
-	}
-	return segmentCues(only, segs, max(work.DurationUs(), 1)), note, nil
+	return timedCues(onlyClips(work, want), segs, max(work.DurationUs(), 1)), note, nil
 }

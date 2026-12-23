@@ -251,6 +251,18 @@ func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) erro
 		if err != nil {
 			return err
 		}
+		if step.FeatureID == agentFeature || step.FeatureID == "cut.vision" {
+			for _, t := range []*StepTarget{&step.Primary, step.Backup} {
+				if t == nil {
+					continue
+				}
+				if channel, ok := strings.CutPrefix(t.AccountID, "channel:"); ok {
+					if err := d.blindModel(channel, t.Model); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		switch step.OnFailure {
 		case "stop":
 			if step.Backup != nil {

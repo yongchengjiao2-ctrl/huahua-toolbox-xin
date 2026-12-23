@@ -61,6 +61,8 @@ func AgentCode(err error) string {
 		return "agent_model_refused"
 	case ErrAgentContext:
 		return "agent_context_long"
+	case ErrAgentPictures:
+		return "agent_pictures"
 	case ErrAgentUpdate:
 		return "agent_update_required"
 	}

@@ -961,8 +961,9 @@ func (g *Gateway) catalogFor(uid string) map[string]any {
 			caps = append(caps, map[string]any{"id": id, "name": id, "icon": "sparkles", "group": "agent", "services": s})
 		}
 	}
-	fmt.Fprintf(h, "/%s/%d/%t", stamp.Mode, stamp.Rev, locked)
-	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "agentTurns": true, "agentToolset": cutjob.AgentToolset, "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
+	mirror := g.speechMirror()
+	fmt.Fprintf(h, "/%s/%d/%t/%s", stamp.Mode, stamp.Rev, locked, mirror)
+	return map[string]any{"speechMirror": mirror, "version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "agentTurns": true, "agentToolset": cutjob.AgentToolset, "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
 		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
 		"capabilities": caps}
 }
@@ -977,6 +978,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	}
 	if p == "/runtime-mode" || p == "/runtime-users" {
 		g.runtimeAdmin(w, r, p, uid)
+		return
+	}
+	if p == "/speech" {
+		g.speechAdmin(w, r)
 		return
 	}
 	if p == "/route-health" {

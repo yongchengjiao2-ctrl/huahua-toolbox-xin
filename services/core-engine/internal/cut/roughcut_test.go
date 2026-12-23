@@ -200,7 +200,7 @@ func TestStoryboardLocalMatchAndGenerate(t *testing.T) {
 	}
 	e.updateAnalysis(p.ID, "talk", func(a *MediaAnalysis) {
 		a.Shots = []Shot{{0, 20 * Second, "主播对镜头讲话", []string{"主播"}}}
-		a.Speech = []SpeechSeg{{1 * Second, 3 * Second, "大家好，"}, {3 * Second, 5500 * 1000, "我是花花。"}, {9 * Second, 12 * Second, "这家面馆开了30年。"}}
+		a.Speech = []SpeechSeg{{StartUs: 1 * Second, EndUs: 3 * Second, Text: "大家好，"}, {StartUs: 3 * Second, EndUs: 5500 * 1000, Text: "我是花花。"}, {StartUs: 9 * Second, EndUs: 12 * Second, Text: "这家面馆开了30年。"}}
 		a.mark("shots")
 		a.mark("speech")
 	})

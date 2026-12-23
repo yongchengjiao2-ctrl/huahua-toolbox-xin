@@ -15,17 +15,21 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/speech"
 )
 
 // 素材分析：AI 粗剪匹配剧本的依据。每个素材依次做
 //
 //	shots  镜头分割（本机 ffmpeg，免费）
 //	beats  节拍（音频素材，本机，免费）
-//	speech 语音识别（云端 ASR，按分钟扣积分）
+//	speech 语音识别（本机，免费；没装时用云端 ASR，按分钟扣积分）
 //	vision 画面描述（云端视觉模型，按张扣积分）
 //
 // 本机步骤在导入后自动跑；云端步骤要用户在「AI 粗剪」里确认费用后才跑。每步完成就落盘，
@@ -42,6 +46,8 @@ type SpeechSeg struct {
 	StartUs int64  `json:"startUs"`
 	EndUs   int64  `json:"endUs"`
 	Text    string `json:"text"`
+	// Words 是逐词时间，本机识别才有
+	Words []speech.Word `json:"words,omitempty"`
 }
 
 type MediaAnalysis struct {
@@ -51,6 +57,7 @@ type MediaAnalysis struct {
 	Progress  float64           `json:"progress"`
 	Shots     []Shot            `json:"shots,omitempty"`
 	Speech    []SpeechSeg       `json:"speech,omitempty"`
+	SpeechBy  string            `json:"speechBy,omitempty"` // 谁识别的：standard、english（本机）或 cloud
 	Beats     []int64           `json:"beats,omitempty"`
 	BPM       float64           `json:"bpm,omitempty"`
 	Done      []string          `json:"done,omitempty"`    // 已完成的步骤
@@ -171,6 +178,10 @@ func (e *Engine) Analysis(pid string) (*AnalysisState, error) {
 			it = &MediaAnalysis{MediaID: m.ID}
 		}
 		cp := *it
+		cp.Speech = slices.Clone(it.Speech) // 逐词时间很长，界面用不到
+		for i := range cp.Speech {
+			cp.Speech[i].Words = nil
+		}
 		st.Media = append(st.Media, &cp)
 		st.Cost += it.Cost
 	}
@@ -205,6 +216,7 @@ type AnalysisEstimate struct {
 	Vision        *AIService `json:"vision,omitempty"`
 	ASR           *AIService `json:"asr,omitempty"`
 	Cost          float64    `json:"cost"`
+	LocalSpeech   bool       `json:"localSpeech,omitempty"` // 人声在本机识别，不计费
 	Notes         []string   `json:"notes,omitempty"`
 }
 
@@ -233,10 +245,10 @@ func (e *Engine) EstimateAnalysis(pid string, mids []string) (*AnalysisEstimate,
 	if err != nil {
 		return nil, err
 	}
-	est := &AnalysisEstimate{LoggedIn: e.AI.loggedIn(), Vision: e.AI.cloudService("vision"), ASR: e.AI.cloudService("asr")}
+	est := &AnalysisEstimate{LoggedIn: e.AI.loggedIn(), Vision: e.AI.cloudService("vision"), ASR: e.AI.cloudService("asr"), LocalSpeech: e.Speech.Ready()}
 	for _, m := range pickMedia(p, mids) {
 		an := e.analysisOf(p.ID, m.ID)
-		if wantsSpeech(p, m) && (an == nil || !an.has("speech")) {
+		if !est.LocalSpeech && wantsSpeech(p, m) && (an == nil || !an.has("speech")) {
 			est.SpeechMinutes += math.Ceil(float64(m.DurationUs)/float64(60*Second)*10) / 10
 		}
 		switch {
@@ -257,7 +269,7 @@ func (e *Engine) EstimateAnalysis(pid string, mids []string) (*AnalysisEstimate,
 		}
 	}
 	if !est.LoggedIn {
-		est.Notes = []string{"未登录：现在只做本机分析（镜头分割、节拍），不扣积分。登录后可识别人声、理解画面"}
+		est.Notes = []string{"未登录：现在只做本机分析，不扣积分。登录后可理解画面"}
 		return est, nil
 	}
 	if est.Vision != nil {
@@ -268,7 +280,7 @@ func (e *Engine) EstimateAnalysis(pid string, mids []string) (*AnalysisEstimate,
 	if est.ASR != nil {
 		est.Cost += math.Ceil(est.SpeechMinutes) * est.ASR.Price
 	} else if est.SpeechMinutes > 0 {
-		est.Notes = append(est.Notes, "云端没有开通语音识别：口播素材不能按台词对齐")
+		est.Notes = append(est.Notes, speechReason(e.Speech.Status())+"，云端也没有开通语音识别：口播素材不能按台词对齐")
 	}
 	est.Cost = math.Round(est.Cost*100) / 100
 	return est, nil
@@ -506,6 +518,21 @@ func (e *Engine) updateAnalysis(pid, mid string, fn func(*MediaAnalysis)) {
 	e.publishAnalysis(pid)
 }
 
+// showAnalysis 只更新界面上的进度，不写盘：识别时一秒会来好几次。
+func (e *Engine) showAnalysis(pid, mid, stage string, progress float64) {
+	a := e.an()
+	a.mu.Lock()
+	it := e.paLocked(pid).items[mid]
+	due := it != nil && it.Status == "running" && (it.Stage != stage || progress-it.Progress >= 0.01)
+	if due {
+		it.Stage, it.Progress = stage, progress
+	}
+	a.mu.Unlock()
+	if due {
+		e.publishAnalysis(pid)
+	}
+}
+
 func (e *Engine) analyzeMedia(ctx context.Context, pid, mid string, cloud bool) error {
 	p, err := e.GetProject(pid)
 	if err != nil {
@@ -547,16 +574,32 @@ func (e *Engine) analyzeMedia(ctx context.Context, pid, mid string, cloud bool) 
 		}
 		e.updateAnalysis(pid, mid, func(a *MediaAnalysis) { a.Beats, a.BPM = beats, bpm; a.mark("beats") })
 	}
+	// 3. 语音：本机装好了就在本机识别，免费，不需要登录
+	if wantsSpeech(p, m) && (cur == nil || !cur.has("speech")) && e.Speech.Ready() {
+		stage("识别人声（本机）", 0.2)
+		_, err := e.localSpeech(ctx, pid, m, func(text string, v float64) { e.showAnalysis(pid, mid, text, 0.2+0.6*v) })
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if !cloud || e.AI.cloudService("asr") == nil {
+				e.updateAnalysis(pid, mid, func(a *MediaAnalysis) { a.skip("speech", err.Error()) })
+			}
+		}
+		cur = e.analysisOf(pid, mid)
+	}
 	if !cloud {
 		return ctx.Err()
 	}
 	if err := e.AI.verifyCloudEdit(); err != nil {
 		return err
 	}
-	// 3. 语音
+	// 本机不能识别时用云端
 	if wantsSpeech(p, m) && (cur == nil || !cur.has("speech")) {
 		if svc := e.AI.cloudService("asr"); svc == nil {
-			e.updateAnalysis(pid, mid, func(a *MediaAnalysis) { a.skip("speech", "云端未开通语音识别") })
+			e.updateAnalysis(pid, mid, func(a *MediaAnalysis) {
+				a.skip("speech", speechReason(e.Speech.Status())+"，云端也没有开通语音识别")
+			})
 		} else {
 			stage("识别人声", 0.3)
 			segs, cost, err := e.transcribeMedia(ctx, pid, m, svc.ID)
@@ -564,7 +607,7 @@ func (e *Engine) analyzeMedia(ctx context.Context, pid, mid string, cloud bool) 
 			if err != nil {
 				return err
 			}
-			e.updateAnalysis(pid, mid, func(a *MediaAnalysis) { a.Speech = segs; a.mark("speech") })
+			e.updateAnalysis(pid, mid, func(a *MediaAnalysis) { a.Speech, a.SpeechBy = segs, speechCloud; a.mark("speech") })
 		}
 	}
 	// 4. 画面
@@ -822,11 +865,10 @@ func (e *Engine) describeShots(ctx context.Context, pid string, m *Media, svcID 
 			if err != nil {
 				return err
 			}
-			mime := "image/jpeg"
-			if strings.HasSuffix(strings.ToLower(jpg), ".png") {
-				mime = "image/png"
+			if data, err = cutjob.JPEG(data); err != nil { // 有些模型只收 JPEG
+				return err
 			}
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), "detail": "low"}})
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data), "detail": "low"}})
 		}
 		var cost float64
 		text, err := e.AI.cloudChatParts(ctx, svcID, visionSystem, parts, &cost)

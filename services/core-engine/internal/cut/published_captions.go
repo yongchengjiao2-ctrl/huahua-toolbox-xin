@@ -73,6 +73,15 @@ func spreadText(lines []string, a, b int64) []CaptionCue {
 // 带素材编号的分段是素材时间：每个用到这段素材的片段各写一份，按裁剪和变速换算，超出片段的部分截掉。
 // 不带编号的分段来自整条时间线的混音，已经是时间线时间。
 func segmentCues(p *Project, segs []cutjob.Segment, limit int64) []CaptionCue {
+	list := make([]timedSeg, len(segs))
+	for i, s := range segs {
+		list[i].Segment = s
+	}
+	return timedCues(p, list, limit)
+}
+
+// timedCues 同上，有逐词时间时裁剪掉的词不写进字幕，起止也落在留下的词上。
+func timedCues(p *Project, segs []timedSeg, limit int64) []CaptionCue {
 	var out []CaptionCue
 	add := func(a, b int64, text, link string) {
 		if b-a < captionMinUs {
@@ -97,6 +106,18 @@ func segmentCues(p *Project, segs []cutjob.Segment, limit int64) []CaptionCue {
 					continue
 				}
 				lo, hi := clipSourceRange(c)
+				if len(s.Words) > 0 {
+					if cut, ok := s.crop(lo, hi); ok {
+						a, b := sourceToTimeline(c, math.Max(lo, float64(cut.Start))), sourceToTimeline(c, math.Min(hi, float64(cut.End)))
+						if a > b {
+							a, b = b, a
+						}
+						if b-a >= captionMinUs {
+							out = append(out, CaptionCue{StartUs: a, DurationUs: b - a, Text: cut.Text, LinkedTo: c.ID})
+						}
+					}
+					continue
+				}
 				from, to := math.Max(lo, float64(s.Start)), math.Min(hi, float64(s.End))
 				// 只剩一个尾巴的不写：裁掉大半的句子写上去也对不上声音
 				if to-from < math.Min(float64(s.End-s.Start)/2, 0.3e6) {

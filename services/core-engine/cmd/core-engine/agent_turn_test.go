@@ -1248,7 +1248,7 @@ func TestAgentSpeechPriceHint(t *testing.T) {
 	if v := speech(skillCaptions); !strings.HasPrefix(v, "warn") || !strings.Contains(v, "按分钟收费") {
 		t.Fatal(v)
 	}
-	if v := speech(skillAll); !strings.Contains(v, "没配识别台词") {
+	if v := speech(skillAll); !strings.Contains(v, "本机识别，免费") {
 		t.Fatal(v)
 	}
 	v := call("GET", "", nil)

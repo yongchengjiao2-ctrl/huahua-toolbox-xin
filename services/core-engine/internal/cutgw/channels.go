@@ -157,6 +157,7 @@ type channelFile struct {
 	SkillDraft   *editSkillSet           `json:"skillDraft,omitempty"`
 	SkillSet     *editSkillSet           `json:"skillSet,omitempty"`
 	Checks       map[string]channelCheck `json:"checks,omitempty"`
+	Probes       map[string]modelProbe   `json:"probes,omitempty"`
 	Items        []Channel               `json:"items"`
 	Deleted      map[string]int64        `json:"deleted,omitempty"`
 }
@@ -226,6 +227,9 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/channels/") && strings.HasSuffix(p, "/test"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/channels/"), "/test")
 		g.testChannel(w, r, id, a6Client())
+		return
+	case r.Method == http.MethodPost && strings.HasPrefix(p, "/channels/") && strings.HasSuffix(p, "/probe"):
+		g.probeModel(w, r, strings.TrimSuffix(strings.TrimPrefix(p, "/channels/"), "/probe"))
 		return
 	case p == "/channels" && r.Method == http.MethodGet:
 	case p == "/channels" && r.Method == http.MethodPut:
@@ -322,7 +326,15 @@ func (g *Gateway) channelMutation(method string, input Channel, credential strin
 		if data.Checks == nil {
 			data.Checks = map[string]channelCheck{}
 		}
-		return 200, map[string]any{"items": data.Items, "locked": true, "billingLocked": g.opt.Locked, "checks": data.Checks}
+		probes := map[string]modelProbe{}
+		for _, c := range data.Items {
+			for _, m := range c.Models {
+				if v, ok := data.probeOf(c.ID, m.ID); ok {
+					probes[probeKey(c.ID, m.ID)] = v
+				}
+			}
+		}
+		return 200, map[string]any{"probes": probes, "items": data.Items, "locked": true, "billingLocked": g.opt.Locked, "checks": data.Checks}
 	}
 	i := slices.IndexFunc(data.Items, func(c Channel) bool { return c.ID == input.ID })
 	var result any

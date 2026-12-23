@@ -235,23 +235,35 @@ func (s Service) AgentTurn(ctx context.Context, uid string, req cutjob.AgentRequ
 	var reply cutgw.AgentMemory
 	var took time.Duration
 	status := 0
+	mode := cutgw.AgentMode{Usage: true}
+	for _, m := range memory {
+		mode.Plain = mode.Plain || m.Plain
+	}
 	send := func(target cutgw.FrozenTarget) error {
-		for _, usage := range []bool{true, false} {
-			retry := false
+		// A provider may refuse token counts, tool definitions or streaming.
+		// Every refusal removes one of them, so this ends after a few tries.
+		broken := false
+		for {
+			retry, next := false, mode
 			if ctx.Err() != nil || !s.TaskAllowed(at.task) || !s.Prices.Members.ExecutableCut(uid, id) {
 				return s.endedAs(id, uid)
 			}
 			ms, err := s.attempt(at, at.step, at.index, target, func(a *catalog.Attempt) (err error) {
-				out, reply, retry, err = gate.InvokeAgent(ctx, at.step, target, req, grant, memory, usage, a, push)
+				out, reply, next, retry, err = gate.InvokeAgent(ctx, at.step, target, req, grant, memory, mode, a, push)
 				status = a.HTTP
 				return err
 			})
 			took = ms
 			if !retry {
+				// Without tool definitions a model may answer in loose JSON.
+				if err == cutgw.ErrAgentFormat && !broken && (mode.Plain || target.Protocol == "json") {
+					broken = true
+					continue
+				}
 				return err
 			}
+			mode = next
 		}
-		return cutgw.ErrFrozenRejected
 	}
 	err = send(at.step.Primary)
 	if (err == cutgw.ErrFrozenUnavailable || err == cutgw.ErrFrozenRejected) && at.step.OnFailure == "fallback" && at.step.Backup != nil {

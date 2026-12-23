@@ -24,6 +24,7 @@ func (e *Engine) RegisterLocalServices() {
 	e.AI.RegisterLocal("zoom.local", runZoom)
 	e.AI.RegisterLocal("grade.local", runGrade)
 	e.AI.RegisterLocal("loudness.local", runLoudness)
+	e.AI.RegisterLocal(localASR, runLocalASR)
 	e.registerSkillRunners()
 }
 
