@@ -10,11 +10,43 @@ import { fmtTime, num, yuan } from "@/lib/format";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
 import { DeviceSync } from "./DeviceSync";
+import { useAdminTheme } from "../../store/theme";
 
 const TABS = [
   { value: "channels", label: "渠道与模型" },
   { value: "calls", label: "调用记录" },
 ];
+
+/**
+ * 渠道管理是同源的独立文档，样式里写死了一份旧的浅色 --hh-*。
+ * 载入后和切换外观时把当前令牌写进去，颜色才跟着后台走；读不到（跨源、未载入）就保持原样。
+ */
+const FRAME_TOKENS = ["bg", "surface", "surface-2", "surface-3", "surface-hover", "border", "border-strong", "text", "text-2", "text-3", "accent", "accent-hover", "accent-soft", "accent-text", "on-accent", "success-text", "danger-soft", "danger-text", "overlay"];
+const FRAME_CSS = `
+.embed #protocols button,.embed .interface{background:transparent}
+.embed #protocols button.sel{background:var(--hh-surface-3);border-color:var(--hh-border-strong)}
+.embed #protocols button.sel:after{background:var(--hh-accent);box-shadow:inset 0 0 0 2px var(--hh-surface)}
+.embed button.iconOnly.del:hover:enabled{background:var(--hh-danger-soft)}
+.embed .conflict{background:var(--hh-surface-3);color:var(--hh-text)}
+.embed input::placeholder{color:var(--hh-text-3)}`;
+function paintFrame(el: HTMLIFrameElement | null) {
+  try {
+    const doc = el?.contentDocument;
+    if (!el || !doc?.body?.classList.contains("embed")) return;
+    const from = getComputedStyle(el);
+    for (const k of FRAME_TOKENS) doc.body.style.setProperty(`--hh-${k}`, from.getPropertyValue(`--hh-${k}`));
+    doc.body.style.setProperty("--hh-accent-grad", from.getPropertyValue("--hh-accent"));
+    doc.documentElement.style.colorScheme = from.colorScheme;
+    if (!doc.getElementById("hh-frame-css")) {
+      const st = doc.createElement("style");
+      st.id = "hh-frame-css";
+      st.textContent = FRAME_CSS;
+      doc.head.append(st);
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
 
 export function ChannelsPage() {
   const t = useSubTab("channels", TABS);
@@ -118,6 +150,8 @@ function ChannelsTab() {
   const role = useAuth((s) => s.role);
   const goSub = useApp((s) => s.goSub);
   const frame = useRef<HTMLIFrameElement>(null);
+  const appearance = useAdminTheme((s) => s.appearance);
+  useEffect(() => paintFrame(frame.current), [appearance]);
   const [nonce, setNonce] = useState(0);
   const [blocked, setBlocked] = useState("");
   const toast = useToast();
@@ -208,6 +242,7 @@ function ChannelsTab() {
               } catch {
                 /* 忽略 */
               }
+              paintFrame(frame.current);
             }}
           />
         )}

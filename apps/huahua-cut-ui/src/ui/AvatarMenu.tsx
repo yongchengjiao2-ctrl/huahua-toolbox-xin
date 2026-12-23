@@ -1,4 +1,4 @@
-import { Bot, Info, Keyboard, Plug, RefreshCw, Settings, UserRound } from "lucide-react";
+import { CircleDollarSign, Info, Keyboard, Plug, RefreshCw, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
 import { Avatar } from "@hh/ui";
@@ -24,9 +24,8 @@ export function AvatarMenu() {
   const go = (tab: string) => { setOpen(false); openSettings(tab); };
   return (
     <div data-cut-entry="top.account" className="avm" ref={ref}>
-      <button className={`avm-btn ${open ? "on" : ""}`} title={cloud.loggedIn ? `${name} · 账号与设置` : "账号与设置"} onClick={() => setOpen(!open)}>
-        {/* 积分已移到顶栏的积分胶囊，这里只留头像 */}
-        {initial ? <Avatar name={name} size={30} tone="accent" /> : <span className="avm-face"><UserRound /></span>}
+      <button className={`ic avm-btn ${open ? "on" : ""}`} aria-expanded={open} aria-label="账号" title={cloud.loggedIn ? `${name} · 账号与设置` : "账号与设置"} onClick={() => setOpen(!open)}>
+        <UserRound />
       </button>
       {open && (
         <div className="avm-pop">
@@ -39,10 +38,11 @@ export function AvatarMenu() {
             <button className="avm-ref" title="刷新账号" onClick={() => loadCloud()}><RefreshCw /></button>
           </div>
           <div className="avm-list">
-            <button onClick={() => go("general")}><Settings /> 设置</button>
-            <button onClick={() => go("account")}><Bot /> AI 与账号</button>
+            <button onClick={() => go("credits")}><CircleDollarSign /> 积分与账号</button>
+            <button onClick={() => go("agent")}><Sparkles /> Agent 与执行</button>
             <button onClick={() => go("mcp")}><Plug /> MCP 连接</button>
             <button onClick={() => go("edit")}><Keyboard /> 快捷键与剪辑偏好</button>
+            <button onClick={() => go("general")}><SlidersHorizontal /> 设置</button>
             <button onClick={() => go("about")}><Info /> 关于花花剪辑</button>
           </div>
         </div>

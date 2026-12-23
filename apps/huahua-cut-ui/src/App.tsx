@@ -1,12 +1,13 @@
 import { MethodPrompt } from "@/editor/AgentPanel";
 import { ConfirmHost } from "@/fx/confirm";
 import { useCallback, useEffect, useState } from "react";
-import { Aurora, Toasts } from "@/fx/fx";
+import { Toasts } from "@/fx/fx";
 import { Home } from "@/home/Home";
 import { BootSplash, shouldPlayBootSplash } from "@/home/BootSplash";
 import { NewWizard } from "@/home/NewWizard";
 import { SettingsCenter } from "@/home/SettingsCenter";
 import { Editor } from "@/editor/Editor";
+import { RechargeDrawer } from "@/editor/RechargeDrawer";
 import { isHost, native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 
@@ -41,10 +42,9 @@ export function App() {
 
   return (
     <div className="app">
-      <Aurora />
       {err ? (
         <div className="placeholder" style={{ height: "100%" }}>
-          <b style={{ color: "#fff" }}>引擎未连接</b>
+          <b>引擎未连接</b>
           <span>{err}</span>
           <button className="btn" onClick={() => location.reload()}>重试</button>
         </div>
@@ -55,6 +55,7 @@ export function App() {
       )}
       {wizard && <NewWizard />}
       {settingsTab && <SettingsCenter />}
+      <RechargeDrawer />
       <Toasts />
       <ConfirmHost />
       <MethodPrompt />

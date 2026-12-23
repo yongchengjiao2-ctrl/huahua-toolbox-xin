@@ -119,7 +119,7 @@ function audioIntent(command: string): LocalEdit | null {
   if (library) result.libraryOnly = true;
   const reject = (reason: string): LocalEdit => ({...result, reason});
   if (path)
-    return reject("请在音乐音效面板绑定本机库，不要在指令中填写路径或网址");
+    return reject("请在左侧「音频」里绑定本机库，不要在指令中填写路径或网址");
   if (/不要|不想|不需要|不再|不加|不用|禁止|别给|别加|别配|取消|先别|暂不|请勿|^别|^勿/.test(rest))
     return reject("已识别到否定指令，不会添加音频");
   if (/云端|付费|联网|在线|上传|下载|生成|合成|作曲|洛雪/.test(rest))

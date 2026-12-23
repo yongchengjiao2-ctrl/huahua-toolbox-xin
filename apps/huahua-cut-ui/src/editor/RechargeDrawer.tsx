@@ -12,9 +12,10 @@ import { contactAdmin, openAdmin, useSiteAdmin } from "./nextSteps";
 
 const SOURCES: Record<string, string> = {
   topbar: "顶栏充值",
+  credits: "积分与账号",
   membership: "开通会员",
   sound: "AI 声音设计",
-  chat: "AI 助手",
+  chat: "对话",
   rough: "智能粗剪",
   generate: "云端生成",
 };
@@ -269,25 +270,25 @@ export function RechargeDrawer() {
   const done = !!order && DONE.has(order.status);
   const failed = !!order && FAILED.has(order.status);
 
-  // ---------- 底部：唯一的提交操作用金边中性按钮（主按钮规则：金色只给「导出」和工作面板的提交） ----------
+  // ---------- 底部：唯一的提交操作用白色主按钮 ----------
   let submit: ReactNode = null;
   if (cloud.loggedIn && phase === "pick" && product && channel) {
     submit = (
-      <Button className="plan-apply" icon={channel.id === "manual" ? <Landmark /> : channel.id === "local_sandbox" ? <FlaskConical /> : <CreditCard />}
+      <Button variant="primary" icon={channel.id === "manual" ? <Landmark /> : channel.id === "local_sandbox" ? <FlaskConical /> : <CreditCard />}
         loading={busy === "order"} disabled={!!busy} onClick={() => void place()} data-testid="rc-place">
         {channel.id === "manual" ? `创建转账订单 · ¥${yuan(product.amountFen)}` : `${channel.label} · 支付 ¥${yuan(product.amountFen)}`}
       </Button>
     );
   } else if (order && phase === "pay") {
-    if (done) submit = <Button className="plan-apply" icon={<CheckCircle2 />} onClick={() => { setOpen(null); again(); }}>完成</Button>;
-    else if (failed) submit = <Button className="plan-apply" icon={<RotateCcw />} onClick={again}>重新下单</Button>;
+    if (done) submit = <Button variant="primary" icon={<CheckCircle2 />} onClick={() => { const back = open.source === "credits"; setOpen(null); again(); if (back) useCut.getState().openSettings("credits"); }}>完成</Button>;
+    else if (failed) submit = <Button variant="primary" icon={<RotateCcw />} onClick={again}>重新下单</Button>;
     else if (order.provider === "manual" && order.status === "pending")
-      submit = <Button className="plan-apply" icon={<Hourglass />} loading={busy === "report"} disabled={!!busy} onClick={() => void act("report")} data-testid="rc-report">我已转账，等待站长核实</Button>;
+      submit = <Button variant="primary" icon={<Hourglass />} loading={busy === "report"} disabled={!!busy} onClick={() => void act("report")} data-testid="rc-report">我已转账，等待站长核实</Button>;
     // 与工具箱 RechargeCenter 一致：只在测试支付单、且云端测试支付开着时给「沙盒支付」；鉴权交给云端
     else if (order.provider === "local_sandbox" && order.status === "pending" && catalog?.sandboxEnabled)
-      submit = <Button className="plan-apply" icon={<FlaskConical />} loading={busy === "confirm"} disabled={!!busy} onClick={() => void act("confirm")} data-testid="rc-sandbox">沙盒支付（模拟到账）</Button>;
+      submit = <Button variant="primary" icon={<FlaskConical />} loading={busy === "confirm"} disabled={!!busy} onClick={() => void act("confirm")} data-testid="rc-sandbox">沙盒支付（模拟到账）</Button>;
     else if (order.status === "pending")
-      submit = <Button className="plan-apply" icon={<RefreshCw />} loading={refreshing} onClick={() => void refresh()}>我已支付，立即查单</Button>;
+      submit = <Button variant="primary" icon={<RefreshCw />} loading={refreshing} onClick={() => void refresh()}>我已支付，立即查单</Button>;
   }
 
   const stepIndex = phase === "pick" ? 0 : done ? 3 : 1;
@@ -295,7 +296,11 @@ export function RechargeDrawer() {
     <Drawer
       open
       width={460}
-      onClose={() => setOpen(null)}
+      onClose={() => {
+        setOpen(null);
+        // 从积分页进来的，关掉后回到积分页看新余额
+        if (open.source === "credits") useCut.getState().openSettings("credits");
+      }}
       eyebrow={SOURCES[open.source] || "充值"}
       title={open.source === "membership" ? "开通会员" : "充值积分"}
       description="积分只在任务成功后扣除，失败自动退回。"

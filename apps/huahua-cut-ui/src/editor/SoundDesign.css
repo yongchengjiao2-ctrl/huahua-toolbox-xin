@@ -1,6 +1,6 @@
 /* AI 声音设计：三步卡片 + 底部费用条（只用 --hh-* 令牌） */
 .music-tab.sound-sources { display: flex; flex-direction: column; gap: var(--hh-sp-3); color: var(--hh-text); font-size: var(--hh-fs-12); container-type: inline-size; min-height: 100%; }
-.sound-source-bar { position: sticky; top: calc(-1 * var(--hh-sp-4)); z-index: 4; display: grid; gap: 4px; padding: var(--hh-sp-1) 0 var(--hh-sp-2); margin-top: calc(-1 * var(--hh-sp-1)); background: var(--hh-surface); }
+.sound-source-bar { position: sticky; top: -11px; z-index: 4; display: grid; gap: 4px; padding: var(--hh-sp-1) 0 var(--hh-sp-2); margin-top: calc(-1 * var(--hh-sp-1)); background: var(--hh-surface); }
 .sound-source-bar small { color: var(--hh-text-3); font-size: var(--hh-fs-11); }
 .sound-sources .source-content { display: flex; flex-direction: column; gap: var(--hh-sp-3); min-width: 0; overflow-wrap: anywhere; flex: 1; }
 .sound-sources .source-content:has(.sound-auto) > .sound-auto { order: -1; }
@@ -19,7 +19,7 @@
 .sd-step__head i { font-style: normal; color: var(--hh-text-3); font-variant-numeric: tabular-nums; font-family: var(--hh-font-mono); font-size: var(--hh-fs-11); }
 .sd-step__head select { width: auto; max-width: 60%; }
 
-.sd-input { width: 100%; box-sizing: border-box; min-width: 0; font: inherit; color: var(--hh-text); background: var(--hh-bg-2); border: 1px solid var(--hh-border-strong); border-radius: var(--hh-r-sm); padding: 6px 10px; }
+.sd-input { width: 100%; box-sizing: border-box; min-width: 0; font: inherit; color: var(--hh-text); background: var(--hh-field); border: 1px solid transparent; border-radius: var(--hh-r-sm); padding: 6px 10px; }
 textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-size: var(--hh-fs-13); border-radius: var(--hh-r-md); padding: 10px 12px; }
 .sd-input:focus { border-color: var(--hh-accent); outline: none; }
 .sound-design .sd-row { display: flex; gap: var(--hh-sp-2); align-items: center; flex-wrap: wrap; }
@@ -33,7 +33,7 @@ textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-s
 .sd-strip__sel { position: absolute; top: 0; bottom: 0; border: 2px solid var(--hh-accent); border-radius: 8px; background: var(--hh-accent-soft); box-shadow: 0 0 0 100vw color-mix(in srgb, var(--hh-bg) 18%, transparent); transition: left var(--hh-dur-mid) var(--hh-ease), width var(--hh-dur-mid) var(--hh-ease); }
 
 .sd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--hh-sp-2); }
-.sd-tile { position: relative; display: flex; gap: 9px; align-items: flex-start; text-align: left; padding: 10px 11px; min-width: 0; border: 1px solid var(--hh-border); background: var(--hh-surface-2); border-radius: var(--hh-r-md); color: var(--hh-text); cursor: pointer; font: inherit; transition: border-color var(--hh-dur-fast) var(--hh-ease), background var(--hh-dur-fast) var(--hh-ease); }
+.sd-tile { position: relative; display: flex; gap: 9px; align-items: flex-start; text-align: left; padding: 10px 11px; min-width: 0; border: 1px solid transparent; background: var(--hh-field); border-radius: var(--hh-r-md); color: var(--hh-text); cursor: pointer; font: inherit; transition: border-color var(--hh-dur-fast) var(--hh-ease), background var(--hh-dur-fast) var(--hh-ease); }
 .sd-tile:hover:not(:disabled) { border-color: var(--hh-border-strong); }
 .sd-tile__ic { width: 26px; height: 26px; border-radius: var(--hh-r-sm); display: grid; place-items: center; background: var(--hh-surface-3); color: var(--hh-text-2); flex: none; }
 .sd-tile__txt { display: grid; gap: 2px; min-width: 0; padding-right: 16px; }
@@ -42,7 +42,7 @@ textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-s
 .sd-tile__txt em { font-style: normal; font-size: var(--hh-fs-11); color: var(--hh-accent-text); font-variant-numeric: tabular-nums; }
 .sd-tile__txt em.is-off { color: var(--hh-text-3); }
 .sd-tile__ck { position: absolute; right: 8px; top: 8px; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--hh-border-strong); display: grid; place-items: center; }
-.sd-tile.is-on { border-color: color-mix(in srgb, var(--hh-accent) 55%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--hh-accent) 10%, transparent), color-mix(in srgb, var(--hh-accent) 3%, transparent)); }
+.sd-tile.is-on { border-color: color-mix(in srgb, var(--hh-accent) 55%, transparent); background: var(--hh-surface-3); }
 .sd-tile.is-on .sd-tile__ic { background: var(--hh-accent-soft); color: var(--hh-accent); }
 .sd-tile.is-on .sd-tile__ck { background: var(--hh-accent); border-color: var(--hh-accent); color: var(--hh-on-accent); }
 .sd-tile.is-on .sd-tile__ck svg.lucide { width: 11px; height: 11px; stroke-width: 3; }
@@ -50,28 +50,28 @@ textarea.sd-input { resize: vertical; min-height: 64px; line-height: 1.6; font-s
 
 .sound-design .sd-plan { display: grid; grid-template-columns: auto minmax(66px, 1fr) auto; align-items: center; gap: 6px; }
 .sound-design .sd-plan span { min-width: 4em; color: var(--hh-text-2); }
-.sound-design .sd-plan select { font: inherit; color: var(--hh-text); background: var(--hh-bg-2); border: 1px solid var(--hh-border-strong); border-radius: var(--hh-r-sm); padding: 5px 6px; min-width: 0; text-overflow: ellipsis; }
+.sound-design .sd-plan select { font: inherit; color: var(--hh-text); background: var(--hh-field); border: 0; border-radius: var(--hh-r-sm); padding: 5px 6px; min-width: 0; text-overflow: ellipsis; }
 .sound-design .sd-plan small { color: var(--hh-accent-text); font-size: var(--hh-fs-11); max-width: 9em; text-align: right; font-variant-numeric: tabular-nums; }
 
 .sd-hints { display: flex; flex-wrap: wrap; gap: 6px; }
-.sd-hint { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 9px; border-radius: var(--hh-r-full); border: 1px dashed var(--hh-border-strong); background: none; color: var(--hh-text-2); font: inherit; font-size: var(--hh-fs-11); cursor: pointer; }
+.sd-hint { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 9px; border-radius: var(--hh-r-full); border: 0; background: var(--hh-surface-3); color: var(--hh-text-2); font: inherit; font-size: var(--hh-fs-11); cursor: pointer; }
 .sd-hint:hover { color: var(--hh-text); border-color: var(--hh-accent); }
 .sd-hint svg.lucide { width: 11px; height: 11px; }
 
 /* 费用条：贴在面板底部 */
-.music-tab .sound-design .hh-costbar.sd-checkout { position: sticky; bottom: calc(-1 * var(--hh-sp-4)); z-index: 3; margin: auto calc(-1 * var(--hh-sp-4)) calc(-1 * var(--hh-sp-4)); background: var(--hh-bg-2); font-variant-numeric: tabular-nums; }
+.music-tab .sound-design .hh-costbar.sd-checkout { position: sticky; bottom: calc(-1 * var(--hh-sp-4)); z-index: 3; margin: auto calc(-1 * var(--lib-x, 0px)) calc(-1 * var(--hh-sp-4)); background: var(--hh-bg-2); font-variant-numeric: tabular-nums; }
 .sd-checkout__head { display: flex; align-items: center; justify-content: space-between; font-weight: var(--hh-fw-semibold); color: var(--hh-text-2); }
 .sound-design .sd-warning { color: var(--hh-warning-text); font-size: var(--hh-fs-12); }
 .sound-design .sd-status { font-size: var(--hh-fs-12); color: var(--hh-info-text); }
 .sound-design [role=status]:empty { display: none; }
 
 .sd-history { display: flex; flex-direction: column; gap: var(--hh-sp-2); padding-top: var(--hh-sp-3); border-top: 1px solid var(--hh-border); }
-.sound-design .sd-track { display: grid; gap: 6px; border: 1px solid var(--hh-border); padding: 9px; border-radius: var(--hh-r-md); background: var(--hh-surface-2); min-width: 0; }
+.sound-design .sd-track { display: grid; gap: 6px; border: 0; border-bottom: 1px solid var(--hh-border); padding: 10px 0; background: none; min-width: 0; }
 .sound-design .sd-track.is-pending { display: flex; align-items: center; justify-content: space-between; color: var(--hh-warning-text); }
 .sd-track__name { color: var(--hh-text-2); }
 .sd-track__name strong { color: var(--hh-text); }
 .sd-track input[type=range] { flex: 1; min-width: 54px; accent-color: var(--hh-accent); }
-.sound-sources .sound-archive { border: 1px solid var(--hh-border); padding: 9px; border-radius: var(--hh-r-md); min-width: 0; }
+.sound-sources .sound-archive { border: 0; border-top: 1px solid var(--hh-border); padding: 10px 0 0; min-width: 0; }
 .sound-sources .sound-archive summary { cursor: pointer; color: var(--hh-text-2); }
 
 @container (max-width: 250px) {

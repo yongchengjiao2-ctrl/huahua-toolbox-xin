@@ -105,7 +105,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
       footer={<>
         <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
         <Button onClick={onClose}>取消</Button>
-        {/* 这里是当前窗口唯一的提交操作，用花花金主按钮 */}
+        {/* 这里是当前窗口唯一的提交操作，用白色主按钮 */}
         <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
       </>}
     >

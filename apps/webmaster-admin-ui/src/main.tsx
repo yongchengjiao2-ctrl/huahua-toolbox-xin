@@ -5,7 +5,8 @@ import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/noto-sans-sc/wght.css";
 import "@fontsource/smiley-sans/chinese-simplified-400-italic.css";
 import "@hh/ui/tokens.css";
-import { Theme, ToastProvider } from "@hh/ui";
+import { ToastProvider } from "@hh/ui";
+import { AdminTheme } from "@/store/theme";
 import { adoptTokenFromUrl } from "@/api/client";
 import { App } from "@/App";
 import "@/app.css";
@@ -14,10 +15,10 @@ adoptTokenFromUrl();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Theme appearance="light" className="adm-root">
+    <AdminTheme>
       <ToastProvider>
         <App />
       </ToastProvider>
-    </Theme>
+    </AdminTheme>
   </StrictMode>,
 );

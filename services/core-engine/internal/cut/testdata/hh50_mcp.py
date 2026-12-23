@@ -42,9 +42,9 @@ with sync_playwright() as pw:
             p.wait_for_timeout(800)
             assert not p.evaluate("log50.some(e=>e[1]=='plan.patch'||e[1]=='project.changed')")
             print('before approval',p.evaluate('log50'),p.locator('.dock-tabs [role=tablist]').inner_text(),p.get_by_role("button",name="执行",exact=True).count())
-            # The pending external plan is focused in the dock's 「AI 助手」 tab (label only; the tab also carries a pending-count badge).
+            # The pending external plan is focused in the Agent drawer's 「对话」 tab (label only; the tab also carries a pending-count badge).
             # Since 6.9.19 that tab also hosts the free local chat, so it exists in both modes; the old 「剪辑计划」 tab is gone.
-            assert p.locator('.dock-tabs [role=tab][aria-selected=true] > span:not(.hh-tabs__count)').inner_text().strip()=='AI 助手'
+            assert p.locator('.dock-tabs [role=tab][aria-selected=true] > span:not(.hh-tabs__count)').inner_text().strip()=='对话'
             assert p.get_by_role("button",name="执行",exact=True).first.is_visible()
             send=p.locator('.agent [data-chat-send]')
             if mode=='hidden':

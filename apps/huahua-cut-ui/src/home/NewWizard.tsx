@@ -1,6 +1,6 @@
 import { useFlow } from "@/editor/ScriptFlow";
-import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Sparkles, Upload, Wand2, X } from "lucide-react";
-import { Button, Chip, Dialog, Field, IconButton, Input, Seg } from "@hh/ui";
+import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Upload, Wand2, X } from "lucide-react";
+import { Button, CatFace, Chip, Dialog, Field, IconButton, Input, Seg } from "@hh/ui";
 import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -144,15 +144,15 @@ export function NewWizard() {
       className="wizard-dialog"
       closeOnMask={!creating}
       onClose={() => !creating && setWizard(null)}
-      title={mode === "ai" ? <><Wand2 className="wz-title-ic" /> AI 一键成片</> : <><Sparkles className="wz-title-ic" /> 开始创作</>}
-      description={mode === "ai" ? "素材 + 剧本，AI 出一版粗剪；每一步都能跳过，之后在编辑器里补" : "新建空白草稿，自己在时间线上剪"}
+      title={mode === "ai" ? "AI 一键成片" : "新建项目"}
+      description={mode === "ai" ? "素材 + 剧本，AI 出一版粗剪；每一步都能跳过，之后在编辑器里补" : "建一个空白项目，自己在时间线上剪"}
       footer={<div className="wz-foot">
             {step > 0 && <Button icon={<ArrowLeft />} onClick={() => setStep(step - 1)}>上一步</Button>}
             <span className="grow" />
             {!last && <Button variant="ghost" onClick={create} disabled={creating}>直接创建</Button>}
             {last ? (
               <Button variant="primary" className="wz-go" onClick={create} loading={creating} icon={mode === "ai" ? <Wand2 /> : <Check />}>
-                {creating ? "创建中" : mode === "ai" ? "创建并选择剪辑方案" : "创建草稿"}
+                {creating ? "创建中" : mode === "ai" ? "创建并选择剪辑方案" : "创建项目"}
               </Button>
             ) : (
               <Button variant="primary" className="wz-go" iconRight={<ArrowRight />} onClick={() => setStep(step + 1)}>下一步</Button>
@@ -170,6 +170,7 @@ export function NewWizard() {
               </li>
             ))}
           </ol>
+          <CatFace size={112} className="wz-cat" />
         </aside>
 
         <div className="wz-main">
@@ -263,7 +264,7 @@ export function NewWizard() {
               </div>
               <div className="wz-ai">
                 <Input className="wz-grow" prefix={<Wand2 />} placeholder="说一句视频要讲什么，例如：给小区门口新开的咖啡店拍 45 秒探店" value={idea} onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !writing && aiWrite()} />
-                {/* 一屏只留一个金色主按钮（底部「下一步 / 创建」），这里用中性按钮 */}
+                {/* 一屏只留一个白色主按钮（底部「下一步 / 创建」），这里用中性按钮 */}
                 <Button loading={writing} disabled={!(idea.trim() || script.trim())} onClick={aiWrite}>
                   {writing ? "写作中" : cloud.loggedIn ? "AI 帮写" : "AI 帮写（需工具箱账号）"}
                 </Button>

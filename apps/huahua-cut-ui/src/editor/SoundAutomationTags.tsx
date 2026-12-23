@@ -112,7 +112,7 @@ export function SoundAutomationTags({ p, run, status, current, listen, active, d
   return <>
     {processing && <button className="sound-stop" onClick={() => { stop.current = true; status("当前条目完成后停止"); }}>停止队列</button>}
     <fieldset disabled={disabled}>
-      {engine?.available ? <small>听音模型 · {engine.model} · 结果须审核，可能误识别</small> :
+      {engine?.available ? <small>本机听音 · 结果须审核，可能误识别</small> :
         <div>{engine ? engine.error || "听音模型不可用" : "正在检查听音模型…"}
           <button onClick={() => run("检测中", async () => setEngine(await api.sound<Listener>(base + "listener")))}>重新检测</button>
         </div>}
@@ -161,7 +161,7 @@ export function SoundAutomationTags({ p, run, status, current, listen, active, d
           <label>{row.saved ? "已保存 · " : <input type="checkbox" checked={row.selected} onChange={e => edit(row,{selected:e.target.checked})}/>}
             {row.source.libraryId ? "库" : "工程"} · {row.source.name}</label>{listen(row.source)}
         </div>
-        <small>{row.result.model} · 置信度 {percent(row.result.confidence)}{row.result.cached && " · 缓存"}
+        <small>置信度 {percent(row.result.confidence)}{row.result.cached && " · 缓存"}
           {" · 原标签 " + ((row.result.previousTags || []).join("、") || "无")}</small>
         <input aria-label="标签" placeholder="多个标签用逗号分隔" disabled={row.saved} value={row.tags} onChange={e => edit(row,{tags:e.target.value})}/>
         <textarea aria-label="声音描述" disabled={row.saved} value={row.description} onChange={e => edit(row,{description:e.target.value})}/>

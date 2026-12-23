@@ -114,9 +114,9 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
       {!plans.length&&(release.restricted?<EmptyState size="sm" icon={<Lock/>} title="当前账号没有智能粗剪权限"
           reason="智能粗剪需要会员权限，或由站长给这个账号开通。开通后这里会列出可用方案和单价。" actions={<NextSteps what="智能粗剪" membership/>}/>:
         catalog.configOffline?<EmptyState size="sm" icon={<WifiOff/>} title="连不上花花工具箱，方案暂时无法同步"
-          reason="网络恢复后会自动同步；也可以先用 AI 助手里的本机指令（免费）。" actions={<Button size="sm" icon={<RefreshCw/>} onClick={()=>void useCut.getState().refreshCatalog(true)}>重新同步</Button>}/>:
+          reason="网络恢复后会自动同步；也可以先用 对话里的本机指令（免费）。" actions={<Button size="sm" icon={<RefreshCw/>} onClick={()=>void useCut.getState().refreshCatalog(true)}>重新同步</Button>}/>:
         <EmptyState size="sm" icon={<Clapperboard/>} title="站长尚未开放智能粗剪"
-          reason="后台还没有发布粗剪方案和价格。开放前可以在「AI 助手」里用本机指令（免费）分割镜头、配乐。" actions={<NextSteps what="智能粗剪"/>}/>)}
+          reason="后台还没有发布粗剪方案和价格。开放前可以在「对话」里用本机指令（免费）分割镜头、配乐。" actions={<NextSteps what="智能粗剪"/>}/>)}
       {groups.length>1&&<nav>{["",...groups].map(g=><button key={g} className={group===g?"btn is-picked":"btn"} aria-pressed={group===g} onClick={()=>filter(g)}>{g||"全部"}</button>)}</nav>}
       {plans.filter(x=>!group||!groups.includes(group)||category(x)===group).map(x=>
         <button className="r17-choice" key={x.hash} data-plan-id={x.planId} onClick={()=>{choose(x.hash);go(2);say("")}}>

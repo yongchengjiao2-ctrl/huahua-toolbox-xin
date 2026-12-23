@@ -1,8 +1,9 @@
 import { useCallback, useEffect } from "react";
-import { ArrowLeftRight, ExternalLink, LogOut, Search } from "lucide-react";
+import { ArrowLeftRight, ExternalLink, LogOut, Moon, Search, Sun } from "lucide-react";
 import { Avatar, Logo, Menu, NavGroup, NavItem, Sidebar, useToast } from "@hh/ui";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
+import { useAdminTheme } from "@/store/theme";
 import { NAV, legacyUrl, pageOf, type PageKey } from "@/nav";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Placeholder } from "@/components/Placeholder";
@@ -32,6 +33,7 @@ export function Shell() {
   const { user, logout, role } = useAuth();
   const { page, go, dashboard, pendingReviews, runtime, loadBadges, navOpen, setNavOpen, setSearchOpen, launch, loadLaunch, orderId, task } = useApp();
   const toast = useToast();
+  const { appearance, toggle } = useAdminTheme();
 
   // 角标每 30 秒刷新一次（与旧版 WebSocket 推送前的轮询节奏一致）
   useEffect(() => {
@@ -96,6 +98,7 @@ export function Shell() {
             placement="top"
             items={[
               { key: "legacy", icon: <ArrowLeftRight />, label: "返回旧版后台", description: "同一登录状态，不用重新登录", onSelect: () => location.assign(legacyUrl(current.legacy[0]?.hash, true)) },
+              { key: "theme", icon: appearance === "dark" ? <Sun /> : <Moon />, label: appearance === "dark" ? "切换到浅色" : "切换到深色", onSelect: toggle },
               { key: "site", icon: <ExternalLink />, label: "打开官网", onSelect: () => window.open("/website/", "_blank", "noopener") },
               { key: "sep", separator: true },
               {

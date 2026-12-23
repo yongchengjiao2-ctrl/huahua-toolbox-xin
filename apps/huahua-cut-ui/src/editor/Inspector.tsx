@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, Bold, Clapperboard, Diamond, FlipHorizontal, FlipVertical, FolderOpen, Italic, Mic, MousePointerClick, Pause, RotateCcw, Snowflake, Trash2,
+  AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, Diamond, FlipHorizontal, FlipVertical, FolderOpen, Italic, Mic, Pause, RotateCcw, Snowflake, Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -7,7 +7,8 @@ import { native } from "@/lib/native";
 import { findClip, useCut } from "@/lib/store";
 import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types";
 import { ago, shortDur, tc, US } from "@/lib/util";
-import { Card } from "@hh/ui";
+import { ColorDials } from "./ColorDials";
+import { useSample } from "./Library";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, TEXT_PRESETS } from "./looks";
@@ -18,23 +19,30 @@ function useSetClip(clip: Clip) {
 }
 
 /** 拖动时只改本地显示，松手才提交（一次拖动 = 一步撤销）；双击数值复位 */
-function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra, reset }: {
-  label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void; extra?: ReactNode; reset?: number;
+function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra, below, reset, log }: {
+  label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void; extra?: ReactNode; /** 滑条下面另起一行的内容 */ below?: ReactNode; reset?: number;
+  /** 倍数类参数（缩放、速度）：滑条按对数走，1 倍附近好调 */ log?: boolean;
 }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   const commit = () => v !== value && onCommit(v);
   const def = reset ?? (min < 0 ? 0 : min);
-  const fill = ((v - min) / (max - min)) * 100;
+  const at = (x: number) => (log ? Math.log(x / min) / Math.log(max / min) : (x - min) / (max - min)) * 100;
+  // 有正有负的从 0 往两边填，倍数从复位值往两边填，其余从左边填
+  const from = min < 0 ? at(0) : log ? at(def) : 0;
+  const move = (pos: number) => {
+    if (!log) return setV(pos);
+    const x = min * Math.pow(max / min, pos / 100);
+    setV(Math.abs(at(def) - pos) < 1.2 ? def : +(Math.round(x / step) * step).toFixed(6)); // 靠近复位值时吸住
+  };
   return (
-    <div className="field">
-      <label>
-        {label}
-        {extra}
-        <NumBox v={v} min={min} max={max} step={step} fmt={fmt} onReset={() => def !== value && onCommit(def)} onCommit={(n) => { setV(n); n !== value && onCommit(n); }} />
-      </label>
-      <input type="range" min={min} max={max} step={step} value={v} style={{ "--fill": `${fill}%` } as React.CSSProperties}
-        onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
+    <div className="prow">
+      <span className="prow__k" title={label}>{extra}{label}</span>
+      <input type="range" aria-label={label} aria-valuetext={fmt ? fmt(v) : undefined} min={log ? 0 : min} max={log ? 100 : max} step={log ? 0.5 : step} value={log ? at(v) : v}
+        style={{ "--a": `${Math.min(from, at(v))}%`, "--v": `${Math.max(from, at(v))}%` } as React.CSSProperties}
+        onChange={(e) => move(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
+      <NumBox v={v} min={min} max={max} step={step} fmt={fmt} onReset={() => def !== value && onCommit(def)} onCommit={(n) => { setV(n); n !== value && onCommit(n); }} />
+      {below}
     </div>
   );
 }
@@ -95,6 +103,34 @@ function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onC
   );
 }
 
+/** 属性栏的一级分组：点标题折叠，状态按分组记住 */
+function Group({ title, mark, children, open: def = true }: { title: string; mark?: boolean; children: ReactNode; open?: boolean }) {
+  const key = "cut-insp-" + title;
+  const [open, setOpen] = useState(() => (localStorage.getItem(key) ?? (def ? "1" : "")) === "1");
+  return (
+    <section className={open ? "grp is-open" : "grp"} data-group={title}>
+      <button type="button" className="grp__h" aria-expanded={open} onClick={() => { localStorage.setItem(key, open ? "" : "1"); setOpen(!open); }}>
+        <ChevronDown />{title}{mark && <i className="dot" title="改动过" />}
+      </button>
+      {open && <div className="grp__b">{children}</div>}
+    </section>
+  );
+}
+
+/** 分组里不常用的参数 */
+function More({ label, children, open: force }: { label: string; children: ReactNode; /** 里面有正在用的参数时直接展开 */ open?: boolean }) {
+  const key = "cut-insp-more-" + label;
+  const [open, setOpen] = useState(() => !!force || localStorage.getItem(key) === "1");
+  return (
+    <details className="more-fields" open={open} onToggle={(e) => {
+      const v = e.currentTarget.open;
+      if (v === open) return;
+      setOpen(v);
+      localStorage.setItem(key, v ? "1" : "");
+    }}><summary>{label}</summary>{open && children}</details>
+  );
+}
+
 function Section({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
     <section className="insp-sec">
@@ -131,7 +167,7 @@ function Swatches({ value, onPick, allowNone }: { value: string; onPick: (c: str
  * 可打关键帧的属性：显示播放头处的值；◆ 在播放头处添加 / 删除关键帧。
  * 属性已有关键帧时，拖动滑块 = 在播放头处写关键帧（已有则改值），否则改静态值。
  */
-function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset }: { clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void; reset?: number }) {
+function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset, log }: { log?: boolean; clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void; reset?: number }) {
   const apply = useCut((s) => s.apply);
   const playhead = useCut((s) => s.playheadUs);
   const fps = useCut((s) => s.project?.fps || 30);
@@ -149,19 +185,17 @@ function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset }
     else put(value, "");
   };
   const extra = (
-    <span className="kf-tools">
-      {at && (
-        <select className="kf-ease" value={normEase(at.ease)} title="到下一关键帧的缓动" onChange={(e) => put(at.value, e.target.value)}>
-          {EASES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      )}
-      <button className={`kf-btn ${at ? "on" : keys.length ? "has" : ""}`} disabled={!inRange} title={at ? "删除关键帧" : inRange ? "在播放头处添加关键帧" : "播放头不在片段内"} onClick={toggle}>
-        <Diamond />
-      </button>
-    </span>
+    <button type="button" className={`kf-btn ${at ? "on" : keys.length ? "has" : ""}`} disabled={!inRange} aria-label={`${label}${at ? "：删除关键帧" : "：添加关键帧"}`} title={at ? "删除关键帧" : inRange ? "在播放头处添加关键帧" : "播放头不在片段内"} onClick={toggle}>
+      <Diamond />
+    </button>
+  );
+  const below = at && (
+    <select className="sel kf-ease" aria-label={`${label}到下一关键帧的缓动`} value={normEase(at.ease)} title="到下一关键帧的缓动" onChange={(e) => put(at.value, e.target.value)}>
+      {EASES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
   );
   return (
-    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra} reset={reset}
+    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra} below={below} reset={reset} log={log}
       onCommit={(v) => (keys.length ? inRange && put(v) : onStatic(v))} />
   );
 }
@@ -180,27 +214,24 @@ function PictureFields({ clip }: { clip: Clip }) {
   const bg = clip.background;
   return (
     <>
-      <Section title="位置大小" right={keyed && <button className="link" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "清除关键帧")}>清除关键帧</button>}>
-        <KeyedSlider clip={clip} prop="scale" label="缩放" min={0.1} max={4} fmt={pct} reset={1} onStatic={(v) => put("scale", v, "缩放")} />
-        <div className="row2">
-          <KeyedSlider clip={clip} prop="x" label="X" min={-1} max={1} fmt={signed} onStatic={(v) => put("x", v, "位置")} />
-          <KeyedSlider clip={clip} prop="y" label="Y" min={-1} max={1} fmt={signed} onStatic={(v) => put("y", v, "位置")} />
-        </div>
-        <KeyedSlider clip={clip} prop="rotation" label="旋转" min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onStatic={(v) => put("rotation", v, "旋转")} />
+      <KeyedSlider clip={clip} prop="scale" label="缩放" min={0.1} max={4} fmt={pct} reset={1} log onStatic={(v) => put("scale", v, "缩放")} />
+      {clip.kind === "video" && !normRampPoints(clip.ramp) && <Slider label="速度" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} log fmt={(v) => `${v.toFixed(2)}×`} onCommit={(v) => set({ speed: v }, "变速")} />}
+      <More label="位置、旋转、不透明、裁剪" open={!hasPicture(clip) || VIS_PROPS.some((k) => k !== "scale" && propKeys(clip, k).length)}>
+      <KeyedSlider clip={clip} prop="x" label="左右" min={-1} max={1} fmt={signed} onStatic={(v) => put("x", v, "位置")} />
+      <KeyedSlider clip={clip} prop="y" label="上下" min={-1} max={1} fmt={signed} onStatic={(v) => put("y", v, "位置")} />
+      <KeyedSlider clip={clip} prop="rotation" label="旋转" min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onStatic={(v) => put("rotation", v, "旋转")} />
+      <KeyedSlider clip={clip} prop="opacity" label="不透明" min={0} max={1} fmt={pct} reset={1} onStatic={(v) => put("opacity", v, "不透明度")} />
+      <Section title="镜像" right={keyed && <button className="link" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "清除关键帧")}>清除关键帧</button>}>
         <div className="btn-row">
           <button className={`btn ${t.flipX ? "on" : ""}`} onClick={() => put("flipX", !t.flipX, "水平镜像")}><FlipHorizontal /> 水平</button>
           <button className={`btn ${t.flipY ? "on" : ""}`} onClick={() => put("flipY", !t.flipY, "垂直翻转")}><FlipVertical /> 垂直</button>
           <button className="btn" onClick={() => set({ transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: t.opacity }, keyframes: (clip.keyframes || []).filter((k) => !["x", "y", "scale", "rotation"].includes(k.property)) }, "重置位置")}><RotateCcw /> 重置</button>
         </div>
       </Section>
-      <Section title="混合">
-        <KeyedSlider clip={clip} prop="opacity" label="不透明度" min={0} max={1} fmt={pct} reset={1} onStatic={(v) => put("opacity", v, "不透明度")} />
-        <div className="field">
-          <label>混合模式</label>
-          <select className="sel" value={clip.blend || ""} onChange={(e) => set({ blend: e.target.value }, "混合模式")}>
-            {BLENDS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-          </select>
-        </div>
+      <Section title="混合模式">
+        <select className="sel" aria-label="混合模式" value={clip.blend || ""} onChange={(e) => set({ blend: e.target.value }, "混合模式")}>
+          {BLENDS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+        </select>
       </Section>
       {hasPicture(clip) && (
         <Section title="裁剪" right={clip.crop && <button className="link" onClick={() => set({ crop: null }, "取消裁剪")}>还原</button>}>
@@ -224,6 +255,7 @@ function PictureFields({ clip }: { clip: Clip }) {
           <p className="hint">画面没有铺满画布时，空出来的地方用模糊画面或纯色填满。</p>
         </Section>
       )}
+      </More>
       {clip.kind === "solid" && (
         <Section title="颜色">
           <Swatches value={clip.color || "#000000"} onPick={(c) => set({ color: c || "#000000" }, "颜色")} />
@@ -239,13 +271,17 @@ export function AdjustFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
   const g: Grade = { ...DEFAULT_GRADE, ...(clip.grade || {}) };
   const put = (patch: Partial<Grade>, label: string) => set({ grade: { ...g, ...patch } }, label);
-  const basic: [keyof Grade, string][] = [["exposure", "亮度"], ["contrast", "对比度"], ["saturation", "饱和度"]];
+  const basic: [keyof Grade, string][] = [["exposure", "曝光"], ["contrast", "对比度"], ["saturation", "饱和度"]];
   const color: [keyof Grade, string][] = [["temperature", "色温"], ["tint", "色调"]];
   const tone: [keyof Grade, string][] = [["highlights", "高光"], ["shadows", "阴影"]];
   const row = ([k, name]: [keyof Grade, string]) => <Slider key={k} label={name} value={(g[k] as number) || 0} min={-1} max={1} fmt={signed} onCommit={(v) => put({ [k]: v }, name)} />;
   return (
     <>
-      <Section title="滤镜">
+      <ColorDials shadows={g.shadows || 0} highlights={g.highlights || 0} temperature={g.temperature || 0} tint={g.tint || 0} onChange={put} />
+      {basic.map(row)}
+      <More label="色温、明暗、滤镜、锐化">
+        {color.map(row)}
+        {tone.map(row)}
         <div className="look-grid">
           <button className={`look ${!g.look ? "on" : ""}`} onClick={() => put({ look: "" }, "取消滤镜")}><i /><span>原图</span></button>
           {LOOKS.map((l) => (
@@ -254,16 +290,11 @@ export function AdjustFields({ clip }: { clip: Clip }) {
             </button>
           ))}
         </div>
-        {g.look && <Slider label="滤镜强度" value={g.intensity} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v }, "滤镜强度")} />}
-      </Section>
-      <Section title="基础">{basic.map(row)}</Section>
-      <Section title="色彩">{color.map(row)}</Section>
-      <Section title="明暗">{tone.map(row)}</Section>
-      <Section title="效果">
+        {g.look && <Slider label="强度" value={g.intensity} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v }, "滤镜强度")} />}
         <Slider label="锐化" value={g.sharpen || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ sharpen: v }, "锐化")} />
         <Slider label="暗角" value={g.vignette || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ vignette: v }, "暗角")} />
-      </Section>
-      <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调色")}><RotateCcw /> 重置调色</button>
+        <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调色")}><RotateCcw /> 重置调色</button>
+      </More>
     </>
   );
 }
@@ -277,17 +308,11 @@ function AudioFields({ clip }: { clip: Clip }) {
   const maxFade = Math.min(10, clip.durationUs / US / 2);
   return (
     <>
-      <Section title="音量">
-        <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} reset={1} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
-        <div className="btn-row">
-          <button className={`btn ${clip.volume === 0 ? "on" : ""}`} onClick={() => set({ volume: clip.volume === 0 ? 1 : 0 }, clip.volume === 0 ? "取消静音" : "静音")}>{clip.volume === 0 ? "取消静音" : "静音"}</button>
-        </div>
-      </Section>
-      <Section title="淡入淡出">
-        <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
-        <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
-      </Section>
-      <Section title="声音处理" right={<span className="tag">导出生效</span>}>
+      <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} reset={1} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
+      <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
+      <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
+      <More label="静音、降噪、变声">
+        <Toggle label="静音" on={clip.volume === 0} onChange={(v) => set({ volume: v ? 0 : 1 }, v ? "静音" : "取消静音")} />
         <Toggle label="降噪" hint="去掉底噪、电流声" on={!!clip.denoise} onChange={(v) => set({ denoise: v }, "降噪")} />
         <Toggle label="人声增强" hint="人声更清晰、更饱满" on={!!clip.enhance} onChange={(v) => set({ enhance: v }, "人声增强")} />
         <div className="field">
@@ -297,7 +322,7 @@ function AudioFields({ clip }: { clip: Clip }) {
           </div>
         </div>
         <p className="hint">降噪、人声增强和变声在导出时处理，预览里听到的还是原声。</p>
-      </Section>
+      </More>
     </>
   );
 }
@@ -331,7 +356,7 @@ function SpeedFields({ clip }: { clip: Clip }) {
         <div className="seg full">
           {SPEEDS.map((s) => <button key={s} className={!pts && Math.abs(clip.speed - s) < 0.001 ? "on" : ""} onClick={() => set({ speed: s }, "变速")}>{s}x</button>)}
         </div>
-        <Slider label="倍速" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} fmt={(v) => `${v.toFixed(2)}x`} onCommit={(v) => set({ speed: v }, "变速")} />
+        <Slider label="倍速" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} log fmt={(v) => `${v.toFixed(2)}x`} onCommit={(v) => set({ speed: v }, "变速")} />
         <div className="kv"><span>变速后时长</span><b>{tc(clip.durationUs)}</b></div>
       </Section>
       <Section title="曲线变速" right={pts && <em className="note">平均 {clip.speed.toFixed(2)}x</em>}>
@@ -432,7 +457,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
       <div className="empty-note">
         <Diamond />
         <p>这个片段还没有关键帧</p>
-        <small>在「画面」或「音频」里点参数旁边的 ◆，就会在播放头位置打一个关键帧。</small>
+        <small>在「画面」或「声音」里点参数左边的 ◆，就会在播放头位置打一个关键帧。</small>
       </div>
     );
   }
@@ -458,7 +483,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
           </Section>
         );
       })}
-      {clip.anim && <p className="hint">入场 / 出场 / 组合动画生成的运动不算在这里，去「动画」页修改。</p>}
+      {clip.anim && <p className="hint">入场、出场、组合动画生成的运动不算在这里，在上面「动画」里改。</p>}
     </>
   );
 }
@@ -626,43 +651,36 @@ function ClipHead({ clip }: { clip: Clip }) {
   const media = useCut((s) => (clip.mediaId ? s.project?.media.find((m) => m.id === clip.mediaId) : undefined));
   const name = clip.name || media?.name || (clip.kind === "text" || clip.kind === "caption" ? (clip.text || "").slice(0, 16) : "") || KIND_NAMES[clip.kind] || clip.kind;
   return (
-    <div className="insp-head">
-      <span className={`kind k-${clip.kind}`}>{KIND_NAMES[clip.kind] || clip.kind}</span>
-      <b title={name}>{name}</b>
-      <small>{tc(clip.startUs, fps)} · {tc(clip.durationUs, fps)}</small>
-    </div>
+    <header className="ins-h">
+      <h3 title={name}>{name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</h3>
+      <small title={`从 ${tc(clip.startUs, fps)} 开始，长 ${tc(clip.durationUs, fps)}`}>{KIND_NAMES[clip.kind] || clip.kind} · {(clip.durationUs / US).toFixed(1)} 秒</small>
+    </header>
   );
 }
 
-/** 没选中片段时：草稿信息卡（快捷键已收进停靠面板右上角的「?」弹层） */
+/** 没选中片段时：草稿信息，名称可以直接改 */
 function ProjectInfo() {
   const p = useCut((s) => s.project)!;
+  const apply = useCut((s) => s.apply);
+  const [name, setName] = useState(p.name);
+  useEffect(() => setName(p.name), [p.name]);
   const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
   const endUs = p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs)), 0);
   const rows: [string, string][] = [
     ["画幅", `${p.ratio === "original" ? "原始比例" : p.ratio} · ${p.width}×${p.height}`],
     ["帧率", `${p.fps} fps`],
     ["时长", endUs ? shortDur(endUs) : "还没有片段"],
-    ["素材 / 片段", `${p.media.length} / ${clips}`],
-    ["轨道", `${p.tracks.length} 条`],
-    ["最近保存", p.updatedAt ? ago(p.updatedAt) : "刚刚"],
+    ["素材", `${p.media.length} 个`],
+    ["片段", `${clips} 个，${p.tracks.length} 条轨道`],
+    ["已自动保存", p.updatedAt ? ago(p.updatedAt) : "刚刚"],
   ];
   return (
     <div className="panel-body draft-info">
-      <Card title={p.name} subtitle="草稿" icon={<Clapperboard />}>
-        <dl className="draft-kv">
-          {rows.map(([k, v]) => (
-            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
-          ))}
-        </dl>
-      </Card>
-      <div className="draft-hint">
-        <MousePointerClick />
-        <div>
-          <b>选中时间线上的片段，在这里改参数</b>
-          <span>画面、调色、音频、变速、动画、关键帧都在这一栏。按 <kbd>?</kbd> 查看全部快捷键。</span>
-        </div>
-      </div>
+      <input className="ins-name" aria-label="草稿名称" value={name} onChange={(e) => setName(e.target.value)}
+        onBlur={() => (name.trim() ? name !== p.name && apply([{ type: "set_project", args: { name: name.trim() } }], "重命名") : setName(p.name))}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} />
+      <dl className="draft-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <p className="hint">选中时间线上的片段，画面、声音、调色等参数会显示在这里。按 <kbd>?</kbd> 看全部快捷键。</p>
     </div>
   );
 }
@@ -716,43 +734,50 @@ function MultiInspector({clips}:{clips: Clip[]}) {
   </div>;
 }
 
+/** 分组在界面上的名字；旧标签名还用来判断「改动过」 */
+const GROUP_NAMES: Record<string, string> = { 音频: "声音", 素材: "素材信息" };
+const OPEN_BY_DEFAULT = ["文字", "画面", "音频", "调色", "特效"];
+
 export function Inspector() {
   const project = useCut((s) => s.project);
   const selection = useCut((s) => s.selection);
+  const sample = useSample();
   const hit = project && selection.length === 1 ? findClip(project, selection[0]) : undefined;
-  const tabs = hit ? TAB_SETS[hit.clip.kind] || ["画面"] : [];
-  const [tab, setTab] = useState("画面");
-  const cur = tabs.includes(tab) ? tab : tabs[0];
   const c = hit?.clip;
-  const dot = (t: string) =>
+  const media = c?.mediaId ? project?.media.find((m) => m.id === c.mediaId) : undefined;
+  const has = c ? TAB_SETS[c.kind] || ["画面"] : [];
+  // 顺序照样板：文字 → 画面 → 声音 → 调色 → 其余。没有声音的视频不显示「声音」
+  const groups = ["文字", "特效", "画面", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
+  const mark = (t: string) =>
     !!c && ((t === "动画" && !!c.anim) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
       (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
   return (
-    <div className="panel insp">
+    <section className="ins insp" aria-label="属性" style={sample}>
       {c ? (
         <>
           <ClipHead clip={c} />
-          <div className="insp-tabs">
-            {tabs.map((t) => <button key={t} className={t === cur ? "on" : ""} onClick={() => setTab(t)}>{t}{dot(t) && <i className="dot" />}</button>)}
-          </div>
-          <div className="panel-body" key={c.id + cur}>
-            {cur === "画面" && <PictureFields clip={c} />}
-            {cur === "调色" && <AdjustFields clip={c} />}
-            {cur === "音频" && <AudioFields clip={c} />}
-            {cur === "变速" && <SpeedFields clip={c} />}
-            {cur === "动画" && <AnimFields clip={c} />}
-            {cur === "关键帧" && <KeyframeFields clip={c} />}
-            {cur === "素材" && <MediaFields clip={c} />}
-            {cur === "文字" && <TextFields clip={c} />}
-            {cur === "特效" && <EffectFields clip={c} />}
+          <div className="panel-body" key={c.id}>
+            {groups.map((t) => (
+              <Group key={t} title={GROUP_NAMES[t] || t} mark={mark(t)} open={OPEN_BY_DEFAULT.includes(t)}>
+                {t === "画面" && <PictureFields clip={c} />}
+                {t === "调色" && <AdjustFields clip={c} />}
+                {t === "音频" && <AudioFields clip={c} />}
+                {t === "变速" && <SpeedFields clip={c} />}
+                {t === "动画" && <AnimFields clip={c} />}
+                {t === "关键帧" && <KeyframeFields clip={c} />}
+                {t === "素材" && <MediaFields clip={c} />}
+                {t === "文字" && <TextFields clip={c} />}
+                {t === "特效" && <EffectFields clip={c} />}
+              </Group>
+            ))}
           </div>
         </>
-      ) : (
+      ) : selection.length > 1 && project ? (
         <>
-          {selection.length > 1 && <div className="panel-head"><b>已选 {selection.length} 个片段</b></div>}
-          {selection.length>1 && project ? <MultiInspector key={selection.join(",")} clips={project.tracks.filter(t=>!t.locked).flatMap(t=>t.clips||[]).filter(c=>selection.includes(c.id))}/> : <ProjectInfo />}
+          <header className="ins-h"><h3>已选 {selection.length} 个片段</h3></header>
+          <MultiInspector key={selection.join(",")} clips={project.tracks.filter(t=>!t.locked).flatMap(t=>t.clips||[]).filter(c=>selection.includes(c.id))}/>
         </>
-      )}
-    </div>
+      ) : <ProjectInfo />}
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { AtSign, Film, X } from "lucide-react";
+import { Film, X } from "lucide-react";
 import { useCut } from "@/lib/store";
 
 /** 输入框上方的「@ 引用片段」：时间线上选中的片段会随指令一起发送，这里用 Token 显示，可逐个移除 */
@@ -7,9 +7,7 @@ export function ChatRefs() {
   const selection = useCut((s) => s.selection);
   const clips = project?.tracks.flatMap((t) => t.clips) || [];
   const picked = selection.map((id) => clips.find((c) => c.id === id)).filter(Boolean);
-  if (!picked.length) {
-    return <div className="chat-refs chat-refs--hint"><AtSign size={12} aria-hidden />在时间线上选中片段即可引用</div>;
-  }
+  if (!picked.length) return null;
   return (
     <div className="chat-refs" aria-label="引用的片段">
       {picked.map((c) => (
