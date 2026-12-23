@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +34,7 @@ func TestR17RetailLedger(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir, web := t.TempDir(), resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}

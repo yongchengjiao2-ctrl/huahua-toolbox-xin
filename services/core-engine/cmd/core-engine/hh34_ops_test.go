@@ -29,7 +29,7 @@ func TestHH34Ops(t *testing.T) {
 		}
 	}
 	web := resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "https://test.invalid"})
 	must(err)
 	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)

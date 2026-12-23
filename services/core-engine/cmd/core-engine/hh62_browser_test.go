@@ -98,7 +98,7 @@ func hh62Seed(t *testing.T, app *AppComponents, base string) {
 	}
 	for i, capability := range []string{"title", "agent", "copywrite", "vision", "translate", "asr", "tts", "cover", "title", "agent"} {
 		id := fmt.Sprintf("demo%02d", i+1)
-		addr := fmt.Sprintf("https://127.0.0.1:%d/v1", 18001+i)
+		addr := fmt.Sprintf("https://demo%02d.invalid/v1", i+1)
 		kind, protocol, unit := "text", "chat", cutgw.UnitCall
 		switch capability {
 		case "vision":
@@ -155,7 +155,7 @@ func TestHH62Browser(t *testing.T) {
 	dir := t.TempDir()
 	hh62History(t, dir)
 	web := resolveCanonicalWebDir()
-	cfg := AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "http://127.0.0.1:1"}
+	cfg := AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "http://127.0.0.1:1"}
 	out := os.Getenv("HH62_OUTPUT")
 	if out == "" {
 		out = t.TempDir()

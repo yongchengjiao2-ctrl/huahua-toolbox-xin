@@ -27,7 +27,7 @@ func runR17Browser07(t *testing.T, capability string) {
 	root := filepath.Clean(filepath.Join(web, "..", ".."))
 	t.Setenv("HUAHUA_MASTER_KEY", "")
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(root, "apps", "webmaster-admin"), PublicURL: "http://127.0.0.1"})
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: legacyAdminDir(t, web), PublicURL: "http://127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)
 	}

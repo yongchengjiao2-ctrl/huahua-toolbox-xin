@@ -2,6 +2,8 @@
 import sys
 from playwright.sync_api import expect, sync_playwright
 
+from legacy_editor import section
+
 base = sys.argv[1]
 assert base.startswith('http://127.0.0.1:')
 with sync_playwright() as pw:
@@ -42,7 +44,7 @@ with sync_playwright() as pw:
     expect(page.locator('[data-pane="announcements"]')).to_have_class('tab-pane active')
     page.click('[data-tab="applications"]')
     page.click('[data-edit-feature="cut.music.lx"]')
-    page.locator('#featureTabs button').nth(1).click()
+    section(page, '入口与资源')
     expect(page.locator('#featureDetail')).to_contain_text('music.lx.grass')
     assert not errors, errors
     browser.close()

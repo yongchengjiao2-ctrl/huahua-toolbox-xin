@@ -343,7 +343,7 @@ function Calls() {
           <Chip size="sm" dot tone={phaseTone(e)}>
             {phaseText(e)}
           </Chip>
-          {e.step && <small className="u6-sub">{e.step}</small>}
+          {e.step && <small className="u6-sub">{featureName(e.step)}</small>}
         </>
       ),
     },

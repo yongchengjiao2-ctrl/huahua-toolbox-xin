@@ -301,7 +301,7 @@ async function api(path,method='GET',body){
   const raw=String(v?.error?.message||'')
   const binding=/引用|换绑|转移|解除|绑定|channel-|cut[-.]/.test(raw)
   const anonymous=(path.endsWith('/test')||path==='connectors/check')&&r.status!==401&&/\b401\b|需鉴权/.test(raw+' '+(typeof v?.error==='string'?v.error:v?.message||''))
-  const message=r.status===401?'登录已过期，请重新登录站长后台。':anonymous?'目录需鉴权 · 密钥未验证':binding?'渠道被引用，请先在功能管理中解除或换绑。':raw||'请求失败 HTTP '+r.status
+  const message=r.status===401?'登录已过期，请重新登录站长后台。':anonymous?'供应商要求密钥 · 密钥还没验证':binding?'渠道被引用，请先在功能管理中解除或换绑。':raw||'请求失败 HTTP '+r.status
   throw Object.assign(Error(message),{status:r.status,binding,anonymous})
  }
  return v
@@ -380,11 +380,11 @@ async function removeChannel(c,b){
 function diagnostic(check){
  if(!check)return ''
  const text=typeof check==='string'?check:[check.endpoint,check.status,check.message].join(' ')
- if(!check.authenticated&&/\b401\b|需鉴权/.test(text))return '目录需鉴权 · 密钥未验证'
- if(!check.authenticated&&/\b403\b/.test(text))return '匿名访问受限 · 权限未验证'
- if(check.directoryIds?.length)return '已同步目录 · '+check.directoryIds.length+' 个模型'
- if(/未开放在线|未发送请求/.test(text))return '仅完成本地校验'
- if(/未连通|超时|失败/.test(text))return '暂时无法连接目录'
+ if(!check.authenticated&&/\b401\b|需鉴权/.test(text))return '供应商要求密钥 · 密钥还没验证'
+ if(!check.authenticated&&/\b403\b/.test(text))return '供应商限制访问 · 权限还没验证'
+ if(check.directoryIds?.length)return '已读到模型列表 · '+check.directoryIds.length+' 个模型'
+ if(/未开放在线|未发送请求/.test(text))return '只检查了填写内容，还没连接供应商'
+ if(/未连通|超时|失败/.test(text))return '暂时连不上供应商'
  return ''
 }
 function render(){

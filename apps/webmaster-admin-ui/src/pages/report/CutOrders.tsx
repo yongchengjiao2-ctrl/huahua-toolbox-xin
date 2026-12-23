@@ -1,4 +1,5 @@
 /* 剪辑消费订单抽屉：照搬旧版 user-workspace.js mountCutOrders。GET webmaster/cut-orders?userId=&id=&page= */
+import { featureName } from "@/lib/features";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Search } from "lucide-react";
 import { Button, Drawer, Input } from "@hh/ui";
@@ -140,7 +141,7 @@ function Detail({ d, back }: { d: any; back: () => void }) {
             <article key={i} className="u6-card2">
               <header>
                 <b>
-                  {STATES[e.phase] || e.phase} · {e.step || e.featureId}
+                  {STATES[e.phase] || e.phase} · {featureName(e.step || e.featureId)}
                 </b>
                 <time>{when(e.at)}</time>
               </header>
