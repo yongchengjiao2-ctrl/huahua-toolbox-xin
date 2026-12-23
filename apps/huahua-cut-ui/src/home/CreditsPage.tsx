@@ -1,6 +1,6 @@
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Seg } from "@hh/ui";
+import { Button, Field, Input, Seg } from "@hh/ui";
 import { requestRecharge } from "@/editor/TopBar";
 import { api, type Receipt, type Wallet } from "@/lib/api";
 import { refreshAccountBalance, useAccountBalance } from "@/lib/balance";
@@ -96,6 +96,14 @@ export function CreditsPage() {
   const recharge = () => { useCut.setState({ settingsTab: null }); requestRecharge("credits"); };
   const none = errors.receipts ? `明细没有读到：${errors.receipts}` : { all: "还没有记录。用过云端 AI 或充值后，每一笔都会列在这里", use: "还没有扣费记录", back: "没有退回的记录", topup: errors.wallet ? "充值记录暂时读不到，点「刷新」重试" : "还没有充值记录" }[kind];
 
+  if (!cloud.loggedIn && cloud.signIn) {
+    return (
+      <>
+        <SignIn url={cloud.url} notice={cloud.error} done={() => loadCloud()} />
+        <ConfirmRow value={settings.confirmCost || 0} save={(v) => saveSettings({ confirmCost: v })} />
+      </>
+    );
+  }
   if (!cloud.loggedIn) {
     return (
       <>
@@ -138,11 +146,40 @@ export function CreditsPage() {
         </tbody>
       </table>
       <ConfirmRow value={settings.confirmCost || 0} save={(v) => saveSettings({ confirmCost: v })} />
-      <Row name="云端地址" desc="跟随花花工具箱"><span className="mono">{cloud.url || "未连接"}</span></Row>
+      <Row name="云端地址" desc={cloud.signIn ? "启动时指定的服务器" : "跟随花花工具箱"}><span className="mono">{cloud.url || "未连接"}</span></Row>
+      {cloud.signIn && <Row name="退出登录" desc="换一个账号时用，草稿不受影响"><button type="button" className="btn" onClick={() => void useCut.getState().logout()}>退出登录</button></Row>}
       <Row name="已开放的云端功能" desc="站长在后台发布后出现在这里">
         <span className="cr-svcs">{cloudFeatures(catalog) || "站长还没有发布云端功能"}</span>
       </Row>
     </>
+  );
+}
+
+/** 连自己的服务器时的登录表单。从花花工具箱打开的用户不会看到 */
+function SignIn({ url, notice, done }: { url: string; notice?: string; done: () => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.cloudLogin({ username: name.trim(), password: pass });
+      await done();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="cr-out cr-in" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <b>登录</b>
+      <p>登录后能用站长发布的 Skill 和积分。不登录也能剪辑、用全部本机工具。</p>
+      <Field label="账号"><Input value={name} autoComplete="username" onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="密码" error={error || notice || undefined}><Input type="password" value={pass} autoComplete="current-password" onChange={(e) => setPass(e.target.value)} /></Field>
+      <div className="cr-in__go"><Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !pass}>登录</Button><small>服务器 {url}</small></div>
+    </form>
   );
 }
 

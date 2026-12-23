@@ -4,7 +4,7 @@ import { IconButton, Logo } from "@hh/ui";
 import { WinButtons } from "@/fx/fx";
 import { useAccountBalance } from "@/lib/balance";
 import { native } from "@/lib/native";
-import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
+import { accountHint, fmtPts, useCut } from "@/lib/store";
 import { AvatarMenu } from "@/ui/AvatarMenu";
 import { ExportQueue } from "./ExportQueue";
 
@@ -32,7 +32,7 @@ export function PointsPill() {
   const open = () => useCut.getState().openSettings("credits");
   const ready = account.status === "ready" && account.balance != null;
   const [text, title] = !cloud.loggedIn
-    ? ["未登录", ACCOUNT_HINT]
+    ? ["未登录", accountHint(cloud)]
     : account.status === "offline"
       ? ["积分离线", cloud.error || "连不上花花工具箱，点开可以重试"]
       : ready

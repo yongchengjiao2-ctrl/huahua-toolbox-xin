@@ -487,6 +487,11 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .cr-out { padding: 18px 0; border-bottom: 1px solid var(--hh-border); }
 .cr-out b { font-size: 15px; }
 .cr-out p { margin: 6px 0 14px; color: var(--hh-text-2); line-height: 1.7; max-width: 560px; }
+.cr-in { display: grid; gap: 12px; max-width: 340px; border-bottom: 0; }
+.cr-in p { margin: -8px 0 0; }
+.cr-in__go { display: flex; align-items: center; gap: 12px; }
+.cr-in__go small { color: var(--hh-text-3); overflow-wrap: anywhere; }
+.avm-face.big { display: grid; place-items: center; }
 .about { padding: 34px 0; }
 .about .hh-logo { margin-bottom: 10px; }
 

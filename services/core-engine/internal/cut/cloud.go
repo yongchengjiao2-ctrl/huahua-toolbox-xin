@@ -49,6 +49,8 @@ type CloudState struct {
 	// Toolbox：账号来自花花工具箱同步（花花剪辑没有自己的登录界面）
 	Toolbox     bool       `json:"toolbox,omitempty"`
 	ToolboxUser *CloudUser `json:"toolboxUser,omitempty"`
+	// SignIn：用 HUAHUA_CUT_CLOUD_URL 指定了自己的服务器（本地启动、自建站点），没有工具箱同步账号，界面要给登录表单
+	SignIn bool `json:"signIn,omitempty"`
 	Balance     *float64   `json:"balance,omitempty"`
 	Error       string     `json:"error,omitempty"`
 }
@@ -113,7 +115,7 @@ func (h *AIHub) CloudLogin(ctx context.Context, rawURL, username, password strin
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("连不上花花云端：%v", err)
+		return nil, fmt.Errorf("连不上服务器 %s，请确认后台已经启动、网络正常后再试", base)
 	}
 	defer resp.Body.Close()
 	var out struct {
@@ -234,7 +236,7 @@ func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	h.refreshRole(ctx)
 	h.mu.Lock()
 	token := h.CloudTok
-	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr}
+	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr, SignIn: strings.TrimSpace(os.Getenv("HUAHUA_CUT_CLOUD_URL")) != ""}
 	h.mu.Unlock()
 	if !st.LoggedIn {
 		return st
@@ -256,7 +258,7 @@ func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if token != h.CloudTok || st.URL != h.CloudURL || st.User != h.cloudUser || st.User == nil || st.User.ID == "" || (b.UserID != "" && b.UserID != st.User.ID) {
-		return CloudState{Error: "账户已变更，请刷新"}
+		return CloudState{Error: "账户已变更，请刷新", SignIn: st.SignIn}
 	}
 	if b.Micros != nil && *b.Micros >= 0 && *b.Micros <= 9007199254740991 {
 		v := float64(*b.Micros) / 1e6
@@ -310,7 +312,7 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("连不上花花云端：%v", err)
+		return nil, fmt.Errorf("连不上服务器 %s，请确认后台已经启动、网络正常后再试", base)
 	}
 	defer resp.Body.Close()
 	var out []byte
@@ -341,10 +343,10 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		return nil, ErrNeedLogin
 	}
 	if resp.StatusCode == 404 && path == gwPrefix+"/v1/receipts" {
-		return nil, errors.New("云端尚未开放积分明细（404），暂时无法确认扣费状态")
+		return nil, errors.New("后台版本太旧，还看不到积分明细。请站长更新后台")
 	}
 	if resp.StatusCode == 404 && strings.HasPrefix(path, gwPrefix+"/") {
-		return nil, errors.New("花花剪辑网关未开放此路由（404），请联系服务端管理员。音效视觉分析可在设置中单独配置 A6")
+		return nil, errors.New("后台版本太旧，还没有这个功能，积分没有扣。请站长更新后台后再试")
 	}
 	if resp.StatusCode/100 != 2 {
 		var e struct {
