@@ -22,7 +22,7 @@
 }
 .hh-dark .hh-input,
 .hh-dark .hh-select,
-.hh-dark .hh-textarea { background: var(--hh-bg-2); }
+.hh-dark .hh-textarea { background: var(--hh-field); }
 .hh-input {
   --_h: var(--hh-h-md);
   height: var(--_h);
@@ -36,10 +36,10 @@
 .hh-input--lg { --_h: var(--hh-h-lg); }
 .hh-input:hover,
 .hh-select:hover:not(:disabled),
-.hh-textarea:hover { border-color: color-mix(in srgb, var(--hh-accent) 35%, var(--hh-border-strong)); }
+.hh-textarea:hover { border-color: color-mix(in srgb, var(--hh-text) 28%, transparent); }
 .hh-input:focus-within,
 .hh-textarea:focus-within,
-.hh-select[aria-expanded="true"] { border-color: var(--hh-accent); box-shadow: 0 0 0 3px var(--hh-accent-soft); }
+.hh-select[aria-expanded="true"] { border-color: color-mix(in srgb, var(--hh-text) 45%, transparent); box-shadow: none; }
 .hh-input.is-invalid,
 .hh-select.is-invalid,
 .hh-textarea.is-invalid { border-color: var(--hh-danger); }
@@ -134,8 +134,7 @@
   border-radius: var(--hh-r-full);
   border: 0;
   padding: 0;
-  background: var(--hh-surface-3);
-  box-shadow: inset 0 0 0 1px var(--hh-border-strong);
+  background: color-mix(in srgb, var(--hh-text) 22%, transparent);
   cursor: pointer;
   transition: background var(--hh-dur-mid) var(--hh-ease);
 }
@@ -152,7 +151,7 @@
   transition: transform var(--hh-dur-mid) var(--hh-ease);
 }
 .hh-switch.is-on { background: var(--hh-accent); box-shadow: none; }
-.hh-switch.is-on .hh-switch__thumb { transform: translateX(calc(var(--_w) - var(--_h))); }
+.hh-switch.is-on .hh-switch__thumb { background: var(--hh-on-accent); transform: translateX(calc(var(--_w) - var(--_h))); }
 .hh-switch:disabled { cursor: not-allowed; }
 .hh-switch:focus-visible { box-shadow: var(--hh-focus-ring); }
 
@@ -170,7 +169,7 @@
   transition: background var(--hh-dur-fast) var(--hh-ease), border-color var(--hh-dur-fast) var(--hh-ease);
   pointer-events: none;
 }
-.hh-dark .hh-checkbox__box { background: var(--hh-bg-2); }
+.hh-dark .hh-checkbox__box { background: var(--hh-field); }
 .hh-checkbox__box svg.lucide { width: 12px; height: 12px; stroke-width: 3.2; }
 .hh-checkbox.is-on .hh-checkbox__box,
 .hh-checkbox.is-mixed .hh-checkbox__box { background: var(--hh-accent); border-color: var(--hh-accent); }

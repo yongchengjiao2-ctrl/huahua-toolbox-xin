@@ -1,4 +1,4 @@
-import { Info, Send } from "lucide-react";
+import { ArrowUp, Info } from "lucide-react";
 import { useId, useLayoutEffect, useState } from "react";
 
 type Tip = "scope" | "reason";
@@ -32,15 +32,15 @@ export function ChatSend({reason,scope,price,onSend}:{
   return <div className="chat-actions">
     <button type="button" className="chat-info" aria-label="查看发送内容" aria-expanded={tip==="scope"}
       aria-describedby={id} onClick={()=>show("scope")} {...trigger("scope")}>
-      <Info size={16} aria-hidden/>
+      <Info aria-hidden/>
     </button>
     <span className="chat-tip" id={id} role="tooltip" hidden={tip!=="scope"}>{scope}</span>
-    <span className="chat-keys">Enter 发送 · Shift+Enter 换行</span>
     <div className="chat-send-slot" tabIndex={reason?0:undefined} role={reason?"group":undefined}
       aria-label={reason?"发送":undefined} aria-describedby={reason?id+"-reason":undefined}
       {...(reason?trigger("reason"):{})}>
       <button data-chat-send type="button" className="btn chat-send-btn" disabled={!!reason}
-        aria-describedby={id} onClick={onSend}>{price?price+" · ":""}发送<Send size={14} aria-hidden/></button>
+        title={reason?undefined:"发送  Enter"} aria-describedby={id} onClick={onSend}>
+        <span className="chat-price">{price}<span className="chat-word">{price?" · ":""}发送</span></span><i className="send" aria-hidden><ArrowUp/></i></button>
       {reason&&<span id={id+"-reason"} role="tooltip" className="chat-tip" hidden={tip!=="reason"}>{reason}</span>}
     </div>
   </div>;

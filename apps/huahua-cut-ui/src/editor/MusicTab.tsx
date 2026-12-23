@@ -176,7 +176,7 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
           {meta.lxFolder && <button onClick={()=>changeFolder(true)}>恢复默认</button>}</div>
         <small>{meta.lxFolder || "由洛雪保存时选择"}</small>
       </div>}
-      <div className="num music-search">
+      <div className="srch music-search">
         <Search size={13} />
         <input placeholder={kind === "lx" ? "输入曲名、情绪或音效关键词" : `搜索名称、风格或情绪`} value={q} onChange={(e) => setQ(e.target.value)} />
         {loading && <Loader2 size={13} className="spin" />}

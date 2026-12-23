@@ -64,6 +64,8 @@ export interface OpResult { clipIds?: string[]; trackId?: string; atUs: number; 
 export interface Actor { kind: "ui" | "mcp" | "agent"; name?: string; cursor?: number; color?: string }
 
 export interface PlanStep {
+  /** 工种与动作：role 配合 crew/RoleDot 取色 */
+  role?: string; roleName?: string; verb?: string;
   label: string; group?: string; ref?: string; op: Op; dependsOn?: number[];
   status: "waiting" | "running" | "done" | "failed" | "skipped"; cursor: number; result?: OpResult; error?: string;
 }
@@ -79,11 +81,18 @@ export interface EditPlan {
   marks?: PlanMark[];
 }
 
+/** 规划时看过的一帧画面：素材编号 + 时间（AE-04 提供） */
+export interface LookedFrame { mediaId: string; atUs: number }
+
 /** 对话改片 */
 export interface ChatMsg {
+  /** 这一轮看过的画面，按看的先后排（AE-04 提供；没有时不显示缩略图行） */
+  frames?: LookedFrame[];
   id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;
 }
 export interface ChatState {
+  /** 正在规划时已经看过的画面、排到第几步（AE-04 提供） */
+  frames?: LookedFrame[]; draftSteps?: number; interrupted?: boolean;
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {

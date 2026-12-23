@@ -253,7 +253,7 @@ async function trial(
         if (!quote.quoteId || quote.preview || !amount(quote.estimatedPoints) || !quote.frames)
           throw Error("视觉报价无效，未提交声音设计");
         await confirm("画面声音分析 · 预计 " + quote.estimatedPoints + " 积分",
-          "向 " + quote.model + " 上传 " + (startUs/1e6).toFixed(1) + " 至 " + (range.endUs/1e6).toFixed(1) +
+          "上传 " + (startUs/1e6).toFixed(1) + " 至 " + (range.endUs/1e6).toFixed(1) +
           " 秒的 " + quote.frames + " 帧画面。根据事件匹配音效并分段配乐，不生成新的人声。");
         update("正在分析画面事件并匹配音效");
       }

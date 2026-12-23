@@ -1,6 +1,6 @@
 /* ==========================================================================
    花花 UI · 设计令牌（花花剪辑 / 站长后台 / 工具箱 共用）
-   来源：docs/ui-refactor/mockups/hh.css；命名对照 apps/workspace-ui/src/styles/tokens.css，统一加 --hh- 前缀。
+   配色来源：docs/agent-edit/附录2-参数登记表.md 4.8；命名对照 apps/workspace-ui/src/styles/tokens.css，统一加 --hh- 前缀。
    外观：在任意容器（通常是 <html> 或 <body>）上加 .hh-dark 或 .hh-light。
    字体文件不在这里加载：需要时另外 import "@hh/ui/fonts.css"。
    ========================================================================== */
@@ -30,28 +30,19 @@
   --hh-fw-heavy: 800;
   --hh-lh: 1.45;
 
-  /* ---- 品牌色：花花金 ---- */
-  --hh-accent: #fa9a1f;
-  --hh-accent-2: #ff7b3d;
-  --hh-accent-hover: #ef8c10;
-  --hh-accent-active: #dd7e08;
-  --hh-accent-grad: linear-gradient(135deg, #ffb23f 0%, #fa9a1f 45%, #ff7b3d 100%);
-  --hh-on-accent: #241405; /* 金色底上的文字 */
-  --hh-on-solid: #ffffff; /* 实心语义色底（角标）上的文字 */
+  /* 强调色随外观变化（深色＝白，浅色＝近黑），定义在下面的 .hh-dark / .hh-light 里 */
+  --hh-on-solid: #ffffff; /* 实心语义色底（角标）、开关圆钮 */
 
-  /* ---- 语义色（基色，soft / text 变体随外观变化） ---- */
-  --hh-success: #2aa876; /* 绿：成功 / 已到账 */
-  --hh-warning: #f0a020; /* 黄：待处理 */
-  --hh-danger: #ec5b5b; /* 红：失败 / 退款 */
-  --hh-info: #3b82f6; /* 蓝：信息 */
-  --hh-violet: #8b6cf6; /* 仅用于字幕轨标识，不做按钮或渐变 */
+  /* ---- 语义色：绿＝成功/已到账，黄＝待处理，红＝失败/退款，蓝＝信息；取值随外观变化 ---- */
 
-  /* ---- 时间线轨道色 ---- */
-  --hh-track-subtitle: var(--hh-violet);
-  --hh-track-main: #f5f2eb;
-  --hh-track-voice: var(--hh-success);
-  --hh-track-music: var(--hh-info);
-  --hh-track-sfx: var(--hh-accent);
+  /* ---- 剪辑专用 ---- */
+  --hh-playhead: #ff4a1c; /* 播放头、过响提示（AIYOU 原值） */
+  /* 轨道不再分颜色：波形和片段都是中性灰，旧令牌名保留 */
+  --hh-track-subtitle: var(--hh-wave);
+  --hh-track-main: var(--hh-wave);
+  --hh-track-voice: var(--hh-wave);
+  --hh-track-music: var(--hh-wave);
+  --hh-track-sfx: var(--hh-wave);
 
   /* ---- 圆角 ---- */
   --hh-r-xs: 6px;
@@ -89,90 +80,145 @@
   --hh-z-tooltip: 1400;
 
   /* ---- 焦点环 ---- */
-  --hh-focus-ring: 0 0 0 2px var(--hh-bg), 0 0 0 4px rgba(250, 154, 31, 0.6);
-
-  --hh-shadow-accent: 0 4px 14px rgba(250, 154, 31, 0.28);
+  --hh-focus-ring: 0 0 0 2px #6aa9ff;
 }
 
-/* ---------------------------------------------------------------- 深色：曜石黑（花花剪辑） */
+/* ---------------------------------------------------------------- 深色：近黑中性底、白色主按钮
+   配色取自 docs/agent-edit/附录2-参数登记表.md 4.8（AIYOU 深色主题原值）。改任何一个值先问用户。 */
+:root,
 .hh-dark {
-  --hh-bg: #0b0c10;
-  --hh-bg-2: #101218;
-  --hh-surface: #15181f;
-  --hh-surface-2: #1b1f28;
-  --hh-surface-3: #232835;
-  --hh-surface-hover: #202532;
-  --hh-overlay: rgba(4, 5, 10, 0.62);
+  --hh-bg: #0a0a0a; /* 底 */
+  --hh-bg-2: #0d0d0d; /* 轨道、凹下去的区域 */
+  --hh-surface: #111111; /* 面板 */
+  --hh-surface-2: #1a1a1a; /* 抬起 */
+  --hh-surface-3: #242424; /* 按钮 */
+  --hh-surface-hover: #2e2e2e; /* 按钮悬停 */
+  --hh-field: #181818; /* 输入框 */
+  --hh-dialog: #141414; /* 弹窗 */
+  --hh-hover: rgba(255, 255, 255, 0.07);
+  --hh-overlay: rgba(0, 0, 0, 0.62);
 
-  --hh-border: rgba(255, 235, 200, 0.075);
-  --hh-border-strong: rgba(255, 235, 200, 0.14);
+  --hh-border: rgba(255, 255, 255, 0.085);
+  --hh-border-strong: rgba(255, 255, 255, 0.15);
 
-  --hh-text: #f5f2eb;
-  --hh-text-2: #aeb3c2;
-  --hh-text-3: #6f7588;
+  --hh-text: #f2f2f0;
+  --hh-text-2: #9a9a96;
+  --hh-text-3: #888883; /* 说明小字：面板和抬起的底上对比度都在 4.5 以上 */
+  --hh-text-faint: #6d6d69; /* 更弱：标尺、分组名、占位 */
 
-  --hh-accent-soft: rgba(250, 154, 31, 0.14);
-  --hh-accent-text: #ffb85c;
+  /* 强调＝白。没有渐变，没有发光 */
+  --hh-accent: #f2f2f0;
+  --hh-accent-2: #f2f2f0;
+  --hh-accent-hover: #ffffff;
+  --hh-accent-active: #dcdcd8;
+  --hh-accent-grad: #f2f2f0; /* 旧名沿用，现在是纯色 */
+  --hh-on-accent: #0a0a0a;
+  --hh-accent-soft: rgba(255, 255, 255, 0.09);
+  --hh-accent-text: #f2f2f0;
+  --hh-shadow-accent: none;
 
-  --hh-success-soft: rgba(52, 199, 138, 0.14);
-  --hh-success-text: #5fdca6;
-  --hh-warning-soft: rgba(245, 174, 56, 0.15);
-  --hh-warning-text: #ffc96b;
-  --hh-danger-soft: rgba(242, 107, 107, 0.15);
-  --hh-danger-text: #ff9494;
-  --hh-info-soft: rgba(59, 130, 246, 0.16);
-  --hh-info-text: #8abaff;
+  /* 计划卡的「执行」与进度条 */
+  --hh-go: #1f56b8;
+  --hh-go-hover: #2a66cf;
+  --hh-go-text: #6aa9ff;
 
-  --hh-shadow-1: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --hh-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --hh-shadow-3: 0 30px 68px -18px rgba(0, 0, 0, 0.82), 0 8px 20px rgba(0, 0, 0, 0.45);
-  --hh-shadow-drawer: -20px 0 60px rgba(0, 0, 0, 0.5);
+  --hh-success: #45c27c;
+  --hh-warning: #e0a53a;
+  --hh-danger: #e5534b;
+  --hh-info: #6aa9ff;
+  --hh-success-soft: rgba(69, 194, 124, 0.14);
+  --hh-success-text: #6fd79c;
+  --hh-warning-soft: rgba(224, 165, 58, 0.15);
+  --hh-warning-text: #ecbc62;
+  --hh-danger-soft: rgba(229, 83, 75, 0.16);
+  --hh-danger-text: #ff8f88;
+  --hh-info-soft: rgba(106, 169, 255, 0.15);
+  --hh-info-text: #8fbfff;
+  --hh-on-tone: #0a0a0a; /* 实心语义色上的字 */
 
-  --hh-seg-on-bg: var(--hh-surface-3);
-  --hh-seg-on-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 2px 6px rgba(0, 0, 0, 0.2);
-  --hh-scrollbar: rgba(255, 232, 195, 0.18);
-  color-scheme: dark;
+  /* 时间线片段 */
+  --hh-clip-video: #1e1e1e;
+  --hh-clip-audio: #151515;
+  --hh-clip-text: #1b1b1b;
+  --hh-clip-line: #2c2c2c;
+  --hh-wave: #8d8d89;
+
+  --hh-shadow-1: none;
+  --hh-shadow: none;
+  --hh-shadow-3: 0 18px 50px rgba(0, 0, 0, 0.75);
+  --hh-shadow-drawer: -20px 0 60px rgba(0, 0, 0, 0.6);
+
+  --hh-seg-bg: #1e1e1e;
+  --hh-seg-on-bg: #3a3a3a;
+  --hh-seg-on-shadow: none;
+  --hh-scrollbar: rgba(255, 255, 255, 0.16);
 }
+.hh-dark { color-scheme: dark; }
 
-/* ---------------------------------------------------------------- 浅色：暖白（站长后台） */
+/* ---------------------------------------------------------------- 浅色：中性白，近黑主按钮 */
 .hh-light {
-  --hh-bg: #fbf8f3;
-  --hh-bg-2: #f6f1e8;
+  --hh-bg: #f5f5f3;
+  --hh-bg-2: #efefec;
   --hh-surface: #ffffff;
-  --hh-surface-2: #fffaf2;
-  --hh-surface-3: #fff4e4;
-  --hh-surface-hover: #fff7ec;
-  --hh-overlay: rgba(43, 33, 23, 0.18);
+  --hh-surface-2: #fafaf8;
+  --hh-surface-3: #eeeeeb;
+  --hh-surface-hover: #f0f0ed;
+  --hh-field: #ffffff;
+  --hh-dialog: #ffffff;
+  --hh-hover: rgba(0, 0, 0, 0.05);
+  --hh-overlay: rgba(20, 20, 18, 0.32);
 
-  --hh-border: rgba(150, 100, 40, 0.11);
-  --hh-border-strong: rgba(150, 100, 40, 0.2);
+  --hh-border: rgba(0, 0, 0, 0.09);
+  --hh-border-strong: rgba(0, 0, 0, 0.17);
 
-  --hh-text: #2b2117;
-  --hh-text-2: #6a5a48;
-  --hh-text-3: #a3927e;
+  --hh-text: #1a1a18;
+  --hh-text-2: #55554f;
+  --hh-text-3: #6f6f69;
+  --hh-text-faint: #8a8a84;
 
-  --hh-accent-soft: #fff1dc;
-  --hh-accent-text: #c46a00;
+  --hh-accent: #1a1a18;
+  --hh-accent-2: #1a1a18;
+  --hh-accent-hover: #000000;
+  --hh-accent-active: #33332f;
+  --hh-accent-grad: #1a1a18;
+  --hh-on-accent: #ffffff;
+  --hh-accent-soft: rgba(0, 0, 0, 0.065);
+  --hh-accent-text: #1a1a18;
+  --hh-shadow-accent: none;
 
-  --hh-success-soft: #e6f6ee;
-  --hh-success-text: #157f55;
-  --hh-warning-soft: #fff3dc;
-  --hh-warning-text: #9b6206;
-  --hh-danger-soft: #fdecec;
-  --hh-danger-text: #c13d3d;
-  --hh-info-soft: #e9f2ff;
-  --hh-info-text: #2a66c8;
+  --hh-go: #1f56b8;
+  --hh-go-hover: #1a4aa0;
+  --hh-go-text: #1f56b8;
 
-  --hh-track-main: #2b2117;
+  --hh-success: #1f8f5a;
+  --hh-warning: #94620a;
+  --hh-danger: #cf3f38;
+  --hh-info: #2a66c8;
+  --hh-success-soft: #e4f4eb;
+  --hh-success-text: #14703f;
+  --hh-warning-soft: #fbf0d9;
+  --hh-warning-text: #865607;
+  --hh-danger-soft: #fce9e8;
+  --hh-danger-text: #b3302a;
+  --hh-info-soft: #e8f0fd;
+  --hh-info-text: #1f56b8;
+  --hh-on-tone: #ffffff;
 
-  --hh-shadow-1: 0 1px 2px rgba(80, 50, 10, 0.06);
-  --hh-shadow: 0 1px 2px rgba(80, 50, 10, 0.05), 0 8px 24px rgba(80, 50, 10, 0.06);
-  --hh-shadow-3: 0 28px 64px -18px rgba(150, 95, 25, 0.3), 0 8px 18px rgba(140, 90, 30, 0.08);
-  --hh-shadow-drawer: -20px 0 60px rgba(80, 50, 10, 0.16);
+  --hh-clip-video: #dcdcd8;
+  --hh-clip-audio: #e9e9e6;
+  --hh-clip-text: #e2e2de;
+  --hh-clip-line: #c9c9c4;
+  --hh-wave: #8d8d89;
 
+  --hh-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --hh-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --hh-shadow-3: 0 18px 50px rgba(0, 0, 0, 0.18);
+  --hh-shadow-drawer: -20px 0 60px rgba(0, 0, 0, 0.14);
+
+  --hh-seg-bg: #eaeae7;
   --hh-seg-on-bg: #ffffff;
-  --hh-seg-on-shadow: 0 1px 3px rgba(80, 50, 10, 0.12);
-  --hh-scrollbar: rgba(150, 100, 40, 0.2);
+  --hh-seg-on-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --hh-scrollbar: rgba(0, 0, 0, 0.18);
   color-scheme: light;
 }
 

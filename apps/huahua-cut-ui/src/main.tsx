@@ -5,8 +5,8 @@ import "@hh/ui/tokens.css";
 import { Theme, ToastProvider } from "@hh/ui";
 import "./styles.css";
 import "./adaptive.css";
-import "./shell.css";
 import "./ai.css";
+import "./shell.css";
 import { App } from "./App";
 
 // 图标大小（设置 → 通用），在首帧前就生效

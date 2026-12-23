@@ -145,8 +145,8 @@ const TOKENS_SW: Array<[string, string]> = [
   ["--hh-bg", "背景"],
   ["--hh-surface", "表面"],
   ["--hh-surface-3", "表面 3"],
-  ["--hh-accent", "花花金"],
-  ["--hh-accent-soft", "金 · soft"],
+  ["--hh-accent", "主按钮"],
+  ["--hh-accent-soft", "主按钮 · 浅底"],
   ["--hh-text", "文字"],
   ["--hh-success", "成功"],
   ["--hh-warning", "待处理"],
@@ -183,7 +183,7 @@ function Showcase({ appearance, hotkey }: { appearance: Appearance; hotkey: bool
   return (
     <section className="pv-section" data-appearance={appearance}>
       <div className="pv-head">
-        <Logo size={34} name={dark ? "花花 UI · 深色（花花剪辑）" : "花花 UI · 浅色（站长后台）"} subtitle={dark ? ".hh-dark · 曜石黑 #0B0C10 / #15181F" : ".hh-light · 暖白 #FBF8F3 / #FFFFFF"} />
+        <Logo size={34} name={dark ? "花花 UI · 深色（花花剪辑）" : "花花 UI · 浅色（站长后台）"} subtitle={dark ? ".hh-dark · 近黑 #0A0A0A / #111111" : ".hh-light · 浅灰 #F5F5F3 / #FFFFFF"} />
         <div style={{ flex: 1 }} />
         <Button icon={<Bell />} onClick={() => toast.show({ tone: "info", title: "这是一条信息提示", description: "Toast 在右下角出现，4 秒后消失" })}>
           弹出提示
@@ -195,7 +195,7 @@ function Showcase({ appearance, hotkey }: { appearance: Appearance; hotkey: bool
 
       <div className="pv-grid">
         {/* ---------------- 按钮 */}
-        <Card title="Button · IconButton" subtitle="四种变体 · 三种尺寸 · 加载 · 图标；一屏只放一个金色主按钮">
+        <Card title="Button · IconButton" subtitle="四种变体 · 三种尺寸 · 加载 · 图标；一屏只放一个主按钮">
           <div className="pv-col">
             <div className="pv-label">变体</div>
             <div className="pv-row">

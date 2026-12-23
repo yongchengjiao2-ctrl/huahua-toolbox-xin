@@ -110,7 +110,7 @@ button.hh-steps__btn { cursor: pointer; border-radius: var(--hh-r-xs); }
   flex: none;
   font: var(--hh-fw-bold) var(--hh-fs-12) / 1 var(--hh-font-mono);
   background: var(--hh-surface-3);
-  color: var(--hh-text-3);
+  color: var(--hh-text-2);
   box-shadow: 0 0 0 3px var(--hh-surface);
 }
 .hh-steps__num svg.lucide { width: 13px; height: 13px; stroke-width: 3; }

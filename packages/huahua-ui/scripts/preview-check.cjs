@@ -116,7 +116,7 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await D.getByRole('button', { name: '新建项目' }).focus();
   await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab'); await p.waitForTimeout(300);
   const ring = await p.evaluate(() => getComputedStyle(document.activeElement).boxShadow);
-  assert(ring.includes('rgba(250, 154, 31'), '键盘焦点环为花花金：' + ring.slice(0, 60));
+  assert(ring.includes('rgb(106, 169, 255) 0px 0px 0px 2px'), '键盘焦点环为蓝色 2px：' + ring.slice(0, 60));
 
   // 宽度检查
   for (const w of [1440, 925, 390]) {

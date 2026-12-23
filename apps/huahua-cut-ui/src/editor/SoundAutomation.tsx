@@ -186,7 +186,7 @@ function Design({ local, p, current, run, status, listen, generate, active }: Co
     {!local && (locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本机库。</small> :
       <button disabled={!!invalid} data-cut-entry="left.music.vision" onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>)}
     {!locked && quote && <section>
-      <strong>{quote.model} · 上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
+      <strong>上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
       <small>{quote.preview ? "画面仅在本机模拟网关处理，扣减测试积分，不调用付费模型。" : <>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</>}</small>
       <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>{quote.preview ? "同意本机模拟计费" : "同意本次上传并扣费"}</label>
       <div className="sfx-studio-line">

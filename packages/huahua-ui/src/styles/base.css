@@ -10,8 +10,8 @@
 .hh-light ::selection {
   background: var(--hh-accent-soft);
 }
-.hh-dark svg.lucide,
-.hh-light svg.lucide {
+/* 只给默认尺寸：:where 不加优先级，组件里写 svg { width } 就能改 */
+:where(.hh-dark, .hh-light) svg.lucide {
   width: 16px;
   height: 16px;
   stroke-width: 1.8;

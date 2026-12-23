@@ -1,21 +1,26 @@
-import { Bot, Copy, Database, Download, FolderOpen, HardDrive, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Trash2, UserRound } from "lucide-react";
-import { Avatar, Button, Chip, Dialog, Logo, Seg, Switch } from "@hh/ui";
+import { CircleDollarSign, Download, HardDrive, Info, Monitor, Plug, Scissors, Sparkle, X } from "lucide-react";
+import { Button, IconButton, Logo, Seg, Switch, useEscape, useFocusTrap, Portal } from "@hh/ui";
 import { SHORTCUTS as EDITOR_KEYS } from "@/editor/Shortcuts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkillsCard, soundSources } from "@/editor/AgentPanel";
-import { api, type Receipt } from "@/lib/api";
+import { planPrice, testPlan } from "@/editor/releasePrice";
+import { liveClients } from "@/editor/TopBar";
+import { agentPlans, skillName } from "@/lib/agentSkill";
+import { api } from "@/lib/api";
 import { isHost, native } from "@/lib/native";
-import { fmtPts, useCut } from "@/lib/store";
+import { useCut } from "@/lib/store";
 import type { StorageInfo } from "@/lib/types";
 import { US } from "@/lib/util";
+import { CreditsPage } from "./CreditsPage";
 
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "general", name: "通用", icon: <Monitor /> },
   { id: "edit", name: "剪辑与素材", icon: <Scissors /> },
   { id: "export", name: "导出", icon: <Download /> },
-  { id: "account", name: "AI 与账号", icon: <UserRound /> },
+  { id: "agent", name: "Agent 与执行", icon: <Sparkle /> },
+  { id: "credits", name: "积分与账号", icon: <CircleDollarSign /> },
   { id: "mcp", name: "MCP 连接", icon: <Plug /> },
-  { id: "storage", name: "存储", icon: <Database /> },
+  { id: "storage", name: "存储", icon: <HardDrive /> },
   { id: "about", name: "关于", icon: <Info /> },
 ];
 
@@ -27,41 +32,63 @@ const SHORTCUTS: [string, string][] = [
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
 
-/** 设置中心：左侧分类，右侧内容。MCP 连接也在这里，不再占编辑器面板。 */
+/** 设置：左边 8 页，右边内容 */
 export function SettingsCenter() {
   const tab = useCut((s) => s.settingsTab) || "general";
+  const user = useCut((s) => (s.cloud.loggedIn ? s.cloud.user?.displayName || s.cloud.user?.username : ""));
   const openSettings = useCut((s) => s.openSettings);
   const close = () => useCut.setState({ settingsTab: null });
-  const cur = TABS.find((t) => t.id === tab);
+  const cur = TABS.find((t) => t.id === tab) || TABS[0];
+  const box = useRef<HTMLDivElement>(null);
+  useEscape(true, close);
+  useFocusTrap(box, true);
   return (
-    <Dialog open width={920} className="setc-dialog" onClose={close} eyebrow="设置" title={cur?.name}>
-      <div className="setc">
-        <aside aria-label="设置分类">
-          {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => openSettings(t.id)}>{t.icon}{t.name}</button>
-          ))}
-        </aside>
-        <div className="setc-main">
-          <div className="setc-bd" key={tab}>
-            {tab === "general" && <General />}
-            {tab === "edit" && <EditPrefs />}
-            {tab === "export" && <ExportPrefs />}
-            {tab === "account" && <Account />}
-            {tab === "mcp" && <Mcp />}
-            {tab === "storage" && <Storage />}
-            {tab === "about" && <About />}
+    <Portal>
+      <div className="hh-layer hh-layer--dialog set-layer">
+        <div className="hh-layer__mask" onClick={close} aria-hidden />
+        <div className="set" role="dialog" aria-modal aria-label="设置" tabIndex={-1} ref={box}>
+          <nav className="set-nav" aria-label="设置分类" ref={(n) => { if (n && n.scrollWidth > n.clientWidth) n.querySelector<HTMLElement>(".on")?.scrollIntoView({ block: "nearest", inline: "center" }); }}>
+            <h2>设置</h2>
+            {TABS.map((t) => (
+              <button key={t.id} type="button" className={cur.id === t.id ? "on" : ""} data-autofocus={cur.id === t.id || undefined} aria-current={cur.id === t.id ? "page" : undefined} onClick={() => openSettings(t.id)}>{t.icon}{t.name}</button>
+            ))}
+          </nav>
+          <div className="set-body" key={cur.id} data-page={cur.id}>
+            <header><h2>{cur.name}</h2>{cur.id === "credits" && user && <span>花花工具箱账号 · {user}</span>}</header>
+            {cur.id === "general" && <General />}
+            {cur.id === "edit" && <EditPrefs />}
+            {cur.id === "export" && <ExportPrefs />}
+            {cur.id === "agent" && <AgentPrefs />}
+            {cur.id === "credits" && <CreditsPage />}
+            {cur.id === "mcp" && <Mcp />}
+            {cur.id === "storage" && <Storage />}
+            {cur.id === "about" && <About />}
           </div>
+          <IconButton className="ic set-x" label="关闭设置" icon={<X />} onClick={close} />
         </div>
       </div>
-    </Dialog>
+    </Portal>
   );
 }
 
-function Row({ name, desc, children }: { name: string; desc?: ReactNode; children?: ReactNode }) {
+export function Row({ name, desc, children }: { name: ReactNode; desc?: ReactNode; children?: ReactNode }) {
   return (
     <div className="srow">
       <div className="sl"><b>{name}</b>{desc && <span>{desc}</span>}</div>
       <div className="sr">{children}</div>
+    </div>
+  );
+}
+
+function Range({ label, min, max, step, value, text, onChange }: { label: string; min: number; max: number; step: number; value: number; text: string; onChange: (v: number) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const commit = () => v !== value && onChange(v);
+  return (
+    <div className="srange">
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={v} style={{ "--v": `${((v - min) / (max - min)) * 100}%` } as React.CSSProperties}
+        onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <em className="num">{v === value ? text : text.replace(/[\d.]+/, String(v))}</em>
     </div>
   );
 }
@@ -89,7 +116,7 @@ function General() {
       <Row name="开机动画" desc="花花工具箱星点开屏。关掉后启动完成立即进入；开着时可按 ESC 或点「跳过」">
         <Toggle on={!settings.splashOff} onChange={(v) => saveSettings({ splashOff: !v })} />
       </Row>
-      <Row name="界面动效" desc="精简模式关掉背景极光等装饰动画，老电脑更流畅">
+      <Row name="界面动效" desc="精简模式关掉点击时的小动画，老电脑更流畅">
         <Seg size="sm" aria-label="界面动效" value={fx} onChange={(k) => { setFx(k); localStorage.setItem("cut-fx", k); document.body.classList.toggle("fx-low", k === "low"); }} options={[{ value: "full", label: "全开" }, { value: "low", label: "精简" }]} />
       </Row>
       <Row name="界面缩放" desc={isHost ? "高分屏或小屏幕时调整整体大小" : "在花花剪辑桌面版里可用"}>
@@ -107,12 +134,12 @@ function EditPrefs() {
   return (
     <>
       <Row name="图片默认时长" desc="图片放进时间线时的长度">
-        <div className="srange"><input type="range" min={1} max={10} step={0.5} value={img} onChange={(e) => saveSettings({ imageDurUs: Math.round(Number(e.target.value) * US) })} /><em>{img} 秒</em></div>
+        <Range label="图片默认时长" min={1} max={10} step={0.5} value={img} text={`${img} 秒`} onChange={(v) => saveSettings({ imageDurUs: Math.round(v * US) })} />
       </Row>
       <Row name="转场默认时长">
-        <div className="srange"><input type="range" min={0.2} max={2} step={0.1} value={tr} onChange={(e) => saveSettings({ transitionDurUs: Math.round(Number(e.target.value) * US) })} /><em>{tr.toFixed(1)} 秒</em></div>
+        <Range label="转场默认时长" min={0.2} max={2} step={0.1} value={tr} text={`${tr.toFixed(1)} 秒`} onChange={(v) => saveSettings({ transitionDurUs: Math.round(v * US) })} />
       </Row>
-      <div className="sgroup"><HardDrive size={14} /> 素材保存位置</div>
+      <h3 className="sgroup">素材保存位置</h3>
       <Row name="导入素材时" desc={settings.mediaCopy
         ? "复制一份到下面的文件夹（按草稿名分开），以后原文件移动、删除都不影响草稿；会多占一份硬盘空间"
         : "直接用电脑上原来位置的文件，不复制、不移动，不多占空间；原文件被移动或删除后，草稿里会显示素材丢失"}>
@@ -125,11 +152,11 @@ function EditPrefs() {
           onReset={() => saveSettings({ mediaDir: "" })} />
       )}
       <Row name="草稿和缓存" desc="草稿文件、缩略图、波形缓存放在数据目录（设置 → 存储 可清理缓存）"><span className="mono">{info?.dataDir || "正在读取"}</span></Row>
-      <div className="sgroup"><Scissors size={14} /> 时间线</div>
+      <h3 className="sgroup">时间线</h3>
       <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
         <Toggle on={!settings.snapOff} onChange={(v) => saveSettings({ snapOff: !v })} />
       </Row>
-      <div className="sgroup"><Keyboard size={14} /> 快捷键</div>
+      <h3 className="sgroup">快捷键</h3>
       <div className="keys">
         {SHORTCUTS.map(([n, k]) => <div key={n}><span>{n}</span><kbd>{k}</kbd></div>)}
       </div>
@@ -142,7 +169,7 @@ function DirRow({ name, desc, value, fallback, onPick, onReset }: { name: string
     <Row name={name} desc={desc}>
       <div className="ex-dir">
         <span title={value || fallback}>{value || fallback || "自动"}</span>
-        <Button icon={<FolderOpen />} onClick={onPick}>更改</Button>
+        <Button onClick={onPick}>更改</Button>
         {value && <Button onClick={onReset}>默认</Button>}
       </div>
     </Row>
@@ -161,92 +188,48 @@ function ExportPrefs() {
         onPick={async () => { const d = await native.pickFolder(settings.jianyingDir || exportInfo?.jianyingDir || "", "剪映草稿目录"); if (d) saveSettings({ jianyingDir: d }); }}
         onReset={() => saveSettings({ jianyingDir: "" })} />
       <Row name="硬件编码" desc="导出时自动用显卡加速；在导出窗口里可以单独关掉">
-        <Chip tone={exportInfo?.hwEncoders?.length ? "success" : "neutral"}>{exportInfo?.hwEncoders?.length ? exportInfo.hwEncoders.join(" · ") : "检测中 / 不可用"}</Chip>
+        <span className="mono">{exportInfo?.hwEncoders?.length ? exportInfo.hwEncoders.join(" · ") : exportInfo ? "这台电脑没有可用的显卡编码，导出时用处理器" : "正在检测"}</span>
       </Row>
     </>
   );
 }
 
-const pts = (micros: number) => (micros / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
-function billingLabel(r: Receipt) {
-  if (r.billingStatus === "charged") return `已扣 ${pts(r.micros)} 积分`;
-  if (r.billingStatus === "refunded") return r.reservedMicros > 0 ? `已退回 ${pts(r.reservedMicros)} 积分` : "已退回";
-  if (r.billingStatus === "uncharged") return "未扣费";
-  return r.micros > 0 ? `已扣 ${pts(r.micros)} 积分，余款待核对` : "待核对";
-}
-
-function Receipts() {
-  const catalog = useCut(s => s.catalog);
-  const [rows, setRows] = useState<Receipt[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    let closed = false;
-    setLoading(true);
-    setError("");
-    api.receipts().then(({ items }) => {
-      if (!closed) setRows(items);
-    }).catch(e => { if (!closed) setError(e.message); })
-      .finally(() => { if (!closed) setLoading(false); });
-    return () => { closed = true; };
-  }, [refresh]);
-  const actual = rows.filter(r => !r.simulated);
-  const paid = (payer: string) => pts(actual.reduce((sum, r) => sum + (r.payer === payer ? r.micros : 0), 0));
-  return (
-    <section className="receipt-list">
-      <Row name="我的积分明细" desc={loading ? "正在核对…" : error || (rows.length
-        ? `本次返回 ${rows.length} 笔，实扣个人 ${paid("personal")} 积分、团队 ${paid("team")} 积分${paid("unknown") === "0" ? "" : "、来源待核对 " + paid("unknown") + " 积分"}，已排除模拟`
-        : "还没有云端调用记录 · 使用云端 AI 后会在这里列出每一笔扣费和退回")}>
-        <Button disabled={loading} icon={<RefreshCw />} onClick={() => setRefresh(v => v + 1)}>更新明细</Button>
-      </Row>
-      {!loading && !error && <div className="receipt-scroll">{rows.map((r, i) => (
-        <div key={r.receiptId || i}>
-          <div>
-            <b>{r.product === "cut" ? "花花剪辑" : r.product === "canvas" ? "花花画布" : r.product} · {catalog?.capabilities.find(c => c.id === r.capability)?.name || r.capability}</b>
-            <small>{new Date(r.time).toLocaleString("zh-CN")} · {r.attempted ? r.success ? "成功" : "失败" : "未发起"}</small>
-            <small>回执号 {r.receiptId}</small>
-          </div>
-          <strong>{r.simulated ? "模拟 · " : ""}{r.payer === "team" ? "团队 · " : r.payer === "personal" ? "个人 · " : r.payer === "none" ? "" : "来源待核对 · "}{billingLabel(r)}</strong>
-        </div>
-      ))}</div>}
-    </section>
-  );
-}
-
-function Account() {
-  const { cloud, settings, saveSettings, loadCloud, catalog } = useCut();
-  const cloudSvcs = (catalog?.capabilities || []).flatMap((c) => c.services.filter((s) => s.cloud && s.available).map((s) => ({ cap: c.name, s })));
-  const tbName = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
+/** Agent 与执行：内置对话和外接工具提交的计划都按这里执行 */
+function AgentPrefs() {
+  const { settings, saveSettings, catalog, cloud, refreshCatalog, toast } = useCut();
+  const [busy, setBusy] = useState(false);
+  const plans = agentPlans(catalog);
+  const test = testPlan(catalog, cloud.loggedIn ? cloud.user?.id : undefined);
+  const sync = async () => {
+    setBusy(true);
+    await refreshCatalog(true);
+    setBusy(false);
+    const c = useCut.getState().catalog;
+    toast(c?.configOffline ? "连不上花花工具箱，显示的是上次同步的 Skill" : `已同步，共 ${agentPlans(c).length} 个 Skill`, c?.configOffline ? "err" : "ok");
+  };
   return (
     <>
-      <div className="acct-card">
-        <Avatar name={cloud.user?.displayName || cloud.user?.username || tbName || "花"} size={44} tone="accent" />
-        <div className="who">
-          <b>{cloud.loggedIn ? cloud.user?.displayName || cloud.user?.username : tbName || "未同步账号"}</b>
-          <span>
-            {cloud.loggedIn
-              ? (cloud.balance === undefined ? "花花工具箱账号 · 正在读取积分余额" : `花花工具箱账号 · 积分余额 ${fmtPts(cloud.balance)}`)
-              : cloud.error || (tbName
-                ? "已同步工具箱账号 · 本机模式，云端积分暂不可用"
-                : "花花剪辑不单独登录。在花花工具箱里打开花花剪辑，账号和积分会自动同步过来；单独打开时暂不支持账号")}
-          </span>
-        </div>
-        <Button icon={<RefreshCw />} onClick={() => loadCloud()}>刷新</Button>
-      </div>
-      {cloud.loggedIn && <Receipts key={cloud.url + (cloud.user?.id || cloud.toolboxUser?.username || "")} />}
-      <Row name="生成前确认" desc="单次预计超过设定积分时先弹窗确认，扣费与退款以回执为准">
-        <Seg size="sm" aria-label="生成前确认" value={String(settings.confirmCost || 0)} onChange={(v) => saveSettings({ confirmCost: Number(v) })}
-          options={[0, 1, 5, 10, 50].map((v) => ({ value: String(v), label: v === 0 ? "不确认" : `>${v}` }))} />
+      <Row name="并行光标" desc="互不影响的步骤同时做，1 到 16 个">
+        <Range label="并行光标" min={1} max={16} step={1} value={settings.cursors} text={String(settings.cursors)} onChange={(v) => saveSettings({ cursors: v })} />
       </Row>
-      <Row name="云端地址" desc="跟随花花工具箱"><span className="mono">{cloud.url || "未连接 · 在花花工具箱里打开花花剪辑后自动填入"}</span></Row>
-      <Row name="已接入的 AI 服务" desc={cloud.loggedIn ? "云端网关开通的服务；带「测试」的是自己接的 API" : "登录云端后显示"}>
-        <div className="svc-list">
-          {cloudSvcs.length ? cloudSvcs.map(({ cap, s }) => (
-            <Chip key={s.id} size="sm" tone={s.tags?.includes("测试") ? "info" : "neutral"} title={s.id}>{cap} · {s.name}</Chip>
-          )) : <span className="sdesc">{cloud.loggedIn ? "云端网关还没有开通服务，请联系站长在后台发布" : "登录花花工具箱后显示"}</span>}
-        </div>
+      <Row name="执行速度" desc="只影响画面上的操作速度">
+        <Seg aria-label="执行速度" value={String(settings.pace)} onChange={(v) => saveSettings({ pace: Number(v) })} options={[1, 1.5, 2, 5].map((p) => ({ value: String(p), label: `${p}×` }))} />
       </Row>
+      <Row name="光标样式" desc="颜色按工种区分：素材、剪辑、声音、调色、标题、字幕、交付">
+        <Seg aria-label="光标样式" value={settings.cursorStyle || "arrow"} onChange={(v) => saveSettings({ cursorStyle: v as "arrow" | "compact" | "crosshair" })}
+          options={[{ value: "arrow", label: "彩色光标" }, { value: "compact", label: "精简" }, { value: "crosshair", label: "十字准星" }]} />
+      </Row>
+      <Row name="时间线跟随" desc="跟着正在执行的位置滚动，你手动滚动时会暂停">
+        <Switch aria-label="时间线跟随" checked={!settings.followOff} onChange={(v) => saveSettings({ followOff: !v })} />
+      </Row>
+      <Row name="停止执行后" desc="时间线回到执行前的样子"><span className="sdim">固定</span></Row>
+      <Row name="可用 Skill" desc="由后台发布，更新后自动同步">
+        <Button onClick={sync} loading={busy}>同步</Button>
+      </Row>
+      {plans.map((p) => (
+        <div className="skrow" key={p.planId}><div><b>{skillName(p)}</b>{p.summary && <small>{p.summary}</small>}</div><span>{planPrice(p, test)}</span></div>
+      ))}
+      {!plans.length && <p className="sdesc">{!cloud.loggedIn ? "登录花花工具箱账号后显示。" : catalog?.release?.restricted ? "当前账号没有对话权限，请联系站长开通。" : "站长还没有发布对话 Skill。在后台发布后点「同步」就能看到。"}</p>}
     </>
   );
 }
@@ -260,9 +243,20 @@ function Mcp() {
   }, []);
   if (!info) return null;
   const exe = info.exe;
-  const live = Object.entries(clients).filter(([, t]) => now - t < 10 * 60 * 1000);
+  const live = liveClients(clients, Math.max(now, ...Object.values(clients)));
+  const config = { command: exe || "", args: ["mcp-stdio"], env: { HUAHUA_CUT_DATA: info.dataDir } };
+  const manual = `{ "mcpServers": { "huahua-cut": {
+    "command": ${JSON.stringify(config.command)},
+    "args": ${JSON.stringify(config.args)},
+    "env": { "HUAHUA_CUT_DATA": ${JSON.stringify(config.env.HUAHUA_CUT_DATA)} } } } }`;
+  const minutes = live.length ? Math.floor((Math.max(now, live[0][1]) - live[0][1]) / 60000) : 0;
+  async function copyManual() {
+    try {
+      await navigator.clipboard.writeText(manual);
+      toast("配置已复制，粘贴到工具的 MCP 配置文件里", "ok");
+    } catch { toast("无法写入剪贴板，请允许剪贴板访问后重试", "err"); }
+  }
   async function copyAgent() {
-    const config = { command: exe, args: ["mcp-stdio"], env: { HUAHUA_CUT_DATA: info!.dataDir } };
     const prompt = [
       "请为当前 Agent 连接本机花花剪辑。使用你支持的 MCP 注册方式，服务名 huahua-cut，传输 stdio，配置如下。",
       JSON.stringify(config),
@@ -276,27 +270,22 @@ function Mcp() {
   }
   return (
     <>
-      <p className="sdesc">保持花花剪辑打开，将连接说明粘贴到本机 Agent。连接后可读取草稿、剪辑和添加字幕。成片由你手动导出。</p>
-      <div className="mcp-box">
-        <div role="status" className="mcp-st"><Chip dot tone={live.length ? "success" : "neutral"}>{live.length ? "连接成功 · 近 10 分钟有活动" : "等待连接或调用"}</Chip>{live.map(([n]) => <Chip key={n} size="sm" tone="success" icon={<Bot />}>{n}</Chip>)}</div>
-        <div className="mcp-btns">
-          <Button disabled={!exe} icon={<Copy />} onClick={copyAgent}>复制到你的 Agent</Button>
-        </div>
-      </div>
-      <Row name="声音与字幕" desc={settings.soundMode ? "上次选择 · "+soundSources[settings.soundMode] : "先选择声音来源，再选择字幕或本地 Skill"}>
-        <Button onClick={() => window.dispatchEvent(new CustomEvent("cut-method",{detail:"MCP"}))}>选择方案</Button>
+      <p className="set-lead">让 Claude Code、Codex 等本机工具直接操作当前草稿。用的时候保持花花剪辑打开，成片由你手动导出。</p>
+      <Row name={<><i className={live.length ? "gdot" : "gdot is-off"} aria-hidden /><span role="status">{live.length ? `已连接 · ${live.map(([n]) => n).join("、")}` : "等待连接"}</span></>}
+        desc={live.length ? `${minutes < 1 ? "刚刚" : `${minutes} 分钟前`}调用过剪辑工具` : "把连接说明粘贴给你的工具，它会自己接好"}>
+        <button type="button" className="pill w" disabled={!exe} onClick={copyAgent}>复制连接说明</button>
       </Row>
-      <Row name="剪辑计划" desc="编程工具提交的多步剪辑计划，是否要你在界面上点「执行」">
-        <Seg size="sm" aria-label="MCP 修改方式" value={settings.requirePlanApproval ? "confirm" : "auto"} onChange={(v) => saveSettings({ requirePlanApproval: v === "confirm" })}
+      <div className="mcp-man">
+        <div><b>手动配置</b><button type="button" className="btn" disabled={!exe} onClick={copyManual}>复制配置</button></div>
+        <pre aria-label="MCP 手动配置" tabIndex={0}>{exe ? manual : "没有找到剪辑引擎程序的位置，请从花花工具箱启动花花剪辑后再复制。"}</pre>
+      </div>
+      <Row name="收到剪辑计划时" desc="外部工具提交的计划，要不要你点「执行」">
+        <Seg aria-label="收到剪辑计划时" value={settings.requirePlanApproval ? "confirm" : "auto"} onChange={(v) => saveSettings({ requirePlanApproval: v === "confirm" })}
           options={[{ value: "confirm", label: "确认后执行" }, { value: "auto", label: "自动执行" }]} />
       </Row>
-      <Row name="并行光标" desc="独立步骤分批处理，有依赖的步骤依次执行">
-        <div className="srange"><input type="range" min={1} max={16} step={1} value={settings.cursors} onChange={(e) => saveSettings({ cursors: Number(e.target.value) })} /><em>{settings.cursors}</em></div>
+      <Row name="声音与字幕" desc={settings.soundMode ? "上次选择：" + soundSources[settings.soundMode] : "先选声音来源，再选字幕或本地 Skill"}>
+        <Button onClick={() => window.dispatchEvent(new CustomEvent("cut-method",{detail:"MCP"}))}>选择方案</Button>
       </Row>
-      <Row name="执行节奏" desc="控制计划步骤的间隔。单次工具调用的等待时间由 Agent 决定">
-        <Seg size="sm" aria-label="演示速度" value={String(settings.pace)} onChange={(v) => saveSettings({ pace: Number(v) })} options={[1, 1.5, 2, 5].map((p) => ({ value: String(p), label: `${p}x` }))} />
-      </Row>
-      <div className="sgroup">Skill（剪辑方法）</div>
       <SkillsCard />
     </>
   );
@@ -311,13 +300,13 @@ function Storage() {
   return (
     <>
       <Row name="数据目录" desc="草稿、缓存和 AI 生成的文件都在这里">
-        <div className="ex-dir"><span title={st?.dataDir}>{st?.dataDir || "…"}</span>{isHost && st && <Button icon={<FolderOpen />} onClick={() => native.openPath(st.dataDir)}>打开</Button>}</div>
+        <div className="ex-dir"><span title={st?.dataDir}>{st?.dataDir || "…"}</span>{isHost && st && <Button onClick={() => native.openPath(st.dataDir)}>打开</Button>}</div>
       </Row>
       <Row name="草稿"><span className="mono">{st ? `${st.projects} 个` : "…"}</span></Row>
       <Row name="AI 生成的素材" desc="配音、图片等，被草稿引用，不会被清理"><span className="mono">{st ? fmtBytes(st.aiBytes) : "…"}</span></Row>
       <Row name="缓存" desc="缩略图和音频波形，清理后用到时会自动重新生成">
         <span className="mono" style={{ marginRight: 10 }}>{st ? fmtBytes(st.cacheBytes) : "…"}</span>
-        <Button icon={<Trash2 />} loading={busy} disabled={!st?.cacheBytes} onClick={async () => {
+        <Button loading={busy} disabled={!st?.cacheBytes} onClick={async () => {
           setBusy(true);
           try { const r = await api.clearCache(); toast(`已清理 ${fmtBytes(r.freed)}`, "ok"); await load(); } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
         }}>清理缓存</Button>
@@ -330,7 +319,7 @@ function About() {
   const info = useCut((s) => s.info);
   return (
     <div className="about">
-      <Logo size={72} />
+      <Logo size={76} />
       <b>花花剪辑</b>
       <span>花花工具箱 · AI 智能剪辑</span>
       <div className="about-meta">

@@ -348,7 +348,7 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         assert len(requests)==3
         expect(last.locator("[role=status]")).to_contain_text("2 条")
         last.get_by_text("查看原因").click()
-        expect(last.locator("details p")).to_contain_text("音乐音效 → 本地库")
+        expect(last.locator("details p")).to_contain_text("音频 → 本机库")
         expect(p.locator(".chat-foot")).to_contain_text("仅用已绑定")
         shot("audio-failure")
         send.click()
@@ -379,7 +379,7 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         p.evaluate("prepareChat()")
         gateway_cases=[
             ("agent_audio_required","当前工程没有独立音频素材","请先导入音频文件"),
-            ("agent_local_audio","本地音效库只能在本机使用","音乐音效 → 本地库"),
+            ("agent_local_audio","本地音效库只能在本机使用","音频 → 本机库"),
             ("agent_target_required","无法确定要修改的片段或素材","选中目标片段"),
             ("agent_time_range","操作时间超出片段或素材范围","分割点须落在片段内部"),
             ("agent_unsupported","当前不支持该操作","裁短、分割"),

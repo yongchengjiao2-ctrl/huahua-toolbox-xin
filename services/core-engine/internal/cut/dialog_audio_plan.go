@@ -94,6 +94,9 @@ func (s *Server) previewDialogAudio(w http.ResponseWriter, r *http.Request, p *P
 	if shortened {
 		plan.Summary += "（较短素材按实际时长截取）"
 	}
+	for _, st := range plan.Steps {
+		st.setCrew(crewAction(work, st.Op))
+	}
 	plan.Marks = diffMarks(p, work)
 	e := s.E
 	e.mu.Lock()

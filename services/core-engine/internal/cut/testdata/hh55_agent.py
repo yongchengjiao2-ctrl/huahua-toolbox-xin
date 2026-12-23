@@ -35,7 +35,7 @@ with sync_playwright() as pw:
     check_plan("标准调整", "old", 1)
     change(0)
     check_plan("定点裁短", "updated", 3)
-    expect(page.locator('[data-cut-entry="right.chat"]')).to_have_text("AI 助手")
+    expect(page.locator('[data-cut-entry="right.chat"]')).to_have_text("对话")
     rev = check(3000000)
     text = box.locator('textarea')
     text.fill("HH55 shorten")

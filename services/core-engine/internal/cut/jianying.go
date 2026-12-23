@@ -891,7 +891,13 @@ func (w *jyWriter) build() error {
 			}
 		}
 	}
-	spans := voiceSpans(w.p)
+	spans, rough, err := w.e.duckSpans(w.ctx, w.p, true)
+	if err != nil {
+		return err
+	}
+	if note := roughNote(rough); note != "" {
+		w.note(note)
+	}
 	for _, t := range order {
 		if w.ctx.Err() != nil {
 			return w.ctx.Err()

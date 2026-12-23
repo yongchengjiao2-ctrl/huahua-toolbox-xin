@@ -52,7 +52,7 @@ import { Theme, ToastProvider, Button } from "@hh/ui";
 
 ## 规则
 
-- 一屏只放一个 `variant="primary"`（花花金）按钮，其余用 secondary 或 ghost。
+- 一屏只放一个 `variant="primary"`按钮，其余用 secondary 或 ghost。
 - 状态色：success 绿＝成功 / 已到账；warning 黄＝待处理；danger 红＝失败 / 退款；info 蓝＝信息。
 - `EmptyState` 必须给出 `reason` 和 `actions`，不允许只显示「暂无」。
 - 品牌位用 `<Logo />`（「花」字标），不用花花造型图。

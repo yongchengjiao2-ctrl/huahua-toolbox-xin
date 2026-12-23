@@ -15,17 +15,14 @@ export interface LogoProps {
   className?: string;
 }
 
-/** 品牌位：「花」字标（不用花花造型图） */
+/** 小猫 logo（圆角方图）和大猫脸。图片随包打包，离线可用 */
+export const LOGO_URL = new URL("../assets/huahua-logo-128.png", import.meta.url).href;
+export const CAT_FACE_URL = new URL("../assets/huahua-face-cut-256.png", import.meta.url).href;
+
+/** 品牌位：小猫图片，可带产品名 */
 export function Logo({ size = 28, name, subtitle, className }: LogoProps) {
   const mark = (
-    <span
-      className="hh-logo__mark"
-      role={name ? undefined : "img"}
-      aria-label={name ? undefined : "花花"}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.54), borderRadius: Math.round(size * 0.29) }}
-    >
-      花
-    </span>
+    <img className="hh-logo__mark" src={LOGO_URL} alt={name ? "" : "花花"} width={size} height={size} draggable={false} style={{ width: size, height: size, borderRadius: Math.round(size * 0.27) }} />
   );
   if (!name) return <span className={cx("hh-logo", className)}>{mark}</span>;
   return (
@@ -37,6 +34,11 @@ export function Logo({ size = 28, name, subtitle, className }: LogoProps) {
       </span>
     </span>
   );
+}
+
+/** 大猫脸：只用在首页空状态和新建向导 */
+export function CatFace({ size = 96, className }: { size?: number; className?: string }) {
+  return <img className={cx("hh-catface", className)} src={CAT_FACE_URL} alt="" width={size} height={size} draggable={false} />;
 }
 
 export interface AvatarProps {

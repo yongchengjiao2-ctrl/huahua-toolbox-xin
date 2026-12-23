@@ -37,6 +37,13 @@ export type Receipt = {
   payer: "team" | "personal" | "none" | "unknown"; receiptId: string; time: string; capability: string; product: string;
   billingStatus: "charged" | "uncharged" | "refunded" | "pending";
   micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
+  /** 云端拿不到时省略（AE-02） */
+  skillName?: string; projectName?: string;
+};
+/** 本人钱包：可用、冻结、近 30 天已用和充值订单。字段缺失时界面显示「—」，不推算 */
+export type Wallet = {
+  balanceMicros?: number; reservedMicros?: number; used30dMicros?: number;
+  orders?: { id: string; title: string; provider: string; status: string; points: number; amountFen: number; createdAt: string }[];
 };
 
 export type CutProgress = {
@@ -111,6 +118,7 @@ export const api = {
       agent, quoteId: q.quoteId, requestId, requestDigest: q.requestDigest, acceptedMicros: q.finalMicros,
     }),
   receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
+  wallet: () => req<Wallet>("GET", "/api/cut/cloud/wallet"),
   info: () => req<EngineInfo>("GET", "/api/cut/info"),
   skillText: (name: string) => req<{content:string}>("GET", `/api/cut/skills/${encodeURIComponent(name)}`),
   skills: () => req<{ skills: SkillInfo[] }>("GET", "/api/cut/skills"),
@@ -138,6 +146,8 @@ export const api = {
   rematch: (pid: string, rowIds: string[] | undefined, useAI: boolean) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/match`, { rowIds, useAI }),
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
+  /** 人声区间（微秒），压低音乐的预览用 */
+  voiceSpans: (id: string, wait: boolean) => req<{ rev: number; spans: [number, number][]; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans${wait ? "?wait=1" : ""}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
