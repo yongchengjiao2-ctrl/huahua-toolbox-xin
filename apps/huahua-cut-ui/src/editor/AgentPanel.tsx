@@ -14,13 +14,15 @@ import { testPlan } from "./releasePrice";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
 import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Square, Trash2 } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@hh/ui";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut, ACCOUNT_HINT } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
-import { CURSOR_COLORS, when } from "@/lib/util";
+import { when } from "@/lib/util";
+import { crew, snapshot as crewVersion, subscribe as onCrew } from "./crew/state";
+import { ROLE_COLORS } from "./crew/motion.ts";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
@@ -223,7 +225,7 @@ const PACES = [1, 1.5, 2, 5];
 
 const PLAN_STATUS: Record<EditPlan["status"], string> = {
   pending: "等待确认", queued: "排队中", running: "正在执行", paused: "已暂停", done: "已完成",
-  failed: "没有做完", stopped: "已停止", discarded: "已取消",
+  failed: "未应用", stopped: "已停止", discarded: "已取消",
 };
 const planState = (plan: EditPlan): PlanState => plan.undone ? "undone" :
   plan.status === "pending" ? "confirm" : plan.status === "done" ? "done" :
@@ -233,7 +235,7 @@ const planState = (plan: EditPlan): PlanState => plan.undone ? "undone" :
 export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; compact?: boolean; audioPreview?: number }) {
   const settings = useCut((s) => s.settings);
   const onTop = useCut((s) => s.history.undoPlanId === plan.id);
-  const liveCursors = useCut((s) => s.cursors);
+  useSyncExternalStore(onCrew, crewVersion);
   const { planAction, setHoverPlan, select, seek, project } = useCut.getState();
   // 光标数和速度默认取「设置 → Agent 与执行」，这一次想改就在步骤里改
   const [own, setOwn] = useState<{ cursors?: number; pace?: number }>({});
@@ -253,20 +255,21 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
     const first = [...marks].sort((a, b) => a.startUs - b.startUs)[0];
     if (first) seek(first.startUs);
   };
-  const workers = plan.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.status === "running").map(({ s, i }) => ({
-    key: String(i), text: s.label, color: liveCursors[`agent:${plan.id}:${s.cursor}`]?.color || CURSOR_COLORS[s.cursor % CURSOR_COLORS.length],
+  // 每个正在干活的光标一行，和时间线上的光标同色同名
+  const workers = [...crew.values()].filter((c) => c.key.startsWith(plan.id + ":")).map((c) => ({
+    key: c.key, text: `${c.roleName} · ${c.verb}`, color: ROLE_COLORS[c.role] || ROLE_COLORS.edit,
   }));
-  const restored = plan.restored ?? /已恢复/.test(plan.error || "");
-  const kept = state === "stopped" && !restored && done > 0 ? `已完成的 ${done} 步保留在时间线上。` : "";
+  // 停止由卡片统一写一句；失败时引擎给的原因里已经写明第几步、时间线已恢复
+  const restored = plan.status === "stopped" && /已恢复/.test(plan.error || "");
   const text = compact && plan.manual ? plan.summary || plan.title : [plan.title, plan.summary].filter(Boolean).join("。");
   const stat = [["修改", cnt("change")], ["新增", cnt("add")], ["删除", cnt("delete")], ["挪动", cnt("shift")]].filter(([, n]) => n);
 
   return (
     <div className={`plan ${plan.status}${plan.undone ? " undone" : ""}`} onMouseEnter={() => setHoverPlan(plan.id)} onMouseLeave={() => setHoverPlan(undefined)}>
       <PlanCardView
-        state={state} title={state === "stopped" ? (plan.status === "failed" ? "没有做完" : undefined) : undefined}
+        state={state} title={state === "stopped" ? (plan.status === "failed" ? "剪辑未应用" : undefined) : undefined}
         total={total} done={done} text={text} steps={plan.steps} workers={workers} paused={plan.status === "paused"} queued={plan.status === "queued"}
-        restored={restored} reason={[kept, plan.error].filter(Boolean).join(" ") || undefined} alert={approvalError || undefined}
+        restored={restored} reason={restored ? undefined : plan.error} alert={approvalError || undefined}
         extra={state === "confirm" && stat.length > 0 && (
           <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
         )}
@@ -278,7 +281,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
             <Seg size="sm" aria-label="执行速度" value={String(pace)} onChange={(v) => setOwn({ ...own, pace: Number(v) })} options={PACES.map((p) => ({ value: String(p), label: `${p}×` }))} />
           </div>
         )}
-        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "done" && onTop ? "播放看看，不满意可以整组撤销" : undefined}
+        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? "播放看看，不满意可以整组撤销" : undefined}
         actions={
           state === "confirm" ? <>
             <button type="button" className="btn" disabled={approving} onClick={() => planAction(plan.id, "discard")}>取消</button>

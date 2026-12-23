@@ -1,0 +1,600 @@
+package cut
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// 工种：光标的颜色和标签由界面按 role 决定，引擎只说明是谁、在做什么、落在哪里。
+var crewRoleNames = map[string]string{
+	"media": "素材", "edit": "剪辑", "sound": "声音", "color": "调色", "title": "标题", "caption": "字幕", "deliver": "交付",
+}
+
+const (
+	crewLand       = 0.78 // 单步的 78% 用来移动，到点写入；剩下 22% 停留
+	crewPlaceMs    = 1040
+	crewCaptionMs  = 850
+	crewDefaultMs  = 900
+	crewTravelling = "travel"
+	crewLanded     = "land"
+)
+
+// CrewTarget 光标的落点。trackId 为空表示轨道要等写入时才新建，此时用 trackKind 估计位置。
+// clipId 只在针对单个片段时给出：同轨的其他步骤可能同时挪动它，界面按它的实时位置画。
+type CrewTarget struct {
+	ClipID    string    `json:"clipId,omitempty"`
+	TrackID   string    `json:"trackId,omitempty"`
+	TrackKind TrackKind `json:"trackKind,omitempty"`
+	StartUs   int64     `json:"startUs"`
+	EndUs     int64     `json:"endUs"`
+	AtUs      int64     `json:"atUs"`
+}
+
+// CrewStep 描述一个光标动作，计划步骤和 MCP 单步修改共用。
+type CrewStep struct {
+	Role       string      `json:"role"`
+	RoleName   string      `json:"roleName"`
+	Verb       string      `json:"verb"`
+	From       string      `json:"from,omitempty"` // 素材编号：从素材卡片出发
+	Target     *CrewTarget `json:"target,omitempty"`
+	DurationMs int64       `json:"durationMs,omitempty"`
+	Phase      string      `json:"phase,omitempty"` // travel | land
+}
+
+// crewDuration 单步总时长（移动 + 停留）。
+func crewDuration(c CrewStep, op Op, pace float64) time.Duration {
+	ms := crewDefaultMs
+	switch {
+	case op.Type == "add_clip" || op.Type == "place_sfx":
+		ms = crewPlaceMs
+	case c.Role == "caption":
+		ms = crewCaptionMs
+	}
+	if pace <= 0 {
+		pace = 1
+	}
+	return time.Duration(float64(ms) / pace * float64(time.Millisecond))
+}
+
+// crewAction 由操作和它作用的对象得出工种与中文动作。p 是执行这一步之前的工程，找不到对象时给出笼统说法。
+func crewAction(p *Project, op Op) CrewStep {
+	var a struct {
+		MediaID string          `json:"mediaId"`
+		ClipID  string          `json:"clipId"`
+		ClipIDs []string        `json:"clipIds"`
+		TrackID string          `json:"trackId"`
+		Kind    TrackKind       `json:"kind"`
+		Side    string          `json:"side"`
+		Action  string          `json:"action"`
+		AsAudio bool            `json:"asAudio"`
+		Sticker bool            `json:"sticker"`
+		Ripple  bool            `json:"ripple"`
+		Prop    string          `json:"property"`
+		Patch   json.RawMessage `json:"patch"`
+	}
+	_ = json.Unmarshal(op.Args, &a)
+	do := func(role, verb string) CrewStep {
+		return CrewStep{Role: role, RoleName: crewRoleNames[role], Verb: verb}
+	}
+	id := a.ClipID
+	if id == "" && len(a.ClipIDs) > 0 {
+		id = a.ClipIDs[0]
+	}
+	track, _, clip := p.FindClip(id)
+	sound := track != nil && track.Kind == TrackAudio
+	switch op.Type {
+	case "add_clip":
+		out := do("media", "拖入画面")
+		if m := p.FindMedia(a.MediaID); a.AsAudio || m != nil && m.Kind == "audio" {
+			out = do("sound", "放入声音")
+		}
+		out.From = a.MediaID
+		return out
+	case "place_sfx":
+		out := do("sound", "放入音效")
+		out.From = a.MediaID
+		return out
+	case "replace_clip":
+		out := do("media", "替换素材")
+		out.From = a.MediaID
+		return out
+	case "add_solid":
+		return do("media", "放入色块")
+	case "create_folder", "rename_folder", "delete_folder", "move_media", "note_media":
+		return do("media", "整理素材")
+	case "add_text":
+		if a.Sticker {
+			return do("title", "添加贴纸")
+		}
+		return do("title", "添加标题")
+	case "set_captions":
+		return do("caption", "写入字幕")
+	case "add_effect":
+		return do("color", "添加特效")
+	case "trim_clip":
+		if a.Side == "left" {
+			return do("edit", "修剪开头")
+		}
+		return do("edit", "修剪结尾")
+	case "split_clip":
+		return do("edit", "切开片段")
+	case "move_clip", "move_clips":
+		return do("edit", "移动片段")
+	case "delete_clips":
+		if a.Ripple {
+			return do("edit", "删除并补位")
+		}
+		return do("edit", "删除片段")
+	case "duplicate_clip", "paste_clips":
+		return do("edit", "复制片段")
+	case "freeze_frame":
+		return do("edit", "定格画面")
+	case "close_gaps":
+		return do("edit", "补上空位")
+	case "split_voice":
+		return do("sound", "切开原声")
+	case "detach_audio":
+		return do("sound", "分离原声")
+	case "mix_audio":
+		switch a.Action {
+		case "unduck":
+			return do("sound", "恢复音乐音量")
+		case "normalize":
+			return do("sound", "统一响度")
+		}
+		return do("sound", "压低音乐")
+	case "add_track":
+		return do("sound", "新建轨道")
+	case "delete_track":
+		return do("sound", "删除轨道")
+	case "set_track":
+		return do("sound", "调整轨道")
+	case "add_keyframe", "delete_keyframes":
+		if a.Prop == "volume" || sound {
+			return do("sound", "调整音量变化")
+		}
+		return do("edit", "调整关键帧")
+	case "add_marker", "delete_markers":
+		return do("edit", "整理标记")
+	case "set_project":
+		return do("edit", "调整草稿设置")
+	case "set_clip":
+		var patch map[string]json.RawMessage
+		_ = json.Unmarshal(a.Patch, &patch)
+		has := func(keys ...string) bool {
+			for _, k := range keys {
+				if _, ok := patch[k]; ok {
+					return true
+				}
+			}
+			return false
+		}
+		switch {
+		case has("text", "style"):
+			if clip != nil && clip.Kind == "caption" {
+				return do("caption", "修改字幕")
+			}
+			return do("title", "修改文字")
+		case has("grade"):
+			return do("color", "调整颜色")
+		case has("effects"):
+			return do("color", "添加特效")
+		case has("transitionIn"):
+			return do("edit", "添加转场")
+		case has("speed", "ramp"):
+			return do("edit", "调整速度")
+		case has("volume"):
+			return do("sound", "调整音量")
+		case has("fadeInUs", "fadeOutUs"):
+			return do("sound", "调整淡入淡出")
+		case has("denoise", "enhance", "voice"):
+			return do("sound", "处理人声")
+		case has("anim"):
+			return do("edit", "添加动画")
+		}
+		return do("edit", "调整画面")
+	}
+	return do("edit", "修改时间线")
+}
+
+// crewTarget 由写入后的工程和结果得出落点。
+func crewTarget(p *Project, r *OpResult) *CrewTarget {
+	if r == nil {
+		return nil
+	}
+	out := &CrewTarget{TrackID: r.TrackID, StartUs: r.AtUs, EndUs: r.AtUs, AtUs: r.AtUs}
+	found := false
+	for _, id := range r.ClipIDs {
+		t, _, c := p.FindClip(id)
+		if c == nil {
+			continue
+		}
+		if !found {
+			found = true
+			out.TrackID, out.StartUs, out.EndUs = t.ID, c.StartUs, c.EndUs()
+		} else if t.ID == out.TrackID {
+			out.StartUs, out.EndUs = min(out.StartUs, c.StartUs), max(out.EndUs, c.EndUs())
+		}
+	}
+	if found && len(r.ClipIDs) == 1 {
+		out.ClipID = r.ClipIDs[0]
+	}
+	if found {
+		out.AtUs = min(max(out.AtUs, out.StartUs), out.EndUs)
+	}
+	if t := p.FindTrack(out.TrackID); t != nil {
+		out.TrackKind = t.Kind
+	}
+	return out
+}
+
+// crewFor：已经写入的单步修改（MCP）对应的光标动作。
+func crewFor(before, after *Project, op Op, r *OpResult) *CrewStep {
+	c := crewAction(before, op)
+	c.Target, c.Phase = crewTarget(after, r), crewLanded
+	return &c
+}
+
+// ---------- 步骤之间的先后关系 ----------
+
+// access 是一步对某个对象的使用方式。share 只与自己相容：在不同片段上切开互不影响，
+// 但切开改变了片段的边界，所以仍要和移动、放入这类改动排先后。
+type access uint8
+
+const (
+	accessRead access = iota + 1
+	accessShare
+	accessWrite
+)
+
+type footprint struct {
+	barrier bool // 结构性改动：等前面全部完成，后面的再继续
+	use     map[string]access
+}
+
+func (f *footprint) add(a access, keys ...string) {
+	if f.use == nil {
+		f.use = map[string]access{}
+	}
+	for _, k := range keys {
+		if old, ok := f.use[k]; ok && old != a {
+			f.use[k] = accessWrite
+			continue
+		}
+		f.use[k] = a
+	}
+}
+
+const (
+	resTracks = "tracks"     // 轨道列表与顺序
+	resProps  = "trackprops" // 会影响自动选轨的轨道属性
+)
+
+func clipRes(id string) string { return "clip:" + id }
+func geoRes(id string) string  { return "geo:" + id } // 轨道上片段的位置与顺序
+func propRes(id string) string { return "props:" + id }
+
+// existingDefaultTrack 与 defaultTrackFor 的选择一致，但不新建轨道。
+func existingDefaultTrack(p *Project, kind TrackKind) *Track {
+	if kind == TrackVideo {
+		if m := p.MainTrack(); m != nil {
+			return m
+		}
+	}
+	for _, t := range p.Tracks {
+		if t.Kind == kind && t.AudioRole == "" && !t.Locked {
+			return t
+		}
+	}
+	return nil
+}
+
+// stepFootprint 在执行前读一次工程，返回的函数在执行后补全（落在哪条轨道只有执行后才知道）。
+// 规则：一步的结果只由它登记过的对象决定。拿不准的一律当结构性改动，宁可排队也不能改变结果。
+func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
+	var f footprint
+	var a struct {
+		ClipID    string          `json:"clipId"`
+		ClipIDs   []string        `json:"clipIds"`
+		TrackID   string          `json:"trackId"`
+		MediaID   string          `json:"mediaId"`
+		Kind      TrackKind       `json:"kind"`
+		NewTrack  bool            `json:"newTrack"`
+		AsAudio   bool            `json:"asAudio"`
+		Sticker   bool            `json:"sticker"`
+		Ripple    bool            `json:"ripple"`
+		Replace   bool            `json:"replace"`
+		ReplaceID string          `json:"replaceClipId"`
+		Patch     json.RawMessage `json:"patch"`
+	}
+	done := func(*Project, *OpResult) footprint { return f }
+	barrier := func() func(*Project, *OpResult) footprint { f.barrier = true; return done }
+	if json.Unmarshal(op.Args, &a) != nil && len(op.Args) > 0 {
+		return barrier() // 例如时间写成了小数，执行时会取整；不为它单独分析
+	}
+	onClip := func(id string, mode access) *Track {
+		t, _, _ := p.FindClip(id)
+		f.add(mode, clipRes(id))
+		if t != nil {
+			f.add(accessRead, propRes(t.ID))
+		}
+		return t
+	}
+	had := map[string]bool{}
+	for _, t := range p.Tracks {
+		had[t.ID] = true
+	}
+	// place：片段放到 want 上；放不下会改放到同类轨道或新建轨道，那就依赖所有同类轨道的现状。
+	place := func(want *Track, explicit bool, kind TrackKind) func(*Project, *OpResult) footprint {
+		if want != nil {
+			kind = want.Kind
+			f.add(accessRead, propRes(want.ID))
+		}
+		if !explicit {
+			f.add(accessRead, resTracks, resProps)
+		}
+		return func(after *Project, r *OpResult) footprint {
+			for _, id := range r.ClipIDs {
+				f.add(accessWrite, clipRes(id))
+				landed, _, _ := after.FindClip(id)
+				if landed == nil {
+					f.barrier = true
+					return f
+				}
+				if want == nil || landed.ID != want.ID {
+					f.add(accessRead, resTracks, resProps)
+					for _, t := range p.Tracks {
+						if t.Kind == kind {
+							f.add(accessRead, geoRes(t.ID))
+						}
+					}
+					if !had[landed.ID] {
+						f.add(accessWrite, resTracks)
+					}
+				}
+				f.add(accessWrite, geoRes(landed.ID))
+			}
+			return f
+		}
+	}
+	explicitTrack := func() *Track {
+		if a.TrackID == "" {
+			return nil
+		}
+		return p.FindTrack(a.TrackID)
+	}
+	placeNew := func(kind TrackKind) func(*Project, *OpResult) footprint {
+		if t := explicitTrack(); t != nil {
+			return place(t, true, t.Kind)
+		}
+		return place(existingDefaultTrack(p, kind), false, kind)
+	}
+
+	switch op.Type {
+	case "add_clip":
+		kind := TrackVideo
+		if m := p.FindMedia(a.MediaID); m != nil && (m.Kind == "audio" || a.AsAudio && m.HasAudio) {
+			kind = TrackAudio
+		}
+		return placeNew(kind)
+	case "add_solid":
+		return placeNew(TrackVideo)
+	case "add_effect":
+		return placeNew(TrackEffect)
+	case "add_text":
+		if a.Sticker {
+			return placeNew(TrackSticker)
+		}
+		return placeNew(TrackText)
+	case "place_sfx":
+		if a.ReplaceID != "" {
+			if t := onClip(a.ReplaceID, accessWrite); t != nil {
+				f.add(accessWrite, geoRes(t.ID))
+			}
+			return done
+		}
+		return place(explicitTrack(), a.TrackID != "", TrackAudio)
+	case "duplicate_clip":
+		t := onClip(a.ClipID, accessRead)
+		if t == nil {
+			return barrier()
+		}
+		f.add(accessRead, geoRes(t.ID))
+		return place(t, true, t.Kind)
+	case "move_clip":
+		src := onClip(a.ClipID, accessWrite)
+		if src == nil {
+			return barrier()
+		}
+		f.add(accessWrite, geoRes(src.ID))
+		dst := src
+		if a.NewTrack {
+			dst = nil
+		} else if t := explicitTrack(); t != nil {
+			dst = t
+		}
+		return place(dst, true, src.Kind)
+	case "trim_clip", "replace_clip":
+		if t := onClip(a.ClipID, accessWrite); t != nil {
+			f.add(accessWrite, geoRes(t.ID))
+		}
+		return done
+	case "split_clip":
+		if a.ClipID == "" {
+			return barrier()
+		}
+		t := onClip(a.ClipID, accessWrite)
+		if t != nil {
+			f.add(accessShare, geoRes(t.ID))
+		}
+		return func(_ *Project, r *OpResult) footprint {
+			for _, id := range r.ClipIDs {
+				f.add(accessWrite, clipRes(id))
+			}
+			return f
+		}
+	case "delete_clips":
+		if a.Ripple {
+			return barrier()
+		}
+		for _, id := range a.ClipIDs {
+			if t := onClip(id, accessWrite); t != nil {
+				f.add(accessWrite, geoRes(t.ID))
+			}
+		}
+		return done
+	case "detach_audio":
+		src := onClip(a.ClipID, accessWrite)
+		if src == nil {
+			return barrier()
+		}
+		f.add(accessRead, geoRes(src.ID))
+		return place(nil, false, TrackAudio)
+	case "set_clip":
+		t := onClip(a.ClipID, accessWrite)
+		var patch map[string]json.RawMessage
+		_ = json.Unmarshal(a.Patch, &patch)
+		_, speed := patch["speed"]
+		_, ramp := patch["ramp"]
+		_, _, c := p.FindClip(a.ClipID)
+		if t == nil || c == nil {
+			return done
+		}
+		length := c.DurationUs
+		return func(after *Project, _ *OpResult) footprint {
+			// 字段名大小写不同也会生效，所以再看一眼时长有没有真的变
+			if _, _, now := after.FindClip(a.ClipID); speed || ramp || now == nil || now.DurationUs != length {
+				f.add(accessWrite, geoRes(t.ID))
+			}
+			return f
+		}
+	case "add_keyframe", "delete_keyframes":
+		onClip(a.ClipID, accessWrite)
+		return done
+	case "set_captions":
+		f.add(accessRead, resTracks, resProps)
+		return func(after *Project, r *OpResult) footprint {
+			if !had[r.TrackID] {
+				f.add(accessWrite, resTracks)
+			} else if a.Replace {
+				f.barrier = true // 整轨替换
+			}
+			f.add(accessWrite, geoRes(r.TrackID))
+			for _, id := range r.ClipIDs {
+				f.add(accessWrite, clipRes(id))
+			}
+			return f
+		}
+	case "mix_audio":
+		if len(a.ClipIDs) == 0 { // 自动找音乐：依赖当时有哪些声音片段
+			f.add(accessRead, resTracks, resProps)
+			for _, t := range p.Tracks {
+				f.add(accessRead, geoRes(t.ID))
+			}
+		}
+		return func(after *Project, r *OpResult) footprint {
+			for _, id := range r.ClipIDs {
+				f.add(accessWrite, clipRes(id))
+				if t, _, _ := after.FindClip(id); t != nil {
+					f.add(accessRead, propRes(t.ID))
+				}
+			}
+			return f
+		}
+	case "add_track":
+		return func(_ *Project, r *OpResult) footprint {
+			f.add(accessWrite, resTracks, geoRes(r.TrackID), propRes(r.TrackID))
+			return f
+		}
+	case "set_track":
+		var props map[string]json.RawMessage
+		_ = json.Unmarshal(op.Args, &props)
+		f.add(accessWrite, propRes(a.TrackID))
+		for k := range props {
+			switch k {
+			case "trackId", "solo", "volumeDb":
+			case "free":
+				f.barrier = true // 重新打开磁吸会合拢空隙
+			default:
+				f.add(accessWrite, resProps)
+			}
+		}
+		return done
+	case "add_marker", "delete_markers":
+		f.add(accessWrite, "markers")
+		return done
+	case "create_folder", "rename_folder", "delete_folder", "move_media", "note_media":
+		f.add(accessWrite, "bin")
+		return done
+	}
+	return barrier() // 删轨、补空位、整体移动、定格、切原声、改草稿设置，以及以后新增但还没分析过的操作
+}
+
+// stepLayout 是开始执行前算好的安排。
+type stepLayout struct {
+	deps  [][]int     // 每一步要等哪些步骤完成
+	crew  []CrewStep  // 工种、动作、预计落点（编号来自预演）
+	preds []*OpResult // 预演结果，用来把预演编号换成真实编号
+}
+
+// layoutPlan 在副本上按顺序预演整份计划，得出先后关系。
+// 任何两步只要使用同一对象且不相容，就保持原来的先后；其余可以同时做，结果与逐步执行相同。
+func layoutPlan(work *Project, steps []*PlanStep) (*stepLayout, int, error) {
+	n := len(steps)
+	out := &stepLayout{deps: make([][]int, n), crew: make([]CrewStep, n)}
+	type usage struct {
+		last  []int // 最近一批相容的使用者
+		mode  access
+		prior []int // 再往前的一批，新来的同类使用者也要等它们
+	}
+	seen := map[string]*usage{}
+	lastBarrier := -1
+	preds, at, err := previewPlan(work, steps, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
+		out.crew[i] = crewAction(work, op)
+		finish := stepFootprint(work, op)
+		r, err := apply()
+		if err != nil {
+			return nil, err
+		}
+		out.crew[i].Target = crewTarget(work, r)
+		f := finish(work, r)
+		wait := map[int]bool{}
+		for _, d := range steps[i].DependsOn {
+			wait[d] = true
+		}
+		if f.barrier {
+			for j := lastBarrier; j < i; j++ {
+				if j >= 0 {
+					wait[j] = true
+				}
+			}
+			lastBarrier = i
+			seen = map[string]*usage{}
+		} else {
+			if lastBarrier >= 0 {
+				wait[lastBarrier] = true
+			}
+			for key, mode := range f.use {
+				u := seen[key]
+				if u == nil {
+					seen[key] = &usage{last: []int{i}, mode: mode}
+					continue
+				}
+				if mode == accessWrite || mode != u.mode {
+					u.prior, u.last, u.mode = u.last, []int{i}, mode
+				} else {
+					u.last = append(u.last, i)
+				}
+				for _, j := range u.prior {
+					wait[j] = true
+				}
+			}
+		}
+		for j := range wait {
+			out.deps[i] = append(out.deps[i], j)
+		}
+		return r, nil
+	})
+	out.preds = preds
+	return out, at, err
+}

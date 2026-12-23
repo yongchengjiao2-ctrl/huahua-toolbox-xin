@@ -335,6 +335,10 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-head button { width: 24px; height: 24px; color: var(--hh-text-faint); }
 .tl-head button svg { width: 14px; height: 14px; stroke-width: 1.6; }
 .tl-head button.on { color: var(--hh-text); }
+.tl-db { width: 34px; height: 22px; padding: 0 2px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--hh-text-3); font-size: 11px; text-align: right; }
+.tl-db:hover:enabled { background: var(--hh-field); }
+.tl-db:focus { border-color: var(--hh-border-strong); background: var(--hh-field); color: var(--hh-text); outline: 0; }
+.tl-db.on { color: var(--hh-text); }
 .tl-head button.rare:not(.on) { opacity: 0; width: 20px; }
 .tl-head:hover button.rare, .tl-head button.rare:focus-visible { opacity: 1; }
 .tl-head button:disabled { opacity: 0.35 !important; cursor: default; }

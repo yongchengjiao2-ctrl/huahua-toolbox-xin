@@ -33,6 +33,7 @@ var OpTypes = []string{
 	"add_track", "set_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
+	"mix_audio", "close_gaps", "note_media",
 	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
 }
 
@@ -158,6 +159,12 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opDeleteMarkers(p, op.Args)
 	case "replace_clip":
 		return opReplaceClip(p, op.Args)
+	case "mix_audio":
+		return opMixAudio(p, op.Args)
+	case "close_gaps":
+		return opCloseGaps(p, op.Args)
+	case "note_media":
+		return opNoteMedia(p, op.Args)
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnknownOp, op.Type)
 }
@@ -248,16 +255,21 @@ func opDeleteTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 
 func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		TrackID   string  `json:"trackId"`
-		Name      *string `json:"name"`
-		Muted     *bool   `json:"muted"`
-		AudioRole *string `json:"audioRole"`
-		Locked    *bool   `json:"locked"`
-		Hidden    *bool   `json:"hidden"`
-		Free      *bool   `json:"free"` // 主轨：关掉磁吸
+		TrackID   string   `json:"trackId"`
+		Name      *string  `json:"name"`
+		Muted     *bool    `json:"muted"`
+		AudioRole *string  `json:"audioRole"`
+		Locked    *bool    `json:"locked"`
+		Hidden    *bool    `json:"hidden"`
+		Free      *bool    `json:"free"` // 主轨：关掉磁吸
+		Solo      *bool    `json:"solo"`
+		VolumeDB  *float64 `json:"volumeDb"`
 	}](raw)
 	if err != nil {
 		return nil, err
+	}
+	if a.VolumeDB != nil && !(*a.VolumeDB >= trackMinDB && *a.VolumeDB <= trackMaxDB) {
+		return nil, errors.New("整轨音量须在 −60 到 12 dB 之间")
 	}
 	t := p.FindTrack(a.TrackID)
 	if t == nil {
@@ -274,6 +286,15 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	if a.Muted != nil {
 		t.Muted = *a.Muted
+	}
+	if (a.Solo != nil || a.VolumeDB != nil) && t.Kind != TrackAudio && t.Kind != TrackVideo {
+		return nil, errors.New("这条轨道没有声音")
+	}
+	if a.Solo != nil {
+		t.Solo = *a.Solo
+	}
+	if a.VolumeDB != nil {
+		t.VolumeDB = *a.VolumeDB
 	}
 	if a.Locked != nil {
 		t.Locked = *a.Locked
@@ -1382,6 +1403,9 @@ func normalizeClipLook(c *Clip) {
 	if g := c.Grade; g != nil {
 		g.Sharpen = math.Max(0, math.Min(1, g.Sharpen))
 		g.Vignette = math.Max(0, math.Min(1, g.Vignette))
+	}
+	if !(c.DuckDB >= duckMinDB && c.DuckDB <= 0) {
+		c.DuckDB = math.Max(duckMinDB, math.Min(0, c.DuckDB))
 	}
 	if !voiceKinds[c.Voice] {
 		c.Voice = ""

@@ -335,16 +335,6 @@ select.sel:focus { border-color: var(--pink); }
 .tl-head.main .nm { color: var(--hh-text); font-weight: 600; }
 .tl-scroll { position: relative; overflow: auto; }
 .tl-scroll canvas { position: sticky; left: 0; top: 0; display: block; }
-.tl-cursors { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.lc { position: absolute; left: 0; top: 0; transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; }
-.lc svg { width: 22px; height: 22px;  }
-.lc .tag { position: absolute; left: 18px; top: 16px; padding: 2px 8px; border-radius: 6px; background: var(--c); color: var(--hh-bg); font-size: 11px; font-weight: 700; white-space: nowrap; box-shadow: 0 0 14px var(--c); }
-.lc .tag small { font-weight: 500; opacity: 0.75; margin-left: 4px; }
-.lc.acting svg, .lc.moving svg { animation: bob 0.6s ease-in-out infinite alternate; }
-.lc.done .ring, .lc.acting .ring { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--c); animation: ripple 0.8s ease-out forwards; }
-.lc.failed .tag { background: var(--hh-danger); color: var(--hh-text); }
-@keyframes bob { to { transform: translate(2px, 2px) rotate(-6deg); } }
-@keyframes ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
 
 /* 剪辑计划 / Agent */
 .agent { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--hh-bg-2) 92%, transparent); }

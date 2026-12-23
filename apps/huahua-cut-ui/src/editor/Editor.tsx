@@ -12,6 +12,7 @@ import { SHORTCUTS_EVENT } from "./Shortcuts";
 import { AppBar } from "./TopBar";
 import { Player } from "./Player";
 import { Timeline } from "./Timeline";
+import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
 
 function useStoredSize(key: string, def: number) {
@@ -245,6 +246,7 @@ export function Editor() {
       </div>
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {s.storyboardOpen && <StoryboardPanel />}
+      <CrewLayer />
     </div>
   );
 }

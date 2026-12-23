@@ -1,0 +1,23 @@
+/* 多光标层：在剪辑台之上，在菜单、对话框之下 */
+.crew { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; contain: strict; }
+.crew-cursor { position: absolute; left: 0; top: 0; will-change: transform; color: var(--c); }
+.crew-cursor svg { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%)); }
+.crew-label {
+  position: absolute; left: 0; top: 0; max-width: 145px; box-sizing: border-box; padding: 3px 7px; border-radius: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--c); color: #0a0a0a; font-size: 10px; line-height: 14px; font-weight: 650;
+}
+.crew-thumb {
+  position: absolute; right: -10px; bottom: -4px; width: 104px; height: 58px; display: grid; place-items: center;
+  border: 1px solid var(--c); border-radius: 5px; overflow: hidden; background: #1a1a1a; box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+}
+.crew-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.crew-thumb svg { position: static; width: 22px; height: 22px; filter: none; }
+.crew-box { position: absolute; border-radius: 6px; box-sizing: border-box; border: 2px solid var(--c); box-shadow: 0 0 12px -2px var(--c); animation: crew-box 280ms ease-out both; }
+.crew-ring { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--c); animation: crew-ring 280ms ease-out both; }
+@keyframes crew-box { from { opacity: 0; transform: scale(1.04); } 40% { opacity: 1; } to { opacity: 0.85; transform: none; } }
+@keyframes crew-ring { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.35); } }
+@media (prefers-reduced-motion: reduce) {
+  .crew-box { animation: none; }
+  .crew-ring { display: none !important; }
+}

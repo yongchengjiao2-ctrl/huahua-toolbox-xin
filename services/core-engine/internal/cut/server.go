@@ -399,9 +399,10 @@ func (s *Server) Handler() http.Handler {
 		var a struct {
 			Cursors int     `json:"cursors"`
 			Pace    float64 `json:"pace"`
+			Still   bool    `json:"still"` // 系统开启了减少动态效果：不演示移动
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a)
-		reply(w, map[string]bool{"ok": true}, s.E.ApprovePlan(r.PathValue("id"), a.Cursors, a.Pace))
+		reply(w, map[string]bool{"ok": true}, s.E.approvePlan(r.PathValue("id"), a.Cursors, a.Pace, a.Still))
 	})
 	api("POST /api/cut/plans/{id}/discard", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.DiscardPlan(r.PathValue("id")))

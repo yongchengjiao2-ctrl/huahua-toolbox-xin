@@ -525,7 +525,7 @@ export function Library() {
   const sample = useSample();
   const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
   return (
-    <section className="lib" aria-label="素材与效果" style={sample}>
+    <section className="lib" data-crew-library aria-label="素材与效果" style={sample}>
       <LibTabs />
       {FX_NAMES[leftTab] && <FxTabs />}
       <div className="panel-body lib-body" data-tab={leftTab}>

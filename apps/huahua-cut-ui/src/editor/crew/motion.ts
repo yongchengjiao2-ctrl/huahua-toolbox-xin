@@ -1,0 +1,83 @@
+// 光标的纯计算：曲线、标签避让、跟随节流。参数照 docs/agent-edit/附录2-参数登记表.md 的 4.2、4.3。
+export const LAND = 0.78; // 单步的 78% 移动，剩下停留
+export const BOX_MS = 320; // 落点高亮
+export const RING_MS = 360; // 落点圆圈
+export const FOLLOW_GAP_MS = 280;
+export const USER_SCROLL_MS = 1700;
+export const LABEL_MAX = 145;
+
+export type CursorStyle = "arrow" | "compact" | "crosshair";
+export const CURSOR_SIZE: Record<CursorStyle, [number, number]> = { arrow: [19, 24], compact: [12, 16], crosshair: [19, 19] };
+
+export const ROLE_COLORS: Record<string, string> = {
+  media: "rgb(26 179 219)",
+  edit: "rgb(250 120 89)",
+  sound: "rgb(41 196 130)",
+  color: "rgb(179 117 245)",
+  title: "rgb(232 158 43)",
+  caption: "rgb(194 196 51)",
+  deliver: "rgb(245 107 168)",
+};
+
+function bezierAt(a: number, b: number, t: number) {
+  const u = 1 - t;
+  return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+}
+
+/** cubic-bezier(.25,.82,.35,1) */
+export function ease(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const m = (lo + hi) / 2;
+    if (bezierAt(0.25, 0.35, m) < x) lo = m;
+    else hi = m;
+  }
+  return bezierAt(0.82, 1, (lo + hi) / 2);
+}
+
+/** 前 12% 从透明度 .35 到 1 */
+export const fadeIn = (x: number) => (x >= 0.12 ? 1 : 0.35 + (0.65 * Math.max(0, x)) / 0.12);
+
+export interface Box { x: number; y: number; w: number; h: number }
+const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * 标签避让：依次放到光标右下方，碰到已放的标签就往下挪，下面没地方了往上找；靠右边缘时翻到左侧。
+ * 返回与输入同序的左上角坐标。
+ */
+export function placeLabels(items: { x: number; y: number; w: number; h: number; dx: number; dy: number }[], width: number, height: number): Box[] {
+  const placed: Box[] = [];
+  return items.map((it) => {
+    let x = it.x + it.dx;
+    if (x + it.w > width - 4) x = it.x - it.w - 6;
+    x = Math.max(4, Math.min(x, width - it.w - 4));
+    const start = Math.max(4, Math.min(it.y + it.dy, height - it.h - 4));
+    const scan = (from: number, dir: 1 | -1): Box | undefined => {
+      const box = { x, y: from, w: it.w, h: it.h };
+      for (let guard = 0; guard <= placed.length; guard++) {
+        const other = placed.find((p) => hit(box, p));
+        if (!other) return box;
+        box.y = dir > 0 ? other.y + other.h + 2 : other.y - it.h - 2;
+        if (box.y < 0 || box.y + it.h > height) return undefined;
+      }
+      return undefined;
+    };
+    const box = scan(start, 1) ?? scan(start, -1) ?? { x, y: start, w: it.w, h: it.h };
+    placed.push(box);
+    return box;
+  });
+}
+
+/** 自动跟随：两次至少隔 280 毫秒；用户自己滚动后停 1700 毫秒 */
+export class FollowGate {
+  private last = -Infinity;
+  private user = -Infinity;
+  userScrolled(now: number) { this.user = now; }
+  allow(now: number): boolean {
+    if (now - this.user < USER_SCROLL_MS || now - this.last < FOLLOW_GAP_MS) return false;
+    this.last = now;
+    return true;
+  }
+}

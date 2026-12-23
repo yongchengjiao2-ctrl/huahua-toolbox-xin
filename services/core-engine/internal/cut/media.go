@@ -32,6 +32,14 @@ func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor,
 // ImportPathsTo 导入到素材面板的某个文件夹。导入的文件夹会保留成同名文件夹（含子文件夹结构）。
 // 默认直接引用原位置的文件；设置里开了「导入时复制一份」就先复制到素材目录再登记。
 func (e *Engine) ImportPathsTo(ctx context.Context, projectID string, actor Actor, paths []string, folder string) (*Project, []*Media, []ImportFailure, error) {
+	if actor.Kind == "ui" || actor.Kind == "mcp" {
+		e.mu.Lock()
+		err := e.planBusyLocked(e.resolveID(projectID))
+		e.mu.Unlock()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	folder = cleanFolder(folder)
 	var items []importItem
 	for _, p := range paths {

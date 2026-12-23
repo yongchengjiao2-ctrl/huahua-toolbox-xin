@@ -19,7 +19,11 @@ func audioFixture03(t *testing.T, n int) (*Engine, *Project, http.Handler, strin
 	t.Setenv("HUAHUA_CUT_CLOUD_TOKEN", "")
 	e := testEngine(t)
 	e.UpdateSettings(Settings{RequirePlanApproval: false})
-	root := t.TempDir()
+	// 目录名要认得出来：默认的「003」会碰巧出现在随机编号里，误报路径泄露
+	root := filepath.Join(t.TempDir(), "用户音频目录")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	if n > 0 {
 		for i := 0; i <= n; i++ {
 			kind := "音效"

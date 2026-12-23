@@ -1,15 +1,16 @@
 
 import { useMCPPreview } from "./useMCPPreview";
+import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
-  ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Volume2, VolumeX, Undo2, Redo2,
+  ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2,
 } from "lucide-react";
 import { Popover } from "@hh/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
-import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
+import { livePlan, syncPlans, timelineEnd, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
 import { ShortcutsButton } from "./Shortcuts";
@@ -203,7 +204,6 @@ export function Timeline() {
   const selection = useCut((s) => s.selection);
   const pxPerSec = useCut((s) => s.pxPerSec);
 
-  const cursors = useCut((s) => s.cursors);
   const plans = useCut((s) => s.plans);
   const hoverPlan = useCut((s) => s.hoverPlan);
   // 悬停的计划，否则最新一份待应用的计划：在时间线上标出会改动的地方
@@ -224,6 +224,7 @@ export function Timeline() {
   const paused = !!batch && plans.some(p => p.id === batch.batch && p.status === "paused");
   const displayed = batch?.project ?? project;
   const rows = useMemo(() => layout(displayed), [displayed]);
+  useCrewTimeline(scrollRef, canvasRef, rows, PAD, RULER);
   const end = timelineEnd(displayed);
   const ppx = pxPerSec / US;
   const contentW = Math.max(view.w, (end / US + 30) * pxPerSec + PAD * 2);
@@ -276,21 +277,6 @@ export function Timeline() {
     return ()=>el.removeEventListener("wheel",wheel);
   },[]);
 
-  // Reveal edits outside the viewport without seeking or touching selection.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !follow || dragRef.current || st().playing) return;
-    const latest = Object.values(cursors).filter(c => c.state === "moving" || c.state === "acting")
-      .sort((a, b) => b.ts - a.ts)[0];
-    if (!latest) return;
-    const x = PAD + latest.atUs * ppx;
-    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 48)
-      el.scrollLeft = Math.max(0, x - el.clientWidth / 3);
-    const row = rows.find(r => r.track.id === latest.trackId);
-    if (row && (row.y < el.scrollTop + RULER || row.y + row.h > el.scrollTop + el.clientHeight))
-      el.scrollTop = Math.max(0, row.y - RULER - 8);
-  }, [cursors, rows, ppx, st, follow]);
-
   // ---------- 绘制 ----------
   useLayoutEffect(() => {
     let raf = 0;
@@ -339,9 +325,6 @@ export function Timeline() {
       const rowsNow = layout(p);
       const sel = new Set(s.selection);
       for (const id of batch?.clipIds ?? []) sel.add(id);
-      const latest = Object.values(s.cursors).filter(c => c.state === "moving" || c.state === "acting").sort((a,b) => b.ts-a.ts)[0];
-      const active = latest && p.tracks.find(t=>t.id===latest.trackId)?.clips.find(c=>c.startUs<=latest.atUs && latest.atUs<c.startUs+c.durationUs);
-      if (active) sel.add(active.id);
       const drag = dragRef.current;
       const P = pal();
       const beatsOf = new Map((s.analysis?.media || []).filter((m) => m.beats?.length).map((m) => [m.mediaId, m.beats!]));
@@ -549,6 +532,7 @@ export function Timeline() {
     if (h.clip && h.row) {
       if (h.row.track.locked) return;
       const s = st();
+      if (livePlan(s)) { s.select([h.clip.id]); void syncPlans(); return; } // 执行中只能选中查看，不能拖动修剪
       if (tool === "blade") {
         const at = magnet && !s.settings.snapOff ? snap(usOf(x), [s.playheadUs, ...shotCuts(s.project!, s.analysis).map((c) => c.atUs)], 8 / ppx).v : usOf(x);
         const ops = keyOps.split(s.project!, [h.clip.id], at);
@@ -942,11 +926,6 @@ export function Timeline() {
             style={{ "--v": `${((Math.log(pxPerSec) - Math.log(4)) / (Math.log(800) - Math.log(4))) * 100}%` } as React.CSSProperties} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
           <button type="button" title="放大  Ctrl+=" aria-label="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><Plus /></button>
         </div>
-        <div className="tl-cursors" style={{ left: HEAD_W }}>
-          {Object.values(cursors).map((c, i, all) => (
-            <CursorSprite key={c.key} c={c} stack={all.slice(0,i).filter(other => other.trackId === c.trackId && Math.abs(xOf(other.atUs)-xOf(c.atUs)) < 100).length} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />
-          ))}
-        </div>
       </div>
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
@@ -967,10 +946,23 @@ export function Timeline() {
   );
 }
 
+/** 整轨音量（分贝）：点数字直接改，回车或移开保存，Esc 放弃 */
+function TrackVolume({ db, name, locked, save }: { db: number; name: string; locked: boolean; save: (v: number) => void }) {
+  const [text, setText] = useState<string>();
+  const done = () => {
+    const v = Math.round(Math.min(12, Math.max(-60, Number(text))) * 10) / 10;
+    if (text?.trim() && Number.isFinite(v) && v !== db) save(v);
+    setText(undefined);
+  };
+  return <input className={`tl-db num${db ? " on" : ""}`} inputMode="decimal" aria-label={`整轨音量 ${name}，分贝`} title="整轨音量（分贝），-60 到 12" disabled={locked}
+    value={text ?? db.toFixed(1)} onFocus={(e) => { setText(db.toFixed(1)); e.currentTarget.select(); }} onChange={(e) => setText(e.target.value)} onBlur={done}
+    onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setText(db.toFixed(1)); requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur()); } }} />;
+}
+
 function TrackHead({ row, top, label }: { row: Row; top: number; label?: string }) {
   const apply = useCut((s) => s.apply);
   const t = row.track;
-  const set = (k: string, v: boolean, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
+  const set = (k: string, v: boolean | number, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
   if (t.id === TRANS_ROW) {
     return <div className="tl-head lane" style={{ top, height: row.h }}><b>转场</b></div>;
   }
@@ -985,6 +977,8 @@ function TrackHead({ row, top, label }: { row: Row; top: number; label?: string 
         : <Btn on={!!t.hidden} label={t.hidden ? "显示" : "隐藏"} act={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</Btn>}
       <Btn on={!!t.locked} label={t.locked ? "解锁" : "锁定"} act={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</Btn>
       {t.kind === "video" && <Btn rare on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
+      {audio && <TrackVolume db={t.volumeDb || 0} name={t.name} locked={!!t.locked} save={(v) => set("volumeDb", v, "整轨音量")} />}
+      {audio && <Btn rare on={!!t.solo} label={t.solo ? "取消独奏" : "独奏：只听这条轨道"} act={() => set("solo", !t.solo, "独奏轨道")}><Headphones /></Btn>}
       {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={async()=>{
         const before=useCut.getState().project;
         if (!before || !(await ask({title:"删除轨道「"+t.name+"」？",body:"将移除轨道及其中 "+t.clips.length+" 个片段，保留源文件。可撤销。",ok:"删除轨道",danger:true}))) return;
@@ -995,21 +989,6 @@ function TrackHead({ row, top, label }: { row: Row; top: number; label?: string 
           state.select(useCut.getState().selection.filter(id=>!removed.has(id)));
         }
       }}><Trash2 /></button>}
-    </div>
-  );
-}
-
-function CursorSprite({ c, rows, x, scrollTop, stack }: { stack: number; c: LiveCursor; rows: Row[]; x: number; scrollTop: number }) {
-  const row = rows.find((r) => r.track.id === c.trackId) || rows.find((r) => r.track.main) || rows[0];
-  const y = (row ? row.y + row.h / 2 : 60) - scrollTop;
-  return (
-    <div className={`lc ${c.state}`} style={{ transitionDuration:"110ms", transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, ["--c" as any]: c.color }}>
-      <div className="ring" key={c.ts} />
-      <svg viewBox="0 0 24 24">
-        <path d="M3 2 L20 11 L12.5 13 L9.5 21 Z" fill={c.color} stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
-        <circle cx="16" cy="18" r="3" fill="#fff" opacity="0.9" />
-      </svg>
-      <span className="tag" style={{ top: 16 + stack*23, maxWidth: 205, overflow:"hidden", textOverflow:"ellipsis" }}>{c.who}<small>{c.label}</small></span>
     </div>
   );
 }

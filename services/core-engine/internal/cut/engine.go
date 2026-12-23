@@ -72,6 +72,8 @@ type Engine struct {
 	plans            map[string]*EditPlan
 	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
 	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
+	planFrom         map[string]string        // 草稿 → 这一串计划开始前的时间线指纹
+	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
 	Settings         Settings
 	methodPromptSent bool
@@ -92,6 +94,8 @@ type Settings struct {
 	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
 	Cursors             int     `json:"cursors"`               // 1-16
 	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
+	CursorStyle         string  `json:"cursorStyle"`           // 光标样式 arrow | compact | crosshair
+	FollowOff           bool    `json:"followOff,omitempty"`   // 执行时时间线不自动跟随
 	ExportDir           string  `json:"exportDir,omitempty"`   // 导出目录，空 = 视频/花花剪辑
 	JianyingDir         string  `json:"jianyingDir,omitempty"` // 剪映草稿目录，空 = 自动发现
 	ImageDurUs          int64   `json:"imageDurUs"`            // 图片放进时间线的默认时长
@@ -117,7 +121,9 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		plans:    map[string]*EditPlan{},
 		planRun:  map[string]chan struct{}{},
 		planBusy: map[string]string{},
-		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
+		planFrom: map[string]string{},
+		planHold: map[string]bool{},
+		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2},
 	}
 	e.AI = NewAIHub(e)
 	e.Music = newMusicLib(e)
@@ -160,6 +166,8 @@ func (e *Engine) loadAll() error {
 func (e *Engine) loadSettings() {
 	b, err := os.ReadFile(filepath.Join(e.DataDir, "settings.json"))
 	if err == nil {
+		// 新默认（6 个光标、2 倍速）只给新用户：保存过设置但缺这两项的，仍按当时的默认
+		e.Settings.Cursors, e.Settings.Pace = 4, 1
 		_ = json.Unmarshal(b, &e.Settings)
 	}
 	e.normalizeSettings()
@@ -182,6 +190,11 @@ func (e *Engine) normalizeSettings() {
 	case 1, 1.5, 2, 5:
 	default:
 		e.Settings.Pace = 1
+	}
+	switch e.Settings.CursorStyle {
+	case "arrow", "compact", "crosshair":
+	default:
+		e.Settings.CursorStyle = "arrow"
 	}
 	if e.Settings.ImageDurUs < Second/2 || e.Settings.ImageDurUs > 60*Second {
 		e.Settings.ImageDurUs = 3 * Second
@@ -228,6 +241,9 @@ func (e *Engine) GetSettings() Settings {
 }
 
 func (e *Engine) saveLocked(p *Project) error {
+	if e.planHold[p.ID] {
+		return nil // 计划执行到一半：崩溃或断电后重新打开，看到的仍是执行前的草稿
+	}
 	dir := e.ProjectDir(p.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -237,7 +253,16 @@ func (e *Engine) saveLocked(p *Project) error {
 		return err
 	}
 	tmp := e.projectPath(p.ID) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync() // 先确保内容写到磁盘再改名，断电也不会留下空文件
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, e.projectPath(p.ID))
@@ -325,6 +350,9 @@ func (e *Engine) DeleteProject(id string) error {
 	if _, ok := e.projects[id]; !ok {
 		return errors.New("草稿不存在")
 	}
+	if err := e.planBusyLocked(id); err != nil {
+		return err
+	}
 	delete(e.projects, id)
 	delete(e.mcpNext, id)
 	delete(e.hist, id)
@@ -380,8 +408,18 @@ func (c *RevisionConflict) Error() string {
 
 // DoExpected 在同一把锁内检查版本并提交，nil 保留旧调用行为。
 func (e *Engine) DoExpected(projectID string, actor Actor, label string, ops []Op, expectedRev *int64) (*Project, []*OpResult, error) {
+	ops, err := e.measureAll(context.Background(), projectID, ops)
+	if err != nil {
+		return nil, nil, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if expectedRev == nil {
+		projectID = e.resolveID(projectID) // 等待期间当前草稿可能切换
+	}
+	if err := e.guardEditLocked(projectID, actor); err != nil {
+		return nil, nil, err
+	}
 	if expectedRev != nil {
 		if projectID == "" {
 			return nil, nil, errors.New("版本校验需要明确的工程 ID")
@@ -441,6 +479,10 @@ func applyOperations(work *Project, ops []Op, progress func(int, Op, *OpResult) 
 // can paint each revision. Never sleep under the project lock. Pin the draft
 // before waiting, even if the active project changes during that wait.
 func (e *Engine) doMCPSingle(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
+	ops, err := e.measureAll(ctx, pid, ops)
+	if err != nil {
+		return nil, nil, err
+	}
 	e.mu.Lock()
 	pid = e.resolveID(pid)
 	if e.projects[pid] == nil {
@@ -465,9 +507,14 @@ func (e *Engine) doMCPSingle(ctx context.Context, pid string, actor Actor, label
 		e.mu.Lock()
 	}
 	defer e.mu.Unlock()
+	if err := e.guardEditLocked(pid, actor); err != nil {
+		return nil, nil, err
+	}
 	prev := e.projects[pid]
 	p, res, err := e.doLocked(pid, actor, label, ops, true)
 	if err == nil && e.Hub.Count() > 0 {
+		crew := crewFor(prev, e.projects[pid], ops[0], res[0])
+		e.Hub.Publish(Event{Type: "mcp.crew", ProjectID: pid, Actor: &actor, Data: crew})
 		// Send track-only changes immediately instead of waiting on the full reload.
 		if patch := trackPatch(prev, e.projects[pid]); patch != nil {
 			e.Hub.Publish(Event{Type: "plan.patch", ProjectID: pid, Rev: p.Rev, Data: patch, Actor: &actor, Label: label, Results: res})
@@ -519,6 +566,16 @@ func (e *Engine) awaitBatch(ctx context.Context, plan *EditPlan) error {
 }
 
 func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label string, ops []Op, task, digest string) (*Project, []*OpResult, error) {
+	ops, err := e.measureAll(ctx, p.ID, ops)
+	if err != nil {
+		return nil, nil, err
+	}
+	e.mu.Lock()
+	err = e.planBusyLocked(p.ID)
+	e.mu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
 	before := snapshot(p)
 	work := restore(before)
 	if task != "" {
@@ -557,6 +614,9 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 			} else {
 				control.Status = "stopped"
 				control.Error = "未写入，已撤回临时预览"
+				if control.stopped {
+					control.Error = planStopped
+				}
 			}
 			e.mu.Unlock()
 		}
@@ -567,6 +627,7 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 			e.publishPlan(batch, p.ID)
 		}
 	}()
+	shown := restore(before)
 	results, err := applyOperations(work, ops, func(i int, op Op, r *OpResult) error {
 		if !visible || ctx.Err() != nil {
 			return ctx.Err()
@@ -590,9 +651,10 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 
 		e.Hub.Publish(Event{
 			Type: "mcp.step", ProjectID: p.ID, Actor: &actor,
-			Data:  map[string]any{"batch": batch, "patch": trackDelta(p, work), "index": i + 1, "total": len(ops)},
+			Data:  map[string]any{"batch": batch, "patch": trackDelta(p, work), "index": i + 1, "total": len(ops), "crew": crewFor(shown, work, op, r)},
 			Label: fmt.Sprintf("%s · %d/%d", op.Type, i+1, len(ops)), Ops: []Op{op}, Results: []*OpResult{r},
 		})
+		shown = restore(snapshot(work))
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -617,6 +679,9 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 	}
 	if visible && (control.stopped || control.paused) {
 		return nil, nil, context.Canceled
+	}
+	if err := e.planBusyLocked(p.ID); err != nil {
+		return nil, nil, err
 	}
 	saved, results, err := e.commitOperations(current, work, before, actor, label, ops, results, true)
 	if visible && err == nil {
@@ -759,6 +824,7 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	projectID = e.resolveID(projectID)
+	e.awaitPlanLocked(projectID) // 素材已经准备好了，等计划结束再登记，恢复时才不会丢
 	p, ok := e.projects[projectID]
 	if !ok {
 		return nil, errors.New("草稿不存在")

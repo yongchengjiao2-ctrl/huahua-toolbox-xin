@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
 import type { ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
-import { CURSOR_COLORS, US } from "./util";
+import { US } from "./util";
+import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep } from "@/editor/crew/state";
 
 /** 没有同步到账号时的统一提示 */
 export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
@@ -29,14 +30,6 @@ const storedTabs = (): OpenTab[] => {
 /** 每个草稿离开时的播放头和缩放，切回来时还原（只在本次打开内有效） */
 const views = new Map<string, { playheadUs: number; pxPerSec: number }>();
 
-/** 引擎还不认识的设置项（AE-03 增加前）先记在本机，引擎一旦返回就以引擎为准 */
-const LOCAL_PREFS = "cut-exec-prefs";
-function withLocalPrefs(s: Settings): Settings {
-  let own: Partial<Settings> = {};
-  try { own = JSON.parse(localStorage.getItem(LOCAL_PREFS) || "{}"); } catch { /* 坏数据当没有 */ }
-  return { ...s, cursorStyle: s.cursorStyle ?? own.cursorStyle ?? "arrow", followOff: s.followOff ?? own.followOff ?? false };
-}
-
 /** 还没落盘的编辑请求。切换或关闭草稿前要等它们写完 */
 const pendingOps = new Set<Promise<unknown>>();
 async function settleEdits() {
@@ -51,18 +44,6 @@ const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: Do
   open ? { agentOpen: true, agentTab: tab } : { agentOpen: true, agentTab: "chat" };
 
 export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
-
-/** 时间线上的协作光标：Agent 计划步骤或外部编程工具（MCP）的每次修改都会显示一个 */
-export interface LiveCursor {
-  key: string;
-  color: string;
-  label: string;
-  who: string;
-  trackId?: string;
-  atUs: number;
-  state: "moving" | "acting" | "done" | "failed";
-  ts: number;
-}
 
 /** 开机动画开关要在引擎连上之前就知道，存一份到本地 */
 function applyLocalPrefs(s: Settings) {
@@ -100,7 +81,6 @@ interface State {
   cloud: CloudState;
   loginOpen: boolean;
   settings: Settings;
-  cursors: Record<string, LiveCursor>;
   clients: Record<string, number>; // MCP 客户端 → 最近活动时间
   toasts: Toast[];
   busy: boolean;
@@ -201,32 +181,11 @@ function mergeTask(tasks: Record<string, AITask>, t: AITask): Record<string, AIT
 /** 积分显示：最多两位小数 */
 export const fmtPts = (v: number) => String(Math.round(v * 1e6) / 1e6);
 let toastSeq = 0;
+let directSlot = 0;
 
-function clipLocation(p: Project | undefined, clipId?: unknown): { trackId?: string; atUs?: number } {
-  if (!p || typeof clipId !== "string") return {};
-  for (const t of p.tracks) for (const c of t.clips) if (c.id === clipId) return { trackId: t.id, atUs: c.startUs + c.durationUs / 2 };
-  return {};
-}
-
-/** 推算某个操作会落在时间线的哪里，用来让光标先「飞过去」 */
-function opTarget(p: Project | undefined, op: Op): { trackId?: string; atUs: number } {
-  const a = (op.args || {}) as Record<string, any>;
-  const byClip = clipLocation(p, a.clipId ?? (Array.isArray(a.clipIds) ? a.clipIds[0] : undefined));
-  let atUs = typeof a.atUs === "number" ? a.atUs : typeof a.startUs === "number" ? a.startUs : byClip.atUs;
-  let trackId: string | undefined = typeof a.trackId === "string" && !a.trackId.startsWith("$") ? a.trackId : byClip.trackId;
-  if (atUs === undefined && p) {
-    const main = p.tracks.find((t) => t.main);
-    if (op.type === "add_clip" && main) {
-      trackId = trackId || main.id;
-      atUs = main.clips.reduce((m, c) => Math.max(m, c.startUs + c.durationUs), 0);
-    } else if (op.type === "set_captions" && Array.isArray(a.cues) && a.cues[0]) atUs = a.cues[0].startUs;
-  }
-  if (!trackId && p) {
-    const kind = op.type === "add_text" || op.type === "set_captions" ? "text" : "video";
-    trackId = (kind === "text" ? p.tracks.find((t) => t.kind === "text") : p.tracks.find((t) => t.main))?.id;
-  }
-  return { trackId, atUs: atUs ?? 0 };
-}
+/** 正在执行的计划（含暂停）；执行期间时间线不能手动修改 */
+export const livePlan = (s: Pick<State, "plans" | "project">) =>
+  s.plans.find((p) => p.projectId === s.project?.id && (p.status === "running" || p.status === "paused"));
 
 // Catalog and account events can arrive while a previous local HTTP read
 // is still pending. Order by request, not revision (rollback is legitimate).
@@ -241,6 +200,16 @@ function paused(c?: AICatalog): AICatalog | undefined {
   return { ...c, billingLocked: true, configOffline: true, testAccess:false,
     capabilities: c.capabilities.map(cap => ({ ...cap, services: cap.services.filter(s => !s.cloud) }))
       .filter(cap => cap.services.length) };
+}
+
+/** 以引擎为准刷新计划状态。漏掉一条结束事件时，界面不能一直以为还在执行 */
+export async function syncPlans() {
+  const id = useCut.getState().project?.id;
+  if (!id) return;
+  const r = await api.plans(id).catch(() => undefined);
+  if (!r || useCut.getState().project?.id !== id) return;
+  useCut.setState({ plans: r.plans });
+  if (!livePlan(useCut.getState())) clearCrew(undefined, true);
 }
 
 export const useCut = create<State>((set, get) => ({
@@ -282,7 +251,6 @@ export const useCut = create<State>((set, get) => ({
   cloud: { url: "", loggedIn: false },
   loginOpen: false,
   settings: { requirePlanApproval: true, cursors: 6, pace: 2 },
-  cursors: {},
   clients: {},
   toasts: [],
   busy: false,
@@ -351,7 +319,7 @@ export const useCut = create<State>((set, get) => ({
 
   async boot() {
     const info = await api.info();
-    set({ info, settings: withLocalPrefs(info.settings) });
+    set({ info, settings: info.settings });
     void get().refreshCatalog(true);
     applyLocalPrefs(info.settings);
     await get().refreshProjects();
@@ -373,8 +341,14 @@ export const useCut = create<State>((set, get) => ({
       set({ catalog: paused(catalog), chat: chat && { ...chat, service: undefined } });
     };
     es.onopen = () => {
+      const p = get().project;
+      // 断线期间引擎可能重启过：草稿以引擎为准（版本号可能更小），执行中的计划也可能已经没了
+      if (disconnected && p) set({ project: { ...p, rev: -1 } });
       disconnected = false;
-      if (get().project) get().reloadProject().catch(() => undefined);
+      if (p) {
+        get().reloadProject().catch(() => undefined);
+        void syncPlans();
+      }
       void get().loadCloud().catch(() => undefined);
       void get().refreshCatalog(true);
     };
@@ -440,7 +414,7 @@ export const useCut = create<State>((set, get) => ({
     const at = views.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : {}) });
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
       .catch(() => undefined);
@@ -474,6 +448,11 @@ export const useCut = create<State>((set, get) => ({
   async apply(ops, label) {
     const p = get().project;
     if (!p || ops.length === 0) return false;
+    if (livePlan(get())) {
+      get().toast("正在执行剪辑计划，按 Esc 停止后再修改", "info");
+      void syncPlans();
+      return false;
+    }
     const work = api.ops(p.id, ops.map((o) => ({ ...o, args: roundUs(o.args) })), label);
     pendingOps.add(work);
     try {
@@ -540,8 +519,7 @@ export const useCut = create<State>((set, get) => ({
 
   async saveSettings(s) {
     const wanted = { ...get().settings, ...s };
-    localStorage.setItem(LOCAL_PREFS, JSON.stringify({ cursorStyle: wanted.cursorStyle, followOff: !!wanted.followOff }));
-    const next = withLocalPrefs(await api.saveSettings(wanted));
+    const next = await api.saveSettings(wanted);
     set({ settings: next });
     applyLocalPrefs(next);
   },
@@ -687,7 +665,7 @@ export const useCut = create<State>((set, get) => ({
         if (ev.projectId && ev.projectId !== cur?.id) st.openProject(ev.projectId);
         return;
       case "settings":
-        set({ settings: withLocalPrefs(ev.data) });
+        set({ settings: ev.data });
         applyLocalPrefs(ev.data);
         return;
       case "mcp.client": {
@@ -772,9 +750,8 @@ export const useCut = create<State>((set, get) => ({
         }
         // 计划结束时撤销栈多了一项（或撤销 / 重做改了它的状态）：刷新历史，「撤销这一轮」按钮才对得上
         const ended = ["done", "failed", "stopped"].includes(plan.status);
-        if (ended) window.setTimeout(() => {
-          set({ cursors: Object.fromEntries(Object.entries(get().cursors).filter(([k]) => !k.startsWith(`agent:${plan.id}:`))) });
-        }, 850);
+        if (ended) clearCrew(plan.id, plan.status === "done");
+        if (plan.status === "stopped" && before && before.status !== "stopped") st.toast(plan.error || "已停止，时间线已恢复", "info");
         if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
         return;
       }
@@ -797,56 +774,32 @@ export const useCut = create<State>((set, get) => ({
         const result = ev.results?.[0];
         const clip = result?.clipIds?.length ? findClip(project, result.clipIds[0])?.clip : undefined;
         const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
-        const follow = !st.playing && !st.settings.followOff && at !== undefined && (clip || result?.trackId);
+        // 多个光标同时落点，播放头不能每次都跳：和时间线跟随用同一套规则
+        const follow = !st.playing && !st.settings.followOff && at !== undefined && (clip || result?.trackId) &&
+          (ev.actor?.kind === "mcp" || crewFollow.allow(performance.now()));
         const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
         set({ project, selection, history, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
         return;
       }
       case "plan.step": {
         if (!cur || ev.projectId !== cur.id) return;
-        const d = ev.data as { planId: string; index: number; status: string; cursor: number; color: string; op?: Op; label?: string };
+        const d = ev.data as { planId: string; index: number; status: string; cursor: number };
         const plan = st.plans.find((p) => p.id === d.planId);
         if (plan) {
           const steps = plan.steps.map((s, i) => (i === d.index ? { ...s, status: d.status as any, cursor: d.cursor } : s));
           set({ plans: st.plans.map((p) => (p.id === plan.id ? { ...p, steps } : p)) });
         }
-        const key = `agent:${d.planId}:${d.cursor}`;
-        const prev = get().cursors[key];
-        if (d.status === "running" && d.op) {
-          const tgt = opTarget(get().project, d.op);
-          set({ cursors: { ...get().cursors, [key]: { key, color: d.color, label: d.label || "", who: `光标 ${d.cursor + 1}`, trackId: tgt.trackId, atUs: tgt.atUs, state: "moving", ts: Date.now() } } });
-        } else if (prev) {
-          set({ cursors: { ...get().cursors, [key]: { ...prev, state: d.status === "failed" ? "failed" : "done", ts: Date.now() } } });
-        }
+        onPlanStep(ev.data);
         return;
       }
       case "mcp.step":
+        if (cur && ev.projectId === cur.id) onDirectEdit(ev.data?.batch, ev.actor?.cursor ?? 0, ev.data?.crew);
+        return;
+      case "mcp.crew":
+        if (cur && ev.projectId === cur.id) onDirectEdit(ev.actor?.name || "MCP", directSlot++ % Math.max(1, st.settings.cursors), ev.data);
+        return;
       case "project.changed": {
         if (!cur || ev.projectId !== cur.id) return;
-        const preview = ev.type === "mcp.step";
-        if (ev.actor && (ev.actor.kind === "mcp" || preview) && (preview || (ev.ops?.length ?? 0) < 2)) {
-          const count = Math.max(1, st.settings.cursors);
-          const cursors = { ...st.cursors };
-          const name = ev.actor.name || "MCP";
-          const prefix = "mcp:" + name + ":";
-          const results = ev.results?.length ? ev.results.slice(0, count) : [undefined];
-          for (const r of results) {
-            const slots = Array.from({ length: count }, (_, i) => i);
-            const slot: number = preview ? (ev.actor.cursor ?? 0) : slots.sort((a,b) => (cursors[prefix+a]?.ts ?? 0) - (cursors[prefix+b]?.ts ?? 0))[0];
-            const key = prefix + slot;
-            const color = CURSOR_COLORS[(slot + 2) % CURSOR_COLORS.length];
-            const target = ev.ops?.[0] ? opTarget(cur, ev.ops[0]) : undefined;
-            const cursor: LiveCursor = { key, color, label: ev.label || "", who: name, trackId: r?.trackId ?? target?.trackId, atUs: r?.atUs ?? target?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() };
-            cursors[key] = cursor;
-            window.setTimeout(() => {
-              if (get().cursors[key] !== cursor) return;
-              const { [key]: _, ...rest } = get().cursors;
-              set({ cursors: rest });
-            }, 1100);
-          }
-          set({ cursors });
-        }
-        if (preview) return;
         if (ev.actor?.kind === "ui" && ev.rev === cur.rev) return; // 自己刚改的，已经是最新
         scheduleRefresh(get, cur.id, ev.rev);
         return;

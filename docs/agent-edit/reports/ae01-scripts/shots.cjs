@@ -50,7 +50,7 @@ const H = { 'X-Cut-Token': D.token };
     if (want(1)) {
       const pl = (await plan(p)).find((x) => x.status === 'pending');
       await p.request.post(`${URL}/api/cut/plans/${pl.id}/approve`, { headers: H, data: { cursors: 6, pace: 1 } });
-      await p.waitForFunction(() => /^[34] \/ /.test(document.querySelector('.pc__n')?.textContent || ''), null, { timeout: 20000 }); await p.screenshot({ path: `${out}/1-执行中.jpg`, type: 'jpeg', quality: 88 });
+      await p.waitForFunction(() => Number((document.querySelector('.pc__n')?.textContent || '').split('/')[0]) >= 3 && document.querySelectorAll('.crew-cursor[data-phase=travel]').length >= 3 && [...document.querySelectorAll('.crew-cursor')].every((c) => +c.style.opacity > 0.9), null, { timeout: 20000, polling: 'raf' }); await p.screenshot({ path: `${out}/1-执行中.jpg`, type: 'jpeg', quality: 88 });
       await p.locator('.pc--done').first().waitFor({ timeout: 30000 }); await p.waitForTimeout(900); await save(p, '1b-已完成'); await p.getByRole('button', { name: '撤销整组' }).first().click(); await p.waitForTimeout(800);
     }
   }

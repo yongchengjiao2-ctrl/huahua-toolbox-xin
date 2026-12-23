@@ -50,6 +50,13 @@ const only = process.argv[2];
     // 切割工具：点一下切开，再撤销
     const n = async () => (await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks.reduce((s, t) => s + (t.clips || []).length, 0);
     const n0 = await n(); await p.getByRole('button', { name: '切割', exact: true }).click(); await clip(p, 8); await p.waitForTimeout(500); ok('切割工具', await n() > n0, `${n0} → ${await n()}`); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); ok('Ctrl+Z 撤销', await n() === n0);
+    // 整轨音量：改了要存进草稿，再撤销
+    const db = async () => (await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks.map((t) => t.volumeDb || 0); const t0 = JSON.stringify(await db());
+    await p.locator('.tl-db').last().fill('-6'); await p.keyboard.press('Enter'); await p.waitForTimeout(500); ok('轨道头整轨音量', (await db()).includes(-6)); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); ok('整轨音量可撤销', JSON.stringify(await db()) === t0);
+    // 点停止：时间线回到执行前，卡片写明
+    const body = async () => JSON.stringify((await (await p.request.get(`${U}/api/cut/projects/${D.pid}`, { headers: H })).json()).project.tracks); const b0 = await body();
+    require('child_process').execFileSync('python3', [__dirname + '/plan.py']); await p.locator('.plan-apply').waitFor(); await p.locator('.plan-apply').click(); await p.locator('.pc--running .pc__w').waitFor(); await p.waitForTimeout(900); ok('运行卡列出工种', / · /.test(await p.locator('.pc__w').innerText()), (await p.locator('.pc__w').innerText()).replace(/\n/g, '、'));
+    await p.getByRole('button', { name: '停止执行' }).click(); await p.locator('.pc--stopped').waitFor(); await p.waitForTimeout(500); ok('停止后时间线与执行前一致', await body() === b0); ok('停止卡写明已恢复', (await p.locator('.pc--stopped').last().innerText()).includes('时间线已恢复到执行前'), (await p.locator('.pc--stopped').last().innerText()).replace(/\n/g, ' ').slice(0, 60));
     await p.locator('.topbar__brand').click(); ok('首页「本机工具」', (await p.locator('.tools').first().innerText()).includes('响度统一')); ok('首页不出现模型编号', !(await p.locator('body').innerText()).includes('chat-m'));
     await p.context().close();
   };
