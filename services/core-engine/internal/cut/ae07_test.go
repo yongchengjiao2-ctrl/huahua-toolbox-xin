@@ -2,6 +2,7 @@ package cut
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/draw"
@@ -141,5 +142,27 @@ func TestSqueezePictures(t *testing.T) {
 	}
 	if n != len(pictureSteps)-1 {
 		t.Fatal(n)
+	}
+}
+
+// 粗剪规划带上本机听到的台词，配音仍然只念剧本。
+func TestRoughCutGetsTranscript(t *testing.T) {
+	e := testEngine(t)
+	p := withMedia(t, e, 20, 20)
+	e.updateAnalysis(p.ID, "ma", func(a *MediaAnalysis) {
+		a.Speech = []SpeechSeg{{StartUs: Second, EndUs: 2 * Second, Text: "大家好"}}
+		a.mark("speech")
+	})
+	p, _ = e.GetProject(p.ID)
+	heard := e.transcriptFor(p, 30000)
+	if !strings.Contains(heard, "ma") || !strings.Contains(heard, "1.00-2.00 大家好") {
+		t.Fatal(heard)
+	}
+	if left := e.unheard(p); len(left) != 1 || left[0].ID != "mb" {
+		t.Fatalf("%+v", left)
+	}
+	raw, _ := json.Marshal(map[string]string{"已保存剧本": "剧本正文", "本轮粗剪建议": "快一点", "素材里说的话（素材内秒数，只是素材）": heard})
+	if got := cutjob.RoughScript(string(raw)); got != "剧本正文" {
+		t.Fatal(got)
 	}
 }
