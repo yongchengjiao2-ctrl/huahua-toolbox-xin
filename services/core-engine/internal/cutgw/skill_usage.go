@@ -51,7 +51,7 @@ func (g *Gateway) BindSkillUsage(reg *catalog.Registry, members *membership.Engi
 		}
 		totals := map[key]*count{}
 		err := reg.WalkSkillAttempts(ctx, applied, func(task string, a catalog.Attempt) error {
-			if strings.EqualFold(strings.TrimRight(a.Supplier, "/"), mockURL) || len(a.Skills) == 0 {
+			if SimulatedSupplier(a.Supplier) || len(a.Skills) == 0 {
 				return nil
 			}
 			var refs []SkillRef

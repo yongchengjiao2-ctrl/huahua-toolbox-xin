@@ -187,9 +187,9 @@ echo "  公网访问地址 : ${PUBLIC_URL}"
 echo "  健康检查返回 : ${HEALTH_JSON}"
 echo "  管理员用户名 : ${ADMIN_USER}"
 if [[ -n "${GENERATED_PASS_NOTICE}" ]]; then
-  echo "  初始管理密码 : ${GENERATED_PASS_NOTICE}  (已加密保存在 .env.server，请妥善保管)"
+  echo "  初始管理密码 : ${GENERATED_PASS_NOTICE}  (保存在 .env.server；只在账号首次创建时生效，请登录后修改)"
 else
-  echo "  管理员密码   : (沿用 .env.server 中已配置的 HUAHUA_ADMIN_PASSWORD)"
+  echo "  管理员密码   : (账号已存在时以后台设置的为准；忘记时见 README「找回管理员密码」)"
 fi
 echo "  支付异步回调 : ${PUBLIC_URL}/api/v1/payment/notify/{wechat_native|alipay|epay|xunhupay|zhifufm}"
 echo "---------------------------------------------------------------------"

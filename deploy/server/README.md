@@ -37,6 +37,15 @@ chmod +x install-server.sh backup-server.sh
 4. 执行 `docker compose --env-file .env.server -f docker-compose.server.yml up -d --build` 拉起 `huahua-core-server` 与 `huahua-gateway-nginx`。
 5. 自动轮询 `http://127.0.0.1:8080/api/v1/health`，确认返回 `{"ok":true,"mode":"server","authRequired":true,"leasePublicKey":"..."}` 后输出验收报告。
 
+### 找回管理员密码
+
+`HUAHUA_ADMIN_PASSWORD` 只在管理员账号还不存在时用来创建账号。账号已存在时，重启或升级不会改密码，也不会让管理员掉线，以后台修改的密码为准。
+
+忘记密码时：
+1. 在 `.env.server` 里把 `HUAHUA_ADMIN_PASSWORD` 改成新密码，并加一行 `HUAHUA_ADMIN_PASSWORD_RESET=1`。
+2. 执行 `docker compose --env-file .env.server -f docker-compose.server.yml up -d` 重启。原来的登录会全部失效。
+3. 用新密码登录后，删掉 `HUAHUA_ADMIN_PASSWORD_RESET` 这一行。
+
 > 提示：若需在构建容器前仅预生成 `.env.server` 检查配置，可执行 `./install-server.sh --init-env-only`。
 
 ---

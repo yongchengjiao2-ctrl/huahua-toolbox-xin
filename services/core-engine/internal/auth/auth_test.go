@@ -116,6 +116,85 @@ func TestEnvBootstrapAdmin(t *testing.T) {
 	}
 }
 
+// A restart with the same environment used to rotate the password and sign the
+// administrator out, which hid every published Skill in their editor.
+func TestEnvAdminSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HUAHUA_ADMIN_USER", "root_ops")
+	t.Setenv("HUAHUA_ADMIN_PASSWORD", "Initial#2026")
+	start := func() *Service {
+		t.Helper()
+		svc, err := NewService(dir, "server")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+	svc := start()
+	_, token, err := svc.Login("root_ops", "Initial#2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc = start()
+	if _, _, err := svc.AuthenticateToken(token); err != nil {
+		t.Fatalf("restart revoked the login: %v", err)
+	}
+	// Password changed in the console wins over the environment.
+	if _, token, err = svc.SetupAdminAccount("root_ops", "Changed#2026"); err != nil {
+		t.Fatal(err)
+	}
+	svc = start()
+	if _, _, err := svc.AuthenticateToken(token); err != nil {
+		t.Fatalf("restart revoked the new login: %v", err)
+	}
+	if _, _, err := svc.Login("root_ops", "Initial#2026"); err == nil {
+		t.Fatal("restart restored the old password")
+	}
+	if _, _, err := svc.Login("root_ops", "Changed#2026"); err != nil {
+		t.Fatal(err)
+	}
+	// Recovery needs the explicit switch and takes effect once.
+	t.Setenv("HUAHUA_ADMIN_PASSWORD", "Recovered#2026")
+	t.Setenv("HUAHUA_ADMIN_PASSWORD_RESET", "1")
+	svc = start()
+	if _, _, err := svc.AuthenticateToken(token); err == nil {
+		t.Fatal("recovery kept the previous login")
+	}
+	if _, token, err = svc.Login("root_ops", "Recovered#2026"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := start().AuthenticateToken(token); err != nil {
+		t.Fatalf("leaving the switch on signs the admin out again: %v", err)
+	}
+}
+
+// An account someone else registered is never silently promoted.
+func TestEnvAdminDoesNotPromoteMember(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewService(dir, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Register("root_ops", "Member#2026", ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HUAHUA_ADMIN_USER", "root_ops")
+	t.Setenv("HUAHUA_ADMIN_PASSWORD", "Initial#2026")
+	if svc, err = NewService(dir, "server"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _, err := svc.Login("root_ops", "Member#2026"); err != nil || u.Role != RoleMember {
+		t.Fatalf("%+v %v", u, err)
+	}
+	t.Setenv("HUAHUA_ADMIN_PASSWORD_RESET", "1")
+	if svc, err = NewService(dir, "server"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _, err := svc.Login("root_ops", "Initial#2026"); err != nil || u.Role != RoleAdmin {
+		t.Fatalf("%+v %v", u, err)
+	}
+}
+
 func TestP0_09_PublicRegisterNeverSeizesFirstAdmin(t *testing.T) {
 	svc, err := NewService(t.TempDir(), "server")
 	if err != nil {

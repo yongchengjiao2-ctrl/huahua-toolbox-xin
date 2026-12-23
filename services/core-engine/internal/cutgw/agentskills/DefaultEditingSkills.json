@@ -1,0 +1,63 @@
+{
+  "repository": "zaddy99999/video-editing-skills",
+  "revision": "e2b8e1c3d1685de0a4f3d00efbf758988244c492",
+  "licenseSha256": "25944b7a8d9d0e5924086e1c5287c31b61c07629267d6d319c15586097b3a27b",
+  "skills": [
+    {
+      "upstream": "auto-cut",
+      "title": "自动切点",
+      "description": "检查长素材并规划切点、去除空白开头。Suggest, review and apply cut points in long recordings.",
+      "sha256": "422c53714e1187337b82cdc9934e1e7cd575df8ed6455547b96594bcf82791e6",
+      "tools": ["get_project", "list_media", "get_transcript", "split_clip", "trim_clip", "delete_clips"],
+      "previousSkillSha256": "e754163029be73f3fe89f6268ed38d6b0605db92315168322627e212e6e1d8d7",
+      "workflow": [
+        "Read get_project and list_media. Map each requested source to a clip ID and identify its source range, timeline range, and any linked audio. Leave locked tracks alone.",
+        "Mark candidate cut points in timeline seconds. Use the transcript when available to keep complete words and natural pauses. Shorten loading and black lead-ins only after checking the segment you will retain.",
+        "Stage split_clip at an interior timeline point. Use returned clip IDs for subsequent splits and trim_clip. Review the affected track before any ripple deletion. Re-read the draft to check linked audio, duration and unwanted gaps."
+      ],
+      "selection": [[8, 10], [42, 42], [47, 49]]
+    },
+    {
+      "upstream": "captions",
+      "title": "字幕制作",
+      "description": "使用项目转写安排字幕断句、时间与安全区。Prepare, time and review captions from the project transcript.",
+      "sha256": "b034dc8d31aea182810f40ee234b8662a552e0f62352ccbe877e6df71a8b6b40",
+      "tools": ["get_project", "get_transcript", "set_captions", "get_frame"],
+      "previousSkillSha256": "6a776bbc11a65c60c9e9b541e3206660ba7c75bafda4a7690403f37d061b32d7",
+      "workflow": [
+        "Read the draft or active timeline and use get_transcript for the selected spoken assets. Review uncertain names and terminology; for Chinese captions split by meaning, pauses and readability.",
+        "Prefer set_captions with the edited clip IDs so time follows trims, speed changes and reverse playback. Use explicit cues only if the current tool accepts them and the times are confirmed in timeline seconds. Preserve unrelated captions.",
+        "After staging, check first, last and dense cues against speech and the visible safe area. If get_frame is unavailable, verify using editor playback or ask for a visual pass. Keep editable captions in the project through export."
+      ],
+      "selection": [[8, 8], [34, 35], [41, 41], [49, 50]]
+    },
+    {
+      "upstream": "audio-polish",
+      "title": "音频整理",
+      "description": "调整对白、音乐、静音接缝和淡变。Polish dialogue, music, pauses and audio joins.",
+      "sha256": "dc4d1bbe1f6df322fb22ff0b717a6caecfbce59c18e0de5b8a2d72eb45f6d738",
+      "tools": ["get_project", "list_media", "set_audio", "set_track", "mix_audio"],
+      "previousSkillSha256": "4ea2d764ef69f1f5788e1b96424e5fe0d4ae8bcbc1112e4775cf49345f28b270",
+      "workflow": [
+        "Identify dialogue, music and effects tracks, including which clips are linked and which tracks are muted or locked. Listen at edits and speech transitions when playback is available.",
+        "Stage gain and short fades on audio clip IDs with set_audio. Use set_track for track-wide level only when the user wants that scope. If mix_audio is available, use it for ducking music under speech. Otherwise stage targeted level adjustments.",
+        "When the user requests BGM or effects, search the in-app library, keep the source and attribution, and stage import and placement together. Report what was adjusted and only state measured loudness or peaks when an actual meter result is available."
+      ],
+      "selection": [[37, 37], [39, 39], [41, 42]]
+    },
+    {
+      "upstream": "render-qc",
+      "title": "成片质检",
+      "description": "核对导出规格、首尾帧、字幕和声音。Review render dimensions, duration, frames and sound before delivery.",
+      "sha256": "86e6192d625ec2b34f6d99238f15ac955b7da9417797bd9291ad25ba11d74194",
+      "tools": ["get_project", "get_frame", "list_media", "export", "get_edit_plan_status", "export_status"],
+      "previousSkillSha256": "8b9c121eb158e70bb23a0cda9cbce37c089ca27d2b7be72ec6ce85c7fb7f613a",
+      "workflow": [
+        "Read the active sequence or draft. Confirm requested dimensions, frame rate, duration and media availability. Inspect openings, joins, captions and ending using get_frame when available; distinguish timeline preview from the exported file.",
+        "If a render is requested, stage export in the draft using only parameters exposed by the current tool. In Windows the video export format is MP4. After confirmation, check export_status when present or get_edit_plan_status for the actual output.",
+        "Review the saved export for playback, missing media, legibility and intelligible speech when those checks are available. Report the actual file path and specify which size, codec or audio checks were performed."
+      ],
+      "selection": [[8, 9], [42, 42], [47, 47], [51, 53]]
+    }
+  ]
+}

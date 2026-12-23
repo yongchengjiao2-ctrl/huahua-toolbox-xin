@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -205,7 +206,7 @@ func NewService(dataDir, mode string) (*Service, error) {
 		adminPass = os.Getenv("HUAHUA_BOOTSTRAP_ADMIN_PASSWORD")
 	}
 	if adminUser != "" && adminPass != "" {
-		if _, err := s.EnsureBootstrapAdmin(adminUser, adminPass); err != nil {
+		if err := s.bootstrapFromEnv(adminUser, adminPass, os.Getenv("HUAHUA_ADMIN_PASSWORD_RESET") == "1"); err != nil {
 			return nil, fmt.Errorf("初始化环境变量管理员账号失败: %w", err)
 		}
 	}
@@ -291,6 +292,42 @@ func (s *Service) ensureLocalAdmin() {
 	_ = s.saveLocked()
 }
 
+// bootstrapFromEnv creates the configured administrator once. A restart must not
+// undo a password changed in the console or sign the administrator out, which
+// used to make every cloud Skill disappear from their editor. Recovery is an
+// explicit request, and leaving the switch on does not repeat it.
+func (s *Service) bootstrapFromEnv(username, password string, reset bool) error {
+	s.mu.RLock()
+	var current UserAccount
+	existing := s.findByUsernameLocked(normalizeUsername(username))
+	if existing != nil {
+		current = *existing
+	}
+	s.mu.RUnlock()
+	if existing != nil {
+		admin := current.Role == RoleAdmin && current.Status == StatusActive
+		if !reset {
+			if !admin || current.PasswordHash == "" {
+				log.Printf("管理员账号 %s 已存在但不能登录后台，未做改动。需要找回时设置 HUAHUA_ADMIN_PASSWORD_RESET=1 后重启", current.Username)
+			}
+			return nil
+		}
+		if admin && current.PasswordHash != "" && verifyPasswordPBKDF2(password, current.PasswordSalt, current.PasswordHash, current.Iterations) {
+			log.Print("管理员密码已是 HUAHUA_ADMIN_PASSWORD 的值，请移除 HUAHUA_ADMIN_PASSWORD_RESET")
+			return nil
+		}
+	}
+	if _, err := s.EnsureBootstrapAdmin(username, password); err != nil {
+		return err
+	}
+	if existing != nil {
+		log.Print("已按 HUAHUA_ADMIN_PASSWORD_RESET=1 重置管理员密码，原登录全部失效，请移除该变量")
+	}
+	return nil
+}
+
+// EnsureBootstrapAdmin creates the account or, for an explicit caller, rotates
+// its password and revokes earlier sessions.
 func (s *Service) EnsureBootstrapAdmin(username, password string) (*UserAccount, error) {
 	cleanUser := normalizeUsername(username)
 	if len(cleanUser) < 2 {

@@ -19,6 +19,8 @@ func registerPricing(mux *http.ServeMux, prices pricing.Service) {
 		registerBusinessReport(mux, prices)
 		registerCutBilling(mux, svc.Service)
 		registerCutOrders(mux, svc.Service)
+		registerAgentSkills(mux, svc.Service)
+		prices.Gateway.UserTasks = func(uid string) []json.RawMessage { return userTaskReceipts(svc.Service, uid) }
 		svc.StartCutRecovery()
 	}
 	handle := func(w http.ResponseWriter, r *http.Request) {

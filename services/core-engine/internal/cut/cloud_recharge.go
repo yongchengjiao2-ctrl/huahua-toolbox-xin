@@ -113,6 +113,10 @@ func (s *Server) registerCloudRecharge(api func(string, http.HandlerFunc)) {
 		m, err := s.E.AI.CloudMembership(r.Context())
 		cloudReply(w, m, err)
 	})
+	api("GET /api/cut/cloud/wallet", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.E.AI.CloudWallet(r.Context())
+		cloudReply(w, v, err)
+	})
 	api("POST /api/cut/cloud/orders", func(w http.ResponseWriter, r *http.Request) {
 		var in cloudOrderInput
 		if !readJSON(w, r, &in) {

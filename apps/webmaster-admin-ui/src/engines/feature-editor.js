@@ -161,14 +161,14 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       await bindTargets(editor);
       const after=validate(editor);
       if(after)throw Error(after);
-      const saved=await api(flowPath,{method:'PUT',json:editor.draft});
+      const {notice,...saved}=await api(flowPath,{method:'PUT',json:editor.draft});
       if (workflow!==editor) return;
       editor.items=editor.items.filter(x=>x.planId!==saved.planId).concat(saved);
       if(editor.issues)delete editor.issues[saved.planId];
       editor.draft=structuredClone(saved);
       editor.changed=false;invalidatePublish();
       editor.draw();
-      message('步骤已保存 v'+saved.revision+'，未发布。'+(dirty()?'基础信息另有修改待保存。':''));
+      message('步骤已保存 v'+saved.revision+'。'+(notice||'还没发布，剪辑端仍是旧版')+'。'+(dirty()?'基础信息另有修改待保存。':''));
       return true;
     } catch(e) { message(e.message); }
     finally {lock(false);}
@@ -307,7 +307,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     const id=item.featureId;
     if(!canEdit() || item.category!=='ai')return;
     if(!Object.hasOwn(protocols,id)){
-      host.textContent='此功能尚未接入云端执行协议，不能绑定或发布云端 API。';
+      host.textContent=item.publishIssue?item.publishIssue+'。':'此功能尚未接入云端执行协议，不能绑定或发布云端 API。';
       return;
     }
     const [flows,plans,services,channels,usage,health]=await Promise.all([
@@ -378,7 +378,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
         w.plans=result;
         const active=own().find(x=>x.id===(focus||w.draft?.planId))||sorted()[0];
         w.draft=active?fresh(active.id):null;
-        invalidatePublish();w.draw();message('已保存草稿，尚未发布');
+        invalidatePublish();w.draw();message(result.notice||'已保存草稿，还没发布，剪辑端仍是旧版');
       }catch(e){message(e.message)}finally{lock(false)}
     }
     function manageGroups(){
@@ -535,6 +535,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
           const result=await api(admin+'edit-skills?draft=1',{method:'PUT',json:{rev:w.plans.rev,skill:next}});
           if(!current()||workflow!==w)return;
           if(!result.skills.some(s=>s.id===next.id && belongs(s,id)))throw Error('未读到此功能的配置，请刷新检查');
+          const notice=result.notice||'已保存草稿，还没发布，剪辑端仍是旧版';
           w.plans=result;w.editing=false;invalidatePublish();
           const source=copy&&w.items.find(flow=>flow.planId===skill.id);
           let bind=!!w.staged||!!source||w.changed;
@@ -567,9 +568,8 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
             lock(false);
             const ok=await saveWorkflow();
             if(!ok)message('已保存草稿，模型绑定未完成。'+el('Message').textContent);
-            else if(simple)message('已保存模型配置，尚未发布');
-            else message(next.enabled?'已保存模型与 Skill 草稿，尚未发布':'已保存模型与 Skill 草稿，未启用、未发布');
-          }else message(simple?'已保存模型配置，尚未发布':'已保存 Skill 草稿，尚未发布');
+            else message(notice+(next.enabled?'':'。此 Skill 未启用'));
+          }else message(notice);
           if(!w.changed&&dirty()){
             lock(false);
             await sync(true);

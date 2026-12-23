@@ -47,6 +47,9 @@ func agentFailure(code string) *agentError {
 	case "agent_unsupported":
 		e.status = http.StatusUnprocessableEntity
 		e.message = "当前不支持该操作。请尝试裁短、分割、移动、删除、字幕、音量、转场，或用本机添加音乐和音效。"
+	case "agent_tool_denied":
+		e.status = http.StatusUnprocessableEntity
+		e.message = "所选 Skill 没有开放这项操作。请换一个 Skill，或联系站长开放。"
 	case "agent_instruction_conflict":
 		e.status = http.StatusUnprocessableEntity
 		e.message = "返回的动作与本轮指令冲突。请拆分指令，逐项预览后再应用。"

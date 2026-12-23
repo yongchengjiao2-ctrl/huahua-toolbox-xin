@@ -28,9 +28,9 @@ const DUTIES: Record<Exclude<Role, "super">, Partial<Record<PageKey, string[] | 
   // content: ['announcements','media','contact']（contact 里只看对外联系方式，看不到留言）
   content: { overview: undefined, website: ["announcements", "media"], support: ["contact", "profile"] },
   // release: ['website','applications','configRelease']
-  release: { overview: undefined, website: ["site"], features: ["models", "apps"], system: ["release"] },
+  release: { overview: undefined, website: ["site"], features: ["models", "apps"], agents: ["skills", "publish"], system: ["release"] },
   // ai: ['features','cutProgress'] + canManageAI（渠道与调用记录、提示词偏好）
-  ai: { overview: undefined, features: ["models", "prompts", "lab"], channels: ["channels", "calls"] },
+  ai: { overview: undefined, features: ["models", "prompts", "lab"], agents: ["skills", "tasks"], channels: ["channels", "calls"] },
 };
 
 export function isKnownRole(role: string): role is Role {
@@ -111,7 +111,7 @@ const LEGACY: Record<string, Route> = {
 };
 
 /** 已在新版实现的页面（UI-05 的财务页合入前仍回旧版） */
-export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch"]);
+export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "agents", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch"]);
 
 /** 旧版 tab 名（可带 ?featureId=&routeId=）→ 新版路由；不认识的返回 null */
 export function mapLegacy(tab: string, params?: URLSearchParams): Route | null {

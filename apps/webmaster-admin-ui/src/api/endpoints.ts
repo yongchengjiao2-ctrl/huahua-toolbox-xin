@@ -48,7 +48,7 @@ import type {
   WorkspacePage,
 } from "./types";
 
-export type Owner = "UI-04" | "UI-05" | "UI-06";
+export type Owner = "UI-04" | "UI-05" | "UI-06" | "AE-02";
 export interface EndpointInfo {
   path: string;
   methods: string;
@@ -125,6 +125,8 @@ export const ENDPOINTS: EndpointInfo[] = [
   { path: "/api/v1/site-admin/releases/upload", methods: "POST", use: "上传安装包", page: "网站、版本与公告", owner: "UI-06" },
   { path: "/api/v1/cut/admin/channels", methods: "GET", use: "剪辑渠道", page: "渠道、模型与成本", owner: "UI-06" },
   { path: "/api/v1/cut/admin/edit-skills", methods: "GET POST", use: "剪辑 Skill", page: "功能与剪辑方案", owner: "UI-06" },
+  { path: "/api/v1/webmaster/agent-skills", methods: "GET", use: "Agent Skill 的状态、工具、模型、价格、调用成本与任务", page: "Agent Skill", owner: "AE-02" },
+  { path: "/api/v1/webmaster/agent-skills/stop", methods: "POST", use: "中止进行中的任务，走现有取消与退回", page: "Agent Skill", owner: "AE-02" },
   { path: "/api/v1/cut/admin/operations", methods: "GET", use: "剪辑调用记录（旧版用户列表的消费摘要）", page: "渠道、模型与成本", owner: "UI-06" },
   { path: "/api/v1/cut/admin/route-health", methods: "GET", use: "路由健康", page: "渠道、模型与成本", owner: "UI-06" },
   { path: "/api/v1/cut/admin/workflows", methods: "GET", use: "剪辑方案（按功能）", page: "功能与剪辑方案", owner: "UI-06" },

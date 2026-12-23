@@ -3,6 +3,8 @@ package cutgw
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 //go:embed edit_skills.json
@@ -37,15 +40,60 @@ type editSkill struct {
 	Points      *float64 `json:"pointsPerMinute"`
 	Edit        *float64 `json:"editPoints"`
 	Enabled     bool     `json:"enabled"`
+	// Tools is the server-enforced whitelist of a cut.agent plan. Empty means
+	// a Skill from before the field existed, see cutjob.EffectiveTools.
+	Tools   []string     `json:"tools,omitempty"`
+	License string       `json:"license,omitempty"`
+	Source  *skillSource `json:"source,omitempty"`
 }
+
+// skillSource records where adapted third-party text came from.
+type skillSource struct {
+	Name     string `json:"name"`
+	URL      string `json:"url,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
+// validGrant rejects unknown names instead of dropping them, so a typo in an
+// integration never silently narrows or widens what a Skill can do.
+func (v *editSkill) validGrant() error {
+	if len(v.Tools) == 0 {
+		v.Tools = nil
+	} else if v.FeatureID != agentFeature || v.Layer != layerPlan {
+		return errors.New("只有对话改片 Skill 可以设置可用工具")
+	} else if bad := cutjob.UnknownTools(v.Tools); len(bad) > 0 {
+		return fmt.Errorf("没有名为 %s 的工具", strings.Join(bad, "、"))
+	} else {
+		v.Tools = cutjob.EffectiveTools(v.Tools)
+	}
+	v.License = strings.TrimSpace(v.License)
+	if len(v.License) > 64 {
+		return errors.New("许可名称过长")
+	}
+	if s := v.Source; s != nil {
+		s.Name = strings.TrimSpace(s.Name)
+		if s.Name == "" || len(s.Name) > 180 || len(s.URL) > 512 || len(s.Revision) > 64 || len(s.SHA256) > 64 || s.URL != "" && !strings.HasPrefix(s.URL, "https://") {
+			return errors.New("请检查 Skill 来源的名称、网址和版本")
+		}
+	}
+	return nil
+}
+
 type editSkillSet struct {
+	// AgentSeed records which generation of presets this catalogue received.
+	AgentSeed int `json:"agentSeed,omitempty"`
+
 	Rules      []editSkill         `json:"rules"`
 	Rev        int64               `json:"rev"`
 	Skills     []editSkill         `json:"skills"`
 	Categories map[string][]string `json:"categories,omitempty"`
 }
 
-const roughFeature = "cut.copywrite"
+const (
+	roughFeature = "cut.copywrite"
+	agentFeature = "cut.agent"
+)
 
 func (set *editSkillSet) normalizeFeatures() {
 	for _, items := range [][]editSkill{set.Rules, set.Skills} {
@@ -70,6 +118,7 @@ func (data channelFile) editCatalog() (*editSkillSet, error) {
 	set, err := data.readSkillSet()
 	if err == nil {
 		set.normalizeFeatures()
+		err = set.seedAgents()
 	}
 	return set, err
 }
@@ -143,6 +192,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			apiError(w, 409, "revision", "目录已更新，请刷新后重试")
 			return
 		}
+		in.AgentSeed = set.AgentSeed
 		if request.Skill != nil {
 			if request.Skill.ID == "" {
 				request.Skill.ID = request.Skill.SkillID
@@ -160,8 +210,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		if in.Rules == nil {
 			in.Rules = set.Rules
 		}
-		if len(in.Skills)+len(in.Rules) > 320 || len(in.Skills) > 256 {
+		if len(in.Skills)+len(in.Rules) > maxSkills+64 || len(in.Skills) > maxSkills {
 			apiError(w, 400, "size", "目录条数超限")
+			return
+		}
+		if err := in.checkAgentLimit(set); err != nil {
+			apiError(w, 400, "size", err.Error())
 			return
 		}
 		for i := range in.Rules {
@@ -241,7 +295,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		in.Rev++
 		// Older admin integrations have no draft flag. Once editing starts
 		// in the release center, never implicitly promote a mixed working copy.
-		scoped := slices.ContainsFunc(in.all(), func(v editSkill) bool { return v.FeatureID != roughFeature })
+		presets, err := agentPresets()
+		if err != nil {
+			apiError(w, 500, "read", "内置目录异常")
+			return
+		}
+		scoped := slices.ContainsFunc(in.all(), func(v editSkill) bool { return v.FeatureID != roughFeature && !untouchedPreset(v, presets) })
 		if scoped || in.Categories != nil || slices.ContainsFunc(in.Skills, func(v editSkill) bool { return v.Selected != nil || v.Pricing != nil || v.Inputs != nil }) || data.SkillDraft != nil || r.URL.Query().Get("draft") == "1" || len(data.Workflows) > 0 {
 			data.SkillDraft = in
 		} else {
@@ -253,6 +312,15 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		}
 		adminaccess.RevisionDiff(r, set.Rev, in.Rev)
 		set = in
+	}
+	if id := r.URL.Query().Get("check"); admin && r.Method == "GET" && id != "" {
+		checks, err := g.checkSkill(data, set, id)
+		if err != nil {
+			apiError(w, 404, "check", err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": checks, "rev": set.Rev})
+		return
 	}
 	if id := r.URL.Query().Get("preview"); admin && r.Method == "GET" && id != "" {
 		steps, err := set.preview(id)
@@ -279,6 +347,13 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		items = append(items, map[string]any{"featureId": v.FeatureID, "skillId": v.ID, "id": v.ID, "name": v.Name, "summary": v.Summary, "category": v.Category, "channelId": v.ChannelID, "channelName": v.ChannelName, "prompt": v.Prompt, "soundMode": v.SoundMode, "enabled": v.Enabled, "pointsPerMinute": v.Points, "editPoints": v.Edit, "ready": reason == "", "reason": reason})
 	}
 	result := map[string]any{"skills": items, "billingLocked": g.legacyLocked() || g.opt.Preview, "rev": set.Rev}
+	if admin && r.Method == http.MethodPut {
+		feature := ""
+		if request.Skill != nil {
+			feature = request.Skill.FeatureID
+		}
+		result["notice"] = draftNotice(feature)
+	}
 	if admin {
 		result["rules"] = set.Rules
 		result["categories"] = set.Categories
@@ -287,6 +362,10 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		if json.Unmarshal(defaultEditSkills, &defaults) == nil {
 			ids := []string{}
 			for _, v := range defaults.Skills {
+				ids = append(ids, v.ID)
+			}
+			presets, _ := agentPresets()
+			for _, v := range presets {
 				ids = append(ids, v.ID)
 			}
 			result["builtinIds"] = ids
