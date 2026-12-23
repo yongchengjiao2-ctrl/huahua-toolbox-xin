@@ -537,8 +537,14 @@ func (rig *agentRig) run(id string) cut.AgentRun {
 }
 func (rig *agentRig) wait(id, status string) cut.AgentRun {
 	rig.t.Helper()
+	return rig.waitFor(id, status, 25*time.Second)
+}
+
+// waitFor is wait with its own limit, for runs with many turns.
+func (rig *agentRig) waitFor(id, status string, limit time.Duration) cut.AgentRun {
+	rig.t.Helper()
 	var v cut.AgentRun
-	deadline := time.Now().Add(25 * time.Second)
+	deadline := time.Now().Add(limit)
 	for {
 		if v = rig.run(id); v.Status == status {
 			return v

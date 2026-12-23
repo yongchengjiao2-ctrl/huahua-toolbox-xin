@@ -242,13 +242,13 @@ func TestAgentFilmManyTakes(t *testing.T) {
 		return submit()
 	})
 	run := rig.begin(skillAll, "按剧本剪成片")
-	got := rig.wait(run.ID, "waiting")
+	got := rig.waitFor(run.ID, "waiting", 3*time.Minute) // 几十轮，机器忙时要等很久
 	plan, err := rig.engine.GetPlan(got.PlanID)
 	if err != nil || !plan.OfferExport || looked != n || long != 2 || len(clips) != n/2 {
 		t.Fatal(err, looked, long, len(clips))
 	}
 	rig.api("POST", "/api/cut/plans/"+plan.ID+"/approve", object{"still": true}, 200)
-	rig.wait(run.ID, "done")
+	rig.waitFor(run.ID, "done", 3*time.Minute)
 	rig.billing(run.ID, "charged")
 	p = rig.draft()
 	if p.DurationUs() != n/2*3000000 || p.Tracks[0].Name != "English" || len(p.Tracks[0].Clips) != len(p.Tracks[1].Clips) || len(p.Tracks[0].Clips) < n/2 {
