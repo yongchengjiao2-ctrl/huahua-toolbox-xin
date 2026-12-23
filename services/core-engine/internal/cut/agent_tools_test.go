@@ -76,6 +76,7 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 	if !e.FFmpeg.Available {
 		t.Skip("no ffmpeg")
 	}
+	e.Settings.ExportDir = t.TempDir()
 	dir := t.TempDir()
 	files := []string{filepath.Join(dir, "口播.mp4"), filepath.Join(dir, "照片.png")}
 	synth(t, e, files[0], "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=20", "-f", "lavfi", "-i", "sine=frequency=300:duration=20", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest")
@@ -258,11 +259,16 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 	if got.FindMedia(song) == nil {
 		t.Fatal("音乐没有登记到草稿")
 	}
+	// 导出在计划完成之后才登记
 	jobs := e.Export.List()
+	for end := time.Now().Add(5 * time.Second); len(jobs) == 0 && time.Now().Before(end); jobs = e.Export.List() {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if len(jobs) != 1 || jobs[0].Options.Resolution != "1080" || jobs[0].Options.Quality != "standard" || jobs[0].By != "花花 Agent" {
 		t.Fatalf("%+v", jobs)
 	}
 	_ = e.Export.Cancel(jobs[0].ID)
+	waitExport(t, e, jobs[0].ID) // 停下来再清理目录
 }
 
 func TestAgentLook(t *testing.T) {
