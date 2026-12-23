@@ -13,6 +13,7 @@ import { useCut } from "@/lib/store";
 import type { StorageInfo } from "@/lib/types";
 import { US } from "@/lib/util";
 import { CreditsPage } from "./CreditsPage";
+import { SpeechPrefs } from "./SpeechPrefs";
 
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "general", name: "通用", icon: <Monitor /> },
@@ -153,6 +154,7 @@ function EditPrefs() {
           onReset={() => saveSettings({ mediaDir: "" })} />
       )}
       <Row name="草稿和缓存" desc="草稿文件、缩略图、波形缓存放在数据目录（设置 → 存储 可清理缓存）"><span className="mono">{info?.dataDir || "正在读取"}</span></Row>
+      <SpeechPrefs />
       <h3 className="sgroup">时间线</h3>
       <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
         <Toggle on={!settings.snapOff} onChange={(v) => saveSettings({ snapOff: !v })} />

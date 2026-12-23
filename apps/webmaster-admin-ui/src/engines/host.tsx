@@ -14,6 +14,7 @@ import "./ai-preferences.js";
 type EngineApi = (path: string, opts?: { method?: string; json?: unknown; body?: BodyInit; headers?: Record<string, string> }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 declare global {
   interface Window {
+    hhProbed: (data: { items?: unknown[]; probes?: Record<string, unknown> } | undefined) => unknown[];
     hhModelChoices: (feature: string, channels: unknown[] | undefined, services: unknown[]) => ModelChoice[];
     createFeatureEditor: (deps: Record<string, unknown>) => (item: FeatureItem) => void;
     featurePricing: (box: HTMLElement, item: { appId: string; featureId: string }, api: EngineApi, esc: (v: unknown) => string) => Promise<void>;

@@ -183,6 +183,10 @@ body.embed{
 .embed dialog::backdrop{background:var(--hh-overlay)}
 .embed :focus-visible{outline-color:var(--hh-accent)}
 .embed input[type=checkbox]{accent-color:var(--hh-accent)}
+.probes{display:grid;gap:2px;margin-top:5px}
+.probes small{display:flex;flex-wrap:wrap;gap:0 8px}
+.probe-ok b{color:var(--hh-success-text,#2e9e5b)}.probe-bad b,small.probe-bad{color:var(--hh-danger-text,#d64545)}
+.row .probe{flex:none;white-space:nowrap}
 </style>
 <header><a class="brand" href="/admin/"><b class="mark">花</b>花花站长后台</a><span class="crumb">AI 服务中心</span><b id="sectionName">渠道管理</b><span id="lock" class="pill push">连接中</span><button id="theme"></button><a href="/admin/?legacy=1" class="btn" aria-label="返回后台" title="返回后台">返回后台</a></header>
 <div class="shell"><main>
@@ -392,6 +396,27 @@ function diagnostic(check){
  if(/未连通|超时|失败/.test(text))return '暂时连不上供应商'
  return ''
 }
+// 真的调用一次模型，看它能不能看图、调用工具、边写边返回
+function probeView(p){
+ const box=el('div',null,'probes')
+ if(!p){box.append(el('small','还没有测过能不能看图、能不能调用工具'));return box}
+ for(const [name,v] of [['看图',p.vision],['调用工具',p.tools],['流式返回',p.stream]]){
+  const row=el('small',null,'probe-'+(v.ok?'ok':v.known?'bad':'unknown'))
+  row.append(el('b',(v.ok?'✓ ':v.known?'✕ ':'？ ')+name),el('span',v.detail));box.append(row)
+ }
+ if(p.vision.known&&!p.vision.ok)box.append(el('small','不能选给要看画面的 Skill','probe-bad'))
+ box.append(el('small','测于 '+when(p.checkedAt)))
+ return box
+}
+async function probeModel(c,m,b){
+ if(!confirm('测试「'+m.id+'」？\n会用这个渠道的密钥真的调用 3 次模型，每次只有一两句话，供应商会收很少的费用。不扣任何人的积分。'))return
+ await run(b,'notice',async()=>{
+  msg('notice','正在测试 '+m.id+'，最多要等三分钟')
+  const p=await api('channels/'+encodeURIComponent(c.id)+'/probe','POST',{model:m.id})
+  probes[c.id+'/'+m.id]=p;render()
+  msg('notice',m.id+(p.vision.ok&&p.tools.ok?' 能看图、能调用工具，可以用在 Skill 里':p.vision.ok?' 能看图。其余结果见模型下方':p.vision.known?' 不能看图，不能用在要看画面的 Skill 里':' 没有测出结果，原因见模型下方'),!p.vision.ok)
+ })
+}
 function render(){
  const box=$('list')
  const opened=new Set([...box.querySelectorAll('details[data-channel][open]')].map(n=>n.dataset.channel))
@@ -426,7 +451,11 @@ function render(){
   for(const m of c.models){
    const line=el('div',null,'row'),text=el('div',null,'rowMain')
    text.append(el('b',m.id),el('small',(proto[m.protocol]?.[0]||'待核对协议')+' · '+modelState(m)+' · '+costText(m)))
-   line.append(text,iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
+   const probe=m.kind==='text'?probes[c.id+'/'+m.id]:null
+   if(m.kind==='text')text.append(probeView(probe))
+   line.append(text)
+   if(m.kind==='text')line.append(btn(probe?'重新测试':'测试',e=>probeModel(c,m,e.currentTarget),'probe'))
+   line.append(iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
    details.append(line)
   }
   row.append(main,actions,details);box.append(row)
@@ -449,7 +478,7 @@ $('intro').prepend(searchField)
 async function load(){
  if(view==='bills'){await report();return render()}
  const [accounts,services]=await Promise.allSettled([api('channels'),api('routes')])
- rows=accounts.value?.items||[];checks=accounts.value?.checks||{}
+ rows=accounts.value?.items||[];checks=accounts.value?.checks||{};probes=accounts.value?.probes||{}
  routes=services.value?.routes||[]
  $('new').disabled=$('all').disabled=!accounts.value
  lockText(accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
@@ -716,7 +745,7 @@ $('protocolSearch').oninput=renderProtocol;$('basic').onclick=()=>tab(false);$('
 $('validate').onclick=validate
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{const d=b.closest('dialog');if(d.id!=='edit'||!dirty||confirm('放弃尚未保存的修改？'))d.close()}
 $('edit').oncancel=e=>{if(dirty&&!confirm('放弃尚未保存的修改？'))e.preventDefault()}
-let checks={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
+let checks={},probes={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
 if(!embedded)sessionStorage.removeItem('cut.bill.user')
 if(user||location.hash==='#bills'||new URLSearchParams(location.search).get('view')==='bills'){
  view='bills'

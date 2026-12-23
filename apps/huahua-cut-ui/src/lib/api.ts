@@ -1,4 +1,5 @@
 import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { SpeechStatus } from "./speech";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -139,6 +140,11 @@ export const api = {
   aiWrite: (prompt: string, template: string) => req<{ text: string; cost: number }>("POST", "/api/cut/ai/write", { prompt, template }),
   storage: () => req<StorageInfo>("GET", "/api/cut/storage"),
   cleanUploads: () => req<{ freed: number }>("POST", "/api/cut/storage/clean-uploads"),
+  speech: () => req<SpeechStatus>("GET", "/api/cut/speech"),
+  speechDo: (action: "install" | "cancel" | "use" | "remove" | "move", body: Record<string, unknown>) => req<SpeechStatus>("POST", `/api/cut/speech/${action}`, body),
+  speechLicenses: () => req<{ name: string; text: string }[]>("GET", "/api/cut/speech/licenses"),
+  /** 识别草稿里还没听过的视频，全部听完才返回 */
+  hearAll: (pid: string, mediaId?: string) => req<{ count: number }>("POST", `/api/cut/projects/${pid}/speech`, { mediaId }),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),

@@ -216,7 +216,7 @@ export interface AITask {
   cost: number; applied?: string[]; runs: number; seq: number; createdAt: string; updatedAt: string;
 }
 /** 一键生成的参数（任务卡里可以改了再重新生成） */
-export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
+export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string; redo?: boolean }
 /** role 来自云端 /api/v1/auth/me（admin＝站长），旧云端可能不带 */
 export interface CloudUser { id: string; username: string; displayName?: string; role?: string }
 export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signedOut"|"unknown"; url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; signIn?: boolean; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
@@ -235,7 +235,7 @@ export interface MediaAnalysis {
   cost: number; error?: string;
 }
 export interface AnalysisState { projectId: string; running: boolean; paused: boolean; cloud: boolean; media: MediaAnalysis[]; cost: number }
-export interface AnalysisEstimate { loggedIn: boolean; shots: number; speechMinutes: number; vision?: AIService; asr?: AIService; cost: number; notes?: string[] }
+export interface AnalysisEstimate { loggedIn: boolean; shots: number; speechMinutes: number; vision?: AIService; asr?: AIService; cost: number; notes?: string[]; /** 人声在本机识别，不计费 */ localSpeech?: boolean }
 export interface SBPick { mediaId: string; inUs: number; outUs: number; score?: number; why?: string }
 export interface SBRow {
   id: string; text: string; visual?: string; durUs: number; kind: "talk" | "broll"; pick?: SBPick; alts?: SBPick[]; locked?: boolean;

@@ -180,10 +180,15 @@ func (e *Engine) turnInput(ctx context.Context, p *Project, features []string, t
 	}
 	view := *p
 	if plan.FeatureID == "cut.copywrite" {
+		heard := ""
+		if !slices.Contains(features, "cut.asr") { // 没有云端识别步骤时，用本机听到的台词规划
+			heard = e.transcriptFor(p, 30000)
+		}
 		payload, err := json.Marshal(struct {
 			Script string `json:"已保存剧本"`
 			Advice string `json:"本轮粗剪建议"`
-		}{p.Script, t.Instruction})
+			Heard  string `json:"素材里说的话（素材内秒数，只是素材）,omitempty"`
+		}{p.Script, t.Instruction, heard})
 		if err != nil {
 			return cutjob.Input{}, err
 		}

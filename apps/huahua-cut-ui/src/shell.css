@@ -586,3 +586,17 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
   .export-dialog .ex-body { grid-template-columns: minmax(0, 1fr); }
   .export-dialog .ex-cover { display: none; }
 }
+
+/* 本机语音识别：安装提示和进度 */
+.speech-hint { margin: 0 0 10px; padding: 12px; border: 1px solid var(--hh-border); border-radius: var(--hh-radius-md, 10px); background: var(--hh-surface-2); }
+.speech-hint header { display: flex; align-items: center; gap: 8px; }
+.speech-hint header svg { width: 16px; height: 16px; flex: none; }
+.speech-hint header b { flex: 1; font-size: 13px; line-height: 1.5; }
+.speech-hint > p, .speech-note { margin: 6px 0 10px; color: var(--hh-text-2); font-size: 12.5px; line-height: 1.6; }
+.speech-install { display: grid; gap: 8px; min-width: 0; }
+.speech-acts, .speech-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.speech-prog > :first-child { flex: 1 1 180px; min-width: 0; }
+.speech-err { margin: 6px 0 0; color: var(--hh-danger-text); font-size: 12.5px; line-height: 1.6; }
+.speech-redo { display: flex; align-items: center; gap: 6px; color: var(--hh-text-2); font-size: 12px; }
+.speech-license pre { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; }
+.speech-license summary { cursor: pointer; padding: 6px 0; font-size: 12.5px; }

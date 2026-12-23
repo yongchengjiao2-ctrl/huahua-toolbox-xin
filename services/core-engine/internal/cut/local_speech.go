@@ -120,6 +120,7 @@ func (e *Engine) localSpeech(ctx context.Context, pid string, m *Media, watch fu
 				j.text, j.value = text, v
 				list := slices.Clone(j.watch)
 				b.mu.Unlock()
+				e.Hub.Publish(Event{Type: "speech.run", ProjectID: pid, Data: map[string]any{"mediaId": m.ID, "name": m.Name, "text": text, "progress": v}})
 				for _, f := range list {
 					f(text, v)
 				}
@@ -433,6 +434,41 @@ func (s *Server) speechAPI(api func(string, http.HandlerFunc)) {
 	})
 	// 离线包直接当请求体传，边收边写盘
 	api("POST /api/cut/speech/import", func(w http.ResponseWriter, r *http.Request) { status(w, m.Import(r.Body)) })
+	// 识别草稿里还没听过的视频，全部听完才返回；关掉请求就停
+	api("POST /api/cut/projects/{id}/speech", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			MediaID string `json:"mediaId"` // 给了就重新识别这一份
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		p, err := s.E.GetProject(r.PathValue("id"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		if !m.Ready() {
+			fail(w, 409, errors.New(speechReason(m.Status())))
+			return
+		}
+		list := s.E.unheard(p)
+		if a.MediaID != "" {
+			one := p.FindMedia(a.MediaID)
+			if one == nil {
+				fail(w, 404, errors.New("没有这份素材"))
+				return
+			}
+			s.E.forgetSpeech(p.ID, one.ID)
+			list = []*Media{one}
+		}
+		for _, v := range list {
+			if _, err := s.E.localSpeech(r.Context(), p.ID, v, nil); err != nil {
+				fail(w, 409, fmt.Errorf("「%s」没有识别成功：%w", clip(v.Name, 24), err))
+				return
+			}
+		}
+		writeJSON(w, 200, map[string]int{"count": len(list)})
+	})
 	api("GET /api/cut/speech/licenses", func(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]string{}
 		for _, n := range speech.LicenseNames() {
@@ -442,24 +478,25 @@ func (s *Server) speechAPI(api func(string, http.HandlerFunc)) {
 	})
 }
 
-// speechNeed 一个草稿有没有还没识别过的人声，界面据此决定要不要提示下载。
-func (e *Engine) speechNeed(p *Project) (n int) {
+// unheard 列出草稿里还没识别过的有声视频。
+func (e *Engine) unheard(p *Project) (list []*Media) {
 	for _, m := range p.Media {
 		if m.HasAudio && m.Kind == "video" {
 			if a := e.analysisOf(p.ID, m.ID); a == nil || !a.has("speech") && len(a.Speech) == 0 {
-				n++
+				list = append(list, m)
 			}
 		}
 	}
-	return n
+	return list
 }
 
-// transcriptFor 给粗剪规划用的本机台词，时间是素材内的秒。没有就返回空。
+// transcriptFor 给粗剪规划用的台词，时间是素材内的秒。没有就返回空。
+// 只取视频，和 hearAll 识别的范围一致，报价和执行时内容才相同。
 func (e *Engine) transcriptFor(p *Project, limit int) string {
 	var b strings.Builder
 	for _, m := range p.Media {
 		a := e.analysisOf(p.ID, m.ID)
-		if a == nil || len(a.Speech) == 0 {
+		if a == nil || len(a.Speech) == 0 || m.Kind != "video" {
 			continue
 		}
 		fmt.Fprintf(&b, "素材 %s：\n", m.ID)

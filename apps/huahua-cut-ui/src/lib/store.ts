@@ -1,3 +1,4 @@
+import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
@@ -724,6 +725,7 @@ export const useCut = create<State>((set, get) => ({
         set({ tasks: mergeTask(st.tasks, t) });
         if (prev?.status !== t.status) {
           if (t.status === "failed") st.toast((t.error || "AI 任务失败") + (t.cloud ? " · 扣费状态请查看设置中的积分明细" : ""), "err");
+          if (t.status === "done" && t.serviceId === "asr.local") st.toast(`写入 ${t.result?.count ?? 0} 条字幕，本机识别，没有扣积分${t.result?.script ? "。已按剧本校对文字" : ""}`, "ok");
           if (t.status === "done" && t.cloud) st.toast(`${t.service || "AI"} 已生成${t.cost > 0 ? ` · 累计 ${t.cost} 积分` : " · 请在积分明细核对扣费状态"}`, "ok");
         }
         return;
@@ -736,6 +738,10 @@ export const useCut = create<State>((set, get) => ({
         set({ catalog: switchingAccount(), cloud: { url: "", loggedIn: false, signIn: get().cloud.signIn, balanceStatus:"loading" },
           chat: st.chat && { ...st.chat, service: undefined } });
         st.loadCloud().catch(() => undefined);
+        return;
+      case "speech":
+      case "speech.run":
+        onSpeechEvent(ev.type, ev.data, ev.projectId);
         return;
       case "ai.catalog":
         void st.refreshCatalog();

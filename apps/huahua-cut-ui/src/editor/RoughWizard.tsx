@@ -1,3 +1,4 @@
+import { useSpeech } from "@/lib/speech";
 import { useState, useRef } from "react";
 import { FileText, ChevronLeft, ChevronRight, Clapperboard, Lock, RefreshCw, WifiOff } from "lucide-react";
 import { Button, EmptyState, Steps } from "@hh/ui";
@@ -62,10 +63,12 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
   const instruction=requirements.join("\n")||"按所选方案和已有素材进行粗剪";
   const turn={owner:owner||"",projectId:p.id,revision:p.rev,hash,instruction};
   const locked=!owner||catalog.configOwner!==owner||!!catalog.configOffline||!!release.restricted||!!catalog.billingLocked;
+  const hearing=useSpeech(s=>s.status?.state==="ready");
   const sources=["剪辑要求","素材与片段信息"];
   if(shown.includes("script")?values.script.trim():p.script)sources.push("剧本");
   if(plan?.rates.some(x=>x.featureId==="cut.vision"))sources.push("画面抽帧");
-  if(plan?.rates.some(x=>x.featureId==="cut.asr"))sources.push("素材音频");
+  if(plan?.rates.some(x=>x.featureId==="cut.asr"))sources.push("素材音频（云端识别）");
+  else if(hearing)sources.push("本机听到的台词文字");
   if(tts)sources.push("剧本文本（配音服务）");
   if(sfx)sources.push("镜头描述（音效服务）");
   const active=plan?step:1;
@@ -93,6 +96,10 @@ export function RoughWizard({catalog,p,owner}:{catalog:AICatalog;p:Project;owner
     if(tts&&!(shown.includes("script")?values.script.trim():p.script?.trim()))return say("此方案需要剧本，请先保存剧本");
     if(!p.media.some(m=>m.kind!=="audio"))return say("请先导入视频或图片");
     if(instruction.length>4000)return say("本轮要求请控制在 4000 字以内");
+    if(!plan?.rates.some(x=>x.featureId==="cut.asr")&&useSpeech.getState().status?.state==="ready"){
+      say("正在本机听素材里的台词，免费");
+      try{await api.hearAll(p.id);say("")}catch(e){say("");useCut.getState().toast((e instanceof Error?e.message:"台词没有识别成功")+"。会按画面和剧本粗剪","info")}
+    }
     if(scriptChanged){
       const current=useCut.getState().project;
       if(current?.id!==p.id||current.rev!==p.rev)return say("工程版本已变化，请重新核对");

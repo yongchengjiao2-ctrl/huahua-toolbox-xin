@@ -70,7 +70,7 @@ export function ProjectGenerate({owner,api,project,plan,disabled,expanded=true}:
   const data=["素材与片段信息"];
   if(project.script)data.unshift("已保存剧本");
   if(features.includes("cut.vision"))data.push("画面抽帧");
-  if(features.includes("cut.asr"))data.push("素材音频");
+  if(features.includes("cut.asr"))data.push("素材音频（云端识别，按价收费；上面的「识别字幕」在本机识别，免费）");
   const second=plan.pricing?.unit==="second";
   const needsScript=plan.featureId==="cut.tts"&&!project.script?.trim();
   const micros=plan.pricing?.secondMicros;

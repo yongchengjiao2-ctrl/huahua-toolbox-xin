@@ -2,8 +2,10 @@ package cut
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
+	"strings"
 
 	"huahua-toolbox/core-engine/internal/cutjob"
 )
@@ -71,7 +73,7 @@ func squeezePictures(req *cutjob.AgentRequest, level int) {
 				if t.owner == holder {
 					where = "这张拼图"
 				}
-				t.owner.Text += fmt.Sprintf("（画面在%s左上角标着 %d 的那一格）", where, i+1)
+				t.owner.Text = noted(t.owner.Text, fmt.Sprintf("画面在%s左上角标着 %d 的那一格", where, i+1))
 			}
 		}
 		sheet := imgs[0]
@@ -82,6 +84,19 @@ func squeezePictures(req *cutjob.AgentRequest, level int) {
 			holder.Images = []cutjob.AgentImage{{MIME: "image/jpeg", Data: b}}
 		}
 	}
+}
+
+// noted 在工具结果里补一句说明。结果是 JSON 时加成一个字段，仍然能解析。
+func noted(text, note string) string {
+	if body, ok := strings.CutSuffix(strings.TrimSpace(text), "}"); ok && json.Valid([]byte(text)) {
+		raw, _ := json.Marshal(note)
+		sep := ","
+		if strings.TrimSpace(body) == "{" {
+			sep = ""
+		}
+		return body + sep + `"pictureNote":` + string(raw) + "}"
+	}
+	return text + "（" + note + "）"
 }
 
 // shrink 缩到长边不超过 edge，按面积平均，文字和角标不会断线。

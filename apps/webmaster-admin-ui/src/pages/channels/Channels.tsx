@@ -3,7 +3,7 @@
 import { featureName } from "@/lib/features";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Cpu, ExternalLink, Gauge, ReceiptText, RefreshCw, ShieldAlert } from "lucide-react";
-import { Button, Card, Chip, EmptyState, Stat, Table, useToast, type Column } from "@hh/ui";
+import { Button, Card, Field, Input, Chip, EmptyState, Stat, Table, useToast, type Column } from "@hh/ui";
 import { ApiError, request, session } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
@@ -251,7 +251,78 @@ function ChannelsTab() {
           />
         )}
       </Card>
+      {!blocked && <SpeechSource />}
     </>
+  );
+}
+
+/* ---------------- 本机语音识别：用户电脑从哪里下载 ---------------- */
+interface SpeechFile {
+  path: string;
+  size: number;
+  sha256: string;
+  for: string;
+}
+function SpeechSource() {
+  const toast = useToast();
+  const [data, setData] = useState<{ mirror: string; defaultBase: string; files: SpeechFile[] } | null>(null);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const path = "/api/v1/cut/admin/speech";
+  useEffect(() => {
+    request<{ mirror: string; defaultBase: string; files: SpeechFile[] }>(path)
+      .then((v) => {
+        setData(v);
+        setValue(v.mirror);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const v = await request<{ mirror: string; defaultBase: string; files: SpeechFile[] }>(path, { method: "PUT", json: { mirror: value.trim() } });
+      setData(v);
+      setValue(v.mirror);
+      toast.show({ tone: "success", title: v.mirror ? "已改成你的下载地址" : "已恢复从 GitHub 下载", description: "剪辑端一分钟内更新" });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="本机语音识别" subtitle="用户电脑上识别台词，免费，不用配模型。这里只管从哪里下载">
+      <Field label="下载地址" hint="国内访问 GitHub 慢，可以把下面的文件放到自己的服务器或网盘直链，填文件所在的目录。留空就从 GitHub 下载，你的地址连不上时也会改从 GitHub 下载">
+        <Input value={value} placeholder={data?.defaultBase} aria-label="本机语音识别下载地址" onChange={(e) => setValue(e.target.value)} />
+      </Field>
+      {error && (
+        <p className="u6-callout is-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div style={{ marginTop: 12 }}>
+        <Button variant="secondary" loading={busy} disabled={!data || value.trim() === data.mirror} onClick={save}>
+          保存下载地址
+        </Button>
+      </div>
+      <details style={{ marginTop: 12 }}>
+        <summary>要放哪些文件</summary>
+        <p className="hh-muted">文件名不能改。剪辑端会核对每个文件，内容不对不会安装。</p>
+        <Table
+          columns={[
+            { key: "for", title: "用途", render: (f: SpeechFile) => f.for },
+            { key: "path", title: "文件", render: (f: SpeechFile) => <a href={`${data?.defaultBase}/${f.path}`} target="_blank" rel="noreferrer" className="hh-mono">{f.path.split("/").pop()}</a> },
+            { key: "size", title: "大小", mono: true, render: (f: SpeechFile) => `${Math.max(1, Math.round(f.size / 1e6))} MB` },
+          ]}
+          rows={data?.files || []}
+          rowKey={(f) => f.path}
+          minWidth={640}
+          aria-label="本机语音识别的文件"
+        />
+      </details>
+    </Card>
   );
 }
 

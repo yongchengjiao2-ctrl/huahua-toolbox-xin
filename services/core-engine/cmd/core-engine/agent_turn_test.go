@@ -619,7 +619,7 @@ func TestAgentFullPath(t *testing.T) {
 	if two := rig.model.request(1); two.images() != 2 || !strings.Contains(two.Raw, "左上角是素材内时间：0.4s、1.2s、2.0s、2.8s、3.6s") {
 		t.Fatal("看素材没有把图发给模型", two.images())
 	}
-	if last := rig.model.request(3); last.images() != 3 || !strings.Contains(last.Raw, "data:image/png;base64,") {
+	if last := rig.model.request(3); last.images() != 3 || strings.Contains(last.Raw, "data:image/png") || strings.Count(last.Raw, "data:image/jpeg;base64,") != 3 {
 		t.Fatal("成片画面没有发给模型", last.images())
 	}
 	system := string(one.Messages[0].Content)

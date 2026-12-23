@@ -9,6 +9,8 @@ import { api, thumbUrl } from "@/lib/api";
 import { native, takeDrop } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
 import type { AIInput, Clip, Media, Op } from "@/lib/types";
+import { SpeechInstall } from "./SpeechSetup";
+import { useSpeech } from "@/lib/speech";
 import { CloudCapCard, priceText, TaskList } from "./AIGen";
 import { Button, Popover, Progress } from "@hh/ui";
 import { shortDur, US } from "@/lib/util";
@@ -390,7 +392,7 @@ const CAP_NOTES: Record<string, string> = {
   copywrite: "按主题写一段口播 / 带货文案，可直接上屏或拿去配音",
   title: "按草稿内容起几个标题备选",
   tts: "把文字念成配音放进音频轨，并生成同步字幕",
-  asr: "识别片段里的人声，生成字幕轨",
+  asr: "把片段里说的话写成字幕。有剧本时文字按剧本写，时间按声音",
   translate: "把字幕轨翻译成另一种语言，生成新字幕轨",
   cover: "按描述生成封面图，放进素材库",
   vision: "给素材里的镜头写画面描述，粗剪和对话找镜头时用",
@@ -413,6 +415,8 @@ function AITab() {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, AIInput>>({ translate: { lang: "英语" } });
   const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
+  const [redo, setRedo] = useState(false);
+  const speechState = useSpeech((s) => s.status?.state);
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
   const useDraft = (cap: string, input: AIInput) => {
     setDrafts((d) => ({ ...d, [cap]: { ...d[cap], ...input } }));
@@ -465,9 +469,12 @@ function AITab() {
                       {LOOKS.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                     </select>
                   )}
+                  {svc?.id === "asr.local" && <div className="cap-note">本机识别，免费，声音不离开这台电脑。</div>}
+                  {svc?.id === "asr.local" && !svc.available && speechState !== "ready" && <SpeechInstall />}
+                  {svc?.id === "asr.local" && svc.available && !busy && <label className="speech-redo"><input type="checkbox" checked={redo} onChange={(e) => setRedo(e.target.checked)} /> 重新识别（换了识别方式时用）</label>}
                   {busy ? (
-                    <Progress size="sm" value={task!.progress > 0 ? task!.progress * 100 : undefined} label={task!.stage || "处理中"} />
-                  ) : (
+                    <>{c.id === "asr" && <Button size="sm" onClick={() => useCut.getState().pauseAI(task!.id)}>停止</Button>}<Progress size="sm" value={task!.progress > 0 ? task!.progress * 100 : undefined} label={task!.stage || (c.id === "asr" ? "正在听声音" : "处理中")} /></>
+                  ) : (svc?.id === "asr.local" && !svc.available) ? null : (
                     <div className="ai-tile__foot">
                       {svc?.available ? <span className="ai-price">{free ? "本机免费" : svc.skill ? "MCP 指令" : svc.price > 0 ? `${svc.price}/${svc.unit}` : "本机"}</span>
                         : <span className="ai-tile__why" title={svc?.reason}>{svc?.reason || "当前不可用"}</span>}
@@ -478,7 +485,8 @@ function AITab() {
                         title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
                         onClick={() => {
                           if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
-                          runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}) });
+                          runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}), ...(sel === "asr.local" && redo ? { redo: true } : {}) });
+                          setRedo(false);
                         }}
                       >
                         {svc?.skill ? "复制指令" : "运行"}

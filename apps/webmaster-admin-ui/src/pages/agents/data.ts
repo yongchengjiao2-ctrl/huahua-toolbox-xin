@@ -146,7 +146,7 @@ export const addPresets = async () => request<SkillCatalog>(ADMIN + "edit-skills
 export const checkSkill = (id: string) => request<{ items: Check[] }>(ADMIN + "edit-skills", { query: { check: id } }).then((r) => r.items);
 export const loadFlows = () => request<{ items: Flow[] | null; issues: Record<string, string> }>(ADMIN + "workflows", { query: { featureId: FEATURE } });
 export const saveFlow = (flow: Flow) => request<Flow & { notice?: string }>(ADMIN + "workflows", { method: "PUT", json: flow });
-export const loadChannels = () => request<{ items: unknown[] }>(ADMIN + "channels").then((r) => r.items || []);
+export const loadChannels = () => request<{ items: unknown[]; probes?: Record<string, unknown> }>(ADMIN + "channels").then((r) => window.hhProbed(r));
 export const loadRoutes = () => request<{ routes: unknown[] }>(ADMIN + "routes").then((r) => r.routes || []);
 export const bindModel = (binding: unknown) => request<{ target: Record<string, string> }>(ADMIN + "model-binding", { method: "PUT", json: binding });
 
@@ -164,10 +164,10 @@ export const HELPERS: Helper[] = [
   {
     feature: "cut.asr",
     tool: "get_transcript",
-    label: "识别台词（可选）",
-    none: "不识别",
-    hint: "素材没有逐字稿时用它识别，费用由你承担",
-    missing: "还没有语音识别模型。不选也能用，只是 Agent 读不到台词",
+    label: "云端识别台词（可选，一般不用选）",
+    none: "不选：用户电脑上本机识别，免费",
+    hint: "台词默认在用户电脑上识别，不花钱。选了以后，只在用户没装本机识别时才用它，费用由你承担",
+    missing: "不用配。台词在用户电脑上识别，免费，用户第一次用时会提示下载",
     rule: { id: "speech-lines", name: "逐句识别", summary: "给 Agent 读台词用", prompt: "准确转写，保留原话和标点。", sort: 2100 },
   },
   {

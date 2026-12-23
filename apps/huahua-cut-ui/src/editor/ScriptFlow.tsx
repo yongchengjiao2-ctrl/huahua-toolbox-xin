@@ -159,7 +159,7 @@ async function trial(
       if (!amount(cost) || !amount(speechMinutes) || !amount(shots) ||
           (shots > 0 && (!vision?.available || !amount(vision.price))) ||
           (speechMinutes > 0 && (!asr?.available || !amount(asr.price))))
-        throw Error("缺少语音识别或画面理解报价，未上传");
+        throw Error(speechMinutes > 0 && !asr?.available ? "听不到素材里的话：请先在「设置 → 剪辑与素材」下载本机语音识别，免费" : "缺少画面理解报价，未上传");
       if (shots || speechMinutes) {
         await confirm("素材分析 · 预计 " + cost + " 积分",
           "将上传所需音频和抽样画面。" +

@@ -34,6 +34,7 @@ const targetOf = async (c: Choice) => (c.binding ? (await bindModel(c.binding)).
 export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSkill[]; close: () => void; saved: () => Promise<void>; goChannels: () => void }) {
   const toast = useToast();
   const [choices, setChoices] = useState<Record<string, Choice[]> | null>(null);
+  const [blind, setBlind] = useState<Choice[]>([]);
   const [model, setModel] = useState("");
   const [helpers, setHelpers] = useState<Record<string, string>>({});
   const [prices, setPrices] = useState<Record<string, Row>>(() => Object.fromEntries(items.map((v) => [v.id, shown(v)])));
@@ -42,7 +43,10 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
   const [error, setError] = useState("");
   useEffect(() => {
     Promise.all([loadChannels(), loadRoutes()])
-      .then(([channels, routes]) => setChoices(Object.fromEntries([FEATURE, ...HELPERS.map((h) => h.feature)].map((f) => [f, (window.hhModelChoices(f, channels, routes) as unknown as Choice[]).filter((c) => !c.reason)]))))
+      .then(([channels, routes]) => {
+        setBlind((window.hhModelChoices(FEATURE, channels, routes) as unknown as Choice[]).filter((c) => c.reason.startsWith("测过不能看图")));
+        setChoices(Object.fromEntries([FEATURE, ...HELPERS.map((h) => h.feature)].map((f) => [f, (window.hhModelChoices(f, channels, routes) as unknown as Choice[]).filter((c) => !c.reason)])));
+      })
       .catch((e) => setError((e as Error).message));
   }, []);
   const usable = choices?.[FEATURE] || [];
@@ -125,8 +129,8 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
           </div>
         ) : (
           <>
-            <Field label="模型" required hint="必须能看图，也能调用工具">
-              <Select value={model} onChange={setModel} placeholder={choices ? "选择模型" : "正在读取…"} options={usable.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` }))} />
+            <Field label="模型" required hint="必须能看图，最好也能调用工具。在渠道页点模型旁边的「测试」就知道">
+              <Select value={model} onChange={setModel} placeholder={choices ? "选择模型" : "正在读取…"} options={[...usable.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` })), ...blind.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}`, description: c.reason, disabled: true }))]} />
             </Field>
             {asked.map((h) => {
               const list = choices?.[h.feature] || [];

@@ -1,17 +1,23 @@
 // UI-06：自旧后台 apps/webmaster-admin/feature-editor.js 原样迁入，仅删去样式表注入（见报告「feature-editor 请求体比对」）
 // Catalog entries are temporary UI choices. Only the server can issue a workflow target.
+// 把「测试」结果贴到模型上：测过不能看图的，不能选给要看画面的功能
+window.hhProbed = data => (data?.items||[]).map(c=>({...c,models:(c.models||[]).map(m=>{
+  const p=data.probes?.[c.id+'/'+m.id];
+  return p?.vision?.known&&!p.vision.ok?{...m,blind:p.vision.detail}:m;
+})}));
 window.hhModelChoices = (feature, channels, services) => {
   const kind = {'cut.asr':'transcription','cut.tts':'speech','cut.sfx.text':'sfx','cut.sfx.video':'sfx'}[feature] || 'chat';
   const accepts = protocol => protocol===kind || kind==='chat' && protocol==='json' ||
     kind==='transcription' && protocol==='transcriptions';
   const rows=[];
   for(const c of channels||[])for(const m of c.models||[]){
-    const reason=!m.protocol?'还没有设置模型类型':!accepts(m.protocol)?'类型不对，不能用在这里':
+    const blind=m.blind&&['cut.agent','cut.vision'].includes(feature)?'测过不能看图：'+m.blind:'';
+    const reason=blind||(!m.protocol?'还没有设置模型类型':!accepts(m.protocol)?'类型不对，不能用在这里':
       kind==='sfx'&&m.mode==='separate'?'分轨模型不能用于生成':
       kind==='sfx'&&c.baseUrl!=='https://ark.cn-beijing.volces.com/api/v3'?'音效生成需使用已适配的火山方舟地址':
       m.product==='canvas'?'仅适用于画布':c.disabled?'渠道已停用，请先启用渠道':
       m.disabled||['missing','disabled'].includes(m.status)||m.source==='directory'&&m.status!=='listed'?'模型已停用或已移除':
-      !c.hasKey?'渠道还没有填密钥':'';
+      !c.hasKey?'渠道还没有填密钥':'');
     const existing=services.find(r=>r.featureId===feature&&r.channelId===c.id&&r.model===m.id&&
       r.useChannelKey&&r.baseUrl===c.baseUrl&&r.kind===kind&&!r.credentialBlocked);
     const r=existing||{id:'@catalog:'+JSON.stringify([feature,c.id,m.id]),name:c.name,featureId:feature,
@@ -24,7 +30,7 @@ window.hhModelChoices = (feature, channels, services) => {
     const ch=channels?.find(c=>c.id===r.channelId);
     const m=ch?.models?.find(m=>m.id===r.model);
     const protocol=m?.protocol||r.protocol||r.kind;
-    const reason=!accepts(protocol)||kind!==r.kind||kind==='sfx'&&r.mode!==feature.split('.')[2]?'类型不对，不能用在这里':
+    const reason=m?.blind&&['cut.agent','cut.vision'].includes(feature)?'测过不能看图：'+m.blind:!accepts(protocol)||kind!==r.kind||kind==='sfx'&&r.mode!==feature.split('.')[2]?'类型不对，不能用在这里':
       r.channelId&&!ch?'渠道不可用':ch?.disabled?'渠道已停用':m&&!m.protocol?'还没有设置模型类型':
       ch&&(ch.managedModels||ch.models?.length)&&!m?'渠道未登记模型':
       m&&(m.disabled||['missing','disabled'].includes(m.status))?'模型已停用或已移除':
@@ -315,7 +321,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       api(admin+'channels').catch(()=>null),api(admin+'skill-usage').catch(()=>null),api(admin+'route-health').catch(()=>null)
     ]);
     if(!current()||token!==sequence)return;
-    const w=workflow={...flows,plans,reactivate:new Set(),services:Object.keys(protocols).flatMap(feature=>window.hhModelChoices(feature,channels?.items,services.routes||[])),channels:channels?.items,health:health?.items||[],
+    const w=workflow={...flows,plans,reactivate:new Set(),services:Object.keys(protocols).flatMap(feature=>window.hhModelChoices(feature,window.hhProbed(channels),services.routes||[])),channels:channels?.items,health:health?.items||[],
       locked:flows.locked||services.locked||plans.billingLocked,changed:false,advanced:false};
     const stats=new Map(usage?.items?.filter(x=>belongs(x,id)).map(x=>[x.skillId,x]));
     const own=()=>w.plans.skills.filter(s=>belongs(s,id));

@@ -134,7 +134,8 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
       const v = <T,>(r: PromiseSettledResult<unknown>) => (r.status === "fulfilled" ? (r.value as T) : undefined);
       const next: Info = { ...EMPTY, options: new Map(), unavailable: new Map(), problems: new Map(), saved: new Map(), terms: new Map(), usage: new Map(), modelStatus: "模型信息暂不可用" };
       const rList = v<{ routes?: Route[] }>(routes)?.routes;
-      const chItems = v<{ items?: unknown[] }>(channels)?.items;
+      const chData = v<{ items?: unknown[]; probes?: Record<string, unknown> }>(channels);
+      const chItems = chData?.items && window.hhProbed(chData);
       next.routes = rList || null;
       if (rList && chItems) {
         for (const r of rList) {
