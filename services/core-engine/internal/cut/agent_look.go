@@ -265,8 +265,15 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 	var shown []string
 	for i, t := range still.Tracks {
 		var keep, words []*Clip
+		tails := map[string]int64{}
 		for _, c := range t.Clips {
-			if c.EndUs() <= from || c.StartUs > atUs {
+			if t.Kind == TrackVideo {
+				tails[c.ID] = tailUs(t, c)
+			}
+		}
+		for _, c := range t.Clips {
+			end := c.EndUs() + tails[c.ID] // 下一段转场时，上一段还在底下播
+			if end <= from || c.StartUs > atUs {
 				continue
 			}
 			if textLike(t.Kind) {
@@ -280,7 +287,7 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 			}
 			if c.Kind == "video" && t.Kind == TrackVideo {
 				// 只要一帧：取这一刻对应的素材画面，不解码整段
-				local := float64(max(0, min(atUs, c.EndUs()-1)-c.StartUs))
+				local := float64(max(0, min(atUs, end-1)-c.StartUs))
 				at := int64(math.Round(srcAt(c, local)))
 				if m := still.FindMedia(c.MediaID); m != nil {
 					at = max(0, min(at, m.DurationUs-frameUs*2))
