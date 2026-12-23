@@ -72,7 +72,7 @@ func (s *Stream) End(final any, err error) bool {
 	return true
 }
 
-var ErrStream = errors.New("动作流中断或校验失败，请刷新任务进度")
+var ErrStream = errors.New("和模型服务的连接中断了，请看看任务进度")
 
 func (s *Stream) Receive(reader io.Reader) ([]byte, error) {
 	scan := bufio.NewScanner(io.LimitReader(reader, 2<<20))

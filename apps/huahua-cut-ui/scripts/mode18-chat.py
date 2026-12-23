@@ -242,7 +242,7 @@ export default {plugins:[react()],base:'./',resolve:{alias:{'@':path.resolve('sr
         p.evaluate("finish()")
         expect(last).to_contain_text("请确认预览")
         p.evaluate("""events.push({seq:9,taskId:'chat1',projectId:'fixture',state:'failed',at:Date.now(),
-          error:'对话响应流不完整或格式无效，未应用修改',phase:'released',bill:{ledgerId:'PRIVATE_FIXTURE'}})""")
+          error:'模型的回复中途断了，草稿没有改动',phase:'released',bill:{ledgerId:'PRIVATE_FIXTURE'}})""")
         expect(rows.nth(3)).to_contain_text("响应流不完整")
         expect(last.locator(".chat-request")).to_have_text("将原声调整到35%")
         expect(last.locator("button")).to_be_in_viewport()

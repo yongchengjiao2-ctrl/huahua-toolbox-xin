@@ -309,7 +309,14 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   );
 }
 
-const EXAMPLES = ["第三段换成海边的镜头", "字幕改成黄色描边", "整体节奏快一点", "开头加个标题", "去掉口播停顿", "把这段切短一点"];
+const EXAMPLES = ["整体节奏快一点", "开头加个标题", "去掉口播停顿", "把这段切短一点"];
+/** 示例要和所选 Skill 能做的事对得上，不然点了只会得到「做不了」 */
+const SKILL_EXAMPLES: Record<string, string[]> = {
+  "agent-auto-cut": ["把开头的空白剪掉", "去掉口播停顿", "整体节奏快一点", "把选中的这段切短"],
+  "agent-captions": ["按台词铺一版字幕", "检查字幕有没有错字", "太长的字幕拆成两句"],
+  "agent-audio-polish": ["说话的时候把音乐压低", "把各段音量调到一致", "片头片尾加淡入淡出"],
+  "agent-render-qc": ["检查有没有黑帧和跳帧", "看看字幕有没有挡住脸", "没问题就导出成片"],
+};
 const LOCAL_EXAMPLES = ["为我增加一个背景音乐", "为我增加 5 条音效 从本地音效库中", "为我智能分割镜头", "为我增加一个花花工具箱字幕"];
 export type ChatMode = "local" | "cloud";
 
@@ -485,7 +492,7 @@ export function AgentPanel() {
   }, [items.length, busy, chat?.stage, job?.running]);
 
   const { plans: skills, plan: skill, pick } = useAgentSkill();
-  const examples=mode==="local"?LOCAL_EXAMPLES:EXAMPLES;
+  const examples=mode==="local"?LOCAL_EXAMPLES:SKILL_EXAMPLES[skill?.planId||""]||EXAMPLES;
   const hello=<div className="chat-hello">
     <b>{mode==="local"?"在这台电脑上改片，不花积分":"说说想怎么剪"}</b>
     <span>{mode==="local"

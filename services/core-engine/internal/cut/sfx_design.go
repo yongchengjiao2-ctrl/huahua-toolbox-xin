@@ -49,7 +49,7 @@ func (a sfxInput) checkDesign(c *AICatalog) error {
 		if _, ok := a.soundPlan(c); ok {
 			return nil
 		}
-		return errors.New("无权使用该声音方案，请刷新发布清单")
+		return errors.New("这个声音方案不能用了，请刷新后重选")
 	}
 	for _, cap := range c.Capabilities {
 		if cap.ID != "sfx" {

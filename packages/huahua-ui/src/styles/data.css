@@ -32,7 +32,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.hh-stat--sm .hh-stat__value { font-size: var(--hh-fs-20); margin: 2px 0 0; }
+.hh-stat--sm .hh-stat__value { font-size: var(--hh-fs-20); margin: 8px 0 4px; }
 .hh-stat--sm .hh-stat__label { font-weight: var(--hh-fw-medium); font-size: var(--hh-fs-12); color: var(--hh-text-3); }
 .hh-stat__hint { font-size: var(--hh-fs-12); color: var(--hh-text-3); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .hh-stat__delta { display: inline-flex; align-items: center; gap: 2px; font-weight: var(--hh-fw-bold); }

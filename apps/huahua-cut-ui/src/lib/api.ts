@@ -157,7 +157,7 @@ export const api = {
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
   undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
-  importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }),
+  importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }).then((r) => ({ ...r, imported: r.imported || [], failed: r.failed || [] })),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
   approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace, still: matchMedia("(prefers-reduced-motion: reduce)").matches }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),

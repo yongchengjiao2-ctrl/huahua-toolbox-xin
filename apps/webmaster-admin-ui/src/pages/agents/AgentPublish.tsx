@@ -129,7 +129,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
     setBusy(Action);
     try {
       await request(PATH, { json: body });
-      toast.show({ tone: "success", title: label + "成功" });
+      toast.show({ tone: "success", title: { preview: "预览通过", pilot: "灰度已开始", pass: "已验收", full: "已发布给所有用户", rollback: pilot ? "灰度已撤回" : "已恢复上一版" }[Action] });
     } catch (e) {
       toast.show({ tone: "danger", title: label + "失败", description: (e as Error).message });
     } finally {
@@ -150,7 +150,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
     sync: [failed ? `测试账号的剪辑端同步失败：${{ network: "连接中断", server: "配置服务不可用", auth: "登录失效", cache: "缓存写入失败", invalid: "配置校验失败" }[failed.failure!] || "原因未知"}` : "等测试账号的剪辑端收到更新", `测试账号「${testerName(last?.Tester)}」`, "登录花花剪辑并保持打开，会自动同步。这里每 5 秒检查一次"],
     pass: ["剪辑端已收到更新，还没验收", `测试账号「${testerName(last?.Tester)}」先试用，再由你确认`, "在剪辑端选用新 Skill 走一遍，没问题就点「验收通过」"],
     full: ["验收已通过，其他用户还看不到", "你", "点「发布给所有用户」"],
-    done: ["没有要发布的内容，剪辑端和草稿一致", "没有人", "改过 Skill 以后再回到这里"],
+    done: ["已经发布完，剪辑端用的就是最新版", "不用再做什么", "以后改了 Skill，再回到这里发布一次"],
   };
   const [stuck, who, what] = now[stage];
 
@@ -179,7 +179,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
         />
         <div className="ag-now" role="status">
           <div>
-            <small>现在卡在</small>
+            <small>{stage === "done" ? "现在" : "现在卡在"}</small>
             <p>
               <b>{stuck}</b>
             </p>

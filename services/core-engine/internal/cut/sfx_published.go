@@ -120,7 +120,7 @@ func (e *Engine) publishedSoundRun(ctx context.Context, ss sfxSession, p *Projec
 		}
 		id = receipt.Task
 		if id == "" || receipt.Confirmed == nil || *receipt.Confirmed != rec.Quote.Max {
-			return nil, errors.New("请核实冻结回执")
+			return nil, errors.New("积分冻结情况还没核对清楚，请先看「积分与账号」的明细")
 		}
 		rec.Result = sfxResult{ID: id, Status: "pending", Outputs: []sfxOutput{}}
 		if err = rec.save(path); err != nil {
@@ -146,7 +146,7 @@ func (e *Engine) publishedSoundRun(ctx context.Context, ss sfxSession, p *Projec
 		return rec.Result, nil
 	}
 	if id == "" {
-		return nil, errors.New("冻结回执待核实，勿重复提交")
+		return nil, errors.New("积分冻结情况还没核对清楚，先不要重复提交")
 	}
 	if rec.Result.Status == "ready" && rec.complete(p) || rec.Result.Status == "failed" {
 		return rec.Result, nil
@@ -182,12 +182,12 @@ func (e *Engine) publishedSoundRun(ctx context.Context, ss sfxSession, p *Projec
 		Charged *int64 `json:"chargedMicros"`
 	}
 	if err := ss.postPath(ctx, "POST", "/task-applied", cutjob.Ack{Task: id, Project: p.ID, Rev: b.ImportedRev, Digest: b.ResultDigest}, &ack); err != nil || !ack.Applied {
-		return nil, errors.New("素材已导入，等待应用回执")
+		return nil, errors.New("素材已导入，正在确认扣费")
 	}
 	settled := rec.Quote.Max
 	if ack.Charged != nil {
 		if *ack.Charged < 0 || *ack.Charged > rec.Quote.Max {
-			return nil, errors.New("实扣回执不在确认范围内")
+			return nil, errors.New("扣费和你确认的金额对不上，请联系站长核对")
 		}
 		settled = *ack.Charged
 	}

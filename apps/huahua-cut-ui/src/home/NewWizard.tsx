@@ -232,7 +232,7 @@ export function NewWizard() {
                     <div key={p} className="wz-file" title={p}>
                       {/\.[a-z0-9]{2,4}$/i.test(p) ? <Film size={14} /> : <FolderInput size={14} />}
                       <span>{baseName(p)}</span>
-                      <em>{p}</em>
+                      {!/[\\/]uploads[\\/][0-9a-f]{16}[\\/]/.test(p) && <em>{p}</em>}
                       <IconButton size="sm" label="移除" icon={<X />} onClick={() => setPaths(paths.filter((x) => x !== p))} />
                     </div>
                   ))}

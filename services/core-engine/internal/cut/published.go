@@ -148,14 +148,14 @@ func (h *AIHub) turnPlan(t *agentTurn) (catalog.ClientPlan, error) {
 	defer h.mu.Unlock()
 	c := h.releaseLocked()
 	if !c.managed() || c.offline || !c.gatewayReady || c.data.Restricted || h.catalog == nil || h.catalog.BillingLocked || h.cloudUser == nil || t.Owner == "" || h.cloudUser.ID != t.Owner {
-		return empty, errors.New("账号、发布清单或计费状态不可用，已停止发送")
+		return empty, errors.New("账号或 Skill 状态有变化，没有发送，积分没有动。请重新登录或稍后再试")
 	}
 	for _, plan := range c.data.Plans {
 		if plan.Hash == t.Hash && (plan.FeatureID == "cut.agent" || plan.FeatureID == "cut.sfx.text" || plan.FeatureID == "cut.copywrite") {
 			return plan, nil
 		}
 	}
-	return empty, errors.New("发布方案已变化，请重新报价")
+	return empty, errors.New("站长更新了这个 Skill，请重新发送")
 }
 
 func (e *Engine) turnInput(ctx context.Context, p *Project, features []string, t *agentTurn) (cutjob.Input, error) {
@@ -358,7 +358,7 @@ func (s *Server) applyPublished(w http.ResponseWriter, r *http.Request) {
 	}
 	var confirmed struct{ Applied bool }
 	if err := h.cloudJSON(r.Context(), "POST", gwPrefix+"/task-applied", ack, &confirmed, nil); err != nil || !confirmed.Applied {
-		fail(w, 502, errors.New("已写入工程，请再次确认以补传回执，不会重复应用"))
+		fail(w, 502, errors.New("草稿已经改好，只差最后一步确认。请再点一次，不会重复改动"))
 		return
 	}
 	writeJSON(w, 200, ack)

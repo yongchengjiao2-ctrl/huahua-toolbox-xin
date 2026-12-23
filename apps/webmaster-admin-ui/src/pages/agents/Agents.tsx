@@ -5,6 +5,7 @@ import { ClipboardCheck, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAler
 import { Button, Card, Chip, EmptyState, Table, type Column } from "@hh/ui";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
+import { AgentSetup } from "./AgentSetup";
 import { canSee } from "@/access";
 import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
@@ -78,6 +79,8 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
   const canEdit = role === "super" || role === "ai";
   const canPublish = canSee(role, "agents", "publish");
   const [checking, setChecking] = useState<AgentSkill | null>(null);
+  const [setup, setSetup] = useState(false);
+  const bare = data.items.filter((v) => !v.bound && v.preset && v.enabled);
   const pending = data.items.filter((v) => v.status === "changed" || (v.status === "draft" && v.bound && v.selected));
   const pilots = data.items.filter((v) => v.status === "pilot");
 
@@ -157,10 +160,21 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
 
   return (
     <>
+      {canEdit && bare.length > 1 && (
+        <div className="ag-banner is-plain" role="status">
+          <span>
+            <b>{bare.length} 个 Skill 还没有选模型。</b>可以一次选好同一个模型和价格，之后再分别改。
+          </span>
+          <Button size="sm" variant="primary" onClick={() => setSetup(true)}>
+            一次设好
+          </Button>
+        </div>
+      )}
+      {setup && <AgentSetup items={bare} close={() => setSetup(false)} saved={reload} goChannels={() => go("channels", "channels")} />}
       {(pending.length > 0 || pilots.length > 0) && (
         <div className="ag-banner" role="status">
           <span>
-            {pilots.length > 0 ? `${pilots.map((v) => v.name).join("、")} 正在灰度，只有测试账号能看到。` : `${pending.map((v) => v.name).join("、")} 还没发布，剪辑端仍是旧版。`}
+            {pilots.length > 0 ? `${pilots.map((v) => v.name).join("、")} 正在灰度，只有测试账号能看到。` : `${pending.map((v) => v.name).join("、")} ${pending.some((v) => v.publishedVersion) ? "改过还没发布，剪辑端仍是旧版。" : "还没发布，剪辑端看不到。"}`}
             {!canPublish && "请发布岗位的同事完成发布。"}
           </span>
           {canPublish && (

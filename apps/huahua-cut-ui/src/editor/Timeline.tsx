@@ -258,6 +258,18 @@ export function Timeline() {
     zoomed.add(project.id);
   }, [project.id, view.w]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 原来整条都看得见，加了素材变长后放不下了，就再缩放到看得全；用户放大看细节时不动，Agent 执行时也不动
+  const shownEnd = useRef({ id: project.id, end });
+  useEffect(() => {
+    const prev = shownEnd.current;
+    shownEnd.current = { id: project.id, end };
+    const w = scrollRef.current?.clientWidth || 0;
+    const room = w - PAD * 2;
+    if (prev.id !== project.id || end <= prev.end || room <= 0 || batch || dragRef.current || plans.some((p) => p.status === "running")) return;
+    if (prev.end * ppx > room || end * ppx <= room) return;
+    st().setZoom(Math.max(6, Math.min(pxPerSec, (room * 0.86 * US) / end)));
+  }, [end, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 播放到可视区中央后平滑跟随。按住边缘继续向两端定位。
   useEffect(() => {
     const el=scrollRef.current!;

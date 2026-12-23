@@ -143,7 +143,7 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 		if e.Done > 0 {
 			reason = "部分完成，核对渠道成本"
 		} else if e.Step != "" {
-			reason = "调用未交付，核对渠道回执"
+			reason = "模型调用没有交付结果，请核对费用"
 		}
 	}
 	if reason != "" {

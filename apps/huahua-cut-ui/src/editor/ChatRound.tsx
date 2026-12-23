@@ -25,10 +25,10 @@ export function chatReason(raw = "") {
   const guide = guidanceFor(raw);
   if (guide) return guide[1];
   const reasons: [RegExp,string][] = [
-    [/agent_invalid_stream|响应流不完整/, "对话响应流不完整或格式无效"],
-    [/agent_empty_body|返回空正文/, "对话接口返回空正文"],
-    [/agent_invalid_tool|不支持的工具调用/, "对话接口返回多个或不支持的工具调用"],
-    [/agent_invalid_response|未返回完整的改片动作/, "模型未返回完整的改片动作"],
+    [/agent_invalid_stream|中途断了/, "模型的回复中途断了"],
+    [/agent_empty_body|没有给出内容/, "模型没有给出内容"],
+    [/agent_invalid_tool|没有的工具/, "模型用了这个 Skill 没有的工具"],
+    [/agent_invalid_response|步骤不完整/, "模型给的步骤不完整"],
     [/本轮指令不符/, "改片动作与当前时间线或本轮指令不符"],
     [/主轨放入视频|没有视频|未找到视频/, "请先在主轨放入视频，或选中要分割的视频片段"],
     [/解锁|轨道锁定/, "请先解锁要编辑的轨道"],
@@ -36,14 +36,14 @@ export function chatReason(raw = "") {
     [/正在分析|正在生成预览/, "当前草稿正在分析，请稍候"],
     [/账号、选区|草稿已|工程已|版本|项目已|选区已/, "草稿或选区已变化，请核对后重新预览"],
     [/无法核实余额|余额不足|价格已|模式已|上次确认结果未知|冻结金额/, "请核对账号、余额和任务记录后再发送"],
-    [/鉴权|授权|登录|权限|401|403/, "服务未授权，请核对登录状态和调用权限"],
-    [/超时|timeout/i, "服务响应超时"],
-    [/网络|离线|中断|fetch|连接/i, "连接中断，请先核对任务进度"],
+    [/鉴权|授权|登录|权限|401|403/, "登录已失效或没有权限，请重新登录"],
+    [/超时|timeout/i, "模型太久没有回应"],
+    [/网络|离线|中断|fetch|连接/i, "网络断了一下，请先看看任务进度"],
     [/agent_shots_required|本机分析视频|镜头切点|镜头检测/, "需要先在本机检测镜头切点"],
     [/agent_no_action|没有.*动作|未.*动作/, "没有识别出可执行的剪辑动作"],
     [/agent_invalid_action|越界|无效动作|动作.*无效/, "剪辑动作与当前片段或时间范围不匹配"],
-    [/agent_single_step|单步/, "当前方案需要配置为单步对话"],
-    [/响应|供应商|agent_invalid_response|结果未确认/, "服务未返回可验证的剪辑方案"],
+    [/agent_single_step|单步/, "这个 Skill 的步骤设置不对，请联系站长"],
+    [/响应|供应商|模型服务|agent_invalid_response/, "模型服务没有正常返回结果"],
     [/过期/, "预览已过期，请重新生成"],
   ];
   return reasons.find(([pattern])=>pattern.test(raw))?.[1] || "未能完成这次修改，请核对草稿和指令";
@@ -69,8 +69,8 @@ export function ChatRound({at,text,status,success,error,onEdit,children,local,re
   const suggestion=local?undefined:guidanceFor(error||"")?.[2];
   const help=suggestion ? suggestion : local&&/本地音乐库|本地音效库|本机素材库/.test(explanation||"")
     ?"打开「音频 → 本机库」，绑定目录或补充素材后重新扫描。也可调整数量或关键词。"
-    :/接口|工具调用|响应流|模型|服务未返回/.test(explanation||"")
-    ?"请检查对话服务能否返回完整的剪辑动作。本次不会自动重发。"
+    :/模型/.test(explanation||"")
+    ?"草稿没有改动，积分会退回。可以重试；一直不行请换一个 Skill 或联系站长。"
     :explanation?.includes("镜头")?"可选中视频后再按镜头分割。":"请检查目标片段、时间范围和操作内容，再编辑指令。不会自动重发。";
   const title=error?"这轮没有改成":success?"剪辑已完成":/撤销/.test(status)?"已撤销整组":/取消/.test(status)?"已取消":previewing?"等待确认":/变化/.test(status)?"需要重新生成":/正在应用|应用确认/.test(status)?"正在执行":"正在规划";
   const working=title==="正在规划";

@@ -50,7 +50,7 @@ function pickInput(kind: keyof typeof EXT, folder: boolean): Promise<Picked[]> {
       el.remove();
     };
     el.onchange = done;
-    el.oncancel = done;
+    el.oncancel = () => window.setTimeout(done, 1000); // 有的环境先报取消再给文件，稍等再下结论
     el.style.display = "none";
     document.body.append(el);
     el.click();

@@ -257,7 +257,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 400, map[string]any{"error": err.Error(), "failed": fails})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"project": p, "imported": added, "failed": fails})
+		writeJSON(w, 200, map[string]any{"project": p, "imported": append([]*Media{}, added...), "failed": append([]ImportFailure{}, fails...)}) // 空的也给 []，界面不用判断 null
 	})
 	api("GET /api/cut/projects/{id}/media/{mid}/file", func(w http.ResponseWriter, r *http.Request) {
 		m, err := s.E.mediaFor(r.PathValue("id"), r.PathValue("mid"))

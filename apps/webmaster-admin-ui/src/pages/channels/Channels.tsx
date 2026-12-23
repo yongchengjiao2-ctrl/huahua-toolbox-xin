@@ -52,7 +52,7 @@ export function ChannelsPage() {
   const t = useSubTab("channels", TABS);
   return (
     <div className="adm-page">
-      <PageHeader title="渠道、模型与成本" subtitle="供应商渠道、模型目录、调用记录与当日成本" actions={<SubTabs label="渠道分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
+      <PageHeader title="渠道、模型与成本" subtitle="接哪家的模型、用哪个密钥，以及今天调用了多少" actions={<SubTabs label="渠道分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
       {!t.allowed ? <NoAccess page="channels" sub={t.current} label={TABS.find((x) => x.value === t.current)!.label} /> : t.current === "calls" ? <Calls /> : <ChannelsTab />}
     </div>
   );
@@ -81,7 +81,7 @@ interface Operation {
   points?: number;
   payer?: string;
 }
-function Summary() {
+function Summary({ turn }: { turn: number }) {
   const role = useAuth((s) => s.role);
   const [data, setData] = useState<{ ch?: Channel[]; locked?: boolean; health?: Health[]; ops?: Operation[]; date?: string; opsErr?: string; err?: string } | null>(null);
   const load = useCallback(async () => {
@@ -103,7 +103,7 @@ function Summary() {
   }, [role]);
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, turn]);
   if (!data) return <p className="hh-muted">正在读取渠道概览…</p>;
   const ch = data.ch || [];
   const models = ch.flatMap((c) => c.models || []);
@@ -121,7 +121,7 @@ function Summary() {
         tone={ch.length ? "accent" : "warning"}
         label="渠道"
         value={data.err ? "读取失败" : `${usable} / ${ch.length}`}
-        hint={data.err || (ch.length ? "可用（已启用且有凭据）/ 全部" : "还没有渠道：在下方剪辑接口管理里新增")}
+        hint={data.err || (ch.length ? "能用的 / 全部。能用是指已启用且填了密钥" : "点下面的「新增渠道」添加")}
       />
       <Stat size="sm" icon={<Gauge />} tone="info" label="模型" value={num(models.length)} hint={`停用或已移除 ${models.filter((m) => m.disabled || ["missing", "disabled"].includes(m.status || "")).length} 个`} />
       <Stat
@@ -130,8 +130,8 @@ function Summary() {
         tone={bad.length ? "danger" : "success"}
         valueTone={bad.length ? "danger" : undefined}
         label="接口健康"
-        value={bad.length ? `${bad.length} 项异常` : "无异常"}
-        hint={(data.health || []).length ? `已检测 ${(data.health || []).length} 条路由；在功能编辑器里可重新检测` : "尚未检测：在功能编辑器「配置检查与接口检测」里运行"}
+        value={bad.length ? `${bad.length} 项异常` : (data.health || []).length ? "无异常" : "还没有接口"}
+        hint={(data.health || []).length ? `共 ${(data.health || []).length} 个接口，按最近一次检测和调用判断` : "给 Skill 选好模型后，这里会显示接口状态"}
       />
       <Stat
         size="sm"
@@ -154,6 +154,7 @@ function ChannelsTab() {
   useEffect(() => paintFrame(frame.current), [appearance]);
   const [nonce, setNonce] = useState(0);
   const [blocked, setBlocked] = useState("");
+  const [turn, setTurn] = useState(0);
   const toast = useToast();
 
   useEffect(() => {
@@ -173,7 +174,9 @@ function ChannelsTab() {
   // 嵌入页「功能管理」：postMessage({type:'hh:configure', featureId, routeId, channelId, modelId})
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.origin !== location.origin || !frame.current || e.source !== frame.current.contentWindow || e.data?.type !== "hh:configure") return;
+      if (e.origin !== location.origin || !frame.current || e.source !== frame.current.contentWindow) return;
+      if (e.data?.type === "hh:channels") return setTurn((n) => n + 1);
+      if (e.data?.type !== "hh:configure") return;
       const d: Record<string, string> = {};
       for (const key of ["featureId", "routeId", "skillId", "modelId", "channelId"]) {
         const v = e.data?.[key] ?? "";
@@ -199,11 +202,11 @@ function ChannelsTab() {
 
   return (
     <>
-      <Summary />
+      <Summary turn={turn} />
       <Card
         padding="none"
         title="渠道与模型"
-        subtitle="新增渠道、登记模型、填写凭据与协议；在这里保存后，功能管理里即可选用"
+        subtitle="保存后，到「Agent Skill」和「功能与剪辑方案」里就能选用"
         actions={
           <>
             {role === "super" && (

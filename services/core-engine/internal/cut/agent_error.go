@@ -16,13 +16,13 @@ func agentFailure(code string) *agentError {
 	e := &agentError{code: code, status: http.StatusBadGateway}
 	switch code {
 	case "agent_invalid_stream":
-		e.message = "对话响应流不完整或格式无效，未应用修改"
+		e.message = "模型的回复中途断了，草稿没有改动"
 	case "agent_empty_body":
-		e.message = "对话接口返回空正文，未生成改片动作"
+		e.message = "模型没有给出内容，草稿没有改动"
 	case "agent_invalid_tool":
-		e.message = "对话接口返回多个或不支持的工具调用，未应用修改"
+		e.message = "模型用了这个 Skill 没有的工具，草稿没有改动"
 	case "agent_invalid_response":
-		e.message = "模型未返回完整的改片动作，请检查对话接口的结构化输出配置"
+		e.message = "模型给的步骤不完整，草稿没有改动。可以重试，多次不行请站长换一个模型"
 	case "agent_no_action":
 		e.status = http.StatusUnprocessableEntity
 		e.message = "未生成可执行动作，请说明要修改的片段、时间或字幕内容"

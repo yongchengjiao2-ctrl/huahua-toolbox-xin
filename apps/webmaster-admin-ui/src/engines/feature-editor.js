@@ -6,12 +6,12 @@ window.hhModelChoices = (feature, channels, services) => {
     kind==='transcription' && protocol==='transcriptions';
   const rows=[];
   for(const c of channels||[])for(const m of c.models||[]){
-    const reason=!m.protocol?'未配置模型协议':!accepts(m.protocol)?'需要 '+kind+' 协议，当前为 '+m.protocol:
+    const reason=!m.protocol?'还没有设置模型类型':!accepts(m.protocol)?'类型不对，不能用在这里':
       kind==='sfx'&&m.mode==='separate'?'分轨模型不能用于生成':
       kind==='sfx'&&c.baseUrl!=='https://ark.cn-beijing.volces.com/api/v3'?'音效生成需使用已适配的火山方舟地址':
       m.product==='canvas'?'仅适用于画布':c.disabled?'渠道已停用，请先启用渠道':
       m.disabled||['missing','disabled'].includes(m.status)||m.source==='directory'&&m.status!=='listed'?'模型已停用或已移除':
-      !c.hasKey?'渠道缺少可用凭据':'';
+      !c.hasKey?'渠道还没有填密钥':'';
     const existing=services.find(r=>r.featureId===feature&&r.channelId===c.id&&r.model===m.id&&
       r.useChannelKey&&r.baseUrl===c.baseUrl&&r.kind===kind&&!r.credentialBlocked);
     const r=existing||{id:'@catalog:'+JSON.stringify([feature,c.id,m.id]),name:c.name,featureId:feature,
@@ -24,12 +24,12 @@ window.hhModelChoices = (feature, channels, services) => {
     const ch=channels?.find(c=>c.id===r.channelId);
     const m=ch?.models?.find(m=>m.id===r.model);
     const protocol=m?.protocol||r.protocol||r.kind;
-    const reason=!accepts(protocol)||kind!==r.kind||kind==='sfx'&&r.mode!==feature.split('.')[2]?'需要 '+kind+' 协议':
-      r.channelId&&!ch?'渠道不可用':ch?.disabled?'渠道已停用':m&&!m.protocol?'未配置模型协议':
+    const reason=!accepts(protocol)||kind!==r.kind||kind==='sfx'&&r.mode!==feature.split('.')[2]?'类型不对，不能用在这里':
+      r.channelId&&!ch?'渠道不可用':ch?.disabled?'渠道已停用':m&&!m.protocol?'还没有设置模型类型':
       ch&&(ch.managedModels||ch.models?.length)&&!m?'渠道未登记模型':
       m&&(m.disabled||['missing','disabled'].includes(m.status))?'模型已停用或已移除':
       !r.model||!r.accountId||!r.baseUrl?'模型、账户或地址缺失':
-      r.credentialBlocked||!r.hasKey||r.useChannelKey&&!ch?.hasKey?'缺少可用凭据':'';
+      r.credentialBlocked||!r.hasKey||r.useChannelKey&&!ch?.hasKey?'还没有填密钥':'';
     rows.push({...r,catalog:false,source:ch?.name||'独立配置',display:r.name||r.model,protocol,reason,
       binding:r.enabled?null:{featureId:feature,routeId:r.id,enabled:true}});
   }
@@ -227,7 +227,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
   };
   function routeInfo(w,r,id) {
     const health=w.health.find(h=>h.id===r.id&&h.model===r.model);
-    const warning=['拒绝','缺少可用凭据'].includes(health?.auth)?'上次鉴权失败，请核对凭据':
+    const warning=['拒绝','还没有填密钥'].includes(health?.auth)?'上次鉴权失败，请核对凭据':
       health?.permission==='模型不匹配'||['配置不匹配','模型不匹配','响应不匹配'].includes(health?.protocol)?'请复核模型权限与协议':'';
     const status=r.reason || warning || (r.binding?.routeId?'已停用 · 保存时启用':r.binding?'保存时自动绑定':'已配置');
     return {source:r.source,protocol:r.protocol,status,blocked:!!r.reason};
