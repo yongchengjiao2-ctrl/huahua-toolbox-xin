@@ -210,3 +210,5 @@
   .skill-btn > svg:first-child { display: none; }
   .lookat__row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* 按分钟的 Skill：时长、分钟数、积分写在一行，放在按钮上方 */
+.cp-send .cp-measure { order: 0; flex: 1 0 100%; text-align: right; color: var(--hh-text-2); font-size: var(--hh-fs-12); line-height: 1.5; font-variant-numeric: tabular-nums; }

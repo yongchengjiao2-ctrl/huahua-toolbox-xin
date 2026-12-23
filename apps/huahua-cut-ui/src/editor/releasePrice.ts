@@ -1,4 +1,4 @@
-import type { AICatalog, ClientPlan } from "@/lib/types";
+import type { AICatalog, ClientPlan, Project } from "@/lib/types";
 type Plan=ClientPlan & {pricing?:{unit:string;points:number;secondMicros?:number;basis:string;rounding:string}};
 export function testPlan(c?:AICatalog,owner?:string){
   return !!owner && c?.configOwner===owner && c.runtimeMode==="test" && !!c.testAccess && (c.runtimeRev||0)>0 &&
@@ -16,6 +16,26 @@ export function planPrice(p: Plan,test=false) {
   }
   if (price.unit==="call") return price.points+" 积分/次";
   if (price.unit!=="minute") return "单价暂不可用";
-  return price.points+" 积分/分钟 · "+(price.basis==="output"?"输出":"输入")+"时长 · "+(price.rounding==="ceil"?"不足一分钟进一":"精确计时");
+  return price.points+" 积分/分钟";
 }
 
+/** 按分钟的 Skill 这次大约付多少。规则和引擎一致，只用来先显示；发送时以服务器报价为准。时间线为空而无法计价时没有结果 */
+export type Measure={us:number;minutes?:number;micros:number};
+export function minuteEstimate(plan:Plan,project?:Project):Measure|undefined {
+  const price=plan.pricing;
+  if(price?.unit!=="minute"||!project||plan.featureId!=="cut.agent")return;
+  const timeline=timelineUs(project);
+  let us=timeline;
+  if(price.basis!=="output"){
+    us=project.media.reduce((n,m,i,all)=>m.kind==="video"&&all.findIndex(x=>x.id===m.id)===i?n+m.durationUs:n,0)||timeline||60e6;
+  }
+  if(us<=0)return;
+  const minutes=Math.ceil(us/60e6);
+  return price.rounding==="ceil"?{us,minutes,micros:minutes*price.points*1e6}:{us,micros:Math.round(price.points*1e6*us/60e6)};
+}
+export const timelineUs=(project:Project)=>project.tracks.reduce((end,t)=>t.clips.reduce((n,c)=>Math.max(n,c.startUs+c.durationUs),end),0);
+/** 约 1:20 · 2 分钟 · 4 积分 */
+export function measureText(m:Measure){
+  const s=Math.max(1,Math.round(m.us/1e6)), h=Math.floor(s/3600), mm=Math.floor(s%3600/60), ss=String(s%60).padStart(2,"0");
+  return "约 "+(h?h+":"+String(mm).padStart(2,"0"):mm)+":"+ss+" · "+(m.minutes?m.minutes+" 分钟 · ":"")+(m.micros?Math.round(m.micros/1e4)/100+" 积分":"免费");
+}

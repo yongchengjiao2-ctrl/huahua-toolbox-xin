@@ -47,6 +47,8 @@ export interface AgentSkill {
   license?: string;
   source?: Source;
   pricing?: Pricing;
+  /** 自带 Skill 还没定价时，表单里先填的价 */
+  suggested?: Pricing;
   bound: boolean;
   model?: string;
   modelName?: string;
@@ -176,5 +178,11 @@ export function priceText(v: { pricing?: Pricing; servicePoints?: number; bound?
   if (!p) return v.bound ? `${v.servicePoints ?? 0} 积分/次（服务单价）` : "未定价";
   if (p.unit === "free") return "免费";
   if (p.unit === "second") return `${(p.secondMicros || 0) / 1e6} 积分/秒`;
-  return `${p.points} 积分/${p.unit === "minute" ? "分钟" : "次"}`;
+  if (p.unit === "minute") return `${p.points} 积分/分钟（${BASIS[p.basis]}${p.rounding === "exact" ? "，按实际秒数" : ""}）`;
+  return `${p.points} 积分/次`;
+}
+export const BASIS: Record<Pricing["basis"], string> = { output: "按时间线时长", input: "按素材时长" };
+/** 3 分 20 秒要付多少，给站长核对 */
+export function priceExample(points: number, rounding: Pricing["rounding"]) {
+  return rounding === "exact" ? `3 分 20 秒按实际时长，付 ${Math.round((points * 200) / 0.6) / 100} 积分` : `3 分 20 秒按 4 分钟，付 ${points * 4} 积分`;
 }

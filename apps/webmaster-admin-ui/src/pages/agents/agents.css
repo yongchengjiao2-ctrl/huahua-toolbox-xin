@@ -68,6 +68,38 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--hh-sp-3) var(--hh-sp-4);
 }
+.ag-example {
+  margin: 0;
+}
+.ag-prices {
+  display: grid;
+  gap: var(--hh-sp-2);
+}
+.ag-prices p {
+  margin: 0 0 var(--hh-sp-1, 4px);
+  line-height: 1.6;
+}
+.ag-price {
+  display: flex;
+  align-items: center;
+  gap: var(--hh-sp-3);
+  padding-top: var(--hh-sp-2);
+  border-top: 1px solid var(--hh-border);
+}
+.ag-price > div:first-child {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ag-price small {
+  color: var(--hh-text-3);
+  font-size: var(--hh-fs-12);
+}
+.ag-price > :nth-child(n + 2) {
+  flex: 0 0 140px;
+  width: 140px;
+}
 .ag-craft {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);

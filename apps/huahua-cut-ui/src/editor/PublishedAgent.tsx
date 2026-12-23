@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { testPlan } from "./releasePrice";
+import { testPlan, timelineUs } from "./releasePrice";
 import { ChatSend } from "./ChatSend";
 import { useAgentSkill } from "@/lib/agentSkill";
 import { useCut } from "@/lib/store";
@@ -30,7 +30,8 @@ export function PublishedAgent({catalog,text,setText,session,localOnly="",skill,
     catalog.runtimeMode==="off"?"管理员已关闭 AI 调用":
     catalog.runtimeMode==="test"&&!testPlan(catalog,owner)?"测试期间仅指定账号可发送":
     catalog.billingLocked?"站长还没有开放收费功能，暂不能发送":
-    !project?"请先打开草稿":!plan?"站长还没有发布 Skill":multi&&working?"上一个任务还没结束，请等它完成或先停止":"";
+    !project?"请先打开草稿":!plan?"站长还没有发布 Skill":multi&&working?"上一个任务还没结束，请等它完成或先停止":
+    plan.pricing?.unit==="minute"&&plan.pricing.basis==="output"&&!timelineUs(project)?"先把素材放到时间线，这个 Skill 按时间线的时长收费":"";
   const rates = plan?.rates || [];
   const instruction = text.trim();
   const selected=selection.filter(id=>project?.tracks.some(track=>track.clips.some(c=>c.id===id)));
@@ -42,6 +43,6 @@ export function PublishedAgent({catalog,text,setText,session,localOnly="",skill,
   return <Composer busy={busy} text={text} setText={setText} planId={plan?.planId||""} placeholder={localOnly?"比如：为我增加一个背景音乐":"说说想怎么剪，@ 引用素材"} skill={skill} foot={foot}
     send={local?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?
       <ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:plan&&project?<Generate turn={turn} plan={plan} disabled={!!reason} reason={reason} agent ready={!!instruction}
-      scope={"发送"+scope.join("、")} label="发送" onBusy={setBusy} onDone={()=>setText("")}/>:
+      scope={"发送"+scope.join("、")+(plan.pricing?.unit==="minute"?"。"+(plan.pricing.basis==="output"?"按时间线的时长收费":"按导入视频的总时长收费")+(plan.pricing.rounding==="ceil"?"，不足一分钟按一分钟算":""):"")} label="发送" onBusy={setBusy} onDone={()=>setText("")}/>:
       <ChatSend reason={reason} scope={"发送"+scope.join("、")}/>}/>;
 }

@@ -489,7 +489,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       if(simple){
         f.prepend(unit.parentElement,points.parentElement,...(voice?[voice.parentElement]:[]));
       }
-      const basis=options('计时依据','basis',{input:'输入时长',output:'输出时长'},skill?.pricing?.basis||'input');
+      const basis=options('按哪个时长算','basis',{input:'按素材时长',output:'按时间线时长'},skill?.pricing?.basis||'input');
       const rounding=options('计时规则','rounding',{ceil:'不足一分钟进一',exact:'精确计时'},skill?.pricing?.rounding||'ceil');
       const extras={};
       if(rough)for(const [k,label] of [['ttsExtraPoints','可选配音加价'],['sfxExtraPoints','可选音效加价']]){

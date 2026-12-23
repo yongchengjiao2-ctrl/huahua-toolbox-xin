@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button, Dialog, Field, Input, Select, useToast } from "@hh/ui";
 import "@/engines/feature-editor.js";
-import { FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, saveFlow, saveSkill, type AgentSkill, type Flow, type SkillRecord } from "./data";
+import { BASIS, FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentSkill, type Flow, type Pricing, type SkillRecord } from "./data";
 
 const SPEECH = "cut.asr";
 interface Choice {
@@ -16,6 +16,20 @@ interface Choice {
   baseUrl: string;
   binding?: unknown;
 }
+type Row = { unit: "minute" | "call" | "free"; points: string };
+/** 定过价的先显示现在的价，没定过的用默认价 */
+const shown = (v: AgentSkill): Row => {
+  const p = v.pricing || v.suggested;
+  return p && p.unit !== "second" ? { unit: p.unit, points: String(p.points || "") } : { unit: "minute", points: "2" };
+};
+const basisOf = (v: AgentSkill): Pricing["basis"] => (v.pricing?.unit === "minute" ? v.pricing : v.suggested)?.basis || "output";
+const valid = (r: Row) => r.unit === "free" || (Number.isInteger(Number(r.points)) && Number(r.points) > 0 && Number(r.points) <= 1000000);
+/** 没有动过的价格原样带回，不改时长算法和取整方式 */
+const priceOf = (v: AgentSkill, r: Row): Pricing => {
+  const old = shown(v);
+  if (v.pricing && old.unit === r.unit && old.points === r.points) return v.pricing;
+  return { unit: r.unit, points: r.unit === "free" ? 0 : Number(r.points), basis: basisOf(v), rounding: v.pricing?.rounding || "ceil" };
+};
 const targetOf = async (c: Choice) => (c.binding ? (await bindModel(c.binding)).target : { routeId: c.id, accountId: c.accountId, supplierId: c.baseUrl, model: c.model });
 
 export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSkill[]; close: () => void; saved: () => Promise<void>; goChannels: () => void }) {
@@ -23,7 +37,8 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
   const [choices, setChoices] = useState<{ main: Choice[]; ear: Choice[] } | null>(null);
   const [model, setModel] = useState("");
   const [listener, setListener] = useState("");
-  const [points, setPoints] = useState("2");
+  const [prices, setPrices] = useState<Record<string, Row>>(() => Object.fromEntries(items.map((v) => [v.id, shown(v)])));
+  const setPrice = (id: string, v: Partial<Row>) => setPrices((all) => ({ ...all, [id]: { ...all[id], ...v } }));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -33,8 +48,7 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
   }, []);
   const usable = (choices?.main || []).filter((c) => !c.reason);
   const ears = (choices?.ear || []).filter((c) => !c.reason);
-  const price = Number(points);
-  const ready = !!model && Number.isInteger(price) && price > 0 && price <= 1000000;
+  const ready = !!model && items.every((v) => valid(prices[v.id]));
 
   const save = async () => {
     const choice = usable.find((c) => c.id === model);
@@ -59,7 +73,7 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
         const record = catalog.skills.find((s) => s.id === item.id && s.featureId === FEATURE);
         if (!record) continue;
         setBusy(`正在保存「${item.name}」…`);
-        catalog = await saveSkill(catalog.rev, { ...record, skillId: record.id, description: record.summary, enabled: true, selected: true, pricing: { unit: "call", points: price, basis: "input", rounding: "ceil" } } as SkillRecord);
+        catalog = await saveSkill(catalog.rev, { ...record, skillId: record.id, description: record.summary, enabled: true, selected: true, pricing: priceOf(item, prices[item.id]) } as SkillRecord);
         const steps = [{ id: "main", featureId: FEATURE, skillId: item.id, onFailure: "stop", primary }];
         if (heard && speechSkill && item.tools.includes("get_transcript")) steps.unshift({ id: "speech", featureId: SPEECH, skillId: speechSkill, onFailure: "stop", primary: heard });
         await saveFlow({ featureId: FEATURE, planId: item.id, revision: flows.find((f) => f.planId === item.id)?.revision || 0, steps } as Flow);
@@ -80,9 +94,9 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
     <Dialog
       open
       onClose={() => !busy && close()}
-      width={520}
+      width={640}
       title={`一次设好 ${items.length} 个 Skill`}
-      description={items.map((v) => v.name).join("、")}
+      description="选一次模型，每个 Skill 各自定价"
       footer={
         <>
           <span className="u6-grow hh-muted" role="status">
@@ -118,9 +132,28 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
             <Field label="识别台词（可选）" hint={ears.length ? "素材没有逐字稿时用它识别，费用由你承担" : "还没有语音识别模型。不选也能用，只是 Agent 读不到台词"}>
               <Select value={listener} onChange={setListener} options={[{ value: "", label: "不识别" }, ...ears.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` }))]} />
             </Field>
-            <Field label="价格" required hint="用户每次付的积分。计划执行完并保存才扣，取消和失败都退">
-              <Input type="number" min={1} value={points} suffix="积分/次" onChange={(e) => setPoints(e.target.value)} />
-            </Field>
+            <div className="ag-prices" role="group" aria-label="每个 Skill 的价格">
+              <h3>价格</h3>
+              <p className="hh-muted">计划执行完并保存才扣，取消和失败都退。不足一分钟按一分钟算，例：每分钟 2 积分，{priceExample(2, "ceil")}。</p>
+              {items.map((v) => {
+                const row = prices[v.id];
+                return (
+                  <div className="ag-price" key={v.id}>
+                    <div>
+                      <b>{v.name}</b>
+                      <small>{row.unit === "minute" ? BASIS[basisOf(v)] : row.unit === "call" ? "每次固定价，和时长无关" : "不收积分"}</small>
+                    </div>
+                    {row.unit !== "free" && <Input type="number" min={1} value={row.points} suffix="积分" aria-label={`${v.name}的价格`} aria-invalid={!valid(row)} onChange={(e) => setPrice(v.id, { points: e.target.value })} />}
+                    <Select
+                      value={row.unit}
+                      onChange={(unit) => setPrice(v.id, { unit: unit as Row["unit"] })}
+                      aria-label={`${v.name}的收费方式`}
+                      options={[{ value: "minute", label: "按分钟" }, { value: "call", label: "按次" }, ...(v.pricing?.unit === "free" ? [{ value: "free", label: "免费" }] : [])]}
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </>
         )}
       </div>

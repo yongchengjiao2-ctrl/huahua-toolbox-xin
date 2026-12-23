@@ -66,15 +66,8 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 		}
 	}
 	if rate := d.Workflow.Pricing; rate != nil {
-		var sources, timeline int64
-		for _, m := range in.Sources {
-			sources += m.Duration
-		}
-		for _, c := range in.Clips {
-			timeline = max(timeline, c.Start+c.Duration)
-		}
 		line, err := planLine(*rate, q, task.FeatureID)
-		if err != nil || p.Retail == nil || *p.Retail != *rate || p.Steps[0].Final != line.Final || (rate.Unit == "minute" && (rate.Basis == "input" && sources != q.SourceDurationUs || rate.Basis == "output" && timeline != q.TimelineDurationUs)) {
+		if err != nil || p.Retail == nil || *p.Retail != *rate || p.Steps[0].Final != line.Final || (rate.Unit == "minute" && (rate.Basis == "input" && !in.MaterialMatches(task.FeatureID, q.SourceDurationUs) || rate.Basis == "output" && in.TimelineUs() != q.TimelineDurationUs)) {
 			return p, ErrTask
 		}
 	} else if p.Retail != nil {
@@ -111,11 +104,7 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 			if task.FeatureID == agentFeature {
 				// Recognized on demand while the agent works. The quoted size
 				// must still be the material that was confirmed.
-				var material int64
-				for _, m := range in.Sources {
-					material += m.Duration
-				}
-				if material != q.SourceDurationUs {
+				if !in.MaterialMatches(task.FeatureID, q.SourceDurationUs) {
 					return p, ErrTask
 				}
 				break

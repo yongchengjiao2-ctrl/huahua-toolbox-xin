@@ -55,7 +55,7 @@ func registerTaskQuotes(mux *http.ServeMux, prices pricing.Service) *configdraft
 			}
 		}
 		switch err {
-		case configdraft.ErrQuoteInput:
+		case configdraft.ErrQuoteInput, configdraft.ErrQuoteTimeline:
 			writeErr(w, 400, err.Error())
 		case configdraft.ErrBillingLocked:
 			writeErr(w, 423, err.Error())
