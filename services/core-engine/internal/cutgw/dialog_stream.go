@@ -29,7 +29,7 @@ type agentDelta struct {
 
 // Parse only complete array members. Unfinished JSON, tool names and raw provider
 // strings never become executable operations. Verify the whole response again at EOF.
-func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, prompt string) ([]byte, error) {
+func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, prompt string, tools ...string) ([]byte, error) {
 	stream := cutjob.Streaming(ctx)
 	scan := bufio.NewScanner(io.LimitReader(r, 4<<20))
 	scan.Buffer(nil, 256<<10)
@@ -129,7 +129,7 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 			}
 			// Reuse the final decoder for previews. A later operation must not
 			// rewrite the meaning of an action already shown.
-			preview, err := agentEdit(`{"actions":[`+string(raw)+`]}`, "edit_timeline", in, key, prompt)
+			preview, err := agentEdit(`{"actions":[`+string(raw)+`]}`, "edit_timeline", in, key, prompt, tools...)
 			if err != nil {
 				return nil, err
 			}
@@ -150,7 +150,7 @@ func readAgentStream(ctx context.Context, r io.Reader, in cutjob.Input, key, pro
 	if !tool {
 		text.WriteString(commentary.String())
 	}
-	edit, err := agentEdit(text.String(), name.String(), in, key, prompt)
+	edit, err := agentEdit(text.String(), name.String(), in, key, prompt, tools...)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ import (
 
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/cutgw"
+	"huahua-toolbox/core-engine/internal/cutjob"
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
@@ -304,6 +305,9 @@ func fields(d Document) map[string]string {
 		put(prefix+"依赖", step.DependsOn)
 		put(prefix+"Skill", step.Skills)
 		put(prefix+"正文摘要", fmt.Sprintf("%x", sha256.Sum256([]byte(step.Prompt))))
+		if step.FeatureID == "cut.agent" {
+			put(prefix+"可用工具", cutjob.ToolLabels(step.AgentTools()))
+		}
 		for name, t := range map[string]*cutgw.FrozenTarget{"主服务": &step.Primary, "备选": step.Backup} {
 			if t == nil {
 				continue

@@ -3,6 +3,8 @@ package cutgw
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 //go:embed edit_skills.json
@@ -37,7 +40,46 @@ type editSkill struct {
 	Points      *float64 `json:"pointsPerMinute"`
 	Edit        *float64 `json:"editPoints"`
 	Enabled     bool     `json:"enabled"`
+	// Tools is the server-enforced whitelist of a cut.agent plan. Empty means
+	// a Skill from before the field existed, see cutjob.EffectiveTools.
+	Tools   []string     `json:"tools,omitempty"`
+	License string       `json:"license,omitempty"`
+	Source  *skillSource `json:"source,omitempty"`
 }
+
+// skillSource records where adapted third-party text came from.
+type skillSource struct {
+	Name     string `json:"name"`
+	URL      string `json:"url,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
+// validGrant rejects unknown names instead of dropping them, so a typo in an
+// integration never silently narrows or widens what a Skill can do.
+func (v *editSkill) validGrant() error {
+	if len(v.Tools) == 0 {
+		v.Tools = nil
+	} else if v.FeatureID != agentFeature || v.Layer != layerPlan {
+		return errors.New("只有对话改片 Skill 可以设置可用工具")
+	} else if bad := cutjob.UnknownTools(v.Tools); len(bad) > 0 {
+		return fmt.Errorf("没有名为 %s 的工具", strings.Join(bad, "、"))
+	} else {
+		v.Tools = cutjob.EffectiveTools(v.Tools)
+	}
+	v.License = strings.TrimSpace(v.License)
+	if len(v.License) > 64 {
+		return errors.New("许可名称过长")
+	}
+	if s := v.Source; s != nil {
+		s.Name = strings.TrimSpace(s.Name)
+		if s.Name == "" || len(s.Name) > 180 || len(s.URL) > 512 || len(s.Revision) > 64 || len(s.SHA256) > 64 || s.URL != "" && !strings.HasPrefix(s.URL, "https://") {
+			return errors.New("请检查 Skill 来源的名称、网址和版本")
+		}
+	}
+	return nil
+}
+
 type editSkillSet struct {
 	Rules      []editSkill         `json:"rules"`
 	Rev        int64               `json:"rev"`
@@ -45,7 +87,10 @@ type editSkillSet struct {
 	Categories map[string][]string `json:"categories,omitempty"`
 }
 
-const roughFeature = "cut.copywrite"
+const (
+	roughFeature = "cut.copywrite"
+	agentFeature = "cut.agent"
+)
 
 func (set *editSkillSet) normalizeFeatures() {
 	for _, items := range [][]editSkill{set.Rules, set.Skills} {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 // Server-only copies. No sealed credential or plaintext key enters a snapshot.
@@ -35,7 +36,20 @@ type FrozenStep struct {
 	OnFailure   string        `json:"onFailure"`
 	Skills      []SkillRef    `json:"skills"`
 	Prompt      string        `json:"prompt"`
+	// Tools stays absent for Skills without the field, which also keeps the
+	// hash of everything published earlier. Read it through AgentTools.
+	Tools []string `json:"tools,omitempty"`
 }
+
+// AgentTools is the whitelist frozen with the release. Prompt text, the client
+// and later edits of the working copy cannot extend it.
+func (step FrozenStep) AgentTools() []string {
+	if step.FeatureID != agentFeature {
+		return nil
+	}
+	return cutjob.EffectiveTools(step.Tools)
+}
+
 type FrozenWorkflow struct {
 	SkillID     string               `json:"skillId,omitempty"`
 	Category    string               `json:"category,omitempty"`
@@ -179,6 +193,9 @@ func (g *Gateway) FreezeWorkflow(feature, plan string) (FrozenWorkflow, error) {
 			prompts = append(prompts, step.Prompt)
 		}
 		item.Prompt = strings.Join(prompts, "\n\n")
+		if step.FeatureID == agentFeature {
+			item.Tools = slices.Clone(p.Tools)
+		}
 		out.Steps = append(out.Steps, item)
 	}
 	return out, nil

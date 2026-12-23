@@ -111,6 +111,9 @@ func (s *editSkillSet) validateLayers(old *editSkillSet) error {
 			if len(v.Refs) == 0 {
 				v.Refs = nil
 			}
+			if err := v.validGrant(); err != nil {
+				return err
+			}
 			v.Version = 1
 			if prior, ok := previous[v.ID]; ok {
 				if prior.FeatureID != v.FeatureID {
