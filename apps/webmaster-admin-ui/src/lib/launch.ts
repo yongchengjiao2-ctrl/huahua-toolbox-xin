@@ -305,9 +305,9 @@ export async function loadLaunch(): Promise<LaunchResult> {
       ? {
           key: "refund",
           title: "失败会退回积分",
-          state: ev.leaked || ev.open ? "fail" : ev.settled ? "pass" : "unknown",
+          state: ev.leaked ? "fail" : ev.settled ? "pass" : "unknown",
           value: ev.total
-            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 失败 ${ev.failed} 个全部退回${ev.leaked ? `，${ev.leaked} 个未足额退回` : ""}` + (ev.open ? ` · ${ev.open} 个待核对` : "")
+            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 没有完成的 ${ev.failed} 个${ev.leaked ? `里有 ${ev.leaked} 个未足额退回` : "都已退回"}` + (ev.open ? ` · 另有 ${ev.open} 个要核对模型费用` : "")
             : "还没有剪辑任务，无法从记录核对",
           why: "失败、取消都会自动退回，同一个任务只扣一次。这一项按真实的剪辑任务核对，有过任务后才能判断。",
           action: { label: "去看剪辑结算", page: "ledger" },

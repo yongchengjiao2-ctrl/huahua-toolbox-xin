@@ -28,13 +28,14 @@ const srv=https.createServer({key:fs.readFileSync(D+'/srv.key'),cert:fs.readFile
     const tracks=proj.tracks||proj.project?.tracks||[];const v=tracks.filter(t=>t.kind==='video').flatMap(t=>t.clips||[]).sort((a,b)=>(a.start??a.startUs)-(b.start??b.startUs));
     if(has('只回答'))out={text:'时间线上现在有 '+v.length+' 段画面，这次没有需要改动的地方。',calls:[]};
     else if(turn===0)out={text:'我先看一下时间线和素材。',calls:[tool('get_project',{}),...(names.includes('list_media')?[tool('list_media',{})]:[])]};
+    else if(turn===1&&names.includes('set_captions'))out={text:'先听一下台词，',calls:[tool('get_transcript',{clipIds:v.slice(0,1).map(c=>c.id)})]};
     else if(turn===1)out={text:'再看看前两段的画面，',calls:(media.slice(0,2)).map(m=>names.includes('look_at_media')?tool('look_at_media',{mediaId:m,frames:3}):tool('get_frame',{at:1}))};
     else if(has('慢慢来')){return setTimeout(()=>s.destroy(),120000)}
     else if(has('模拟断线')&&!fs.existsSync(D+'/heal')){s.writeHead(200,{'content-type':'text/event-stream'});s.write('data: '+JSON.stringify({choices:[{delta:{content:'准备排步骤，'}}]})+'\n\n');return setTimeout(()=>s.destroy(),400)}
     else if(turn===2){const c=[];const v0=v[0];
       if(names.includes('split_clip')&&v0)c.push(tool('split_clip',{clipId:v0.id,at:1.5}));
       if(names.includes('trim_clip')&&v[1])c.push(tool('trim_clip',{clipId:v[1].id,end:((v[1].end??0)-1)||undefined}));
-      if(names.includes('set_captions'))c.push(tool('set_captions',{captions:[{start:0.4,end:2.1,text:'三年了，我回来了'},{start:2.8,end:4.6,text:'你还知道回来？'}]}));
+      if(names.includes('set_captions'))c.push(tool('set_captions',{cues:[{start:0.4,end:2.1,text:'三年了，我回来了'},{start:2.8,end:4.6,text:'你还知道回来？'}]}));
       if(names.includes('set_audio')&&v0)c.push(tool('set_audio',{clipIds:[v0.id],volumeDb:-3,fadeIn:0.3}));
       if(!c.length)c.push(tool('get_frame',{at:2}));
       out={text:'开头有一段停顿，先切开再收短，',calls:c};}

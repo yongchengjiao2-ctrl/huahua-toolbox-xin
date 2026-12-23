@@ -100,7 +100,6 @@ function Resources({ rows, status, reload }: { rows: Resource[] | null; status: 
             >
               {f.name}
             </button>
-            <small className="u6-sub hh-mono">{f.featureId}</small>
           </div>
         )),
     },

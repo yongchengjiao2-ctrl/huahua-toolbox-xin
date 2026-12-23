@@ -343,7 +343,7 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		return nil, ErrNeedLogin
 	}
 	if resp.StatusCode == 404 && path == gwPrefix+"/v1/receipts" {
-		return nil, errors.New("后台版本太旧，还看不到积分明细。请站长更新后台")
+		return nil, errors.New("后台版本太旧（404），还看不到积分明细。请站长更新后台")
 	}
 	if resp.StatusCode == 404 && strings.HasPrefix(path, gwPrefix+"/") {
 		return nil, errors.New("后台版本太旧，还没有这个功能，积分没有扣。请站长更新后台后再试")

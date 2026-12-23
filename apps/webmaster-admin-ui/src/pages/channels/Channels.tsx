@@ -1,5 +1,6 @@
 /* 渠道、模型与成本：旧版「渠道与模型」（同源嵌入剪辑接口管理页）+「调用记录」（cut-progress 轮询）+ 设备同步，
  * 外加 cut admin 的 channels / route-health / operations 概览（只读） */
+import { featureName } from "@/lib/features";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Cpu, ExternalLink, Gauge, ReceiptText, RefreshCw, ShieldAlert } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Stat, Table, useToast, type Column } from "@hh/ui";
@@ -329,7 +330,7 @@ function Calls() {
         <div className="adm-user">
           <span>
             <b className="hh-mono">{e.taskId}</b>
-            <small>{e.featureId || "未记录"}</small>
+            <small title={e.featureId}>{featureName(e.featureId)}</small>
           </span>
         </div>
       ),
@@ -354,7 +355,7 @@ function Calls() {
       render: (e) => (
         <>
           {e.elapsedMs == null ? "未记录" : (e.elapsedMs / 1000).toFixed(1) + " 秒"}
-          {e.stepMs ? <small className="u6-sub">本步 {e.stepMs} 毫秒</small> : null}
+          {e.stepMs ? <small className="u6-sub">本步 {(e.stepMs / 1000).toFixed(1)} 秒</small> : null}
         </>
       ),
     },

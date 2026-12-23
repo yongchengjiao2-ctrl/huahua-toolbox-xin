@@ -24,13 +24,14 @@ type Kind = "use" | "back" | "topup";
 interface Line { key: string; kind: Kind; at: number; title: string; sub: string; time: string; payer: string; amount: string; detail: [string, string][] }
 
 function capName(catalog: AICatalog | undefined, id: string) {
-  return catalog?.capabilities.find((c) => c.id === id)?.name || catalog?.release?.plans.find((p) => p.featureId === `cut.${id}`)?.name || "云端调用";
+  const plain = id.replace(/^cut\./, "");
+  return catalog?.capabilities.find((c) => c.id === plain)?.name || catalog?.release?.plans.find((p) => p.featureId === `cut.${plain}`)?.name || "云端调用";
 }
 
 function fromReceipt(r: Receipt, catalog?: AICatalog): Line {
   const cap = capName(catalog, r.capability);
   const back = r.billingStatus === "refunded" || r.billingStatus === "uncharged";
-  const state = r.billingStatus === "charged" ? "" : r.billingStatus === "refunded" ? "失败，已退回" : r.billingStatus === "uncharged" ? "未扣费" : "待核对";
+  const state = r.billingStatus === "charged" ? "" : r.billingStatus === "refunded" ? "没有扣费，已退回" : r.billingStatus === "uncharged" ? "未扣费" : "待核对";
   const where = [r.skillName ? cap : "", r.projectName || "", r.product !== "cut" ? PRODUCT[r.product] || "" : ""].filter(Boolean).join(" · ");
   return {
     key: r.receiptId || `${r.time}:${r.capability}`, kind: back ? "back" : "use", at: Date.parse(r.time) || 0,
@@ -38,7 +39,7 @@ function fromReceipt(r: Receipt, catalog?: AICatalog): Line {
     amount: r.micros > 0 ? `−${pts(r.micros)}` : "0",
     detail: [
       ["状态", r.billingStatus === "charged" ? `已扣 ${pts(r.micros)} 积分` : r.billingStatus === "refunded" ? (r.reservedMicros > 0 ? `已退回 ${pts(r.reservedMicros)} 积分` : "已退回") : r.billingStatus === "uncharged" ? "未扣费" : r.micros > 0 ? `已扣 ${pts(r.micros)} 积分，余款待核对` : "待核对"],
-      ["结果", r.attempted ? (r.success ? "成功" : "失败") : "未发起"],
+      ["结果", r.attempted ? (r.success ? "已完成" : "没有改动草稿") : "没有调用模型"],
       ...(where && state ? [["用在", where] as [string, string]] : []),
       ["时间", new Date(r.time).toLocaleString("zh-CN")],
       ["回执号", r.receiptId],

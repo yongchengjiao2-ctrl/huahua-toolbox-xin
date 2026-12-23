@@ -2,7 +2,7 @@ import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2 } from "lucide-re
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
 import { burst } from "@/fx/fx";
-import { thumbUrl } from "@/lib/api";
+import { coverUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { timelineEnd, useCut } from "@/lib/store";
 import type { ExportOptions } from "@/lib/types";
@@ -111,7 +111,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     >
       <div className="ex-body">
         <div className="ex-cover">
-          {p.cover ? <img src={thumbUrl(p.id, p.cover, 0, 360)} alt="" /> : <div className="ph"><Film size={30} /></div>}
+          {p.cover ? <img src={coverUrl(p.id, String(p.rev))} alt="" /> : <div className="ph"><Film size={30} /></div>}
           <div className="ex-meta">
             <b>{shortDur(dur)}</b>
             <span>{draft ? `${p.width}×${p.height} · ${p.fps}fps` : audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
