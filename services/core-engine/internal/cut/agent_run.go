@@ -62,6 +62,7 @@ type AgentRun struct {
 	Turn        int             `json:"turn"`
 	Looks       int             `json:"looks"`
 	Staged      int             `json:"stagedSteps"`
+	Retries     int             `json:"retries,omitempty"` // 同一步连续重试了几次
 	PlanID      string          `json:"planId,omitempty"`
 	Activity    []AgentActivity `json:"activity"`
 	// Billing：held 冻结中 | charged 已结算 | returned 已退回 | returning、charging 正在和云端核对
@@ -109,6 +110,7 @@ type agentSession struct {
 	Digest   string            `json:"digest,omitempty"`
 	Settle   *agentSettle      `json:"settle,omitempty"`
 	Nudged   bool              `json:"nudged,omitempty"`
+	Failed   string            `json:"failed,omitempty"` // 最近一次失败的工具、参数和错误
 	KeepText int               `json:"keepText,omitempty"`
 	KeepPics int               `json:"keepPics,omitempty"`
 

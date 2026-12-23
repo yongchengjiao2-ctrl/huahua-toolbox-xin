@@ -103,8 +103,13 @@ func (e *Engine) runTools(ctx context.Context, s *agentSession) bool {
 				line.Kind = "read"
 			}
 			reply := agentReply{Call: call.ID}
+			s.countRetryLocked(call, known && tool.ReadOnly, err)
 			if err != nil {
-				reply.Text = agentJSON(map[string]any{"ok": false, "error": err.Error()})
+				answer := map[string]any{"ok": false, "error": err.Error()}
+				if s.Retries > 0 {
+					answer["hint"] = fmt.Sprintf("同样的参数已经连续失败 %d 次，再试结果也不会变。请先读取最新状态，换参数或换做法；做不到就如实告诉用户", s.Retries+1)
+				}
+				reply.Text = agentJSON(answer)
 				line.Error, line.Text = true, "没做成："+firstNonEmpty(tool.Label, "未知操作")
 			} else {
 				reply.Text = agentJSON(out.Value)
@@ -125,6 +130,21 @@ func (e *Engine) runTools(ctx context.Context, s *agentSession) bool {
 			r := &s.Rounds[len(s.Rounds)-1]
 			r.Results = append(r.Results, reply)
 		})
+	}
+}
+
+// countRetryLocked 数同一工具、同样参数、同样错误连续出现了几次。中间只读取信息不算换了做法。
+func (s *agentSession) countRetryLocked(call cutjob.AgentCall, readOnly bool, err error) {
+	var args any
+	_ = json.Unmarshal(call.Args, &args)
+	try := call.Name + agentJSON(args)
+	switch {
+	case err != nil && s.Failed == try+err.Error():
+		s.Retries++
+	case err != nil:
+		s.Failed, s.Retries = try+err.Error(), 0
+	case !readOnly || strings.HasPrefix(s.Failed, try):
+		s.Failed, s.Retries = "", 0
 	}
 }
 
@@ -569,6 +589,9 @@ func (e *Engine) agentSpeech(ctx context.Context, s *agentSession, m *Media) (se
 		if err := e.AI.agentPost(ctx, s.Owner, "/agent-speech", cutjob.AgentSpeech{Task: s.ID, Audio: audio}, &got, nil); err != nil {
 			if gatewayCode(err) == "agent_no_speech" {
 				return nil, "", errNoTranscript
+			}
+			if gatewayCode(err) == "agent_speech_limit" {
+				return nil, "", errors.New("这次任务能识别的声音已经用完，上限是发起任务时素材的总时长。后来加入的素材要请用户重新发起任务，不要编造台词")
 			}
 			return nil, "", fmt.Errorf("识别台词没有成功：%v。不要编造台词", err)
 		}

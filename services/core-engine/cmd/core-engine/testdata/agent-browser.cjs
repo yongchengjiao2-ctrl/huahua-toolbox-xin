@@ -45,18 +45,21 @@ let page;
     const frame = await (await p.request.get(`${url}/api/cut/agent/runs/${runs[0].id}/looks/${seen[0].look}`)).body(); if (out) fs.writeFileSync(out + '/look.bin', frame); });
   await step('执行', async () => {
     await button('执行').click(); await run('running').waitFor(); await p.waitForFunction(() => Number((document.querySelector('.pc__n')?.textContent || '').split('/')[0]) >= 1, null, { polling: 'raf' }); await shot('4-执行中');
-    await run('done').waitFor({ timeout: 40000 }); await bill('实扣 3 积分'); assert.equal((await state()).spent, 3e6); await p.waitForTimeout(800); await shot('5-完成');
+    await run('done').waitFor({ timeout: 40000 }); await bill('已扣 3 积分'); assert.equal((await state()).spent, 3e6); await p.waitForTimeout(800); await shot('5-完成');
     await button('撤销整组').click(); await p.waitForFunction(async ([u, s]) => (await (await fetch(u + '/fixture/state')).json()).shape === s, [url, zero.shape]);
   });
   await step('规划中停止', async () => {
     await send('wait', '再看看第一段'); await p.locator('.chat-round').last().locator('.lookat').waitFor(); await button('停止').click(); await run("cancelled").waitFor(); await bill('已退回'); assert.equal((await state()).spent, 3e6); await shot('6-停止');
   });
   await step('重开程序后继续', async () => {
-    await send('cut', '把第一段切开'); await run('interrupted').waitFor(); await fix('script?name=submit'); await fix('restart'); await p.reload();
+    await send('cut', '把第一段切开'); await run('interrupted').waitFor(); await button('放弃并退回积分').waitFor(); await fix('script?name=submit'); await fix('restart'); await p.reload();
     await p.locator('.draft', { hasText: '海边一天' }).first().click(); await p.waitForSelector('.timeline');
     await run('interrupted').waitFor(); await p.locator('[data-plan-state=undone]').waitFor({ state: 'attached' }); await p.waitForTimeout(600);
     await button('继续').waitFor(); assert(await button('继续').evaluate((e) => { const r = e.getBoundingClientRect(); return r.bottom < document.querySelector('.r17-chat').getBoundingClientRect().top + 2 && r.top > 0; }), '没有滚到最后一轮'); await shot('7-规划中断'); assert.equal((await state()).spent, 6e6);
     await button('继续').click(); await run('waiting').waitFor(); await button('取消').click(); await bill('已退回'); assert.equal((await state()).spent, 3e6);
+  });
+  await step('同一步反复失败', async () => {
+    await send('stuck', '把第一段切成两半'); await p.getByText('同一步已重试 2 次').waitFor(); await shot('11-同一步重试'); await button('停止').click(); await run('cancelled').waitFor(); await bill('已退回');
   });
   await step('只回答', async () => { await send('answer', '现在有几段'); await run('answered').waitFor(); await p.getByText('时间线上有两段画面').waitFor(); await bill('已退回'); assert.equal((await state()).spent, 3e6); });
   await step('失败', async () => {

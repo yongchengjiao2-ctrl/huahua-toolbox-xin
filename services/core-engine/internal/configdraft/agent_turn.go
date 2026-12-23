@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/catalog"
@@ -19,6 +20,12 @@ import (
 
 // ErrNoSpeech means the released Skill has no transcription step.
 var ErrNoSpeech = errors.New("这个 Skill 没有配置识别台词的服务")
+
+// ErrSpeechLimit keeps recognition within the material which was priced.
+var ErrSpeechLimit = errors.New("识别的声音超过了报价时的素材总时长")
+
+// speechSlack absorbs rounding when long audio is cut into pieces.
+const speechSlack = 3000000
 
 // agentIdle is how long a multi-turn task may be left alone before its hold is
 // returned. It matches the lifetime of a finished preview. Working tasks have
@@ -306,6 +313,16 @@ func (s Service) AgentPlan(uid string, p cutjob.AgentPlan) error {
 	return err
 }
 
+// speechUs is the total length of the different audio recognized so far.
+func (s Service) speechUs(task, uid string) (total int64, err error) {
+	keys, err := s.Prices.Registry.CutTurnKeys(task, uid, "asr:")
+	for _, key := range keys {
+		us, _ := strconv.ParseInt(strings.Split(key, ":")[1], 10, 64)
+		total += us
+	}
+	return total, err
+}
+
 // AgentSpeech transcribes one piece of local audio with the released speech
 // step. The same audio of one task is recognized once.
 func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpeech) (cutjob.AgentTranscript, error) {
@@ -322,7 +339,8 @@ func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpe
 	if duration <= 0 || duration > 601000000 || len(in.Audio) > 20<<20 {
 		return out, cutjob.ErrAgentRequest
 	}
-	key := fmt.Sprintf("asr:%x", sha256.Sum256(in.Audio))
+	// The key carries the duration, so the total needs no unsealing.
+	key := fmt.Sprintf("asr:%d:%x", duration, sha256.Sum256(in.Audio))
 	if ok, err := s.stored(in.Task, uid, key, &out); err != nil || ok {
 		return out, err
 	}
@@ -344,6 +362,14 @@ func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpe
 	defer release()
 	if state, _, err := reg.CutResult(in.Task, uid); err != nil || state != "running" {
 		return out, s.endedAs(in.Task, uid)
+	}
+	// Checked while the task is held: parallel requests cannot slip past.
+	heard, err := s.speechUs(in.Task, uid)
+	if err != nil {
+		return out, err
+	}
+	if heard+duration > at.price.Input.SourceDurationUs+speechSlack {
+		return out, ErrSpeechLimit
 	}
 	input := cutjob.Input{Project: at.task.ProjectID, Rev: at.task.ProjectRev, Audio: in.Audio, Sources: []cutjob.Source{{ID: "audio", Kind: "audio", Duration: duration}}}
 	var result cutjob.Result

@@ -116,6 +116,9 @@ func registerCutAgent(mux *http.ServeMux, s configdraft.Service) {
 		case configdraft.ErrNoSpeech:
 			writeJSON(w, 409, map[string]string{"code": "agent_no_speech", "error": err.Error()})
 			return
+		case configdraft.ErrSpeechLimit:
+			writeJSON(w, 409, map[string]string{"code": "agent_speech_limit", "error": err.Error()})
+			return
 		case configdraft.ErrRunning, configdraft.ErrStopped, configdraft.ErrTask:
 			status = http.StatusConflict
 		case configdraft.ErrBillingLocked:
