@@ -1410,6 +1410,7 @@ func normalizeClipLook(c *Clip) {
 		}
 	}
 	if g := c.Grade; g != nil {
+		normalizeTone(g)
 		g.Sharpen = math.Max(0, math.Min(1, g.Sharpen))
 		g.Vignette = math.Max(0, math.Min(1, g.Vignette))
 	}

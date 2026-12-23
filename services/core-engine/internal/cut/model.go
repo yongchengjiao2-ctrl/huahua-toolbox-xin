@@ -126,10 +126,15 @@ type Grade struct {
 	Saturation  float64 `json:"saturation"`
 	Temperature float64 `json:"temperature"`
 	Tint        float64 `json:"tint"`
-	Highlights  float64 `json:"highlights"`
-	Shadows     float64 `json:"shadows"`
-	Sharpen     float64 `json:"sharpen,omitempty"`  // 0..1
-	Vignette    float64 `json:"vignette,omitempty"` // 0..1
+	// 三段明暗 -1..1，与三个色轮一起算，见 tone.go
+	Highlights     float64     `json:"highlights"`
+	Midtones       float64     `json:"midtones,omitempty"`
+	Shadows        float64     `json:"shadows"`
+	ShadowWheel    *WheelPoint `json:"shadowWheel,omitempty"`
+	MidtoneWheel   *WheelPoint `json:"midtoneWheel,omitempty"`
+	HighlightWheel *WheelPoint `json:"highlightWheel,omitempty"`
+	Sharpen        float64     `json:"sharpen,omitempty"`  // 0..1
+	Vignette       float64     `json:"vignette,omitempty"` // 0..1
 }
 
 type Transition struct {

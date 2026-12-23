@@ -318,15 +318,13 @@ export function AdjustFields({ clip }: { clip: Clip }) {
   const put = (patch: Partial<Grade>, label: string) => set({ grade: { ...g, ...patch } }, label);
   const basic: [keyof Grade, string][] = [["exposure", "曝光"], ["contrast", "对比度"], ["saturation", "饱和度"]];
   const color: [keyof Grade, string][] = [["temperature", "色温"], ["tint", "色调"]];
-  const tone: [keyof Grade, string][] = [["highlights", "高光"], ["shadows", "阴影"]];
   const row = ([k, name]: [keyof Grade, string]) => <Slider key={k} label={name} value={(g[k] as number) || 0} min={-1} max={1} fmt={signed} onCommit={(v) => put({ [k]: v }, name)} />;
   return (
     <>
-      <ColorDials shadows={g.shadows || 0} highlights={g.highlights || 0} temperature={g.temperature || 0} tint={g.tint || 0} onChange={put} />
+      <ColorDials grade={g} onChange={put} level={(k, name) => row([k, name])} />
       {basic.map(row)}
-      <More label="色温、明暗、滤镜、锐化">
-        {color.map(row)}
-        {tone.map(row)}
+      {color.map(row)}
+      <More label="滤镜、锐化、暗角">
         <div className="look-grid">
           <button className={`look ${!g.look ? "on" : ""}`} onClick={() => put({ look: "" }, "取消滤镜")}><i /><span>原图</span></button>
           {LOOKS.map((l) => (
