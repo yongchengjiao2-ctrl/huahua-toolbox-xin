@@ -293,7 +293,7 @@ function CutBilling() {
   const toast = useToast();
   const [rows, setRows] = useState<CutBillingRow[] | null>(null);
   const [error, setError] = useState("");
-  const [seg, setSeg] = useState<"open" | "all">("open");
+  const [seg, setSeg] = useState<"open" | "cost" | "all">("open");
   const [resolve, setResolve] = useState<{ row: CutBillingRow; reason: string } | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -308,8 +308,9 @@ function CutBilling() {
       });
   }, []);
   useEffect(load, [load, financeRev]);
-  const open = (rows || []).filter((r) => (r.reviews || []).some((v) => !v.handled));
-  const shown = seg === "open" ? open : rows || [];
+  const open = (rows || []).filter((r) => r.issue === "anomaly");
+  const cost = (rows || []).filter((r) => r.issue === "cost");
+  const shown = seg === "open" ? open : seg === "cost" ? cost : rows || [];
   const name = (id: string) => displayName((users || []).find((u) => u.id === id)) || id;
   const act = async (row: CutBillingRow, action: "retry" | "resolve", reason: string, text = "") => {
     setBusy(true);
@@ -328,15 +329,16 @@ function CutBilling() {
     <Card
       padding="none"
       title="剪辑结算与对账"
-      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个待核对（结算异常）` : "正在读取"}
+      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个结算异常` : "正在读取"}
       actions={
-        <Seg<"open" | "all">
+        <Seg<"open" | "cost" | "all">
           size="sm"
           aria-label="结算筛选"
           value={seg}
           onChange={setSeg}
           options={[
-            { value: "open", label: "待核对", count: open.length || undefined },
+            { value: "open", label: "待处理", count: open.length || undefined },
+            { value: "cost", label: "只花了模型费用" },
             { value: "all", label: "全部任务" },
           ]}
         />
@@ -380,7 +382,7 @@ function CutBilling() {
                   </small>
                 ) : (
                   <span key={i} className="adm-review" onClick={(e) => e.stopPropagation()}>
-                    <small className="hh-text--danger">{v.reason}</small>
+                    <small className={r.issue === "cost" ? "hh-muted" : "hh-text--danger"}>{v.reason}</small>
                     <Button size="sm" variant="ghost" icon={<ArrowDownLeft />} disabled={busy} onClick={() => act(r, "retry", v.reason)}>
                       重试
                     </Button>
@@ -396,11 +398,11 @@ function CutBilling() {
           <EmptyState
             size="sm"
             icon={<Zap />}
-            title={error ? "剪辑结算读取失败" : seg === "open" ? "没有待核对的剪辑任务" : "还没有剪辑任务"}
-            reason={error || (seg === "open" ? "冻结、结算、失败退回都对得上。出现超时、重复回执或结算缺失时，任务会排在这里等你核对。" : "用户在花花剪辑发起 AI 任务后，冻结和结算记录会出现在这里。")}
+            title={error ? "剪辑结算读取失败" : seg === "open" ? "没有结算异常的剪辑任务" : seg === "cost" ? "没有只花了模型费用的任务" : "还没有剪辑任务"}
+            reason={error || (seg === "open" ? "冻结、结算、失败退回都对得上。积分退不回、扣不上或对不上账时，任务会排在这里等你处理。" : seg === "cost" ? "用户取消、停止或任务失败后，积分已退回、但调用过模型的任务会列在这里。" : "用户在花花剪辑发起 AI 任务后，冻结和结算记录会出现在这里。")}
             actions={
-              <Button size="sm" variant="ghost" onClick={seg === "open" ? () => setSeg("all") : load}>
-                {seg === "open" ? "看全部任务" : "刷新"}
+              <Button size="sm" variant="ghost" onClick={seg !== "all" ? () => setSeg("all") : load}>
+                {seg !== "all" ? "看全部任务" : "刷新"}
               </Button>
             }
           />
@@ -428,9 +430,4 @@ function CutBilling() {
       </Dialog>
     </Card>
   );
-}
-
-// 供总览「剪辑结算异常」计数：与本页「待核对」同一口径
-export function openCutReviews(rows: CutBillingRow[]) {
-  return rows.filter((r) => (r.reviews || []).some((v) => !v.handled)).length;
 }

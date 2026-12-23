@@ -21,7 +21,7 @@ import type {
   PaymentProvidersResponse,
   RuntimeMode,
 } from "@/api/types";
-import { isManual } from "@/lib/billing";
+import { isManual, openCutReviews } from "@/lib/billing";
 import type { PageKey } from "@/nav";
 
 export type ChannelKey = "wechat_native" | "alipay" | "epay" | "crypto" | "manual";
@@ -173,8 +173,6 @@ export interface LaunchCheck {
   value: string;
   why: string;
   action: { label: string; page: PageKey };
-  /** 数据来源，展示在页面上 */
-  source: string;
 }
 export interface LaunchResult {
   checks: LaunchCheck[];
@@ -217,8 +215,7 @@ export function refundEvidence(rows: CutBillingRow[]) {
   const settled = rows.filter((r) => r.bill.ledgerId);
   const failed = settled.filter((r) => r.bill.outcome && r.bill.outcome !== "applied");
   const leaked = failed.filter((r) => r.bill.chargedMicros > 0 || r.bill.releasedMicros < r.held);
-  const open = rows.filter((r) => (r.reviews || []).some((v) => !v.handled));
-  return { total: rows.length, settled: settled.length, failed: failed.length, leaked: leaked.length, open: open.length };
+  return { total: rows.length, settled: settled.length, failed: failed.length, leaked: leaked.length, open: openCutReviews(rows) };
 }
 
 export async function loadLaunch(): Promise<LaunchResult> {
@@ -243,7 +240,6 @@ export async function loadLaunch(): Promise<LaunchResult> {
     value: ok.length ? `可用：${ok.map((c) => c.name).join("、")}` : pend.length ? `${pend.map((c) => `${c.name}${c.status === "error" ? "异常" : "待验证"}`).join("、")}` : "五个渠道都未配置",
     why: "没有可用渠道，用户下单后无法付款，也就没有任何到账。",
     action: { label: "去配置收款渠道", page: "payments" },
-    source: "admin/payment/providers · notifications · recharge/finance · membership/catalog",
   });
 
   const cat = chData.catalog;
@@ -257,7 +253,6 @@ export async function loadLaunch(): Promise<LaunchResult> {
     value: `付费档位 ${paidPlans.length} 个 · 在售会员商品 ${members.length} 个 · 在售积分包 ${packs.length} 个`,
     why: "档位和套餐保存即对用户生效；没有在售商品时，下单页是空的。",
     action: { label: "去价格中心", page: "pricing" },
-    source: "portal/admin/membership/catalog",
   });
 
   checks.push(
@@ -269,9 +264,8 @@ export async function loadLaunch(): Promise<LaunchResult> {
           value: `${coverage.priced}/${coverage.total} 项` + (coverage.missing.length ? ` · 未定价：${coverage.missing.slice(0, 3).join("、")}${coverage.missing.length > 3 ? ` 等 ${coverage.missing.length} 项` : ""}` : ""),
           why: "未定价的 AI 功能无法报价，用户点了也不能扣费执行。",
           action: { label: "去设置功能单价", page: "pricing" },
-          source: "webmaster/applications · features · feature-prices（逐项）",
         }
-      : { key: "price", title: "功能已定价", state: "unknown", value: "读取功能目录或单价失败", why: "未定价的 AI 功能无法报价。", action: { label: "去价格中心", page: "pricing" }, source: "webmaster/features · feature-prices" },
+      : { key: "price", title: "功能已定价", state: "unknown", value: "读取功能目录或单价失败", why: "未定价的 AI 功能无法报价。", action: { label: "去价格中心", page: "pricing" } },
   );
 
   checks.push(
@@ -283,9 +277,8 @@ export async function loadLaunch(): Promise<LaunchResult> {
           value: flows.live > 0 ? `线上 ${flows.live} 个方案 · 发布版本 ${flows.revision}` + (flows.pending ? ` · ${flows.pending} 个待发布` : " · 没有待发布改动") : `线上没有已发布方案` + (flows.pending ? ` · ${flows.pending} 个待发布` : ""),
           why: "客户端只执行已发布的方案；草稿里的改动用户看不到。",
           action: { label: "去发布方案", page: "features" },
-          source: "webmaster/config-release（整体 + 每个剪辑 AI 功能）",
         }
-      : { key: "flow", title: "剪辑方案已发布", state: "unknown", value: "读取配置发布中心失败", why: "客户端只执行已发布的方案。", action: { label: "去发布方案", page: "features" }, source: "webmaster/config-release" },
+      : { key: "flow", title: "剪辑方案已发布", state: "unknown", value: "读取配置发布中心失败", why: "客户端只执行已发布的方案。", action: { label: "去发布方案", page: "features" } },
   );
 
   const MODE: Record<string, string> = { off: "关闭", test: "管理员测试", live: "正式运营" };
@@ -296,7 +289,6 @@ export async function loadLaunch(): Promise<LaunchResult> {
     value: runtime ? `当前：${MODE[runtime.mode] || runtime.mode}${runtime.hardLocked ? "（启动参数锁定）" : ""}` : "读取运行模式失败",
     why: "关闭时不接任何 AI 任务；管理员测试只对测试账号放行且不收费。切到正式运营需要你确认。",
     action: { label: "去切换运行模式", page: "runtime" },
-    source: "cut/admin/runtime-mode",
   });
 
   const ev = cut ? refundEvidence(cut) : null;
@@ -305,15 +297,14 @@ export async function loadLaunch(): Promise<LaunchResult> {
       ? {
           key: "refund",
           title: "失败会退回积分",
-          state: ev.leaked ? "fail" : ev.settled ? "pass" : "unknown",
+          state: ev.leaked || ev.open ? "fail" : ev.settled ? "pass" : "unknown",
           value: ev.total
-            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 没有完成的 ${ev.failed} 个${ev.leaked ? `里有 ${ev.leaked} 个未足额退回` : "都已退回"}` + (ev.open ? ` · 另有 ${ev.open} 个要核对模型费用` : "")
+            ? `剪辑任务 ${ev.total} 个 · 已结算 ${ev.settled} · 没有完成的 ${ev.failed} 个${ev.leaked ? `里有 ${ev.leaked} 个未足额退回` : "都已退回"}` + (ev.open ? ` · 有 ${ev.open} 个结算异常，要处理` : "")
             : "还没有剪辑任务，无法从记录核对",
           why: "失败、取消都会自动退回，同一个任务只扣一次。这一项按真实的剪辑任务核对，有过任务后才能判断。",
           action: { label: "去看剪辑结算", page: "ledger" },
-          source: "webmaster/cut-billing",
         }
-      : { key: "refund", title: "失败会退回积分", state: "unknown", value: "读取剪辑结算失败", why: "失败、取消都会自动退回。这一项要读到剪辑任务记录才能核对。", action: { label: "去看剪辑结算", page: "ledger" }, source: "webmaster/cut-billing" },
+      : { key: "refund", title: "失败会退回积分", state: "unknown", value: "读取剪辑结算失败", why: "失败、取消都会自动退回。这一项要读到剪辑任务记录才能核对。", action: { label: "去看剪辑结算", page: "ledger" } },
   );
 
   const mailOk = !!mail?.configured;
@@ -325,7 +316,6 @@ export async function loadLaunch(): Promise<LaunchResult> {
     value: [mail ? (mailOk ? `邮箱验证码：${mail.sender || mail.host}` : "邮箱验证码：未配置 SMTP") : "邮箱配置读取失败", antibot ? (botOk ? "防刷：已开启，注册需验证" : antibot.enabled ? "防刷：已开启，注册不验证" : "防刷：未开启") : "防刷配置读取失败"].join(" · "),
     why: "首月免费和注册赠分会被批量注册薅走；邮箱验证和注册防刷能挡住大部分。",
     action: { label: "去系统与审计", page: "system" },
-    source: "portal/admin/email-config · site-admin/antibot/config",
   });
 
   return { checks, ready: checks.filter((c) => c.state === "pass").length, at: new Date().toISOString(), channels };

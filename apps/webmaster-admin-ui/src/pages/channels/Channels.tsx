@@ -279,7 +279,7 @@ const phaseText = (e: ProgressEvent) =>
   PHASES[e.state || ""] && ["released", "settled"].includes(e.phase || "") ? PHASES[e.state!] + " · " + PHASES[e.phase!] : PHASES[e.phase || ""] || e.phase || PHASES[e.state || ""] || "未记录";
 const phaseTone = (e: ProgressEvent) => {
   const s = e.state || e.phase || "";
-  return ["failed", "timed_out", "interrupted", "expired", "attempt_failed"].includes(s) ? "danger" : ["applied", "settled"].includes(s) || e.phase === "settled" ? "success" : ["queued", "running", "retry", "step_started", "confirmed"].includes(s) ? "warning" : "info";
+  return ["failed", "timed_out", "interrupted", "attempt_failed"].includes(s) ? "danger" : ["applied", "settled"].includes(s) || e.phase === "settled" ? "success" : ["queued", "running", "retry", "step_started", "confirmed"].includes(s) ? "warning" : "info";
 };
 
 function Calls() {
@@ -360,7 +360,7 @@ function Calls() {
       ),
     },
     { key: "retries", title: "重试", mono: true, render: (e) => e.retries },
-    { key: "error", title: "错误", render: (e) => (e.error ? <span className="adm-error">{e.error}</span> : "无") },
+    { key: "error", title: "结果说明", render: (e) => (!e.error || ["applied", "settled"].includes(e.state || "") ? null : <span className={phaseTone(e) === "danger" ? "adm-error" : "hh-muted"}>{e.error}</span>) },
     { key: "at", title: "更新时间", muted: true, render: (e) => fmtTime(e.at) },
   ];
   return (
