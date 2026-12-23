@@ -127,7 +127,7 @@ func TestSkillLayers(t *testing.T) {
 		t.Fatal("public plan missing")
 	}
 	refs, err := g.ResourceSkills()
-	if err != nil || len(refs) != 19+4 {
+	if err != nil || len(refs) != 19+5 {
 		t.Fatal("internal rules in resource list")
 	}
 }
