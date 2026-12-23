@@ -98,6 +98,19 @@ func roundUsFields(raw json.RawMessage) (json.RawMessage, bool) {
 
 // Apply 在工程上执行一个操作。调用方负责快照（撤销）与持久化。
 func Apply(p *Project, op Op) (*OpResult, error) {
+	if hugeTimes(op.Args) {
+		return nil, errTooLong
+	}
+	before := timelineEnd(p)
+	res, err := apply(p, op)
+	// 每个参数都不大，叠起来也可能过长；旧草稿本来就过长的，允许往短里改
+	if after := timelineEnd(p); err == nil && after > float64(maxTimeUs) && after > before {
+		return nil, errTooLong
+	}
+	return res, err
+}
+
+func apply(p *Project, op Op) (*OpResult, error) {
 	switch op.Type {
 	case "add_track":
 		return opAddTrack(p, op.Args)
