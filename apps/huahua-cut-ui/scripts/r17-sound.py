@@ -115,6 +115,7 @@ with sync_playwright() as pw:
    generate()
    expect(btn("试听")).to_have_count(2,timeout=24000)
   expect(p.locator(".sd-track").filter(has_text="音效 ")).to_have_count(2,timeout=24000)
+  expect(p.locator(".sd-track").filter(has_text="已导入")).to_have_count(2,timeout=24000) # 都导入完再落轨
   click("落轨或替换")
   expect(p.locator(".sd-track").filter(has_text="已落轨")).to_have_count(2)
   btn("替换").first.click()
