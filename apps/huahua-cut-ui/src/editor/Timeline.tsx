@@ -10,7 +10,7 @@ import { Popover, useEscape } from "@hh/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
-import { livePlan, syncPlans, timelineEnd, useCut } from "@/lib/store";
+import { fitZoom, livePlan, MAX_ZOOM, minZoom, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
 import { ShortcutsButton } from "./Shortcuts";
@@ -103,35 +103,59 @@ function layout(p: Project): Row[] {
 
 // ---------- 缩略图与波形缓存 ----------
 const thumbs = new Map<string, HTMLImageElement>();
-const waves = new Map<string, Float32Array | "loading">();
+/** 波形：峰值数组；正在读取；或读取失败（retry 之后再试，n 是连续失败次数） */
+const waves = new Map<string, Float32Array | "loading" | { retry: number; n: number }>();
 let onAsset: () => void = () => undefined;
 
-function thumb(pid: string, mid: string, tUs: number, height = 96): HTMLImageElement | null {
-  const q = Math.max(0, Math.round(tUs / (US / 2)) * (US / 2));
+// 每次重画都重新列出「现在看得见、还没有的画面」，一次只取几张：快速缩放或滚动时，划过去的不会再去抽
+let wanted = new Map<string, string>();
+let loading = 0;
+
+function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 96): HTMLImageElement | null {
+  // 缩得很小时一格就是几十秒，取画面的时刻也按格子大小取整，缩放时能接着用已经有的
+  const unit = stepUs > 8 * US ? (US / 2) * 2 ** Math.floor(Math.log2(stepUs / US)) : US / 2;
+  const q = Math.max(0, Math.round(tUs / unit) * unit);
   const k = `${mid}:${q}`;
-  let im = thumbs.get(k);
-  if (!im) {
-    im = new Image();
-    im.onload = () => onAsset();
-    im.src = thumbUrl(pid, mid, q, height);
-    thumbs.set(k, im);
-  }
-  return im.complete && im.naturalWidth ? im : null;
+  const im = thumbs.get(k);
+  if (!im) wanted.set(k, thumbUrl(pid, mid, q, height));
+  return im?.complete && im.naturalWidth ? im : null;
 }
 
-function wave(pid: string, mid: string): Float32Array | null {
+function loadThumbs() {
+  for (const [k, url] of wanted) {
+    if (loading >= 6) return;
+    wanted.delete(k);
+    loading++;
+    const im = new Image();
+    im.onload = im.onerror = () => {
+      loading--;
+      onAsset();
+      loadThumbs();
+    };
+    im.src = url;
+    thumbs.set(k, im);
+  }
+}
+
+function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
   const w = waves.get(mid);
-  if (w === "loading") return null;
-  if (w) return w;
+  if (w === "loading" || w instanceof Float32Array) return w;
+  if (w && Date.now() < w.retry) return "failed";
   waves.set(mid, "loading");
   fetch(waveUrl(pid, mid))
-    .then((r) => r.json())
-    .then((d) => {
-      waves.set(mid, Float32Array.from(d.peaks || []));
-      onAsset();
+    .then(async (r) => {
+      const d = await r.json();
+      if (!r.ok || !Array.isArray(d.peaks)) throw new Error(d.error);
+      waves.set(mid, Float32Array.from(d.peaks));
     })
-    .catch(() => waves.delete(mid));
-  return null;
+    .catch(() => {
+      // 失败了过一会儿自己再试，间隔越来越长，最多 5 分钟
+      const n = (w?.n || 0) + 1, wait = Math.min(300_000, 5000 * 2 ** n);
+      waves.set(mid, { retry: Date.now() + wait, n });
+      window.setTimeout(() => onAsset(), wait + 50);
+    })
+    .finally(() => onAsset());
+  return "loading";
 }
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -186,15 +210,16 @@ type Drag =
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
 
 function niceStep(pxPerSec: number): [number] {
-  const steps = [0.1, 0.2, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300, 600];
-  const major = steps.find((s) => s * pxPerSec >= 90) || 600;
+  const steps = [0.1, 0.2, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800];
+  const major = steps.find((s) => s * pxPerSec >= 90) || 28800;
   return [major];
 }
 
 function fmtRuler(sec: number) {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   const f = Math.round((sec % 1) * 10);
-  return `${m}:${String(s).padStart(2, "0")}${f ? `.${f}` : ""}`;
+  const tail = `${String(s).padStart(2, "0")}${f ? `.${f}` : ""}`;
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${tail}` : `${m}:${tail}`;
 }
 
 /** 本次打开里已经自动缩放过的草稿 */
@@ -228,6 +253,8 @@ export function Timeline() {
   const rows = useMemo(() => layout(displayed), [displayed]);
   useCrewTimeline(scrollRef, canvasRef, rows, PAD, RULER);
   const end = timelineEnd(displayed);
+  if (view.w > 0) timelineView.room = Math.max(200, view.w - PAD * 2);
+  const least = minZoom(displayed);
   const ppx = pxPerSec / US;
   const contentW = Math.max(view.w, (end / US + 30) * pxPerSec + PAD * 2);
   const contentH = Math.max(view.h, (rows.at(-1)?.y || 0) + (rows.at(-1)?.h || 0) + 44);
@@ -254,7 +281,8 @@ export function Timeline() {
     if (fitted.current === project.id || !w) return;
     fitted.current = project.id;
     const total = timelineEnd(project) / US;
-    if (total > 0 && !zoomed.has(project.id)) st().setZoom(Math.max(6, Math.min(80, ((w - PAD * 2) * 0.86) / total)));
+    timelineView.room = Math.max(200, w - PAD * 2);
+    if (total > 0 && !zoomed.has(project.id)) st().setZoom(Math.min(80, fitZoom(project)));
     zoomed.add(project.id);
   }, [project.id, view.w]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -267,8 +295,26 @@ export function Timeline() {
     const room = w - PAD * 2;
     if (prev.id !== project.id || end <= prev.end || room <= 0 || batch || dragRef.current || plans.some((p) => p.status === "running")) return;
     if (prev.end * ppx > room || end * ppx <= room) return;
-    st().setZoom(Math.max(6, Math.min(pxPerSec, (room * 0.86 * US) / end)));
+    st().setZoom(Math.min(pxPerSec, fitZoom(project)));
   }, [end, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 长片剪短以后，原来的缩放比最小值还小，整条会缩成一点：回到看全
+  useEffect(() => {
+    if (pxPerSec < least * 0.999 && end > 0 && !batch && !dragRef.current) st().setZoom(Math.min(80, fitZoom(project)));
+  }, [pxPerSec, least]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 用键盘把播放头移出可见范围时，让时间线跟过去
+  useEffect(() => {
+    const show = () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const x = PAD + (st().playheadUs * st().pxPerSec) / US;
+      const gone = x < el.scrollLeft + (el.scrollLeft ? 30 : 0) ? 0.2 : x > el.scrollLeft + el.clientWidth - 30 ? 0.8 : 0;
+      if (gone) el.scrollLeft = Math.max(0, x - el.clientWidth * gone);
+    };
+    window.addEventListener("cut-show-playhead", show);
+    return () => window.removeEventListener("cut-show-playhead", show);
+  }, []);
 
   // 播放到可视区中央后平滑跟随。按住边缘继续向两端定位。
   useEffect(() => {
@@ -320,6 +366,7 @@ export function Timeline() {
       }
       if (!dirty.current) return;
       dirty.current = false;
+      wanted = new Map();
       const cv = canvasRef.current;
       if (!cv) return;
       const s = st();
@@ -483,6 +530,7 @@ export function Timeline() {
       ctx.lineTo(px, 16);
       ctx.lineTo(px - 5.5, 11.5);
       ctx.fill();
+      loadThumbs();
     };
     dirty.current = true;
     // Render temporary tracks in the same frame as their preview badge.
@@ -708,7 +756,7 @@ export function Timeline() {
       e.preventDefault();
       const { x } = local(e);
       const at = usOf(x);
-      const next = Math.min(800, Math.max(4, pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      const next = Math.min(MAX_ZOOM, Math.max(least, pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
       st().setZoom(next);
       requestAnimationFrame(() => {
         const el = scrollRef.current!;
@@ -935,8 +983,8 @@ export function Timeline() {
         )}
         <div className="tl-zoom" role="group" aria-label="缩放">
           <button type="button" title="缩小  Ctrl+−" aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
-          <input type="range" aria-label="时间线缩放" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)}
-            style={{ "--v": `${((Math.log(pxPerSec) - Math.log(4)) / (Math.log(800) - Math.log(4))) * 100}%` } as React.CSSProperties} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
+          <input type="range" aria-label="时间线缩放" min={Math.log(least)} max={Math.log(MAX_ZOOM)} step="any" value={Math.log(pxPerSec)}
+            style={{ "--v": `${((Math.log(Math.max(least, pxPerSec)) - Math.log(least)) / (Math.log(MAX_ZOOM) - Math.log(least))) * 100}%` } as React.CSSProperties} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
           <button type="button" title="放大  Ctrl+=" aria-label="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><Plus /></button>
         </div>
       </div>
@@ -1038,13 +1086,24 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     for (let i = startTile; x + i * tw < x + w && x + i * tw < ctx.canvas.width; i++) {
       const tx = x + i * tw;
       const t = c.kind === "image" ? 0 : c.kind === "freeze" ? c.inUs : srcAt(c, Math.min(c.durationUs, (tx - x + tw / 2) / ppx));
-      const im = thumb(p.id, m.id, Math.min(t, Math.max(0, m.durationUs - US / 10)), ar < TILE ? 240 : 120);
+      const im = thumb(p.id, m.id, Math.min(t, Math.max(0, m.durationUs - US / 10)), tw / ppx, ar < TILE ? 240 : 120);
       if (im) cover(ctx, im, tx, y, tw + 0.5, h);
     }
   }
   if (sound && m) {
     const peaks = wave(p.id, m.id);
-    if (peaks && peaks.length) {
+    if (typeof peaks === "string") {
+      // 波形还没好：一条细线加一句小字，不挡操作
+      ctx.fillStyle = alpha(P.text, 0.16);
+      ctx.fillRect(x + 6, y + h - 5, Math.max(0, w - 12), 1);
+      const say = peaks === "loading" ? "正在读取波形" : "波形没有读出来，稍后自动再试";
+      ctx.font = '10px "Inter Variable","Noto Sans SC Variable","Microsoft YaHei UI",sans-serif';
+      if (h >= 30 && ctx.measureText(say).width < Math.min(w, ctx.canvas.width) - 20) {
+        ctx.fillStyle = P.faint;
+        ctx.textBaseline = "bottom";
+        ctx.fillText(say, Math.max(x, 0) + 8, y + h - 8);
+      }
+    } else if (peaks.length) {
       // 波形贴着片段底边，中性灰
       ctx.fillStyle = P.wave;
       const amp = Math.min(26, h - 15), base = y + h;

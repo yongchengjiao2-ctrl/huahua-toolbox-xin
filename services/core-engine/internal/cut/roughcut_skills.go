@@ -154,8 +154,8 @@ func inClipSrc(c *Clip, sec float64) bool {
 	return us > c.InUs+200_000 && us < c.InUs+sourceSpan(c)-200_000
 }
 
-func skillCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 20*time.Minute)
+func skillCtx(us int64) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), scanTime(20*time.Minute, us))
 }
 
 // 花花快剪：auto-cut 的 suggest-cuts（镜头切换 + 停顿），在建议点切开主轨片段
@@ -176,7 +176,7 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		if m == nil || m.Kind != "video" {
 			continue
 		}
-		ctx, cancel := skillCtx()
+		ctx, cancel := skillCtx(m.DurationUs)
 		res, err := e.runSkill(ctx, "auto-cut", "suggest-cuts.mjs", "--input", m.Path, "--min-clip", "1.5", "--grid", "0", "--no-silence")
 		cancel()
 		if err != nil {
@@ -249,7 +249,7 @@ func runPolish(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 		if m == nil || c.Volume == 0 || (!m.HasAudio && m.Kind != "audio") {
 			continue
 		}
-		ctx, cancel := skillCtx()
+		ctx, cancel := skillCtx(m.DurationUs)
 		loud, err := e.runSkill(ctx, "audio-polish", "loudnorm.mjs", "--input", m.Path, "--dry-run")
 		if err == nil {
 			before, _ := loud["before"].(map[string]any)
@@ -374,7 +374,7 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			// 已登录花花云端（或接了测试 API）：用云端识别，词级时间戳，不需要本机装 Python
 			lo, hi := clipSourceRange(c)
 			wav := filepath.Join(work, newID("asr")+".wav")
-			ctx, cancel := skillCtx()
+			ctx, cancel := skillCtx(m.DurationUs)
 			_, err := ffmpegStderr(ctx, e, "-hide_banner", "-y", "-ss", secStr(lo), "-t", secStr(hi-lo), "-i", m.Path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav)
 			if err != nil {
 				cancel()
@@ -402,7 +402,7 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			}
 		} else {
 			out := filepath.Join(work, cacheKey(m.Path, "words")+".words.json")
-			ctx, cancel := skillCtx()
+			ctx, cancel := skillCtx(m.DurationUs)
 			_, err := e.runSkill(ctx, "captions", "transcribe.py", "--input", m.Path, "--out", out, "--model", "small", "--device", "cpu", "--compute-type", "int8")
 			cancel()
 			if err != nil {
@@ -495,7 +495,7 @@ func runRenderCheck(e *Engine, t *AITask, progress func(float64)) (json.RawMessa
 	if job.FPS > 0 {
 		args = append(args, "--fps", fmt.Sprint(job.FPS))
 	}
-	ctx, cancel := skillCtx()
+	ctx, cancel := skillCtx(job.DurationUs)
 	defer cancel()
 	res, err := e.runSkill(ctx, "render-qc", "verify-render.mjs", args...)
 	if err != nil && res == nil {

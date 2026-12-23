@@ -10,7 +10,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["Space", "播放 / 暂停"],
       ["← →", "逐帧移动"],
       ["Shift + ← →", "前后移动 1 秒"],
-      ["Home", "回到开头"],
+      ["Home / End", "跳到开头 / 结尾"],
     ],
   },
   {

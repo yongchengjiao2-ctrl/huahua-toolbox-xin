@@ -192,9 +192,7 @@ func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs 
 	if height <= 0 || height > 1080 {
 		height = 180
 	}
-	if atUs < 0 || atUs >= m.DurationUs {
-		atUs = 0
-	}
+	atUs = max(0, min(atUs, m.DurationUs-1)) // 超出片尾的取最后一刻，不能取成开头
 	// 量化到 0.25 秒，提高缓存命中
 	atUs = atUs / (Second / 4) * (Second / 4)
 	out := filepath.Join(e.cacheDir(projectID), "thumb", cacheKey(m.Path, fmt.Sprint(atUs), fmt.Sprint(height))+".jpg")
@@ -204,71 +202,27 @@ func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs 
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, seekTime(20*time.Second, m.DurationUs))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", float64(atUs)/1e6), "-i", m.Path,
-		"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d", height), "-q:v", "4", "-y", out)
-	hideWindow(cmd)
-	if b, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("抽帧失败: %s", strings.TrimSpace(string(b)))
+	tmp := strings.TrimSuffix(out, ".jpg") + "." + newID("t") + ".jpg" // 写完再改名：中途取消不会留下半张图
+	defer os.Remove(tmp)
+	for _, back := range []int64{0, Second / 2, 2 * Second} { // 声音比画面长时，片尾可能没有画面，往前找一点
+		cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", float64(max(0, atUs-back))/1e6), "-i", m.Path,
+			"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d", height), "-q:v", "4", "-y", tmp)
+		hideWindow(cmd)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("抽帧失败: %s", strings.TrimSpace(string(b)))
+		}
+		if _, err := os.Stat(tmp); err == nil {
+			break
+		}
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		if _, had := os.Stat(out); had != nil { // Windows 上别的请求可能刚写好并正在读
+			return "", errors.New("抽帧失败，这一刻没有画面")
+		}
 	}
 	return out, nil
-}
-
-// Waveform 返回归一化峰值（0..1），每秒 peaksPerSec 个点，缓存到磁盘。
-func (e *Engine) Waveform(ctx context.Context, projectID, mediaID string, peaksPerSec int) ([]float32, error) {
-	m, err := e.mediaFor(projectID, mediaID)
-	if err != nil {
-		return nil, err
-	}
-	if m.Kind == "image" || (m.Kind == "video" && !m.HasAudio) {
-		return []float32{}, nil
-	}
-	if peaksPerSec <= 0 || peaksPerSec > 100 {
-		peaksPerSec = 50
-	}
-	out := filepath.Join(e.cacheDir(projectID), "wave", cacheKey(m.Path, fmt.Sprint(peaksPerSec))+".f32")
-	if b, err := os.ReadFile(out); err == nil && len(b)%4 == 0 {
-		return bytesToF32(b), nil
-	}
-	const rate = 8000
-	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-i", m.Path, "-vn", "-ac", "1", "-ar", fmt.Sprint(rate), "-f", "s16le", "-")
-	hideWindow(cmd)
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("提取波形失败: %w", err)
-	}
-	win := rate / peaksPerSec
-	n := len(raw) / 2
-	peaks := make([]float32, 0, n/win+1)
-	var mx float64
-	for i := 0; i < n; i += win {
-		end := i + win
-		if end > n {
-			end = n
-		}
-		var pk float64
-		for j := i; j < end; j++ {
-			v := math.Abs(float64(int16(binary.LittleEndian.Uint16(raw[j*2:]))) / 32768)
-			if v > pk {
-				pk = v
-			}
-		}
-		if pk > mx {
-			mx = pk
-		}
-		peaks = append(peaks, float32(pk))
-	}
-	if mx > 0 {
-		for i := range peaks {
-			peaks[i] = float32(float64(peaks[i]) / mx)
-		}
-	}
-	_ = os.MkdirAll(filepath.Dir(out), 0o755)
-	_ = os.WriteFile(out, f32ToBytes(peaks), 0o644)
-	return peaks, nil
 }
 
 func f32ToBytes(v []float32) []byte {

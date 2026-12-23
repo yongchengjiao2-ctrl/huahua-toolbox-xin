@@ -108,8 +108,6 @@ func reviewTakesTool() mcpTool {
 			}
 			protect := containsSound(strings.ToLower(a.Context), []string{"哽咽", "沉默", "落泪", "迟疑", "犹豫", "震惊", "惊讶", "告白", "哭", "叹气", "反应", "pause", "hesitat", "crying", "shock", "…"})
 			var choices []takeChoice
-			ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			defer cancel()
 			seen := map[string]bool{}
 			for _, id := range a.MediaIDs {
 				if seen[id] {
@@ -124,7 +122,9 @@ func reviewTakesTool() mcpTool {
 				if m.HasAudio {
 					cmd = append(cmd, "-af", "silencedetect=n=-40dB:d=0.45")
 				}
-				log, err := ffmpegStderr(ctx, e, append(cmd, "-f", "null", "-")...)
+				one, cancel := context.WithTimeout(ctx, scanTime(3*time.Minute, m.DurationUs))
+				log, err := ffmpegStderr(one, e, append(cmd, "-f", "null", "-")...)
+				cancel()
 				if err != nil {
 					return nil, err
 				}

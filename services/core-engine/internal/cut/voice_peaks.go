@@ -61,7 +61,7 @@ func (e *Engine) voicePeaks(ctx context.Context, pid string, m *Media, make bool
 	if !e.FFmpeg.Available {
 		return nil, errors.New("未找到 FFmpeg")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, scanTime(10*time.Minute, m.DurationUs))
 	defer cancel()
 	peaks, err := decodePeaks(ctx, e.FFmpeg.FFmpegPath, m.Path)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Seg } from "@hh/ui";
-import { useCut } from "@/lib/store";
+import { timelineEnd, useCut } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
 import { AGENT_DEFAULT, AGENT_MIN, AgentDrawer } from "./AgentDrawer";
@@ -168,6 +168,7 @@ export function Editor() {
         e.preventDefault();
         const step = e.shiftKey ? US : frame;
         st.seek(st.playheadUs + (k === "arrowleft" ? -step : step));
+        window.dispatchEvent(new Event("cut-show-playhead"));
       } else if (ctrl && (k === "=" || k === "+")) {
         e.preventDefault();
         st.setZoom(st.pxPerSec * 1.25);
@@ -186,8 +187,11 @@ export function Editor() {
       } else if (ctrl && k === "v" && st.clipboard.length) {
         e.preventDefault();
         st.pasteClips();
-      } else if (k === "home") {
-        st.seek(0);
+      } else if (!ctrl && (k === "home" || k === "end")) {
+        e.preventDefault();
+        if (k === "end") st.setPlaying(false);
+        st.seek(k === "home" ? 0 : timelineEnd(proj));
+        window.dispatchEvent(new Event("cut-show-playhead"));
       } else if (k === "escape") {
         st.select([]);
       } else if (e.key === "?" && !ctrl) {

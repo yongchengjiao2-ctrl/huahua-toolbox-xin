@@ -13,7 +13,7 @@ module.exports = async (W, out) => {
     if (w > i) bad.push(`${n} 横向溢出 ${w}>${i}`); const m = t.match(WORDS); if (m) bad.push(`${n} 出现「${m[0]}」：${t.slice(Math.max(0, m.index - 20), m.index + 30).replace(/\n/g, ' ')}`);
     await p.screenshot({ path: `${out}/${n}.jpg`, type: 'jpeg', quality: q });
   };
-  const cut = async (path) => (await ctx.request.get(C + path, { headers: { 'X-Cut-Token': token } })).json();
+  const cut = async (path) => (await ctx.request.get(C + path, { headers: { 'X-Cut-Token': token }, timeout: 300000 })).json();
   let auth; const admin = async (path, body, method) => {
     auth ||= (await (await ctx.request.post(A + '/api/v1/auth/login', { data: { username: env.HUAHUA_ADMIN_USER, password: env.HUAHUA_ADMIN_PASSWORD } })).json()).token;
     return (await ctx.request.fetch(A + path, { method: method || (body ? 'POST' : 'GET'), data: body, headers: { Authorization: 'Bearer ' + auth, 'X-Admin-Reason': 'configuration' } })).json();

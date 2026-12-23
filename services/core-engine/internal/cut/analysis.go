@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -583,7 +584,7 @@ var reSceneScore = regexp.MustCompile(`pts_time:([\d.]+)`)
 
 // detectCuts 用 ffmpeg 的 scene 分数找镜头切换点（素材时间，微秒）。在 RGB 上算差异：亮度相近、颜色不同的切换也能找到。
 func (e *Engine) detectCuts(ctx context.Context, m *Media) ([]int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, scanTime(20*time.Minute, m.DurationUs))
 	defer cancel()
 	log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-i", m.Path, "-an", "-vf", "scale=160:-2,format=rgb24,select='gt(scene,0.3)',showinfo", "-f", "null", "-")
 	if err != nil {
@@ -630,7 +631,7 @@ func shotsFromCuts(cuts []int64, dur int64) []Shot {
 // detectBeats：能量起音包络 → 自相关估速度 → 找与起音对齐最好的节拍网格。
 func (e *Engine) detectBeats(ctx context.Context, m *Media) ([]int64, float64, error) {
 	const rate = 11025
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, scanTime(10*time.Minute, m.DurationUs))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-i", m.Path, "-vn", "-ac", "1", "-ar", fmt.Sprint(rate), "-f", "s16le", "-")
 	hideWindow(cmd)
@@ -641,7 +642,10 @@ func (e *Engine) detectBeats(ctx context.Context, m *Media) ([]int64, float64, e
 	if err := cmd.Start(); err != nil {
 		return nil, 0, err
 	}
-	raw, rerr := io.ReadAll(io.LimitReader(out, 60*60*rate*2))
+	energy, rerr := beatEnergy(bufio.NewReaderSize(out, 1<<16))
+	if rerr != nil {
+		_ = cmd.Process.Kill()
+	}
 	werr := cmd.Wait()
 	if ctx.Err() != nil {
 		return nil, 0, ctx.Err()
@@ -649,31 +653,39 @@ func (e *Engine) detectBeats(ctx context.Context, m *Media) ([]int64, float64, e
 	if rerr != nil {
 		return nil, 0, rerr
 	}
-	if werr != nil && len(raw) == 0 {
+	if werr != nil && len(energy) == 0 {
 		return nil, 0, fmt.Errorf("读取音频失败：%v", werr)
 	}
-	pcm := make([]float64, len(raw)/2)
-	for i := range pcm {
-		pcm[i] = float64(int16(binary.LittleEndian.Uint16(raw[i*2:]))) / 32768
-	}
-	beats, bpm := beatGrid(pcm, rate)
+	beats, bpm := beatGrid(energy, rate)
 	return beats, bpm, nil
 }
 
-func beatGrid(pcm []float64, rate int) ([]int64, float64) {
-	const hop = 256
-	frameUs := float64(hop) / float64(rate) * 1e6
-	n := len(pcm) / hop
-	if n < 16 {
-		return nil, 0
-	}
-	energy := make([]float64, n)
-	for i := 0; i < n; i++ {
+const beatHop = 256
+
+// beatEnergy 边读边算每一小段的能量，不把整段声音放进内存。
+func beatEnergy(r io.Reader) ([]float64, error) {
+	buf := make([]byte, beatHop*2)
+	var energy []float64
+	for {
+		if _, err := io.ReadFull(r, buf); err == io.EOF || err == io.ErrUnexpectedEOF {
+			return energy, nil
+		} else if err != nil {
+			return nil, err
+		}
 		s := 0.0
-		for _, v := range pcm[i*hop : i*hop+hop] {
+		for i := 0; i < len(buf); i += 2 {
+			v := float64(int16(binary.LittleEndian.Uint16(buf[i:]))) / 32768
 			s += v * v
 		}
-		energy[i] = math.Log1p(1000 * s / hop)
+		energy = append(energy, math.Log1p(1000*s/beatHop))
+	}
+}
+
+func beatGrid(energy []float64, rate int) ([]int64, float64) {
+	frameUs := float64(beatHop) / float64(rate) * 1e6
+	n := len(energy)
+	if n < 16 {
+		return nil, 0
 	}
 	onset := make([]float64, n)
 	for i := 1; i < n; i++ {

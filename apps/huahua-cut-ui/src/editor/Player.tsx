@@ -420,7 +420,10 @@ export function Player() {
         }
         const bctx = back.getContext("2d")!;
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const { alive, pending } = render(bctx, poolRef.current, p, t, st.playing && !buffering, W, H);
+        // 停在结尾时画最后一帧，不是黑屏
+        const e = timelineEnd(p);
+        const at = e > 0 && t >= e ? Math.max(0, e - US / (p.fps || 30) / 2) : t;
+        const { alive, pending } = render(bctx, poolRef.current, p, at, st.playing && !buffering, W, H);
         if (!pending || !st.playing) waitingAt=0;
         else if(!waitingAt) waitingAt=now;
         buffering = pending && st.playing;

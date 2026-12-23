@@ -394,7 +394,7 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 	for _, c := range clips {
 		a.ClipIDs = append(a.ClipIDs, c.ID)
 		lo, hi := clipSourceRange(c)
-		one, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		one, cancel := context.WithTimeout(ctx, scanTime(5*time.Minute, int64((hi-lo)*1e6)))
 		log, err := ffmpegStderr(one, e, "-hide_banner", "-nostats", "-ss", secStr(lo), "-t", secStr(hi-lo), "-i", p.FindMedia(c.MediaID).Path, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-")
 		cancel()
 		if err != nil {

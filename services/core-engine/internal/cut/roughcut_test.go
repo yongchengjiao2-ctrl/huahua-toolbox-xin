@@ -1,7 +1,9 @@
 package cut
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -35,7 +37,15 @@ func TestBeatGridClickTrack(t *testing.T) {
 				pcm[at+i] = 0.8 * math.Exp(-float64(i)/80) * math.Sin(float64(i)*0.9)
 			}
 		}
-		beats, got := beatGrid(pcm, rate)
+		var raw bytes.Buffer
+		for _, v := range pcm {
+			_ = binary.Write(&raw, binary.LittleEndian, int16(v*32768))
+		}
+		energy, err := beatEnergy(&raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beats, got := beatGrid(energy, rate)
 		if math.Abs(got-bpm) > bpm*0.03 {
 			t.Fatalf("%v BPM 测成 %v", bpm, got)
 		}

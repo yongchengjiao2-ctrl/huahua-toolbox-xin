@@ -30,14 +30,14 @@ type lookResult struct {
 	Text  string
 }
 
-func (e *Engine) grab(ctx context.Context, path string, at float64, box int) (image.Image, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func (e *Engine) grab(ctx context.Context, m *Media, at float64, box int) (image.Image, error) {
+	ctx, cancel := context.WithTimeout(ctx, seekTime(30*time.Second, m.DurationUs))
 	defer cancel()
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
 	if at > 0 {
 		args = append(args, "-ss", ff(at))
 	}
-	args = append(args, "-i", path, "-an", "-frames:v", "1", "-vf",
+	args = append(args, "-i", m.Path, "-an", "-frames:v", "1", "-vf",
 		fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", box, box), "-c:v", "png", "-f", "image2pipe", "pipe:1")
 	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, args...)
 	hideWindow(cmd)
@@ -84,7 +84,7 @@ func lookTimes(durUs int64, frames int, times []float64) ([]float64, error) {
 func (e *Engine) frameAt(ctx context.Context, m *Media, at float64, box int) (image.Image, error) {
 	var last error
 	for _, back := range []float64{0, 0.1, 0.5} {
-		img, err := e.grab(ctx, m.Path, math.Max(0, at-back), box)
+		img, err := e.grab(ctx, m, math.Max(0, at-back), box)
 		if err == nil {
 			return img, nil
 		}
@@ -110,7 +110,7 @@ func (e *Engine) lookAtMedia(ctx context.Context, m *Media, frames int, times []
 		return nil, errors.New("未找到 FFmpeg，看不了画面")
 	}
 	if m.Kind == "image" {
-		img, err := e.grab(ctx, m.Path, 0, cutjob.LookPhoto)
+		img, err := e.grab(ctx, m, 0, cutjob.LookPhoto)
 		if err != nil {
 			return nil, err
 		}

@@ -161,7 +161,7 @@ var roughPTS = regexp.MustCompile(`showinfo[^\n]*?\bn:\s*0\s+pts:\s*(-?\d+)`)
 
 // Thumbnails snap to 250ms. Read the actual decoded PTS in microseconds instead.
 func (e *Engine) roughKeyframe(ctx context.Context, m *Media, f *cutjob.FrameRef) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, seekTime(20*time.Second, m.DurationUs))
 	defer cancel()
 	for _, at := range []int64{f.At, f.Start} {
 		cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-nostdin", "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.6f", float64(at)/1e6), "-copyts", "-start_at_zero", "-i", m.Path, "-an", "-frames:v", "1", "-vf", "settb=AVTB,showinfo,scale=640:360:force_original_aspect_ratio=decrease", "-threads", "1", "-q:v", "4", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1")

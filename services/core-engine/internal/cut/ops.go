@@ -897,9 +897,10 @@ func opDeleteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 		if t.Main {
 			packMain(t, "")
 		} else if a.Ripple {
-			for _, span := range removedSpans {
-				for _, c := range t.Clips {
-					if c.StartUs >= span[0] {
+			for _, c := range t.Clips { // 一次删几段时都按原来的位置比较，后面的片段前移总长
+				start := c.StartUs
+				for _, span := range removedSpans {
+					if start >= span[0] {
 						c.StartUs -= span[1]
 					}
 				}

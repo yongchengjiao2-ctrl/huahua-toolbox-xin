@@ -123,8 +123,8 @@ func runAutocut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, 
 		if m == nil || (!m.HasAudio && m.Kind != "audio") {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		srcSpan := sourceSpan(c)
+		ctx, cancel := context.WithTimeout(context.Background(), scanTime(10*time.Minute, srcSpan))
 		log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.3f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.3f", float64(srcSpan)/1e6),
 			"-i", m.Path, "-vn", "-af", fmt.Sprintf("silencedetect=noise=%.0fdB:d=%.2f", in.NoiseDB, in.MinSilSec), "-f", "null", "-")
 		cancel()
@@ -205,7 +205,7 @@ func scenePlan(ctx context.Context, e *Engine, p *Project, in clipInput, progres
 	var steps []*PlanStep
 	for ci, c := range clips {
 		m := p.FindMedia(c.MediaID)
-		scanCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		scanCtx, cancel := context.WithTimeout(ctx, scanTime(10*time.Minute, sourceSpan(c)))
 		args := []string{"-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.6f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.6f", float64(sourceSpan(c))/1e6), "-i", m.Path, "-an"}
 		var offsets []int64
 		var err error
@@ -322,9 +322,7 @@ func runBeat(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, err
 		if !e.FFmpeg.Available {
 			return nil, errors.New("未找到 FFmpeg")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		beats, _, err = e.detectBeats(ctx, m)
-		cancel()
+		beats, _, err = e.detectBeats(context.Background(), m)
 		if err != nil {
 			return nil, err
 		}
@@ -574,7 +572,7 @@ func runLoudness(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 	var steps []*PlanStep
 	for i, c := range clips {
 		m := p.FindMedia(c.MediaID)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), scanTime(5*time.Minute, sourceSpan(c)))
 		log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.3f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.3f", float64(sourceSpan(c))/1e6),
 			"-i", m.Path, "-vn", "-af", "volumedetect", "-f", "null", "-")
 		cancel()

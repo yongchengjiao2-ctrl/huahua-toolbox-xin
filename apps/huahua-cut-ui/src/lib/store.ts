@@ -523,7 +523,7 @@ export const useCut = create<State>((set, get) => ({
   select: (ids) => set({ selection: ids }),
   seek: (us) => set({ playheadUs: Math.max(0, us) }),
   setPlaying: (v) => set({ playing: v }),
-  setZoom: (px) => set({ pxPerSec: Math.min(800, Math.max(4, px)) }),
+  setZoom: (px) => set((s) => ({ pxPerSec: Math.min(MAX_ZOOM, Math.max(minZoom(s.project), px)) })),
   setLeftTab: (t) => set({ leftTab: t }),
   setAgentOpen: (v) => {
     // 宽屏默认展开；用户收起后记住
@@ -833,6 +833,13 @@ export const useCut = create<State>((set, get) => ({
   },
 }));
 
+export const MAX_ZOOM = 800;
+/** 时间线可见宽度（像素），由时间线组件更新 */
+export const timelineView = { room: 900 };
+/** 看全整条片子要缩到多小，右侧留一点空 */
+export const fitZoom = (p?: Project) => (timelineView.room * 0.86 * 1e6) / Math.max(1, timelineEnd(p));
+/** 最小缩放：短片是每秒 4 像素；片子长到这样还看不全时，放宽到正好看全 */
+export const minZoom = (p?: Project) => Math.min(4, Math.max(0.001, fitZoom(p)));
 export const timelineEnd = (p?: Project) =>
   p ? p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs), 0), 0) : 0;
 
