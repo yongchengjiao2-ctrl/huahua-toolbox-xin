@@ -230,13 +230,16 @@ func (h *AIHub) loggedIn() bool {
 	return h.CloudTok != ""
 }
 
+// ownServer：启动时指定了自己的服务器。桌面版从不设置它，账号仍由花花工具箱同步。
+func ownServer() bool { return strings.TrimSpace(os.Getenv("HUAHUA_CUT_CLOUD_URL")) != "" }
+
 // CloudStatus never substitutes stale account credit for a failed read.
 func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
 	h.syncToolboxSession(ctx)
 	h.refreshRole(ctx)
 	h.mu.Lock()
 	token := h.CloudTok
-	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr, SignIn: strings.TrimSpace(os.Getenv("HUAHUA_CUT_CLOUD_URL")) != ""}
+	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr, SignIn: ownServer()}
 	h.mu.Unlock()
 	if !st.LoggedIn {
 		return st

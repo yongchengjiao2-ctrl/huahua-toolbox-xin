@@ -66,7 +66,8 @@ async function stage(picked: Picked[], folder: boolean): Promise<string[]> {
     return [];
   }
   toast(files.length > 1 ? `正在读入 ${files.length} 个素材，完成前不要关闭页面` : `正在读入「${files[0].file.name}」`);
-  let batch = "", root = "", next = 0;
+  const batch = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  let root = "", next = 0, why = "";
   const failed: string[] = [];
   const paths: string[] = new Array(files.length).fill("");
   const send = async (i: number) => {
@@ -75,20 +76,25 @@ async function stage(picked: Picked[], folder: boolean): Promise<string[]> {
       const r = await fetch(`/api/cut/uploads?batch=${batch}&name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "X-Cut-Token": token, "Content-Type": "application/octet-stream" }, body: f.file });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error);
-      batch = v.batch;
       root = v.root;
       paths[i] = v.path;
-    } catch {
+    } catch (e: any) {
+      if (e?.message && !(e instanceof TypeError)) why = e.message;
       failed.push(f.file.name);
     }
   };
-  await send(next++); // 第一个先拿到批次号，其余的一起传
   await Promise.all([0, 1, 2].map(async () => { while (next < files.length) await send(next++); }));
-  if (failed.length) toast(`${failed.length} 个素材没有读入：${failed.slice(0, 3).join("、")}，请重新选择`, "err");
+  if (failed.length) toast(`${failed.length} 个素材没有读入：${failed.slice(0, 3).join("、")}。${why || "和剪辑引擎的连接断了，请重新选择"}`, "err");
   const ok = paths.filter(Boolean);
   if (!folder || !root) return ok;
   const sep = root.includes("\\") ? "\\" : "/";
   return [...new Set(ok.map((p) => { const rel = p.slice(root.length + 1).split(sep); return rel.length > 1 ? root + sep + rel[0] : p; }))];
+}
+
+/** 选了又不要的：读入的那份立刻删掉。桌面版用的是原文件，不会动 */
+export function discardStaged(paths: string[]) {
+  const mine = paths.filter((p) => /[\\/]uploads[\\/][0-9a-f]{16}[\\/]/.test(p));
+  if (mine.length) void fetch("/api/cut/uploads/discard", { method: "POST", keepalive: true, headers: { "X-Cut-Token": token, "Content-Type": "application/json" }, body: JSON.stringify({ paths: mine }) }).catch(() => undefined);
 }
 
 async function readEntry(entry: any, base = ""): Promise<Picked[]> {
@@ -114,7 +120,9 @@ export function takeDrop(dt: DataTransfer, timeline?: { projectId: string; track
   void (async () => {
     const picked = entries.length ? (await Promise.all(entries.map((e) => readEntry(e)))).flat() : plain;
     const paths = await stage(picked, entries.some((e: any) => e.isDirectory));
-    if (paths.length) window.dispatchEvent(timeline ? new CustomEvent("cut-timeline-files", { detail: { ...timeline, paths } }) : new CustomEvent("cut-files", { detail: paths }));
+    if (!paths.length) return;
+    const ev = timeline ? new CustomEvent("cut-timeline-files", { cancelable: true, detail: { ...timeline, paths } }) : new CustomEvent("cut-files", { cancelable: true, detail: paths });
+    if (window.dispatchEvent(ev)) discardStaged(paths); // 没有页面接手（窗口已经关了）
   })();
 }
 

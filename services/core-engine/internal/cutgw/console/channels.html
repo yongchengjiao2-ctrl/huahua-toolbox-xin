@@ -112,7 +112,11 @@ button.iconOnly:disabled{cursor:not-allowed}
 .searchField input:not([type=checkbox]){padding-left:36px}
 .chips button svg{width:13px}
 .providerActions{align-items:center}
-.costLine>span{display:flex;align-items:center;gap:8px}.costLine input{max-width:180px;margin:0}.costLine b{font-weight:400}
+.costLine>span{display:flex;align-items:center;gap:8px}.costLine input:not([type=checkbox]){max-width:180px;margin:0}.costLine>span{margin-top:7px}.costLine b{font-weight:400}
+.grid>div{font-size:12px;font-weight:500}.grid small,.costLine small,.more small{display:block;margin-top:7px;font-weight:400}
+input:not([type=checkbox]):focus-visible,select:focus-visible{outline:0;border-color:color-mix(in srgb,var(--ink) 45%,transparent);box-shadow:none}
+.tabs button{border-radius:0!important;border-width:0 0 2px!important}
+.embed .tabs button:not(.sel){border-color:transparent}
 #statusLine:not(:empty){margin-bottom:10px}
 @media(pointer:coarse){
  button.iconOnly,.providerActions button.iconOnly,.btn.iconOnly{width:42px;height:42px}
@@ -449,6 +453,7 @@ async function load(){
  routes=services.value?.routes||[]
  $('new').disabled=$('all').disabled=!accounts.value
  lockText(accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
+ msg('statusLine',accounts.value?.billingLocked?'付费调用未开放，用户暂时用不了收费功能':'')
  if(embedded&&accounts.value)parent.postMessage({type:'hh:channels'},location.origin)
  msg('notice',!accounts.value?'无法读取渠道，请核对登录状态与权限。':services.status==='rejected'?'功能引用详情未加载，可在功能管理核对。':'',!accounts.value)
  render()

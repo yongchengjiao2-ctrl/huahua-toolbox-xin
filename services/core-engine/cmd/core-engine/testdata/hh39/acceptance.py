@@ -115,7 +115,7 @@ def channels():
     frame = page.locator("#aiChannels iframe")
     expect(frame).to_have_attribute("src", "/api/v1/cut/admin-ui/?embed=1")
     child = frame.element_handle().content_frame()
-    expect(child.locator("#lock")).to_contain_text("付费调用未开放")
+    expect(child.locator("#statusLine")).to_contain_text("付费调用未开放")
     return child
 
 

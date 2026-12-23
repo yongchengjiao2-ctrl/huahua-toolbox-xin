@@ -137,7 +137,7 @@ export interface Settings {
 
 /** 新建向导的选项 */
 export interface ProjectOptions { name?: string; ratio: string; shortSide?: number; fps?: number; script?: string; template?: string }
-export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number }
+export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number; uploadBytes: number; unusedBytes: number }
 
 export interface ExportOptions {
   name?: string;

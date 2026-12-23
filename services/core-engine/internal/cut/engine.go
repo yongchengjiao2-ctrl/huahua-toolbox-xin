@@ -69,6 +69,7 @@ type Engine struct {
 	projects         map[string]*Project
 	mcpNext          map[string]time.Time // next visible single-step commit, guarded by mu
 	hist             map[string]*history
+	uploadHeld       map[string]time.Time // 刚读入、还没导入的批次
 	plans            map[string]*EditPlan
 	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
 	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID

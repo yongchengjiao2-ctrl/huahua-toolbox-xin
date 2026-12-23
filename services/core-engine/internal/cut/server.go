@@ -244,6 +244,19 @@ func (s *Server) Handler() http.Handler {
 		s.replyProject(w, p, err)
 	})
 	api("POST /api/cut/uploads", s.upload)
+	api("POST /api/cut/uploads/discard", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Paths []string `json:"paths"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		reply(w, map[string]bool{"ok": true}, s.E.DiscardUploads(a.Paths))
+	})
+	api("POST /api/cut/storage/clean-uploads", func(w http.ResponseWriter, r *http.Request) {
+		n, err := s.E.CleanUploads()
+		reply(w, map[string]int64{"freed": n}, err)
+	})
 	api("POST /api/cut/projects/{id}/media", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
 			Paths  []string `json:"paths"`
@@ -253,6 +266,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		p, added, fails, err := s.E.ImportPathsTo(r.Context(), r.PathValue("id"), Actor{Kind: "ui"}, a.Paths, a.Folder)
+		s.E.uploadsImported(a.Paths) // 没有进草稿的读入文件不留下
 		if err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error(), "failed": fails})
 			return

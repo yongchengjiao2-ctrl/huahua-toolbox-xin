@@ -738,6 +738,7 @@ export function Timeline() {
     const receive = async (ev: Event) => {
       const {paths,projectId,trackId,at}= (ev as CustomEvent).detail;
       if(projectId!==project.id || !paths.length)return;
+      ev.preventDefault();
       try {
         const r=await api.importMedia(projectId, paths);
         if(st().project?.id!==projectId)return;

@@ -212,6 +212,7 @@ function MediaTab() {
   useEffect(() => {
     const onFiles = (e: Event) => {
       if (useCut.getState().wizard) return; // 新建向导打开时文件归向导
+      e.preventDefault();
       importPaths((e as CustomEvent).detail as string[], dirRef.current);
     };
     window.addEventListener("cut-files", onFiles);

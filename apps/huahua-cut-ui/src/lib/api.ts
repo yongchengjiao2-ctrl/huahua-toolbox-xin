@@ -136,6 +136,7 @@ export const api = {
   /** AI 帮写剧本（云端，按次扣积分） */
   aiWrite: (prompt: string, template: string) => req<{ text: string; cost: number }>("POST", "/api/cut/ai/write", { prompt, template }),
   storage: () => req<StorageInfo>("GET", "/api/cut/storage"),
+  cleanUploads: () => req<{ freed: number }>("POST", "/api/cut/storage/clean-uploads"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),

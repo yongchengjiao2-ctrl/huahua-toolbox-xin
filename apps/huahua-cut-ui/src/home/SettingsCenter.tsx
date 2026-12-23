@@ -1,3 +1,4 @@
+import { ask } from "@/fx/confirm";
 import { CircleDollarSign, Download, HardDrive, Info, Monitor, Plug, Scissors, Sparkle, X } from "lucide-react";
 import { Button, IconButton, Logo, Seg, Switch, useEscape, useFocusTrap, Portal } from "@hh/ui";
 import { SHORTCUTS as EDITOR_KEYS } from "@/editor/Shortcuts";
@@ -311,6 +312,14 @@ function Storage() {
           try { const r = await api.clearCache(); toast(`已清理 ${fmtBytes(r.freed)}`, "ok"); await load(); } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
         }}>清理缓存</Button>
       </Row>
+      {!!st?.uploadBytes && <Row name="浏览器里选的素材" desc={`存在数据目录的 uploads 文件夹。${st.unusedBytes ? `${fmtBytes(st.unusedBytes)} 没有草稿在用，已删除的草稿用过的也算` : "现在都有草稿在用"}`}>
+        <span className="mono" style={{ marginRight: 10 }}>{fmtBytes(st.uploadBytes)}</span>
+        <Button loading={busy} disabled={!st.unusedBytes} onClick={async () => {
+          if (!(await ask({ title: `清理 ${fmtBytes(st.unusedBytes)} 没在用的素材？`, body: "只删读入时复制的那一份，你电脑里的原文件不动。清理后不能撤销。", ok: "清理" }))) return;
+          setBusy(true);
+          try { const r = await api.cleanUploads(); toast(`已清理 ${fmtBytes(r.freed)}`, "ok"); await load(); } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
+        }}>清理没在用的</Button>
+      </Row>}
     </>
   );
 }
