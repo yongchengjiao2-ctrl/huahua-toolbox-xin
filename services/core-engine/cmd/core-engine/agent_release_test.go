@@ -3,19 +3,28 @@ package main
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/membership"
 )
 
-type providerOnly struct{ model, rest http.RoundTripper }
+// provider.invalid 的请求交给当前的假模型，其他照常。只在启动时挂一次：
+// 剪辑端退回积分的后台重试可能比测试活得久，中途换全局变量会有竞争。
+type providerOnly struct{}
 
-func (p providerOnly) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host == "provider.invalid" {
-		return p.model.RoundTrip(r)
+var provider atomic.Pointer[fakeModel]
+
+func init() {
+	http.DefaultTransport.(*http.Transport).RegisterProtocol("https", providerOnly{})
+}
+
+func (providerOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+	if m := provider.Load(); m != nil && r.URL.Host == "provider.invalid" {
+		return m.RoundTrip(r)
 	}
-	return p.rest.RoundTrip(r)
+	return nil, http.ErrSkipAltProtocol
 }
 
 // reprice 改「自动切点」的价格，走完整的发布流程，返回新哈希。last 是停在哪一步。
@@ -192,6 +201,9 @@ func TestAgentStopsAfterRelease(t *testing.T) {
 			rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", object{"still": true}, 0)
 			if task, _ = rig.svc.Prices.Members.CutTask(rig.memberID, run.ID); task.Settlement.Charged != 0 {
 				t.Fatal("中断后又扣了")
+			}
+			if how != "停用用户" { // 停用后剪辑端登录失效，读不到结果
+				rig.billing(run.ID, "returned")
 			}
 		})
 	}

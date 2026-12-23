@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,18 +222,13 @@ func addTrack(p *Project, kind TrackKind, name string) *Track {
 		name = map[TrackKind]string{TrackVideo: "画中画", TrackAudio: "音频", TrackText: "文本", TrackSticker: "贴纸", TrackEffect: "特效"}[kind]
 	}
 	t := &Track{ID: newID("t"), Kind: kind, Name: name, Clips: []*Clip{}}
-	// 视觉/文本轨插在主轨上方，音频轨放在最下方。
+	// 音频轨放在最下方；视频、特效轨插在主轨上方；文本、贴纸轨插在所有视频轨上方，不会被画面盖住。
+	// 只决定新轨的位置，已有轨道的先后不动。
 	if kind == TrackAudio {
 		p.Tracks = append(p.Tracks, t)
 		return t
 	}
-	idx := 0
-	for i, tr := range p.Tracks {
-		if tr.Main {
-			idx = i
-			break
-		}
-	}
+	idx := max(0, slices.IndexFunc(p.Tracks, func(tr *Track) bool { return tr.Main || textLike(kind) && tr.Kind == TrackVideo }))
 	p.Tracks = append(p.Tracks[:idx], append([]*Track{t}, p.Tracks[idx:]...)...)
 	return t
 }
