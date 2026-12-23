@@ -127,7 +127,20 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 				add("speech", "识别台词", "ok", detail)
 			}
 		} else {
-			add("speech", "识别台词", "warn", "没配识别台词，用户没有字幕的素材读不到台词。请在编辑页的「识别台词」里选一个")
+			detail := "没配识别台词，用户没有字幕的素材读不到台词。请在编辑页的「识别台词」里选一个"
+			if slices.Contains(cutjob.EffectiveTools(v.Tools), "set_bilingual_captions") {
+				detail = "没配识别台词：听不出念错的，字幕要靠剧本估时间。请在编辑页的「识别台词」里选一个"
+			}
+			add("speech", "识别台词", "warn", detail)
+		}
+	}
+
+	if v.FeatureID == agentFeature && slices.Contains(cutjob.EffectiveTools(v.Tools), cutjob.ToolMakeSound) {
+		n := d.workflowIndex(v.FeatureID, v.ID)
+		if n >= 0 && slices.ContainsFunc(d.Workflows[n].activeSteps(), func(s WorkflowStep) bool { return s.FeatureID == "cut.sfx.text" }) {
+			add("sound", "生成音效", "ok", "已选音效模型。用户的音效库里没有合适的才会生成，总时长不超过收费的时长，费用由你承担")
+		} else {
+			add("sound", "生成音效", "warn", "没配音效模型：只用用户自己的音效库，缺的音效会列在计划里")
 		}
 	}
 
@@ -149,7 +162,7 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 func (g *Gateway) checkModel(d channelFile, set *editSkillSet, v editSkill) (level, detail string) {
 	n := d.workflowIndex(v.FeatureID, v.ID)
 	if n < 0 {
-		return "fail", "还没有选模型"
+		return "fail", "还没有选模型。没有对话模型不能发布"
 	}
 	flow := d.Workflows[n]
 	g.store.mu.RLock()

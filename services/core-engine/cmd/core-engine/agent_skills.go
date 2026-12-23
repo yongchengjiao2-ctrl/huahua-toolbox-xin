@@ -33,6 +33,11 @@ func registerAgentSkills(mux *http.ServeMux, s configdraft.Service) {
 			writeErr(w, 503, "Agent Skill 数据暂时读取不了，请稍后刷新")
 			return
 		}
+		added, err := s.Prices.Gateway.NewPresets()
+		if err != nil {
+			writeErr(w, 503, "Agent Skill 数据暂时读取不了，请稍后刷新")
+			return
+		}
 		total := len(tasks)
 		tasks = tasks[:min(total, agentTaskRows)]
 		if currentPrincipal(r).Role != auth.RoleAdmin {
@@ -41,7 +46,7 @@ func registerAgentSkills(mux *http.ServeMux, s configdraft.Service) {
 				tasks[i].User = ""
 			}
 		}
-		writeJSON(w, 200, map[string]any{"items": skills, "tasks": tasks, "taskTotal": total, "tools": cutjob.Tools(), "licenses": cutgw.AgentLicenses()})
+		writeJSON(w, 200, map[string]any{"items": skills, "tasks": tasks, "taskTotal": total, "tools": cutjob.Tools(), "licenses": cutgw.AgentLicenses(), "newPresets": added})
 	})
 	mux.HandleFunc(adminaccess.AgentStop, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

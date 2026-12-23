@@ -41,7 +41,7 @@ func TestSkillLayers(t *testing.T) {
 		call(true, "/", map[string]any{"rev": rev, "skill": v}, status)
 	}
 	original := read()
-	if len(original.Skills) != 18+4 || countAgents(original.Skills) != 4 || len(original.Rules) != 2 {
+	if len(original.Skills) != 18+5 || countAgents(original.Skills) != 5 || len(original.Rules) != 2 {
 		t.Fatal("migration")
 	}
 	var defaults editSkillSet
@@ -97,7 +97,7 @@ func TestSkillLayers(t *testing.T) {
 	after.Skills = append(after.Skills, clone)
 	call(true, "/", after, 200)
 	copied := read()
-	if len(copied.Skills) != 19+4 || copied.Skills[1].Version != 1 || copied.Skills[1].ID != "copy" || !reflect.DeepEqual(copied.Skills[0], got) || !reflect.DeepEqual(copied.Rules, after.Rules) {
+	if len(copied.Skills) != 19+5 || copied.Skills[1].Version != 1 || copied.Skills[1].ID != "copy" || !reflect.DeepEqual(copied.Skills[0], got) || !reflect.DeepEqual(copied.Rules, after.Rules) {
 		t.Fatal("bulk editor dropped fields")
 	}
 	self := copied.Rules[0]
@@ -127,7 +127,7 @@ func TestSkillLayers(t *testing.T) {
 		t.Fatal("public plan missing")
 	}
 	refs, err := g.ResourceSkills()
-	if err != nil || len(refs) != 19+4 {
+	if err != nil || len(refs) != 19+5 {
 		t.Fatal("internal rules in resource list")
 	}
 }

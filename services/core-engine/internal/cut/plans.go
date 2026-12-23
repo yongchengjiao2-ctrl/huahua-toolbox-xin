@@ -18,13 +18,16 @@ import (
 // EditPlan：Agent / 编程工具先提交计划，界面上显示计划卡；用户点「执行」后，
 // 多个光标按依赖关系并行在时间线上完成操作，整组作为一个撤销步骤。
 type EditPlan struct {
-	ID        string      `json:"id"`
-	ProjectID string      `json:"projectId"`
-	Title     string      `json:"title"`
-	Summary   string      `json:"summary,omitempty"`
-	Source    string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
-	Status    string      `json:"status"` // pending | queued | running | paused | done | failed | stopped | discarded
-	Steps     []*PlanStep `json:"steps"`
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	Title     string `json:"title"`
+	Summary   string `json:"summary,omitempty"`
+	// Notes：每场的选条说明、缺的音效等。OfferExport：完成后提示导出成片
+	Notes       []PlanNote  `json:"notes,omitempty"`
+	OfferExport bool        `json:"offerExport,omitempty"`
+	Source      string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
+	Status      string      `json:"status"` // pending | queued | running | paused | done | failed | stopped | discarded
+	Steps       []*PlanStep `json:"steps"`
 	// Manual：必须用户点「应用」才执行（对话改片的计划），不受「自动执行」设置影响
 	Manual bool `json:"manual,omitempty"`
 	// NeedsApproval distinguishes a real pending decision from auto-start notifications.

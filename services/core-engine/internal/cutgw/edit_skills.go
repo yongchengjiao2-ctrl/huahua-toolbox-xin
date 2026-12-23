@@ -149,6 +149,8 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 	var request struct {
 		editSkillSet
 		Skill *editSkill `json:"skill"`
+		// AddPresets completes a catalogue from an earlier version.
+		AddPresets bool `json:"addPresets"`
 	}
 	in := &request.editSkillSet
 	if r.Method != "GET" {
@@ -158,7 +160,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1500000))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&request) != nil || dec.Decode(new(any)) != io.EOF || (in.Skills == nil) == (request.Skill == nil) || request.Skill != nil && in.Rules != nil {
+		if dec.Decode(&request) != nil || dec.Decode(new(any)) != io.EOF || request.AddPresets && (in.Skills != nil || request.Skill != nil) || !request.AddPresets && (in.Skills == nil) == (request.Skill == nil) || request.Skill != nil && in.Rules != nil {
 			apiError(w, 400, "invalid", "请检查方法数量和字段")
 			return
 		}
@@ -193,6 +195,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			return
 		}
 		in.AgentSeed = set.AgentSeed
+		if request.AddPresets {
+			if err := in.addPresets(set); err != nil {
+				apiError(w, 400, "preset", err.Error())
+				return
+			}
+		}
 		if request.Skill != nil {
 			if request.Skill.ID == "" {
 				request.Skill.ID = request.Skill.SkillID

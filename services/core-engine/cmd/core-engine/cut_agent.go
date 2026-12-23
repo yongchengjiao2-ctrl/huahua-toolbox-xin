@@ -122,6 +122,15 @@ func registerCutAgent(mux *http.ServeMux, s configdraft.Service) {
 		case configdraft.ErrSpeechTries:
 			writeJSON(w, 409, map[string]string{"code": "agent_speech_tries", "error": err.Error()})
 			return
+		case configdraft.ErrNoSound:
+			writeJSON(w, 409, map[string]string{"code": "agent_no_sound", "error": err.Error()})
+			return
+		case configdraft.ErrSoundLimit:
+			writeJSON(w, 409, map[string]string{"code": "agent_sound_limit", "error": err.Error()})
+			return
+		case configdraft.ErrSoundTries:
+			writeJSON(w, 409, map[string]string{"code": "agent_sound_tries", "error": err.Error()})
+			return
 		case configdraft.ErrRunning, configdraft.ErrStopped, configdraft.ErrTask:
 			status = http.StatusConflict
 		case configdraft.ErrBillingLocked:
@@ -187,6 +196,19 @@ func registerCutAgent(mux *http.ServeMux, s configdraft.Service) {
 			return
 		}
 		out, err := s.AgentSpeech(ctx, uid, in)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, out)
+	})
+	handle("agent-sound", 16<<10, func(w http.ResponseWriter, ctx context.Context, uid string, decode func(any) bool) {
+		var in cutjob.AgentSound
+		if !decode(&in) {
+			writeErr(w, 400, cutjob.ErrAgentRequest.Error())
+			return
+		}
+		out, err := s.AgentSound(ctx, uid, in)
 		if err != nil {
 			fail(w, err)
 			return

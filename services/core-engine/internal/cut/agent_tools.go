@@ -310,17 +310,25 @@ func (e *Engine) agentTool(ctx context.Context, s *agentSession, call cutjob.Age
 		out.Value, out.Say = value, "找了"+kind+"「"+clip(a.Query, 16)+"」"
 	case cutjob.ToolSubmitPlan:
 		var a struct {
-			Title   string `json:"title"`
-			Summary string `json:"summary"`
+			Title   string     `json:"title"`
+			Summary string     `json:"summary"`
+			Notes   []PlanNote `json:"notes"`
 		}
 		if err = strict(raw, &a); err != nil {
 			return
 		}
-		if err = e.submitAgentPlan(ctx, s, clip(firstNonEmpty(a.Title, "剪辑计划"), 40), clip(a.Summary, 400)); err != nil {
+		if err = e.submitAgentPlan(ctx, s, clip(firstNonEmpty(a.Title, "剪辑计划"), 40), a.Summary, a.Notes); err != nil {
 			return out, err
 		}
 		return toolOutput{Submit: true, Say: "计划排好了，等你确认"}, nil
+	case "read_script":
+		return scriptTool(work, raw)
+	case "review_takes":
+		return e.takesTool(ctx, s, work, raw)
 	default:
+		if out, known, err := e.filmEdit(ctx, s, call.Name, raw); known {
+			return out, err
+		}
 		return e.agentEdit(ctx, s, call.Name, raw)
 	}
 	return out, err
@@ -690,6 +698,18 @@ func (e *Engine) agentTranscript(ctx context.Context, s *agentSession, work *Pro
 	return out, nil
 }
 
+// voiceElsewhere：同一份素材的声音正在另一条声音轨上、同一时刻播放。
+func voiceElsewhere(p *Project, v *Clip) bool {
+	for _, t := range p.Tracks {
+		for _, c := range t.Clips {
+			if t.Kind == TrackAudio && c.MediaID == v.MediaID && c.StartUs < v.EndUs() && v.StartUs < c.EndUs() && clipAudible(p, t, c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // agentCues 把片段用到的台词换算成时间线时间，跟随修剪、变速和倒放。
 func (e *Engine) agentCues(ctx context.Context, s *agentSession, work *Project, ids []string) ([]CaptionCue, string, error) {
 	var segs []cutjob.Segment
@@ -721,6 +741,11 @@ func (e *Engine) agentCues(ctx context.Context, s *agentSession, work *Project, 
 	only := cloneProject(work)
 	for _, t := range only.Tracks { // 只换算指定的片段，其他片段不参与去重
 		t.Clips = slices.DeleteFunc(t.Clips, func(c *Clip) bool { return !want[c.ID] })
+		for _, c := range t.Clips { // 原声分离出去以后，画面本身没有声音了，台词还是它的
+			if c.Kind == "video" && !clipAudible(work, t, c) && voiceElsewhere(work, c) {
+				c.Volume = 1
+			}
+		}
 	}
 	return segmentCues(only, segs, max(work.DurationUs(), 1)), note, nil
 }

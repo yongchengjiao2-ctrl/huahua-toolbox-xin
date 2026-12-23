@@ -3,9 +3,8 @@ import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button, Dialog, Field, Input, Select, useToast } from "@hh/ui";
 import "@/engines/feature-editor.js";
-import { BASIS, FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentSkill, type Flow, type Pricing, type SkillRecord } from "./data";
+import { BASIS, FEATURE, HELPERS, bindModel, helperRule, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentSkill, type Flow, type FlowStep, type Pricing, type SkillRecord } from "./data";
 
-const SPEECH = "cut.asr";
 interface Choice {
   id: string;
   model: string;
@@ -34,48 +33,48 @@ const targetOf = async (c: Choice) => (c.binding ? (await bindModel(c.binding)).
 
 export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSkill[]; close: () => void; saved: () => Promise<void>; goChannels: () => void }) {
   const toast = useToast();
-  const [choices, setChoices] = useState<{ main: Choice[]; ear: Choice[] } | null>(null);
+  const [choices, setChoices] = useState<Record<string, Choice[]> | null>(null);
   const [model, setModel] = useState("");
-  const [listener, setListener] = useState("");
+  const [helpers, setHelpers] = useState<Record<string, string>>({});
   const [prices, setPrices] = useState<Record<string, Row>>(() => Object.fromEntries(items.map((v) => [v.id, shown(v)])));
   const setPrice = (id: string, v: Partial<Row>) => setPrices((all) => ({ ...all, [id]: { ...all[id], ...v } }));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     Promise.all([loadChannels(), loadRoutes()])
-      .then(([channels, routes]) => setChoices({ main: window.hhModelChoices(FEATURE, channels, routes) as unknown as Choice[], ear: window.hhModelChoices(SPEECH, channels, routes) as unknown as Choice[] }))
+      .then(([channels, routes]) => setChoices(Object.fromEntries([FEATURE, ...HELPERS.map((h) => h.feature)].map((f) => [f, (window.hhModelChoices(f, channels, routes) as unknown as Choice[]).filter((c) => !c.reason)]))))
       .catch((e) => setError((e as Error).message));
   }, []);
-  const usable = (choices?.main || []).filter((c) => !c.reason);
-  const ears = (choices?.ear || []).filter((c) => !c.reason);
+  const usable = choices?.[FEATURE] || [];
+  // 只问这几个 Skill 用得上的
+  const asked = HELPERS.filter((h) => items.some((v) => v.tools.includes(h.tool)));
   const ready = !!model && items.every((v) => valid(prices[v.id]));
 
   const save = async () => {
     const choice = usable.find((c) => c.id === model);
     if (!choice || !ready) return;
-    const ear = ears.find((c) => c.id === listener);
     setError("");
     let done = 0;
     try {
       setBusy("正在绑定模型…");
       const primary = await targetOf(choice);
-      const heard = ear && (await targetOf(ear));
       let catalog = await loadCatalog();
       const flows = (await loadFlows()).items || [];
-      let speechSkill = catalog.skills.find((s) => s.featureId === SPEECH && s.enabled)?.id;
-      if (heard && !speechSkill) {
-        const name = "逐句识别";
-        const summary = "给 Agent 读台词用";
-        catalog = await saveSkill(catalog.rev, { id: "speech-lines", skillId: "speech-lines", featureId: SPEECH, layer: "plan", name, summary, description: summary, prompt: "准确转写，保留原话和标点。", category: "剪辑", sort: 2100, enabled: true, selected: false } as SkillRecord);
-        speechSkill = "speech-lines";
+      const extra: { tool: string; step: FlowStep }[] = [];
+      for (const h of asked) {
+        const pick = choices?.[h.feature]?.find((c) => c.id === helpers[h.feature]);
+        if (!pick) continue;
+        const target = await targetOf(pick);
+        const rule = await helperRule(catalog, h);
+        catalog = rule.catalog;
+        extra.push({ tool: h.tool, step: { id: h.feature === "cut.asr" ? "speech" : "sound", featureId: h.feature, skillId: rule.id, onFailure: "stop", primary: target } });
       }
       for (const item of items) {
         const record = catalog.skills.find((s) => s.id === item.id && s.featureId === FEATURE);
         if (!record) continue;
         setBusy(`正在保存「${item.name}」…`);
         catalog = await saveSkill(catalog.rev, { ...record, skillId: record.id, description: record.summary, enabled: true, selected: true, pricing: priceOf(item, prices[item.id]) } as SkillRecord);
-        const steps = [{ id: "main", featureId: FEATURE, skillId: item.id, onFailure: "stop", primary }];
-        if (heard && speechSkill && item.tools.includes("get_transcript")) steps.unshift({ id: "speech", featureId: SPEECH, skillId: speechSkill, onFailure: "stop", primary: heard });
+        const steps: FlowStep[] = [...extra.filter((x) => item.tools.includes(x.tool)).map((x) => x.step), { id: "main", featureId: FEATURE, skillId: item.id, onFailure: "stop", primary }];
         await saveFlow({ featureId: FEATURE, planId: item.id, revision: flows.find((f) => f.planId === item.id)?.revision || 0, steps } as Flow);
         done++;
       }
@@ -95,8 +94,8 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
       open
       onClose={() => !busy && close()}
       width={640}
-      title={`一次设好 ${items.length} 个 Skill`}
-      description="选一次模型，每个 Skill 各自定价"
+      title={items.length > 1 ? `一次设好 ${items.length} 个 Skill` : `设好「${items[0]?.name}」`}
+      description={items.length > 1 ? "选一次模型，每个 Skill 各自定价" : "选模型、定价格，之后还能改"}
       footer={
         <>
           <span className="u6-grow hh-muted" role="status">
@@ -129,9 +128,14 @@ export function AgentSetup({ items, close, saved, goChannels }: { items: AgentSk
             <Field label="模型" required hint="必须能看图，也能调用工具">
               <Select value={model} onChange={setModel} placeholder={choices ? "选择模型" : "正在读取…"} options={usable.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` }))} />
             </Field>
-            <Field label="识别台词（可选）" hint={ears.length ? "素材没有逐字稿时用它识别，费用由你承担" : "还没有语音识别模型。不选也能用，只是 Agent 读不到台词"}>
-              <Select value={listener} onChange={setListener} options={[{ value: "", label: "不识别" }, ...ears.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` }))]} />
-            </Field>
+            {asked.map((h) => {
+              const list = choices?.[h.feature] || [];
+              return (
+                <Field key={h.feature} label={h.label} hint={!choices || list.length ? h.hint : h.missing}>
+                  <Select value={helpers[h.feature] || ""} onChange={(v) => setHelpers((all) => ({ ...all, [h.feature]: v }))} options={[{ value: "", label: h.none }, ...list.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}` }))]} />
+                </Field>
+              );
+            })}
             <div className="ag-prices" role="group" aria-label="每个 Skill 的价格">
               <h3>价格</h3>
               <p className="hh-muted">计划执行完并保存才扣，取消和失败都退。不足一分钟按一分钟算，例：每分钟 2 积分，{priceExample(2, "ceil")}。</p>

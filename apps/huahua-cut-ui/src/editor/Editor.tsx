@@ -4,7 +4,7 @@ import { timelineEnd, useCut } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
 import { AGENT_DEFAULT, AGENT_MIN, AgentDrawer } from "./AgentDrawer";
-import { ExportModal } from "./ExportModal";
+import { ExportModal, OPEN_EXPORT } from "./ExportModal";
 import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
 import { Library } from "./Library";
@@ -120,6 +120,11 @@ export function Editor() {
   const [agFull, setAgFull] = useState(false);
   const [pane, setPane] = useState<"lib" | "insp">("lib");
   const [exporting, setExporting] = useState(false);
+  useEffect(() => { // 计划卡上的「导出成片」
+    const open = () => setExporting(true);
+    window.addEventListener(OPEN_EXPORT, open);
+    return () => window.removeEventListener(OPEN_EXPORT, open);
+  }, []);
   // 新的待确认计划只跳转一次；之后刷新或别的计划更新，不把用户从粗剪向导里拉走
   const focused = useRef(new Set<string>());
   useEffect(() => {

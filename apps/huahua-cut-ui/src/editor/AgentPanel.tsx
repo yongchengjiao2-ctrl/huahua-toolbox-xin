@@ -16,7 +16,8 @@ import { ask } from "@/fx/confirm";
 import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Square, Trash2 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@hh/ui";
-import { api } from "@/lib/api";
+import { api, planSoundUrl } from "@/lib/api";
+import { openExport } from "./ExportModal";
 import { native } from "@/lib/native";
 import { useCut, accountHint } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
@@ -232,6 +233,29 @@ const planState = (plan: EditPlan): PlanState => plan.undone ? "undone" :
   plan.status === "pending" ? "confirm" : plan.status === "done" ? "done" :
   plan.status === "running" || plan.status === "queued" || plan.status === "paused" ? "running" : "stopped";
 
+/** 每场的选条说明、缺的音效 */
+function PlanNotes({ plan, open }: { plan: EditPlan; open: boolean }) {
+  if (!plan.notes?.length) return null;
+  return (
+    <details className="pc__note" open={open}>
+      <summary>剪辑说明（{plan.notes.length}）</summary>
+      <dl tabIndex={0} aria-label="剪辑说明">{plan.notes.map((n, i) => <Fragment key={i}><dt>{n.title}</dt><dd>{n.text}</dd></Fragment>)}</dl>
+    </details>
+  );
+}
+
+/** 确认之前先听：新作的曲子、生成的音效、曲库里的音乐 */
+function PlanSounds({ plan }: { plan: EditPlan }) {
+  const sounds = plan.steps.flatMap((s, i) => s.op?.type === "add_media" ? [{ i, name: ((s.op.args as { media?: { name?: string } })?.media?.name || "声音").replace(/\.[a-z0-9]{2,4}$/i, "") }] : []);
+  if (!sounds.length) return null;
+  return (
+    <details className="pc__note">
+      <summary>试听新加的声音（{sounds.length}）</summary>
+      <ul>{sounds.map((s) => <li key={s.i}><span>{s.name}</span><audio controls preload="none" src={planSoundUrl(plan.id, s.i)} aria-label={"试听 " + s.name} /></li>)}</ul>
+    </details>
+  );
+}
+
 /** 计划卡：等待确认 → 正在执行 → 已完成 / 已停止。悬停时在时间线上标出会改动的地方 */
 export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; compact?: boolean; audioPreview?: number }) {
   const settings = useCut((s) => s.settings);
@@ -271,9 +295,13 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
         state={state} title={state === "stopped" ? (plan.status === "failed" ? "剪辑未应用" : plan.status === "discarded" ? planStatus(plan) : undefined) : undefined}
         total={total} done={done} text={text} steps={plan.steps} workers={workers} paused={plan.status === "paused"} queued={plan.status === "queued"}
         restored={restored} reason={restored ? undefined : plan.error} alert={(state === "confirm" && approvalError) || undefined}
-        extra={state === "confirm" && stat.length > 0 && (
-          <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
-        )}
+        extra={<>
+          <PlanNotes plan={plan} open={state === "confirm"} />
+          {state === "confirm" && <PlanSounds plan={plan} />}
+          {state === "confirm" && stat.length > 0 && (
+            <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
+          )}
+        </>}
         more={state === "confirm" && !audioPreview && (
           <div className="pc__o">
             <label>光标 <select className="sel" value={cursors} onChange={(e) => setOwn({ ...own, cursors: Number(e.target.value) })}>
@@ -282,7 +310,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
             <Seg size="sm" aria-label="执行速度" value={String(pace)} onChange={(v) => setOwn({ ...own, pace: Number(v) })} options={PACES.map((p) => ({ value: String(p), label: `${p}×` }))} />
           </div>
         )}
-        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? "播放看看，不满意可以整组撤销" : undefined}
+        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? (plan.offerExport ? "播放看看，满意就导出" : "播放看看，不满意可以整组撤销") : undefined}
         actions={
           state === "confirm" ? <>
             <button type="button" className="btn" disabled={approving} onClick={() => planAction(plan.id, "discard")}>取消</button>
@@ -302,7 +330,10 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
             {plan.status === "running" && <button type="button" className="btn ghost" onClick={() => planAction(plan.id, "pause")}>暂停</button>}
             {plan.status === "paused" && <button type="button" className="btn" onClick={() => planAction(plan.id, "resume")}>继续</button>}
             <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>{plan.status === "queued" ? "取消排队" : "停止执行"}</button>
-          </> : onTop && !plan.undone ? <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button> : undefined
+          </> : <>
+            {onTop && !plan.undone && <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button>}
+            {state === "done" && plan.offerExport && <button type="button" className="btn go" onClick={openExport}>导出成片</button>}
+          </>
         }
       />
     </div>
@@ -315,6 +346,7 @@ const SKILL_EXAMPLES: Record<string, string[]> = {
   "agent-auto-cut": ["把开头的空白剪掉", "去掉口播停顿", "整体节奏快一点", "把选中的这段切短"],
   "agent-captions": ["按台词铺一版字幕", "检查字幕有没有错字", "太长的字幕拆成两句"],
   "agent-audio-polish": ["说话的时候把音乐压低", "把各段音量调到一致", "片头片尾加淡入淡出"],
+  "agent-film-bilingual": ["按剧本剪成一条完整的片子", "挑出每场最好的一条，配好字幕和音乐", "节奏快一点，控制在两分钟以内"],
   "agent-render-qc": ["检查有没有黑帧和跳帧", "看看字幕有没有挡住脸", "没问题就导出成片"],
 };
 const LOCAL_EXAMPLES = ["为我增加一个背景音乐", "为我增加 5 条音效 从本地音效库中", "为我智能分割镜头", "为我增加一个花花工具箱字幕"];

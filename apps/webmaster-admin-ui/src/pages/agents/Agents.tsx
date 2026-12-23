@@ -2,7 +2,7 @@
 import "./agents.css";
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAlert } from "lucide-react";
-import { Button, Card, Chip, EmptyState, Table, type Column } from "@hh/ui";
+import { Button, Card, Chip, EmptyState, Table, useToast, type Column } from "@hh/ui";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
 import { AgentSetup } from "./AgentSetup";
@@ -13,7 +13,7 @@ import { AgentEditor } from "./AgentEditor";
 import { AgentPublish } from "./AgentPublish";
 import { AgentTasks } from "./AgentTasks";
 import { CheckDialog } from "./Checks";
-import { STATUS, costText, loadAgents, modelText, money, priceText, type AgentPage, type AgentSkill, type Tool } from "./data";
+import { STATUS, costText, addPresets, loadAgents, modelText, money, priceText, type AgentPage, type AgentSkill, type Tool } from "./data";
 
 const TABS = [
   { value: "skills", label: "Skill" },
@@ -80,6 +80,19 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
   const canPublish = canSee(role, "agents", "publish");
   const [checking, setChecking] = useState<AgentSkill | null>(null);
   const [setup, setSetup] = useState(false);
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const add = async () => {
+    setAdding(true);
+    try {
+      await addPresets();
+      await reload();
+    } catch (e) {
+      toast.show({ tone: "danger", title: "没有补上", description: (e as Error).message });
+    } finally {
+      setAdding(false);
+    }
+  };
   const bare = data.items.filter((v) => !v.bound && v.preset && v.enabled);
   const pending = data.items.filter((v) => v.status === "changed" || (v.status === "draft" && v.bound && v.selected));
   const pilots = data.items.filter((v) => v.status === "pilot");
@@ -160,10 +173,20 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
 
   return (
     <>
-      {canEdit && bare.length > 1 && (
+      {canEdit && !!data.newPresets?.length && (
         <div className="ag-banner is-plain" role="status">
           <span>
-            <b>{bare.length} 个 Skill 还没有选模型。</b>可以一次选好模型、各自定价，之后再分别改。
+            <b>新版自带了「{data.newPresets.join("」「")}」。</b>补上以后再选模型和价格，现有的 Skill 不会变。
+          </span>
+          <Button size="sm" variant="primary" loading={adding} onClick={add}>
+            一键补上
+          </Button>
+        </div>
+      )}
+      {canEdit && bare.length > 0 && (
+        <div className="ag-banner is-plain" role="status">
+          <span>
+            <b>{bare.length > 1 ? `${bare.length} 个 Skill` : `「${bare[0].name}」`} 还没有选模型。</b>可以一次选好模型、{bare.length > 1 ? "各自" : ""}定价，之后再{bare.length > 1 ? "分别" : ""}改。
           </span>
           <Button size="sm" variant="primary" onClick={() => setSetup(true)}>
             一次设好

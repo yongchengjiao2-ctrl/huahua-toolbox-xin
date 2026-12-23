@@ -111,6 +111,9 @@ func (s Service) AgentSkills(ctx context.Context, client Client) ([]AgentSkill, 
 		if slices.Contains(d.Tools, "get_transcript") {
 			v.APIs = append(v.APIs, AgentAPI{"语音识别接口（需要逐字稿时）", "/audio/transcriptions"})
 		}
+		if slices.Contains(d.Tools, "make_sound") {
+			v.APIs = append(v.APIs, AgentAPI{"音效接口（可选，火山方舟）", "/contents/generations"})
+		}
 		fresh := ""
 		var saved Document
 		if raw, err := s.build(Request{AppID: "cut", FeatureID: agentFeature, PlanID: d.ID, Client: client}); err != nil {

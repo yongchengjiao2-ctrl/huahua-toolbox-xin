@@ -54,6 +54,7 @@ type AICatalog struct {
 	BillingLocked bool                   `json:"billingLocked,omitempty"`
 	// AgentTurns：云端支持会看画面的多轮 Agent。旧云端没有这个字段，界面沿用单次改片
 	AgentTurns   bool           `json:"agentTurns,omitempty"`
+	AgentToolset int            `json:"agentToolset,omitempty"`
 	Version      string         `json:"version"`
 	Source       string         `json:"source"` // builtin | cloud | cache
 	Groups       []AIGroup      `json:"groups"`
@@ -301,7 +302,7 @@ func hasRunner(capID string) bool {
 }
 
 func mergeCatalog(base, cloud *AICatalog) *AICatalog {
-	base.BillingLocked, base.AgentTurns = cloud.BillingLocked, cloud.AgentTurns
+	base.BillingLocked, base.AgentTurns, base.AgentToolset = cloud.BillingLocked, cloud.AgentTurns, cloud.AgentToolset
 	base.RuntimeRev, base.RuntimeMode, base.TestAccess = cloud.RuntimeRev, cloud.RuntimeMode, cloud.TestAccess
 	byCap := map[string][]AIService{}
 	order := []AICapability{}

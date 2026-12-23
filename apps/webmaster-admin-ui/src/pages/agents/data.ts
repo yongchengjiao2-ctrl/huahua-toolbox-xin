@@ -10,6 +10,8 @@ export interface Tool {
   label: string;
   craft: string;
   readOnly: boolean;
+  /** 成片 Skill 专用，别的 Skill 默认不勾 */
+  film?: boolean;
 }
 export interface Pricing {
   unit: "free" | "call" | "minute" | "second";
@@ -85,6 +87,8 @@ export interface AgentPage {
   taskTotal: number;
   tools: Tool[];
   licenses: Record<string, string>;
+  /** 新版自带、这个后台还没有的 Skill */
+  newPresets?: string[];
 }
 
 /** edit-skills 里的一条；未列出的字段原样带回 */
@@ -137,12 +141,53 @@ export const loadAgents = () => request<AgentPage>("/api/v1/webmaster/agent-skil
 export const stopTask = (taskId: string) => request<{ releasedMicros: number; settled: boolean; notice?: string }>("/api/v1/webmaster/agent-skills/stop", { json: { taskId } });
 export const loadCatalog = () => request<SkillCatalog>(ADMIN + "edit-skills");
 export const saveSkill = (rev: number, skill: SkillRecord) => request<SkillCatalog>(ADMIN + "edit-skills?draft=1", { method: "PUT", json: { rev, skill } });
+/** 补上新版自带的 Skill，已有的不动 */
+export const addPresets = async () => request<SkillCatalog>(ADMIN + "edit-skills?draft=1", { method: "PUT", json: { rev: (await loadCatalog()).rev, addPresets: true } });
 export const checkSkill = (id: string) => request<{ items: Check[] }>(ADMIN + "edit-skills", { query: { check: id } }).then((r) => r.items);
 export const loadFlows = () => request<{ items: Flow[] | null; issues: Record<string, string> }>(ADMIN + "workflows", { query: { featureId: FEATURE } });
 export const saveFlow = (flow: Flow) => request<Flow & { notice?: string }>(ADMIN + "workflows", { method: "PUT", json: flow });
 export const loadChannels = () => request<{ items: unknown[] }>(ADMIN + "channels").then((r) => r.items || []);
 export const loadRoutes = () => request<{ routes: unknown[] }>(ADMIN + "routes").then((r) => r.routes || []);
 export const bindModel = (binding: unknown) => request<{ target: Record<string, string> }>(ADMIN + "model-binding", { method: "PUT", json: binding });
+
+/** 对话之外的可选模型：Agent 用到时才调用，步骤都排在对话之前 */
+export interface Helper {
+  feature: string;
+  tool: string;
+  label: string;
+  none: string;
+  hint: string;
+  missing: string;
+  rule: { id: string; name: string; summary: string; prompt: string; sort: number };
+}
+export const HELPERS: Helper[] = [
+  {
+    feature: "cut.asr",
+    tool: "get_transcript",
+    label: "识别台词（可选）",
+    none: "不识别",
+    hint: "素材没有逐字稿时用它识别，费用由你承担",
+    missing: "还没有语音识别模型。不选也能用，只是 Agent 读不到台词",
+    rule: { id: "speech-lines", name: "逐句识别", summary: "给 Agent 读台词用", prompt: "准确转写，保留原话和标点。", sort: 2100 },
+  },
+  {
+    feature: "cut.sfx.text",
+    tool: "make_sound",
+    label: "生成音效（可选）",
+    none: "不生成",
+    hint: "用户的音效库里没有合适的才生成，费用由你承担",
+    missing: "还没有音效模型，目前只支持火山方舟。不选也能用，缺的音效会列在计划里",
+    rule: { id: "sound-lines", name: "生成音效", summary: "给 Agent 配音效用", prompt: "只生成描述里的声音，干净、贴近真实，不要音乐和人声。", sort: 2110 },
+  },
+];
+/** 可选模型要挂在一条同功能的规则上；还没有就建一条不对外的 */
+export async function helperRule(catalog: SkillCatalog, h: Helper): Promise<{ catalog: SkillCatalog; id: string }> {
+  const found = catalog.skills.find((s) => s.featureId === h.feature && s.enabled && (s.id === h.rule.id || h.feature === "cut.asr"));
+  if (found) return { catalog, id: found.id };
+  const r = h.rule;
+  const next = await saveSkill(catalog.rev, { id: r.id, skillId: r.id, featureId: h.feature, layer: "plan", name: r.name, summary: r.summary, description: r.summary, prompt: r.prompt, category: "剪辑", sort: r.sort, enabled: true, selected: false } as SkillRecord);
+  return { catalog: next, id: r.id };
+}
 
 export const STATUS: Record<Status, { label: string; tone: "neutral" | "info" | "success" | "warning" }> = {
   draft: { label: "草稿", tone: "neutral" },

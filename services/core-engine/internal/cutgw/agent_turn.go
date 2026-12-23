@@ -32,6 +32,8 @@ type agentTurn struct {
 	Instruction string   `json:"本轮改片指令"`
 	Script      string   `json:"已保存剧本"`
 	Selected    []string `json:"selected"`
+	// ScriptLength is set when only the beginning of a long script is sent.
+	ScriptLength int `json:"剧本总字数"`
 }
 
 func readTurn(in cutjob.Input) agentTurn {

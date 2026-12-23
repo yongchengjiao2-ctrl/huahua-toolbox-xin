@@ -2,6 +2,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { AutoText } from "@/ui/AutoText";
 import { ChatRefs } from "./ChatRefs";
 import { ComposerAdd } from "./ComposerAdd";
+import { SCRIPT_PASTE, ScriptDialog, ScriptToken, saveScript } from "./ChatScript";
 
 /** 对话输入框：引用的片段 → 文字 → ＋ / Skill / 价格 / 发送。Enter 发送，Shift+Enter 换行 */
 export function Composer({ text, setText, busy, placeholder, planId, skill, send, stop, foot, above }: {
@@ -15,6 +16,7 @@ export function Composer({ text, setText, busy, placeholder, planId, skill, send
     <div className="chat-foot r17-chat" aria-busy={busy} data-published-agent={planId} ref={root}>
       {above}
       <div className="cp">
+        <ScriptToken />
         <ChatRefs />
         <AutoText
           disabled={busy} aria-label="本轮改片指令" value={text} minRows={2} maxRows={6} maxLength={4000} placeholder={placeholder}
@@ -25,6 +27,13 @@ export function Composer({ text, setText, busy, placeholder, planId, skill, send
               setText(v.slice(0, at - 1) + v.slice(at));
               setAdding(true);
             } else setText(v);
+          }}
+          onPaste={(e) => {
+            // 整段剧本放不进一条要求里：存成草稿剧本，随要求一起带上
+            const pasted = e.clipboardData.getData("text/plain");
+            if ([...pasted.trim()].length < SCRIPT_PASTE) return;
+            e.preventDefault();
+            void saveScript(pasted);
           }}
           onKeyDown={(e) => {
             e.stopPropagation(); // 不触发剪辑快捷键
@@ -42,6 +51,7 @@ export function Composer({ text, setText, busy, placeholder, planId, skill, send
         </div>
       </div>
       {foot && <div className="cp-foot">{foot}</div>}
+      <ScriptDialog />
     </div>
   );
 }

@@ -216,6 +216,8 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 		var res sfxseed.Result
 		if r.BaseURL == mockURL && g.opt.AllowMockSFX {
 			res = mockAudio(spec)
+		} else if g.opt.Sound != nil {
+			res, err = g.opt.Sound(ctx, spec)
 		} else {
 			res, err = sfxseed.Submit(ctx, spec)
 		}

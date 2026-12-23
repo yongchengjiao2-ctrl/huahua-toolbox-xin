@@ -129,6 +129,9 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 				return p, ErrTask
 			}
 		case "cut.sfx.text":
+			if task.FeatureID == agentFeature {
+				break
+			}
 			if duration < 100000 || duration > 60000000 || (task.FeatureID != "cut.copywrite" && in.Script == "") {
 				return p, ErrTask
 			}

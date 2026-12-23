@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 )
 
 type takeRange struct {
@@ -25,7 +24,8 @@ type takeChoice struct {
 
 var takeTimes = regexp.MustCompile(`(black|freeze|silence)_(start|end):\s*(-?[0-9.]+)`)
 
-func takeCandidates(id, log string, dur int64, protect bool) []takeChoice {
+// takeSpans 从检测日志里取出黑场、静帧和静音的区间。
+func takeSpans(log string, dur int64) map[string][]takeRange {
 	spans := map[string][]takeRange{}
 	starts := map[string]int64{}
 	for _, match := range takeTimes.FindAllStringSubmatch(log, -1) {
@@ -43,6 +43,11 @@ func takeCandidates(id, log string, dur int64, protect bool) []takeChoice {
 	for k, a := range starts {
 		spans[k] = append(spans[k], takeRange{a, dur})
 	}
+	return spans
+}
+
+func takeCandidates(id, log string, dur int64, protect bool) []takeChoice {
+	spans := takeSpans(log, dur)
 	var cuts []int64
 	for _, x := range reShowPTS.FindAllStringSubmatch(log, -1) {
 		cuts = append(cuts, secUs(x[1]))
@@ -118,13 +123,7 @@ func reviewTakesTool() mcpTool {
 				if m == nil || m.Kind != "video" {
 					return nil, errors.New("请传入已导入的视频素材 ID")
 				}
-				cmd := []string{"-hide_banner", "-nostats", "-i", m.Path, "-vf", "scale=240:-2,blackdetect=d=0.25:pix_th=0.02,freezedetect=n=-55dB:d=0.65,format=rgb24,select='gt(scene,0.30)',showinfo"}
-				if m.HasAudio {
-					cmd = append(cmd, "-af", "silencedetect=n=-40dB:d=0.45")
-				}
-				one, cancel := context.WithTimeout(ctx, scanTime(3*time.Minute, m.DurationUs))
-				log, err := ffmpegStderr(one, e, append(cmd, "-f", "null", "-")...)
-				cancel()
+				log, err := e.takeLog(ctx, m)
 				if err != nil {
 					return nil, err
 				}

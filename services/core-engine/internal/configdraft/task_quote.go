@@ -132,6 +132,9 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 				return zero, ErrQuoteInput
 			}
 		case "cut.sfx.text":
+			if view.FeatureID == agentFeature {
+				break // generated on demand, see AgentSound
+			}
 			if (view.FeatureID != "cut.copywrite" && chars == 0) || duration < 100000 || duration > 60000000 {
 				return zero, ErrQuoteInput
 			}

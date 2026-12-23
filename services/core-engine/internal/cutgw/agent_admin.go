@@ -33,6 +33,25 @@ type AgentDraft struct {
 	Priced    bool                 `json:"costKnown"`
 }
 
+// NewPresets names the built-in Skills an upgraded installation can add.
+func (g *Gateway) NewPresets() ([]string, error) {
+	channelMu.Lock()
+	defer channelMu.Unlock()
+	d, err := readChannels(filepath.Join(filepath.Dir(g.store.path), "channels.json"))
+	if err != nil {
+		return nil, err
+	}
+	set, err := d.editCatalog()
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, v := range set.newPresets() {
+		names = append(names, v.Name)
+	}
+	return names, nil
+}
+
 func (g *Gateway) AgentDrafts() ([]AgentDraft, error) {
 	channelMu.Lock()
 	defer channelMu.Unlock()

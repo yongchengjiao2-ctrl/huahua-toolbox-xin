@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/cutgw"
@@ -25,6 +27,15 @@ var ErrSpeechLimit = errors.New("识别的声音超过了报价时的素材总�
 
 // ErrSpeechTries stops sending audio which the provider keeps failing on.
 var ErrSpeechTries = errors.New("识别服务多次没有成功，这次任务不再重试")
+
+// ErrNoSound means the released Skill has no model for sound effects.
+var ErrNoSound = errors.New("这个 Skill 没有配置生成音效的模型")
+
+// ErrSoundLimit keeps generated effects within the quoted length.
+var ErrSoundLimit = errors.New("生成的音效总长超过了报价的时长")
+
+// ErrSoundTries stops asking a provider which keeps failing.
+var ErrSoundTries = errors.New("音效服务多次没有成功，这次任务不再重试")
 
 // speechTries is how often the whole material may be sent, failures included.
 const speechTries = 3
@@ -321,23 +332,18 @@ func (s Service) AgentPlan(uid string, p cutjob.AgentPlan) error {
 	return err
 }
 
-// speechAllowed bounds recognition by the audio which already left for the
-// provider, whether or not it was answered. A retry of the same audio adds
-// nothing to the material, but no piece may be sent over and over again.
-func (s Service) speechAllowed(at agentTask, audio string, us int64) error {
+// allowed bounds one kind of on-demand work by what already left for the
+// provider, whether or not it was answered. A retry of the same piece adds
+// nothing to the length, but no piece may be sent over and over again.
+func (s Service) allowed(at agentTask, feature, piece string, us, limit int64, over, tries error) error {
 	past, err := s.Prices.Registry.CutAttempts(at.task.TaskID)
 	if err != nil {
 		return err
 	}
-	var first storedTurn
-	if _, err := s.stored(at.task.TaskID, at.task.UserID, turnKey(1), &first); err != nil {
-		return err
-	}
-	limit := max(first.Heard, at.price.Input.SourceDurationUs) + speechSlack
 	different, total := us, us
-	seen := map[string]bool{audio: true}
+	seen := map[string]bool{piece: true}
 	for _, a := range past {
-		if a.Speech == "" || !a.Called() {
+		if a.Speech == "" || a.Feature != feature || !a.Called() {
 			continue
 		}
 		total += a.SpeechUs
@@ -348,24 +354,128 @@ func (s Service) speechAllowed(at agentTask, audio string, us int64) error {
 	}
 	switch {
 	case different > limit:
-		return ErrSpeechLimit
+		return over
 	case total > speechTries*limit:
-		return ErrSpeechTries
+		return tries
 	}
 	return nil
+}
+
+func (s Service) speechAllowed(at agentTask, audio string, us int64) error {
+	var first storedTurn
+	if _, err := s.stored(at.task.TaskID, at.task.UserID, turnKey(1), &first); err != nil {
+		return err
+	}
+	limit := max(first.Heard, at.price.Input.SourceDurationUs) + speechSlack
+	return s.allowed(at, "cut.asr", audio, us, limit, ErrSpeechLimit, ErrSpeechTries)
+}
+
+// soundLimit is the length the user was quoted for.
+func (p TaskPrice) soundLimit() int64 {
+	if len(p.Lines) > 0 && p.Lines[0].DurationUs > 0 {
+		return p.Lines[0].DurationUs
+	}
+	return max(p.Input.SourceDurationUs, p.Input.TimelineDurationUs)
+}
+
+// onDemand prepares an optional step the agent uses while it works.
+func (s Service) onDemand(uid, id, feature, tool string, missing error) (agentTask, cutgw.FrozenStep, int, error) {
+	var step cutgw.FrozenStep
+	at, err := s.agentTaskFor(uid, id)
+	if err != nil {
+		return at, step, 0, err
+	}
+	find := func() int {
+		return slices.IndexFunc(at.doc.Workflow.Steps, func(v cutgw.FrozenStep) bool { return v.FeatureID == feature })
+	}
+	if find() < 0 || !slices.Contains(at.step.AgentTools(), tool) {
+		return at, step, 0, missing
+	}
+	if err = json.Unmarshal([]byte(at.task.PriceJSON), &at.price); err != nil || !selectQuotedSteps(&at.doc, at.price.Input.SelectedExtras) {
+		return at, step, 0, ErrTask
+	}
+	index := find()
+	if index < 0 || index >= len(at.price.Steps) {
+		return at, step, 0, missing
+	}
+	return at, at.doc.Workflow.Steps[index], index, nil
+}
+
+// holdRunning takes the task for one provider call.
+func (s Service) holdRunning(ctx context.Context, uid, id string, at agentTask) (context.Context, func(), error) {
+	reg := s.Prices.Registry
+	ctx, release, err := reg.HoldCut(s.Prices.Gateway.WithRuntime(ctx, uid, id, at.stamp), id)
+	if err != nil {
+		if errors.Is(err, catalog.ErrConflict) {
+			err = ErrRunning
+		}
+		return ctx, nil, err
+	}
+	if state, _, err := reg.CutResult(id, uid); err != nil || state != "running" {
+		release()
+		return ctx, nil, s.endedAs(id, uid)
+	}
+	return ctx, release, nil
+}
+
+// AgentSound generates one effect with the released sound step. The same
+// description and length of one task is generated once.
+func (s Service) AgentSound(ctx context.Context, uid string, in cutjob.AgentSound) (cutjob.AgentSoundFile, error) {
+	out := cutjob.AgentSoundFile{Task: in.Task}
+	in.Text = strings.TrimSpace(in.Text)
+	at, step, index, err := s.onDemand(uid, in.Task, "cut.sfx.text", cutjob.ToolMakeSound, ErrNoSound)
+	if err != nil {
+		return out, err
+	}
+	if in.Duration < 500000 || in.Duration > 30000000 || in.Text == "" || utf8.RuneCountInString(in.Text) > 500 {
+		return out, cutjob.ErrAgentRequest
+	}
+	piece := cutjob.Hash([]any{in.Text, in.Duration})
+	key := "sfx:" + piece
+	if ok, err := s.stored(in.Task, uid, key, &out); err != nil || ok {
+		return out, err
+	}
+	ctx, release, err := s.holdRunning(ctx, uid, in.Task, at)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+	// Checked while the task is held: parallel requests cannot slip past.
+	if err := s.allowed(at, "cut.sfx.text", piece, in.Duration, at.price.soundLimit(), ErrSoundLimit, ErrSoundTries); err != nil {
+		return out, err
+	}
+	input := cutjob.Input{Project: at.task.ProjectID, Rev: at.task.ProjectRev, Script: in.Text, Sources: []cutjob.Source{{ID: "sound", Kind: "text", Duration: in.Duration}}}
+	reg, gate := s.Prices.Registry, s.Prices.Gateway
+	took, err := s.attempt(at, step, index, step.Primary, func(a *catalog.Attempt) error {
+		a.Quantity = (in.Duration + 59999999) / 60000000 * membership.MicrocreditScale
+		a.Speech, a.SpeechUs = piece, in.Duration
+		if err := reg.SaveAttempt(in.Task, *a); err != nil {
+			return err
+		}
+		result, err := gate.InvokeFrozen(ctx, in.Task, step, step.Primary, input, nil, a)
+		out.Audio = result.Audio
+		return err
+	})
+	if err != nil {
+		return out, err
+	}
+	body, err := s.sealJSON(in.Task, uid, out)
+	if err != nil {
+		return out, err
+	}
+	if err = reg.SaveTurn(in.Task, uid, key, "cut.sfx.text", took.Milliseconds(), body); errors.Is(err, catalog.ErrConflict) {
+		return out, s.endedAs(in.Task, uid)
+	}
+	return out, err
 }
 
 // AgentSpeech transcribes one piece of local audio with the released speech
 // step. The same audio of one task is recognized once.
 func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpeech) (cutjob.AgentTranscript, error) {
 	out := cutjob.AgentTranscript{Task: in.Task}
-	at, err := s.agentTaskFor(uid, in.Task)
+	at, step, index, err := s.onDemand(uid, in.Task, "cut.asr", "get_transcript", ErrNoSpeech)
 	if err != nil {
 		return out, err
-	}
-	index := slices.IndexFunc(at.doc.Workflow.Steps, func(v cutgw.FrozenStep) bool { return v.FeatureID == "cut.asr" })
-	if index < 0 || !slices.Contains(at.step.AgentTools(), "get_transcript") {
-		return out, ErrNoSpeech
 	}
 	duration := cutjob.WAVDuration(in.Audio)
 	if duration <= 0 || duration > 601000000 || len(in.Audio) > 20<<20 {
@@ -376,25 +486,12 @@ func (s Service) AgentSpeech(ctx context.Context, uid string, in cutjob.AgentSpe
 	if ok, err := s.stored(in.Task, uid, key, &out); err != nil || ok {
 		return out, err
 	}
-	if err = json.Unmarshal([]byte(at.task.PriceJSON), &at.price); err != nil || !selectQuotedSteps(&at.doc, at.price.Input.SelectedExtras) {
-		return out, ErrTask
-	}
-	if index = slices.IndexFunc(at.doc.Workflow.Steps, func(v cutgw.FrozenStep) bool { return v.FeatureID == "cut.asr" }); index < 0 || index >= len(at.price.Steps) {
-		return out, ErrNoSpeech
-	}
-	step := at.doc.Workflow.Steps[index]
 	reg, gate := s.Prices.Registry, s.Prices.Gateway
-	ctx, release, err := reg.HoldCut(gate.WithRuntime(ctx, uid, in.Task, at.stamp), in.Task)
+	ctx, release, err := s.holdRunning(ctx, uid, in.Task, at)
 	if err != nil {
-		if errors.Is(err, catalog.ErrConflict) {
-			err = ErrRunning
-		}
 		return out, err
 	}
 	defer release()
-	if state, _, err := reg.CutResult(in.Task, uid); err != nil || state != "running" {
-		return out, s.endedAs(in.Task, uid)
-	}
 	// Checked while the task is held: parallel requests cannot slip past.
 	if err := s.speechAllowed(at, audio, duration); err != nil {
 		return out, err
