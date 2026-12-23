@@ -760,6 +760,59 @@ func TestAgentStartsOnce(t *testing.T) {
 	}
 }
 
+// 站长加减积分后，剪辑端每一笔都看得到，明细合计等于余额；看不到备注，也看不到别人的。
+func TestWalletChangesListed(t *testing.T) {
+	rig := newAgentRigMode(t, true)
+	rig.model.reset(func(r modelRequest) modelReply {
+		if r.Turn == 1 {
+			return modelReply{Calls: []modelCall{{"add_title", object{"text": "标题"}}}}
+		}
+		return submit()
+	})
+	run := rig.begin(skillAll, "加标题")
+	rig.api("POST", "/api/cut/plans/"+rig.wait(run.ID, "waiting").PlanID+"/approve", object{"still": true}, 200)
+	rig.billing(run.ID, "charged")
+	for i, micros := range []int{-93_000_000, 99_000_000} {
+		rig.config("POST", "/api/v1/webmaster/wallet/changes", object{"requestId": fmt.Sprint("change-", i), "userId": rig.memberID, "kind": "adjustment", "micros": micros, "note": "内部备注"}, 200)
+	}
+	type wallet struct {
+		Balance int64 `json:"balanceMicros"`
+		Used    int64 `json:"used30dMicros"`
+		Changes []struct {
+			ID, Kind string
+			Micros   int64
+		}
+	}
+	read := func() (v wallet, spent int64) {
+		raw := rig.api("GET", "/api/cut/cloud/wallet", nil, 200)
+		var r struct{ Items []struct{ Micros int64 } }
+		if json.Unmarshal(raw, &v) != nil || json.Unmarshal(rig.api("GET", "/api/cut/cloud/receipts", nil, 200), &r) != nil || strings.Contains(string(raw), "备注") || strings.Contains(string(raw), "fixture") {
+			t.Fatal(string(raw))
+		}
+		for _, x := range r.Items {
+			spent += x.Micros
+		}
+		return
+	}
+	v, spent := read()
+	kinds, sum, ids := map[string]int64{}, int64(0), map[string]bool{}
+	for _, c := range v.Changes {
+		kinds[fmt.Sprint(c.Kind, c.Micros > 0)] += c.Micros
+		sum += c.Micros
+		ids[c.ID] = true
+	}
+	if kinds["adjustmentfalse"] != -93_000_000 || kinds["adjustmenttrue"] != 99_000_000 || kinds["welcometrue"] <= 0 || kinds["admin_granttrue"] != 100_000_000 || len(ids) != len(v.Changes) {
+		t.Fatalf("%+v", v)
+	}
+	if spent != 3_000_000 || v.Used != spent || sum-spent != v.Balance || v.Balance != rig.balance() {
+		t.Fatalf("合计 %d 扣 %d 余额 %d", sum, spent, v.Balance)
+	}
+	rig.api("POST", "/api/cut/cloud/login", object{"username": "agent_other", "password": "Test#2026!"}, 200)
+	if v, spent = read(); spent != 0 || len(v.Changes) != 1 || v.Changes[0].Kind != "welcome" {
+		t.Fatalf("另一个账号 %+v %d", v, spent)
+	}
+}
+
 // 空项目：四个 Skill 都在报价时说清楚，不冻结；只要素材库里有东西就能发。
 func TestAgentEmptyProject(t *testing.T) {
 	rig := newAgentRig(t)

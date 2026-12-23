@@ -44,6 +44,8 @@ export type Receipt = {
 export type Wallet = {
   balanceMicros?: number; reservedMicros?: number; used30dMicros?: number;
   orders?: { id: string; title: string; provider: string; status: string; points: number; amountFen: number; createdAt: string }[];
+  /** 任务和订单之外的变动：站长加减、赠送、兑换、到期 */
+  changes?: { id: string; kind: string; micros: number; createdAt: string }[];
 };
 
 export type CutProgress = {

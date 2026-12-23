@@ -20,7 +20,7 @@ const ORDER: Record<string, string> = {
   pending: "待支付", pending_review: "待站长核实", credited: "", rejected: "已驳回", cancelled: "已取消", expired: "已过期", closed: "已关闭", failed: "支付失败", create_failed: "下单失败",
 };
 
-type Kind = "use" | "back" | "topup";
+type Kind = "use" | "back" | "topup" | "other";
 interface Line { key: string; kind: Kind; at: number; title: string; sub: string; time: string; payer: string; amount: string; detail: [string, string][] }
 
 function capName(catalog: AICatalog | undefined, id: string) {
@@ -57,6 +57,21 @@ function fromOrder(o: NonNullable<Wallet["orders"]>[number]): Line {
   };
 }
 
+/** 名字、放在哪一栏。「充值」只放用户自己买的和兑换的，站长加减只在「全部」里，退分也算退回 */
+const CHANGE: Record<string, [string, Kind]> = {
+  welcome: ["注册赠送", "other"], admin_grant: ["站长赠送", "other"], promotion: ["活动赠送", "other"], membership_gift: ["会员赠送", "other"], support_compensation: ["客服补偿", "other"],
+  adjustment: ["站长调整", "other"], points_refund: ["站长退分", "back"], order_reversal: ["站长扣回", "other"], redeem: ["兑换码", "topup"], revoke_license: ["解绑激活码扣回", "other"], expire: ["积分到期", "other"], team_transfer_out: ["转给团队", "other"],
+};
+
+function fromChange(c: NonNullable<Wallet["changes"]>[number]): Line {
+  const [title, kind] = CHANGE[c.kind] || ["积分变动", "other" as Kind];
+  return {
+    key: "change:" + c.id, kind, at: Date.parse(c.createdAt) || 0, title, sub: c.micros > 0 ? "已加到余额" : "已从余额扣除", time: when(c.createdAt), payer: "个人",
+    amount: `${c.micros > 0 ? "+" : "−"}${pts(Math.abs(c.micros))}`,
+    detail: [["时间", new Date(c.createdAt).toLocaleString("zh-CN")], ["流水号", c.id]],
+  };
+}
+
 /** 积分与账号：余额、冻结、近 30 天已用，使用 / 退回 / 充值明细，充值，生成前确认 */
 export function CreditsPage() {
   const cloud = useCut((s) => s.cloud);
@@ -69,7 +84,7 @@ export function CreditsPage() {
   const [errors, setErrors] = useState<{ wallet?: boolean; receipts?: string }>({});
   const [loading, setLoading] = useState(cloud.loggedIn);
   const [turn, setTurn] = useState(0);
-  const [kind, setKind] = useState<"all" | Kind>("all");
+  const [kind, setKind] = useState<"all" | Exclude<Kind, "other">>("all");
   const [open, setOpen] = useState("");
   const uid = cloud.loggedIn ? cloud.user?.id : undefined;
   useEffect(() => {
@@ -88,7 +103,7 @@ export function CreditsPage() {
     return () => { gone = true; };
   }, [uid, cloud.url, turn]);
 
-  const lines = useMemo(() => [...rows.map((r) => fromReceipt(r, catalog)), ...(wallet?.orders || []).map(fromOrder)].sort((a, b) => b.at - a.at), [rows, wallet, catalog]);
+  const lines = useMemo(() => [...rows.map((r) => fromReceipt(r, catalog)), ...(wallet?.orders || []).map(fromOrder), ...(wallet?.changes || []).map(fromChange)].sort((a, b) => b.at - a.at), [rows, wallet, catalog]);
   const shown = kind === "all" ? lines : lines.filter((l) => l.kind === kind);
   const tbName = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
   // 余额以顶栏同一来源为准（刚结算完时更新更快），没有时才用钱包接口的值

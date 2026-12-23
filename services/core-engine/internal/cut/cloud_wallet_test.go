@@ -40,6 +40,9 @@ func TestCloudWallet(t *testing.T) {
 				entry("u1", "team_settle", 0, 0, time.Hour),             // paid by the team
 				entry("u1", "settle", 0, -9_000_000, 31*24*time.Hour),   // too old
 				entry("u2", "settle", 0, -7_000_000, time.Hour),         // somebody else
+				entry("u1", "adjustment", -93_000_000, 0, 40*24*time.Hour),
+				entry("u1", "topup", 1180_000_000, 0, time.Hour), // listed as an order
+				entry("u2", "adjustment", 8_000_000, 0, time.Hour),
 			},
 			"orders": []any{
 				map[string]any{"id": "o1", "userId": "u1", "productName": "1000 积分", "provider": "alipay", "status": "credited", "grantMicros": 1180_000_000, "amountFen": 9800, "createdAt": now, "payCodeUrl": "https://pay.invalid/secret", "providerTradeNo": "trade-secret"},
@@ -62,6 +65,9 @@ func TestCloudWallet(t *testing.T) {
 	}
 	want := map[string]any{"balanceMicros": 5_500_000.0, "reservedMicros": 2_000_000.0, "used30dMicros": 3_500_000.0, "orders": []any{
 		map[string]any{"id": "o1", "title": "1000 积分", "provider": "alipay", "status": "credited", "points": 1180.0, "amountFen": 9800.0, "createdAt": now.Format(time.RFC3339Nano)},
+	}, "changes": []any{ // no notes: they may be internal
+		map[string]any{"id": "", "kind": "points_refund", "micros": 500_000.0, "createdAt": now.Add(-time.Hour).Format(time.RFC3339Nano)},
+		map[string]any{"id": "", "kind": "adjustment", "micros": -93_000_000.0, "createdAt": now.Add(-40 * 24 * time.Hour).Format(time.RFC3339Nano)},
 	}}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("%v", out)
