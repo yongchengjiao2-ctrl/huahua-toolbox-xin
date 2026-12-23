@@ -193,6 +193,16 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 	near("压低默认", find(bgm).DuckDB, -12)
 	track, _, _ := b.s.work.FindClip(bgm)
 	b.must("set_track", map[string]any{"trackId": track.ID, "volumeDb": -3})
+	// 换位：最上面的轨道下移一格，再移回来
+	top := b.s.work.Tracks[0].ID
+	b.must("set_track", map[string]any{"trackId": top, "move": "down"})
+	if b.s.work.Tracks[1].ID != top {
+		t.Fatal("轨道没有下移")
+	}
+	b.must("set_track", map[string]any{"trackId": top, "move": "up"})
+	if b.s.work.Tracks[0].ID != top {
+		t.Fatal("轨道没有移回来")
+	}
 	b.must("move_clip", map[string]any{"clipId": bgm, "start": 1})
 	b.must("set_speed", map[string]any{"clipId": bgm, "speed": 2})
 	b.must("close_gaps", map[string]any{"trackIds": []string{track.ID}})

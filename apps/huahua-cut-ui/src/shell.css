@@ -38,6 +38,9 @@
 .link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--hh-go-text); cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
 .menu, .menu-pop { background: var(--hh-surface-2); border: 1px solid var(--hh-border-strong); border-radius: 11px; box-shadow: var(--hh-shadow-3); padding: 5px; }
+.menu, .menu-pop { max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.menu-keys, .menu-keys:focus-visible { outline: 0 !important; box-shadow: none !important; }
+.menu button:focus-visible, .menu-pop button:focus-visible { background: var(--hh-hover); outline: 1px solid var(--hh-border-strong); outline-offset: -1px; }
 .menu-pop { min-width: 168px; }
 .menu button, .menu-pop button { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--hh-text); font-size: var(--hh-fs-13); cursor: pointer; text-align: left; white-space: nowrap; }
 .menu button svg, .menu-pop button svg { width: 15px; height: 15px; color: var(--hh-text-2); }
@@ -116,8 +119,9 @@
 .lt > button[role="tab"]:hover { color: var(--hh-text); }
 .lt > button.on { color: var(--hh-text); font-weight: 650; }
 .lt-gap { flex: 1; }
-.lt .lt-in { margin-right: -7px; color: var(--hh-text); }
+.lt .lt-in { flex: none; margin-right: -7px; color: var(--hh-text); }
 @container (max-width: 236px) { .lt { gap: 10px; } }
+@container (max-width: 206px) { .lt { gap: 5px; } }
 .fxt { display: flex; gap: 2px; margin: 10px 14px 0; padding: 3px; border-radius: 9px; background: var(--hh-seg-bg); flex: none; }
 .fxt button { flex: 1; height: 25px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--hh-text-2); font-size: var(--hh-fs-12); cursor: pointer; white-space: nowrap; }
 .fxt button:hover { color: var(--hh-text); }
@@ -215,6 +219,8 @@
 .ratio-pop { position: relative; }
 .ratio-menu { right: 0; bottom: 38px; background: var(--hh-surface-2); border-color: var(--hh-border-strong); border-radius: 11px; box-shadow: var(--hh-shadow-3); }
 .ratio-menu button:hover, .ratio-menu button.on { background: var(--hh-hover); }
+/* 窗口很矮时上面放不下：画幅菜单改到按钮下面 */
+@media (max-height: 620px) { .ratio-menu { top: 38px; bottom: auto; max-height: calc(100vh - 170px); overflow-y: auto; } }
 .panel.player.big { z-index: 900; }
 @container (max-width: 470px) {
   .pbar { padding: 0 10px; height: 66px; }
@@ -334,7 +340,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-head button { width: 24px; height: 24px; color: var(--hh-text-faint); }
 .tl-head button svg { width: 14px; height: 14px; stroke-width: 1.6; }
 .tl-head button.on { color: var(--hh-text); }
-.tl-db { width: 34px; height: 22px; padding: 0 2px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--hh-text-3); font-size: 11px; text-align: right; }
+.tl-db { flex: none; width: 46px; height: 18px; padding: 0 2px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--hh-text-3); font-size: 11px; text-align: right; }
 .tl-db:hover:enabled { background: var(--hh-field); }
 .tl-db:focus { border-color: var(--hh-border-strong); background: var(--hh-field); color: var(--hh-text); outline: 0; }
 .tl-db.on { color: var(--hh-text); }
@@ -342,6 +348,17 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-head:hover button.rare, .tl-head button.rare:focus-visible { opacity: 1; }
 .tl-head button:disabled { opacity: 0.35 !important; cursor: default; }
 .tl-head.lane b { color: var(--hh-text-3); font-weight: 500; font-size: 11px; }
+/* 按住轨道头上下拖动换位 */
+.tl-head:not(.fixed):not(.lane) { cursor: grab; touch-action: none; user-select: none; }
+.tl-head:focus-visible { outline: 1px solid var(--hh-border-strong); outline-offset: -2px; }
+.tl-head.lifted { cursor: grabbing; background: var(--hh-hover); opacity: 0.75; }
+.tl-insert { position: absolute; left: 0; right: 0; height: 2px; z-index: 6; background: var(--hh-playhead, #ff4a1c); pointer-events: none; }
+.tl-insert.same { opacity: 0.35; }
+/* 声音轨分两行：上面是开关，下面是整轨音量，悬停出现按钮时音量也不会被挤掉 */
+.tl-head.snd { display: grid; grid-template-columns: minmax(30px, 1fr) 24px 24px 20px 20px; grid-template-rows: 22px 18px; align-content: center; gap: 0 1px; padding-right: 6px; }
+.tl-head.snd b { grid-row: 1 / 3; align-self: center; }
+.tl-head.snd button { height: 22px; }
+.tl-head.snd .tl-db { grid-area: 2 / 2 / 3 / 4; justify-self: end; }
 .tl-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .tl-scroll::-webkit-scrollbar-corner { background: transparent; }
 .tl-zoom { position: absolute; right: 14px; bottom: 12px; z-index: 5; height: 26px; padding: 0 3px; border-radius: 13px; display: flex; align-items: center; gap: 4px; background: var(--hh-surface-3); }

@@ -164,6 +164,7 @@
 .skill-pop p { margin: 6px 12px; color: var(--hh-text-3); font-size: var(--hh-fs-12); }
 
 /* 引用片段或素材 */
+.cadd-pop { max-height: calc(100vh - 180px); overflow-y: auto; }
 .cadd-pop .srch { margin-bottom: 6px; }
 .cadd-script { display: flex; gap: 6px; margin: 0 0 6px; }
 .cadd-script button { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 0; min-width: 0; height: 34px; border: 0; border-radius: 8px; background: var(--hh-surface-3); color: var(--hh-text); font-size: var(--hh-fs-13); cursor: pointer; }

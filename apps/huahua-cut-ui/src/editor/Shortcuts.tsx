@@ -23,6 +23,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["Ctrl + D", "复制一份放在后面"],
       ["Ctrl + C / V", "复制 / 粘贴到播放头"],
       ["Ctrl + A", "全选所有片段"],
+      ["Alt + ↑ ↓", "选中轨道头后上移 / 下移轨道"],
       ["Esc", "取消选择"],
     ],
   },

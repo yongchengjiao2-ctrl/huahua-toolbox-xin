@@ -161,6 +161,8 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("sound", "新建轨道")
 	case "delete_track":
 		return do("sound", "删除轨道")
+	case "move_track":
+		return do("edit", "轨道换位")
 	case "set_track":
 		return do("sound", "调整轨道")
 	case "add_keyframe", "delete_keyframes":
@@ -331,6 +333,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		AsAudio   bool            `json:"asAudio"`
 		Sticker   bool            `json:"sticker"`
 		Ripple    bool            `json:"ripple"`
+		DropEmpty bool            `json:"removeEmptyTrack"`
 		Replace   bool            `json:"replace"`
 		Under     []string        `json:"under"`
 		ReplaceID string          `json:"replaceClipId"`
@@ -436,7 +439,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return place(t, true, t.Kind)
 	case "move_clip":
 		src := onClip(a.ClipID, accessWrite)
-		if src == nil {
+		if src == nil || a.DropEmpty { // 可能连轨道一起删
 			return barrier()
 		}
 		f.add(accessWrite, geoRes(src.ID))
@@ -578,7 +581,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		f.add(accessWrite, "bin")
 		return done
 	}
-	return barrier() // 删轨、补空位、整体移动、定格、切原声、改草稿设置，以及以后新增但还没分析过的操作
+	return barrier() // 删轨、轨道换位、补空位、整体移动、定格、切原声、改草稿设置，以及以后新增但还没分析过的操作
 }
 
 // stepLayout 是开始执行前算好的安排。

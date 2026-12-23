@@ -4,9 +4,10 @@ import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
-  ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2,
+  ArrowDown, ArrowLeftRight, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2,
 } from "lucide-react";
-import { Popover, useEscape } from "@hh/ui";
+import { Popover } from "@hh/ui";
+import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
@@ -51,6 +52,16 @@ const transRow = (p: Project): Track | undefined => {
 };
 
 interface Row { track: Track; y: number; h: number }
+
+/** 轨道换位的落点，和引擎 move_track 的参数一致 */
+type TrackSlot = { aboveTrackId: string } | { belowTrackId: string };
+
+/** 能和它换位的轨道（自上而下，含自己）：画面类和画面类换，声音和声音换，主轨不动 */
+const peersOf = (p: Project, t: Track) => (t.main ? [] : p.tracks.filter((x) => !x.main && (x.kind === "audio") === (t.kind === "audio")));
+const neighbour = (p: Project, t: Track, dir: "up" | "down"): Track | undefined => {
+  const list = peersOf(p, t);
+  return list[list.findIndex((x) => x.id === t.id) + (dir === "up" ? -1 : 1)];
+};
 
 /** 音乐轨：显示节拍刻度用 */
 const isMusic = (t: Track) => t.kind === "audio" && (t.audioRole === "music" || /音乐|配乐|bgm|music|伴奏/.test((t.name || "").toLowerCase()));
@@ -243,7 +254,9 @@ export function Timeline() {
   const [tool, setTool] = useState<"select" | "blade">("select");
   const follow = useCut((s) => !s.settings.followOff);
   const [menu, setMenu] = useState<{ x: number; y: number; clip: Clip } | null>(null);
-  useEscape(!!menu, () => setMenu(null));
+  const [headMenu, setHeadMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  /** 正在上下拖动的轨道：y 是插入线的位置（时间线内容坐标），to 为空表示放开后位置不变 */
+  const [lift, setLift] = useState<{ id: string; y: number; to?: TrackSlot } | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const dropRef = useRef<{ us: number; row?: Row } | null>(null);
   const dirty = useRef(true);
@@ -743,6 +756,7 @@ export function Timeline() {
       const args: Record<string, unknown> = { clipId: d.clip.id, startUs: Math.round(d.ghostUs) };
       if (d.newTrack) args.newTrack = true;
       else if (d.ghostTrack.id !== d.track.id) args.trackId = d.ghostTrack.id;
+      if (args.newTrack || args.trackId) args.removeEmptyTrack = true; // 拖走最后一个片段，空轨跟着删，和移动是同一步
       st().apply([{ type: "move_clip", args }], d.newTrack ? (d.track.kind === "video" ? "移到画中画轨" : "移到新轨道") : "移动");
       burst(e.clientX, e.clientY, 8);
     } else if (d.kind === "trim") {
@@ -869,6 +883,79 @@ export function Timeline() {
     st().toast(`正在分析 ${ids.length} 个片段的镜头变化…`, "info");
   };
   const run = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
+
+  // ---------- 轨道换位 ----------
+  const headTrack = headMenu ? project.tracks.find((t) => t.id === headMenu.id) : undefined;
+  const mayMove = (t: Track | undefined): t is Track => {
+    const s = st();
+    if (!t || t.id === TRANS_ROW) return false;
+    const why = livePlan(s) ? "正在执行剪辑计划，按 Esc 停止后再换位" : t.main ? "主轨固定在画面轨道的最下面" : t.locked ? "轨道已锁定，先解锁再换位" : "";
+    if (why) s.toast(why, "info");
+    return !why;
+  };
+  const stepTrack = (id: string, dir: "up" | "down") => {
+    const p = st().project!, t = p.tracks.find((x) => x.id === id);
+    if (!mayMove(t)) return;
+    if (!neighbour(p, t, dir)) return st().toast(dir === "up" ? "已经在最上面" : "已经在最下面", "info");
+    void st().apply([{ type: "move_track", args: { trackId: id, direction: dir } }], dir === "up" ? "轨道上移" : "轨道下移");
+  };
+  /** 按住轨道头上下拖：靠近上下边缘时自动滚动，按 Esc 放弃 */
+  const liftTrack = (e: React.PointerEvent, t: Track) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
+    const el = scrollRef.current!, y0 = e.clientY;
+    let y = y0, raf = 0, moving = false, to: TrackSlot | undefined;
+    const locate = () => {
+      const p = st().project!, list = peersOf(p, t), rowOf = new Map(layout(p).map((r) => [r.track.id, r]));
+      const at = y - el.getBoundingClientRect().top + el.scrollTop;
+      const edges = [...list.map((x) => rowOf.get(x.id)!.y), rowOf.get(list[list.length - 1].id)!.y + rowOf.get(list[list.length - 1].id)!.h];
+      const slot = edges.reduce((best, v, i) => (Math.abs(v - at) < Math.abs(edges[best] - at) ? i : best), 0);
+      const own = list.findIndex((x) => x.id === t.id);
+      to = slot === own || slot === own + 1 ? undefined : slot < list.length ? { aboveTrackId: list[slot].id } : { belowTrackId: list[slot - 1].id };
+      setLift({ id: t.id, y: edges[slot], to });
+    };
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const b = el.getBoundingClientRect(), over = y < b.top + RULER + 14 ? y - (b.top + RULER + 14) : y > b.bottom - 14 ? y - (b.bottom - 14) : 0;
+      const old = el.scrollTop;
+      if (over) el.scrollTop += Math.sign(over) * Math.min(10, Math.ceil(Math.abs(over) / 4));
+      if (el.scrollTop !== old) locate();
+    };
+    const move = (ev: PointerEvent) => {
+      y = ev.clientY;
+      if (!moving) {
+        if (Math.abs(y - y0) < 4) return;
+        if (!mayMove(t)) return end();
+        moving = true;
+        tick();
+      }
+      locate();
+    };
+    const end = () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
+      window.removeEventListener("keydown", esc, true);
+      setLift(null);
+    };
+    const up = () => {
+      const slot = moving ? to : undefined;
+      end();
+      if (slot && mayMove(st().project?.tracks.find((x) => x.id === t.id))) void st().apply([{ type: "move_track", args: { trackId: t.id, ...slot } }], "轨道换位");
+    };
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
+    window.addEventListener("keydown", esc, true);
+  };
   const labels = useMemo(() => trackLabels(displayed), [displayed]);
 
   const selClips = sel.length ? displayed.tracks.flatMap((t) => t.clips).filter((c) => sel.includes(c.id)) : [];
@@ -889,8 +976,8 @@ export function Timeline() {
         <VoiceSplit />
         <div className="tl-more">
           <button type="button" ref={moreRef} className="tl-i" title="更多" aria-label="更多时间线操作" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Ellipsis /></button>
-          <Popover open={moreOpen} onClose={() => setMoreOpen(false)} anchor={moreRef} placement="top" className="menu tl-menu" role="menu">
-            <div onClick={(e) => { if ((e.target as HTMLElement).closest("button:not(:disabled)")) setMoreOpen(false); }}>
+          <Popover open={moreOpen} onClose={() => setMoreOpen(false)} anchor={moreRef} placement="top" className="menu tl-menu">
+            <MenuKeys label="更多时间线操作" onPick={() => setMoreOpen(false)}>
               <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}><i className="tl-br">[</i> 裁掉播放头左边<kbd>Q</kbd></button>
               <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}><i className="tl-br">]</i> 裁掉播放头右边<kbd>W</kbd></button>
               <hr />
@@ -903,7 +990,7 @@ export function Timeline() {
               {([["video", "画中画轨"], ["text", "文字轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
                 <button role="menuitem" key={k} onClick={() => st().apply([{ type: "add_track", args: { kind: k } }], `新建${n}`)}><Layers /> 新建{n}</button>
               ))}
-            </div>
+            </MenuKeys>
           </Popover>
         </div>
         <span className="tl-gap" />
@@ -919,9 +1006,11 @@ export function Timeline() {
       <div className="tl-main">
         <div className="tl-heads">
           {rows.map((r) => (
-            <TrackHead key={r.track.id} row={r} label={labels.get(r.track.id)} top={r.y - view.st} />
+            <TrackHead key={r.track.id} row={r} label={labels.get(r.track.id)} top={r.y - view.st} lifted={lift?.id === r.track.id}
+              onLift={(e) => liftTrack(e, r.track)} onStep={(dir) => stepTrack(r.track.id, dir)} onMenu={(x, y) => { setMenu(null); setHeadMenu({ x, y, id: r.track.id }); }} />
           ))}
         </div>
+        {lift && <div className={`tl-insert${lift.to ? "" : " same"}`} style={{ top: Math.max(RULER, lift.y - view.st) - 1 }} />}
         <div
           className="tl-scroll"
           ref={scrollRef}
@@ -949,6 +1038,7 @@ export function Timeline() {
               const h = hit(x, y);
               if ("clip" in h && h.clip) {
                 if (!st().selection.includes(h.clip.id)) st().select([h.clip.id]);
+                setHeadMenu(null);
                 setMenu({ x: e.clientX, y: e.clientY, clip: h.clip });
               }
             }}
@@ -989,19 +1079,32 @@ export function Timeline() {
         </div>
       </div>
       {menu && (
-        <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
-          <button data-cut-entry="timeline.menu.split" onClick={() => { run(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); setMenu(null); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
-          <button onClick={() => { st().copyClips(st().selection); setMenu(null); }}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
-          <button disabled={!clipboard.length} onClick={() => { st().pasteClips(); setMenu(null); }}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
-          <button onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); setMenu(null); }}><CopyPlus /> 复制一份<kbd>Ctrl+D</kbd></button>
+        <ContextMenu key={`${menu.x},${menu.y},${menu.clip.id}`} x={menu.x} y={menu.y} label="片段操作" onClose={() => setMenu(null)}>
+          <button role="menuitem" data-cut-entry="timeline.menu.split" onClick={() => { run(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
+          <button role="menuitem" onClick={() => { st().copyClips(st().selection); }}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
+          <button role="menuitem" disabled={!clipboard.length} onClick={() => { st().pasteClips(); }}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
+          <button role="menuitem" onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); }}><CopyPlus /> 复制一份<kbd>Ctrl+D</kbd></button>
           {menu.clip.kind !== "audio" && (
-            <button onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true } }], "移到画中画轨"); setMenu(null); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
+            <button role="menuitem" onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true, removeEmptyTrack: true } }], "移到画中画轨"); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
-          {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声");setMenu(null)}}><VolumeX/> 分离原声</button>}
-          {menu.clip.kind === "video" && <button disabled={!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
-          {menu.clip.mediaId && <button onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); setMenu(null); }}><Snowflake /> 定格</button>}
-          <button className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); setMenu(null); }}><Trash2 /> 删除<kbd>Del</kbd></button>
-        </div>
+          {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button role="menuitem" onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声")}}><VolumeX/> 分离原声</button>}
+          {menu.clip.kind === "video" && <button role="menuitem" disabled={!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); }}><ScanLine /> 智能镜头分割</button>}
+          {menu.clip.mediaId && <button role="menuitem" onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); }}><Snowflake /> 定格</button>}
+          <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<kbd>Del</kbd></button>
+        </ContextMenu>
+      )}
+      {headMenu && headTrack && (
+        <ContextMenu key={`${headMenu.x},${headMenu.y},${headMenu.id}`} x={headMenu.x} y={headMenu.y} label={`轨道操作 ${headTrack.name}`} onClose={() => setHeadMenu(null)}>
+          {(["up", "down"] as const).map((dir) => (
+            <button role="menuitem" key={dir} disabled={headTrack.locked || !neighbour(project, headTrack, dir)}
+              title={headTrack.main ? "主轨固定在画面轨道的最下面" : headTrack.locked ? "解锁后才能换位" : undefined} onClick={() => stepTrack(headTrack.id, dir)}>
+              {dir === "up" ? <ArrowUp /> : <ArrowDown />} {dir === "up" ? "上移" : "下移"}<kbd>{dir === "up" ? "Alt+↑" : "Alt+↓"}</kbd>
+            </button>
+          ))}
+          <hr />
+          <button role="menuitem" onClick={() => void st().apply([{ type: "set_track", args: { trackId: headTrack.id, locked: !headTrack.locked } }], headTrack.locked ? "解锁轨道" : "锁定轨道")}>{headTrack.locked ? <Unlock /> : <Lock />} {headTrack.locked ? "解锁" : "锁定"}</button>
+          {!headTrack.main && <button role="menuitem" className="danger" disabled={headTrack.locked} onClick={() => void removeTrack(headTrack)}><Trash2 /> 删除轨道</button>}
+        </ContextMenu>
       )}
     </div>
   );
@@ -1020,7 +1123,19 @@ function TrackVolume({ db, name, locked, save }: { db: number; name: string; loc
     onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setText(db.toFixed(1)); requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur()); } }} />;
 }
 
-function TrackHead({ row, top, label }: { row: Row; top: number; label?: string }) {
+async function removeTrack(t: Track) {
+  const before = useCut.getState().project;
+  if (!before || !(await ask({ title: "删除轨道「" + t.name + "」？", body: "将移除轨道及其中 " + t.clips.length + " 个片段，保留源文件。可撤销。", ok: "删除轨道", danger: true }))) return;
+  const state = useCut.getState();
+  if (before.id !== state.project?.id || before.rev !== state.project.rev) return state.toast("工程已变化，请重新确认", "info");
+  if (await state.apply([{ type: "delete_track", args: { trackId: t.id } }], "删除轨道")) {
+    const removed = new Set(t.clips.map((c) => c.id));
+    state.select(useCut.getState().selection.filter((id) => !removed.has(id)));
+  }
+}
+
+interface HeadProps { row: Row; top: number; label?: string; lifted: boolean; onLift: (e: React.PointerEvent) => void; onStep: (dir: "up" | "down") => void; onMenu: (x: number, y: number) => void }
+function TrackHead({ row, top, label, lifted, onLift, onStep, onMenu }: HeadProps) {
   const apply = useCut((s) => s.apply);
   const t = row.track;
   const set = (k: string, v: boolean | number, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
@@ -1031,8 +1146,20 @@ function TrackHead({ row, top, label }: { row: Row; top: number; label?: string 
   const Btn = ({ on, label, act, children, rare }: { on: boolean; label: string; act: () => void; children: React.ReactNode; rare?: boolean }) =>
     <button type="button" className={`${on ? "on" : ""}${rare ? " rare" : ""}`} aria-pressed={on} title={label} aria-label={`${label} ${t.name}`} onClick={act}>{children}</button>;
   return (
-    <div className="tl-head" style={{ top, height: row.h }}>
-      <b title={t.name}>{label || t.name}</b>
+    <div className={`tl-head${audio ? " snd" : ""}${t.main || t.locked ? " fixed" : ""}${lifted ? " lifted" : ""}`} style={{ top, height: row.h }} tabIndex={0} role="group" aria-label={`轨道头 ${t.name}`}
+      onPointerDown={onLift}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const b = e.currentTarget.getBoundingClientRect(), key = e.button !== 2; // 菜单键、Shift+F10 打开时没有鼠标位置
+        onMenu(key ? b.left + 20 : e.clientX, key ? b.top + b.height / 2 : e.clientY);
+      }}
+      onKeyDown={(e) => {
+        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onStep(e.key === "ArrowUp" ? "up" : "down");
+      }}>
+      <b title={t.main ? `${t.name}（固定在画面轨道的最下面）` : t.locked ? `${t.name}（已锁定）` : `${t.name}：按住上下拖动换位，右键有更多操作`}>{label || t.name}</b>
       {audio
         ? <Btn on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>
         : <Btn on={!!t.hidden} label={t.hidden ? "显示" : "隐藏"} act={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</Btn>}
@@ -1040,16 +1167,7 @@ function TrackHead({ row, top, label }: { row: Row; top: number; label?: string 
       {t.kind === "video" && <Btn rare on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
       {audio && <TrackVolume db={t.volumeDb || 0} name={t.name} locked={!!t.locked} save={(v) => set("volumeDb", v, "整轨音量")} />}
       {audio && <Btn rare on={!!t.solo} label={t.solo ? "取消独奏" : "独奏：只听这条轨道"} act={() => set("solo", !t.solo, "独奏轨道")}><Headphones /></Btn>}
-      {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={async()=>{
-        const before=useCut.getState().project;
-        if (!before || !(await ask({title:"删除轨道「"+t.name+"」？",body:"将移除轨道及其中 "+t.clips.length+" 个片段，保留源文件。可撤销。",ok:"删除轨道",danger:true}))) return;
-        const state=useCut.getState();
-        if (before.id!==state.project?.id || before.rev!==state.project.rev) return state.toast("工程已变化，请重新确认","info");
-        if(await apply([{type:"delete_track",args:{trackId:t.id}}],"删除轨道")) {
-          const removed=new Set(t.clips.map(c=>c.id));
-          state.select(useCut.getState().selection.filter(id=>!removed.has(id)));
-        }
-      }}><Trash2 /></button>}
+      {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={() => void removeTrack(t)}><Trash2 /></button>}
     </div>
   );
 }
