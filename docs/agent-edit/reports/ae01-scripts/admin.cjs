@@ -1,6 +1,6 @@
 // 后台逐页：深浅两套各走一遍，量文字对比度和横向溢出。用法 node admin.cjs <输出目录>；先跑 start.sh、后台 npm run build
 const { chromium } = require('playwright'); const fs = require('fs'); const out = process.argv[2] || '/tmp/hh/admin'; fs.mkdirSync(out, { recursive: true });
-const PAGES = ['overview', 'users', 'orders', 'ledger', 'pricing', 'payments', 'launch', 'features', 'channels', 'runtime', 'report', 'support', 'website', 'system'];
+const PAGES = ['overview', 'users', 'orders', 'ledger', 'pricing', 'payments', 'launch', 'features', 'agents', 'agents/publish', 'agents/tasks', 'channels', 'runtime', 'report', 'support', 'website', 'system'];
 // 每个直接含文字的元素：文字色与向上叠出来的底色的对比度
 const audit = () => {
   const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -27,7 +27,7 @@ if (require.main === module) (async () => {
     await p.addInitScript((t) => localStorage.setItem('hh-admin-theme', t), theme);
     await p.goto('http://127.0.0.1:18661/admin/next/'); await p.waitForSelector('.adm-login__form'); await p.waitForTimeout(400); await p.screenshot({ path: `${out}/${theme}-login.jpg`, type: 'jpeg', quality: 88 }); console.log(theme, 'login', JSON.stringify(await p.evaluate(audit)));
     await p.locator('input').nth(0).fill('siteadmin'); await p.locator('input[type=password]').fill('Admin@2026x'); await p.locator('button[type=submit]').click(); await p.waitForSelector('.adm-shell');
-    for (const g of PAGES) { await p.goto('http://127.0.0.1:18661/admin/next/#/' + g); await p.waitForTimeout(1100); const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.screenshot({ path: `${out}/${theme}-${g}.jpg`, type: 'jpeg', quality: 88 }); const [n, bad] = await p.evaluate(audit); console.log(theme, g, n + ' 处文字', o ? '横向溢出 ' + o : '', bad.length ? JSON.stringify(bad) : '对比度全过'); }
+    for (const g of PAGES) { await p.goto('http://127.0.0.1:18661/admin/next/#/' + g); await p.waitForTimeout(1100); const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); await p.screenshot({ path: `${out}/${theme}-${g.replace('/', '-')}.jpg`, type: 'jpeg', quality: 88 }); const [n, bad] = await p.evaluate(audit); console.log(theme, g, n + ' 处文字', o ? '横向溢出 ' + o : '', bad.length ? JSON.stringify(bad) : '对比度全过'); }
   };
   await Promise.all([run('dark'), run('light')]); console.log('errors', errs); await b.close();
 })();

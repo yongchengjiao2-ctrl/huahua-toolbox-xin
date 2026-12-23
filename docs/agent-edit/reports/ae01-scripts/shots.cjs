@@ -1,4 +1,4 @@
-// 截图：与样板 1–7 同角度。1、2 的对话文字与看过的画面、3 的钱包和明细是按接口约定注入的示例（真实数据要等 AE-02、AE-04），其余都是真实界面和真实草稿。
+// 截图：与样板 1–7 同角度。1、2 的对话文字与看过的画面、3 的钱包和明细是按接口约定注入的示例（示例环境没有消费记录；看过的画面要等 AE-04），其余都是真实界面和真实草稿。
 // 用法 node shots.cjs <输出目录> [编号…]；先跑 start.sh
 const { chromium } = require('playwright'); const fs = require('fs'); const { execFileSync } = require('child_process');
 const [, , out = '/tmp/hh/shots', ...only] = process.argv; fs.mkdirSync(out, { recursive: true });

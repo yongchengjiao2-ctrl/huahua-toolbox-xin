@@ -15,12 +15,13 @@ admin = "/api/v1/cut/admin/"
 F = "cut.agent"
 call(CORE, "PUT", admin + "channels", {"id": "demo", "name": "演示渠道", "directory": "manual", "baseUrl": "https://mock.invalid/v1", "credential": "fixture-key",
   "models": [{"source": "manual", "id": "chat-m", "kind": "text", "protocol": "chat", "capability": "agent", "basePrice": 1, "multiplier": 1, "parameters": {"max_tokens": 900}}]}, **A)
-S = [("auto-cut", "自动切点", "按节拍和台词找切点，压缩停顿", 2), ("captions", "字幕制作", "听写对白、断句、铺字幕", 2), ("audio-polish", "音频整理", "压低音乐、统一音量、加淡变", 2), ("render-qc", "成片质检", "抽看画面，检查字幕与接缝", 3)]
-skills = [dict(id=i, skillId=i, featureId=F, name=n, category="自由", description=d, summary=d, prompt="仅演示", enabled=True, selected=True, sort=n0,
-               inputs={k: "hidden" for k in ("script", "suggestion", "duration", "voice", "sound", "subtitle")},
-               pricing=dict(unit="call", points=p, basis="input", rounding="ceil")) for n0, (i, n, d, p) in enumerate(S)]
-path = admin + "edit-skills"
-call(CORE, "PUT", path + "?draft=1", dict(rev=call(CORE, "GET", path, **A)["rev"], rules=[], skills=skills), **A)
+# 用 AE-02 预置的 4 个 Skill，只补启用和价格
+path = admin + "edit-skills"; cur = call(CORE, "GET", path, **A)
+PRICE = {"agent-auto-cut": 2, "agent-captions": 2, "agent-audio-polish": 2, "agent-render-qc": 3}; S = [(i,) for i in PRICE]
+for k in cur["skills"]:
+    if k["id"] in PRICE: k.update(enabled=True, selected=True, inputs={x: "hidden" for x in ("script", "suggestion", "duration", "voice", "sound", "subtitle")}, pricing=dict(unit="call", points=PRICE[k["id"]], basis="input", rounding="ceil"))
+assert sum(k["id"] in PRICE for k in cur["skills"]) == 4, "没找到 4 个预置 Skill"
+call(CORE, "PUT", path + "?draft=1", dict(rev=cur["rev"], rules=cur.get("rules") or [], skills=cur["skills"]), **A)
 call(CORE, "PUT", admin + "routes", dict(id="demo.agent", channelId="demo", useChannelKey=True, name="演示", price=2, capability="agent", kind="chat", baseUrl="https://mock.invalid/v1", model="chat-m", unit="次", enabled=True), **A)
 for i, *_ in S:
     primary = dict(routeId="demo.agent", accountId="channel:demo", model="chat-m", supplierId="https://mock.invalid/v1")
