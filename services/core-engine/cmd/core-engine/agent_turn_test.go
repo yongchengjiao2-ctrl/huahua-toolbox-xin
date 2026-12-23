@@ -334,9 +334,7 @@ func newAgentRigMode(t *testing.T, managed bool) *agentRig {
 	gateway := app.CutGateway
 	if managed {
 		// 线上只有一个网关，换掉的只是对外的传输层
-		old := http.DefaultTransport
-		http.DefaultTransport = providerOnly{rig.model, old}
-		t.Cleanup(func() { http.DefaultTransport = old })
+		provider.Store(rig.model)
 	} else {
 		gateway = cutgw.New(app.CutGateway.Store(), cutgw.RouteOptions{Client: &http.Client{Transport: rig.model}, Billing: cutgw.MembershipBilling{E: wallet},
 			ResolveUser: func(r *http.Request) (string, bool, bool) {

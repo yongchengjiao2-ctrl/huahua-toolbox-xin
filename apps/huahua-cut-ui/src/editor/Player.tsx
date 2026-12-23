@@ -10,6 +10,7 @@ import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
+import { before, drawTransition, transitionAt, visibleAt } from "./joins";
 import { drawText } from "./textdraw";
 
 type El = HTMLVideoElement | HTMLAudioElement;
@@ -61,6 +62,18 @@ function envelope(c: Clip, t: number, mix: number): number {
   const left = c.startUs + c.durationUs - t;
   if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
   return Math.max(0, Math.min(1, v * mix));
+}
+
+/** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
+function syncTail(el: El, c: Clip, t: number, playing: boolean) {
+  const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
+  if (el.readyState > 0 && (el.ended || srcTime(c, t) >= last)) {
+    el.muted = true;
+    if (!el.paused) el.pause();
+    if (!el.seeking && Math.abs(el.currentTime - last) > 0.1) el.currentTime = last;
+    return;
+  }
+  sync(el, c, t, playing, true, 0);
 }
 
 /** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法 */
@@ -119,44 +132,38 @@ function drawVignette(ctx: CanvasRenderingContext2D, w: number, h: number, v: nu
   ctx.fillRect(-w / 2, -h / 2, w, h);
 }
 
+function drawBackdrop(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c: Clip, W: number, H: number) {
+  const bg = c.background;
+  if (!bg || c.kind === "solid") return;
+  const { sx, sy, sw, sh } = cropRect(src, sw0, sh0, c);
+  ctx.save();
+  if (bg.kind === "color") {
+    ctx.fillStyle = bg.color || "#000";
+    ctx.fillRect(0, 0, W, H);
+  } else if (src && sw && sh) {
+    const k = Math.max(W / sw, H / sh);
+    ctx.filter = `blur(${((bg.blur ?? 0.5) * H) / 20}px)`;
+    ctx.drawImage(src, sx, sy, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+  }
+  ctx.restore();
+}
+
+/** 裁剪：源矩形 */
+function cropRect(src: CanvasImageSource | null, sw0: number, sh0: number, c: Clip) {
+  const cr = src && c.crop ? c.crop : null;
+  return cr ? { sx: sw0 * cr.l, sy: sh0 * cr.t, sw: sw0 * (1 - cr.l - cr.r), sh: sh0 * (1 - cr.t - cr.b) } : { sx: 0, sy: 0, sw: sw0, sh: sh0 };
+}
+
 function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
   const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
   const local = t - c.startUs;
   const kv = (p: string) => animClamped(c, p, local); // 关键帧
   const tr = { ...c.transform, x: kv("x"), y: kv("y"), scale: kv("scale"), rotation: kv("rotation"), opacity: kv("opacity") };
-  // 裁剪：源矩形
-  const cr = src && c.crop ? c.crop : null;
-  const sx = cr ? sw0 * cr.l : 0, sy = cr ? sh0 * cr.t : 0;
-  const sw = cr ? sw0 * (1 - cr.l - cr.r) : sw0, sh = cr ? sh0 * (1 - cr.t - cr.b) : sh0;
-  // 背景填充：铺在片段下面，盖满画布
-  const bg = c.background;
-  if (bg && c.kind !== "solid") {
-    ctx.save();
-    if (bg.kind === "color") {
-      ctx.fillStyle = bg.color || "#000";
-      ctx.fillRect(0, 0, W, H);
-    } else if (src && sw && sh) {
-      const k = Math.max(W / sw, H / sh);
-      ctx.filter = `blur(${((bg.blur ?? 0.5) * H) / 20}px)`;
-      ctx.drawImage(src, sx, sy, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
-    }
-    ctx.restore();
-  }
+  const { sx, sy, sw, sh } = cropRect(src, sw0, sh0, c);
   ctx.save();
   let alpha = tr.opacity;
   let extraScale = 1;
-  const tin = c.transitionIn;
-  let wipe: number | null = null;
-  let flash = 0, black = 0, jitter = 0;
-  if (tin && local < tin.durationUs) {
-    const k = local / tin.durationUs;
-    if (tin.kind === "dissolve") alpha *= k;
-    else if (tin.kind === "fade_black") black = 1 - k;
-    else if (tin.kind === "flash") flash = 1 - k;
-    else if (tin.kind === "zoom") extraScale = 1.35 - 0.35 * k;
-    else if (tin.kind === "wipe_left" || tin.kind === "wipe_right") wipe = tin.kind === "wipe_left" ? k : -k;
-    else if (tin.kind === "glitch") jitter = (1 - k) * 0.06;
-  }
+  let jitter = 0;
   const fx = new Set(c.effects || []);
   if (fx.has("pulse")) extraScale *= 1 + 0.04 * Math.abs(Math.sin((t / US) * Math.PI * 2));
   if (fx.has("shake")) jitter = Math.max(jitter, 0.012);
@@ -166,12 +173,6 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
   if (c.grade?.sharpen) filters.push(sharpenFilter(c.grade.sharpen));
   if (fx.has("blur")) filters.push("blur(6px)");
   ctx.filter = filters.filter(Boolean).join(" ") || "none";
-  if (wipe !== null) {
-    ctx.beginPath();
-    if (wipe >= 0) ctx.rect(0, 0, W * wipe, H);
-    else ctx.rect(W * (1 + wipe), 0, -W * wipe, H);
-    ctx.clip();
-  }
   const ox = jitter ? (Math.random() - 0.5) * jitter * W : 0;
   const oy = jitter ? (Math.random() - 0.5) * jitter * H : 0;
   ctx.translate(W / 2 + tr.x * W / 2 + ox, H / 2 - tr.y * H / 2 + oy);
@@ -207,14 +208,6 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
     }
   }
   ctx.restore();
-  if (black) {
-    ctx.fillStyle = `rgba(0,0,0,${black})`;
-    ctx.fillRect(0, 0, W, H);
-  }
-  if (flash) {
-    ctx.fillStyle = `rgba(255,255,255,${flash})`;
-    ctx.fillRect(0, 0, W, H);
-  }
   if (fx.has("vignette")) {
     const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
     g.addColorStop(0, "rgba(0,0,0,0)");
@@ -320,22 +313,35 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H);
       continue;
     }
-    for (const c of active(tr, t)) {
+    // 背景填充 → 片段；有入场转场时合成过渡画面，紧挨着上一段时背景也跟着转场出现
+    const paint = (src: CanvasImageSource | null, sw: number, sh: number, c: Clip, color?: string) => {
+      const k = transitionAt(c, t), join = k !== null && !!before(tr, c);
+      if (!join) drawBackdrop(ctx, src, sw, sh, c, W, H);
+      const draw = () => {
+        if (join) drawBackdrop(ctx, src, sw, sh, c, W, H);
+        drawVisual(ctx, src, sw, sh, c, t, W, H, color);
+      };
+      if (k === null) draw();
+      else drawTransition(ctx, c.transitionIn!.kind, k, draw);
+    };
+    for (const c of visibleAt(tr, t)) {
       live.add(c.id);
+      const tail = t >= c.startUs + c.durationUs;
       if (c.kind === "audio") {
         const el = pool.get(p.id, c, "audio");
         sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans(c)));
       } else if (c.kind === "video" || c.kind === "freeze") {
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)));
-        if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
+        if (tail) syncTail(el, c, t, playing);
+        else sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)));
+        if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) paint(el, el.videoWidth, el.videoHeight, c);
         else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
-        if (im.complete && im.naturalWidth) drawVisual(ctx, im, im.naturalWidth, im.naturalHeight, c, t, W, H);
+        if (im.complete && im.naturalWidth) paint(im, im.naturalWidth, im.naturalHeight, c);
       } else if (c.kind === "solid") {
-        drawVisual(ctx, null, 0, 0, c, t, W, H, c.color || "#000");
+        paint(null, 0, 0, c, c.color || "#000");
       } else if (c.kind === "text" || c.kind === "caption") {
         drawText(ctx, c, t, W, H);
       }
