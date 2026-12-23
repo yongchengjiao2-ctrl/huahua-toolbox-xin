@@ -48,6 +48,8 @@ nano .env.us-server
 - `HUAHUA_PUBLIC_URL=https://test.yourdomain.com`
 - `POSTGRES_PASSWORD` / `HUAHUA_ADMIN_PASSWORD` / `HUAHUA_MASTER_KEY` / `HUAHUA_JWT_SECRET`
 
+> `HUAHUA_ADMIN_PASSWORD` 只在管理员账号首次创建时生效，之后重启不会重置密码。忘记密码时改成新密码，并加上 `HUAHUA_ADMIN_PASSWORD_RESET=1` 重启一次，登录后删掉。
+
 > **初期无微信开放平台资质 & 无短信通道怎么快速测试？**  
 > 在测试阶段可将 `.env.us-server` 中临时设置：
 > - `HUAHUA_SMS_DEV_ECHO=true`（界面会提示本次测试验证码）

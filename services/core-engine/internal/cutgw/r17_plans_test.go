@@ -46,7 +46,7 @@ func TestR17PlanDraft(t *testing.T) {
 	}
 	clone := p
 	clone.ID = "copy-test"
-	clone.Sort = 999
+	clone.Sort = 9999 // after the presets
 	clone.Name = "复制"
 	clone.Category = "其他"
 	save(clone, 200)
@@ -66,7 +66,8 @@ func TestR17PlanDraft(t *testing.T) {
 	s.Categories[roughFeature] = []string{"问答"}
 	e.admin("PUT", path+"?draft=1", s, 200)
 	s = read()
-	if len(s.Skills) != 18 || s.Skills[0].Category != "问答" {
+	if len(s.Skills) != 18+4 || // 18 rough-cut plans and 4 Agent presets
+		s.Skills[0].Category != "问答" {
 		t.Fatal("delete")
 	}
 	bad := first

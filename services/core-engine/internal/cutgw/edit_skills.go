@@ -81,6 +81,9 @@ func (v *editSkill) validGrant() error {
 }
 
 type editSkillSet struct {
+	// AgentSeed records which generation of presets this catalogue received.
+	AgentSeed int `json:"agentSeed,omitempty"`
+
 	Rules      []editSkill         `json:"rules"`
 	Rev        int64               `json:"rev"`
 	Skills     []editSkill         `json:"skills"`
@@ -115,6 +118,7 @@ func (data channelFile) editCatalog() (*editSkillSet, error) {
 	set, err := data.readSkillSet()
 	if err == nil {
 		set.normalizeFeatures()
+		err = set.seedAgents()
 	}
 	return set, err
 }
@@ -188,6 +192,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			apiError(w, 409, "revision", "目录已更新，请刷新后重试")
 			return
 		}
+		in.AgentSeed = set.AgentSeed
 		if request.Skill != nil {
 			if request.Skill.ID == "" {
 				request.Skill.ID = request.Skill.SkillID
@@ -205,8 +210,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		if in.Rules == nil {
 			in.Rules = set.Rules
 		}
-		if len(in.Skills)+len(in.Rules) > 320 || len(in.Skills) > 256 {
+		if len(in.Skills)+len(in.Rules) > maxSkills+64 || len(in.Skills) > maxSkills {
 			apiError(w, 400, "size", "目录条数超限")
+			return
+		}
+		if err := in.checkAgentLimit(set); err != nil {
+			apiError(w, 400, "size", err.Error())
 			return
 		}
 		for i := range in.Rules {
@@ -286,7 +295,12 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		in.Rev++
 		// Older admin integrations have no draft flag. Once editing starts
 		// in the release center, never implicitly promote a mixed working copy.
-		scoped := slices.ContainsFunc(in.all(), func(v editSkill) bool { return v.FeatureID != roughFeature })
+		presets, err := agentPresets()
+		if err != nil {
+			apiError(w, 500, "read", "内置目录异常")
+			return
+		}
+		scoped := slices.ContainsFunc(in.all(), func(v editSkill) bool { return v.FeatureID != roughFeature && !untouchedPreset(v, presets) })
 		if scoped || in.Categories != nil || slices.ContainsFunc(in.Skills, func(v editSkill) bool { return v.Selected != nil || v.Pricing != nil || v.Inputs != nil }) || data.SkillDraft != nil || r.URL.Query().Get("draft") == "1" || len(data.Workflows) > 0 {
 			data.SkillDraft = in
 		} else {
@@ -332,6 +346,10 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		if json.Unmarshal(defaultEditSkills, &defaults) == nil {
 			ids := []string{}
 			for _, v := range defaults.Skills {
+				ids = append(ids, v.ID)
+			}
+			presets, _ := agentPresets()
+			for _, v := range presets {
 				ids = append(ids, v.ID)
 			}
 			result["builtinIds"] = ids
