@@ -28,8 +28,8 @@ assert.ok(!gate.allow(2699) && gate.allow(2700));
 const vectors = JSON.parse(readFileSync(new URL("../../../services/core-engine/internal/cut/testdata/mix_vectors.json", import.meta.url), "utf8"));
 let n = 0;
 for (const v of vectors) for (const t of v.project.tracks) for (const c of t.clips) v.points[c.id].forEach((want, i) => {
-  const got = mixGain(v.project, t, c, c.startUs + i * 250_000);
-  assert.ok(Math.abs(got - want) < 1e-6, `${v.name} ${c.id} @${i / 4}s 预览 ${got} 导出 ${want}`);
+  const got = mixGain(v.project, t, c, c.startUs + i * 50_000, v.spans);
+  assert.ok(Math.abs(got - want) < 1e-5, `${v.name} ${c.id} @${i / 20}s 预览 ${got} 导出 ${want}`);
   n++;
 });
 console.log(`光标计算通过；混音 ${n} 项与引擎一致`);

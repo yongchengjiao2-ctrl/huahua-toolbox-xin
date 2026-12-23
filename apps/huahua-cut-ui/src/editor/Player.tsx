@@ -8,6 +8,7 @@ import { tc, US } from "@/lib/util";
 import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
+import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { drawText } from "./textdraw";
 
@@ -299,6 +300,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
   const live = new Set<string>();
   const alive = new Set<string>();
   let pending = false;
+  const spans = duckSpans(p);
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
@@ -322,11 +324,11 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       live.add(c.id);
       if (c.kind === "audio") {
         const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t));
+        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans));
       } else if (c.kind === "video" || c.kind === "freeze") {
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t));
+        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans));
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
         else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {

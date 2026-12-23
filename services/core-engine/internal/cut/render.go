@@ -1020,7 +1020,9 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 			chain = append(chain, "volume="+ff(a.gain))
 		}
 		if len(a.duck) > 0 {
-			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe("("+pwlExpr(a.duck, "t", 1, 0)+")")))
+			// 音量按块更新：先切成 10 毫秒一块，0.15 秒的渐变才不会变成台阶（低采样率素材一块可达 128 毫秒）
+			chain = append(chain, "asetnsamples=n=480:p=0")
+			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe(duckExpr(a.duck))))
 		}
 		if c.FadeInUs > 0 {
 			chain = append(chain, fmt.Sprintf("afade=t=in:st=0:d=%s", ff(float64(c.FadeInUs)/1e6)))
@@ -1103,7 +1105,13 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 		}
 	}
 	doneRev := 0
-	spans := voiceSpans(p)
+	spans, rough, err := e.duckSpans(ctx, p, true)
+	if err != nil {
+		return nil, err
+	}
+	if note := roughNote(rough); note != "" {
+		out.warns = append(out.warns, note)
+	}
 	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
 		t := p.Tracks[ti]
 		for _, c := range t.Clips {

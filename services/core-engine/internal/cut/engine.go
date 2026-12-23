@@ -73,6 +73,7 @@ type Engine struct {
 	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
 	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
 	planFrom         map[string]string        // 草稿 → 这一串计划开始前的时间线指纹
+	peakLocks        sync.Map                 // 波形缓存文件 → *sync.Mutex，同一份素材只生成一次
 	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
 	Settings         Settings
@@ -597,6 +598,7 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 		for _, op := range ops {
 			control.Steps = append(control.Steps, &PlanStep{Op: op, Label: op.Type, Status: "waiting"})
 		}
+		nameCrew(p, control.Steps)
 		e.mu.Lock()
 		e.plans[batch] = control
 		e.mu.Unlock()

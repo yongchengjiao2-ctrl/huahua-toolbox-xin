@@ -337,6 +337,13 @@ func (g *Gateway) InvokeFrozen(ctx context.Context, task string, step FrozenStep
 	}
 	if r.Kind == KindTranscription && len(in.FrameRefs) > 0 {
 		parsed.Text = roughTimedTranscript(b, parsed.Text, in.Duration())
+	} else if step.FeatureID == "cut.asr" {
+		for _, s := range transcriptSegments(b, in.Duration()) {
+			if key != "" && strings.Contains(s.Text, key) || step.Prompt != "" && strings.Contains(s.Text, step.Prompt) {
+				return out, ErrFrozenResponse
+			}
+			out.Segments = append(out.Segments, s)
+		}
 	}
 	text := strings.TrimSpace(parsed.Text)
 	if len(text) > 65536 || key != "" && strings.Contains(text, key) || step.Prompt != "" && strings.Contains(text, step.Prompt) {

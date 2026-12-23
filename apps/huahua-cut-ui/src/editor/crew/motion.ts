@@ -19,6 +19,9 @@ export const ROLE_COLORS: Record<string, string> = {
   deliver: "rgb(245 107 168)",
 };
 
+/** 工种颜色。时间线光标、计划卡步骤都从这里取，不要再按光标序号上色 */
+export const roleColor = (role?: string): string => (role && ROLE_COLORS[role]) || "rgb(154 154 150)";
+
 function bezierAt(a: number, b: number, t: number) {
   const u = 1 - t;
   return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;

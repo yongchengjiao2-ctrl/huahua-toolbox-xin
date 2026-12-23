@@ -64,6 +64,8 @@ export interface OpResult { clipIds?: string[]; trackId?: string; atUs: number; 
 export interface Actor { kind: "ui" | "mcp" | "agent"; name?: string; cursor?: number; color?: string }
 
 export interface PlanStep {
+  /** 工种与动作：role 配合 crew/RoleDot 取色 */
+  role?: string; roleName?: string; verb?: string;
   label: string; group?: string; ref?: string; op: Op; dependsOn?: number[];
   status: "waiting" | "running" | "done" | "failed" | "skipped"; cursor: number; result?: OpResult; error?: string;
 }

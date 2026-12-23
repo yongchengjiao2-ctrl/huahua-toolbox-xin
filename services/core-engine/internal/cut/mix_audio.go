@@ -13,17 +13,17 @@ import (
 )
 
 // 混音：压低音乐（duck）、整轨音量、独奏、统一响度。
-// 压低只在片段上记一个分贝数，哪里有人声在预览和导出时现算，之后移动人声也不会错位。
-// 界面 editor/mix.ts 是同一套算法，testdata/mix_vectors.json 让两边逐项对照。
+// 压低只在片段上记一个分贝数，哪里有人声现算，之后移动人声也不会错位。
+// 人声区间只由引擎算（voice_peaks.go）；界面 editor/mix.ts 拿到区间后算增益，testdata/mix_vectors.json 让两边逐项对照。
 
 const (
 	duckDefaultDB = -12.0
 	duckMinDB     = -60.0
 	loudnessLUFS  = -16.0
 	peakCeilingDB = -1.0
-	// 人声开始前压到位，结束后慢慢恢复；间隔短于两者之和就不恢复，免得忽大忽小
+	// 人声开始前压到位，结束后慢慢恢复；数值见附录 2，人声区间见 voice_peaks.go
 	duckAttackUs  = 150_000
-	duckReleaseUs = 350_000
+	duckReleaseUs = 500_000
 	trackMinDB    = -60.0
 	trackMaxDB    = 12.0
 )
@@ -77,31 +77,8 @@ func isVoice(p *Project, t *Track, c *Clip) bool {
 	return !musicName.MatchString(soundName(p, t, c))
 }
 
-type timeSpan struct{ a, b int64 }
-
-// voiceSpans 时间线上有人声的区间，已合并。
-func voiceSpans(p *Project) []timeSpan {
-	var out []timeSpan
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			if clipAudible(p, t, c) && isVoice(p, t, c) {
-				out = append(out, timeSpan{c.StartUs, c.EndUs()})
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].a < out[j].a || out[i].a == out[j].a && out[i].b < out[j].b })
-	merged := out[:0]
-	for _, s := range out {
-		if n := len(merged); n > 0 && s.a-merged[n-1].b <= duckAttackUs+duckReleaseUs {
-			merged[n-1].b = max(merged[n-1].b, s.b)
-			continue
-		}
-		merged = append(merged, s)
-	}
-	return merged
-}
-
 // duckKeys 片段的压低曲线（相对片段起点的增益倍数），不需要压低时为空。
+// 停顿短于「压低 + 恢复」时两段渐变会重叠，取更低的那个：音乐回升到交点就转头往下。
 func duckKeys(spans []timeSpan, c *Clip) []Keyframe {
 	if c.DuckDB >= 0 {
 		return nil
@@ -111,16 +88,35 @@ func duckKeys(spans []timeSpan, c *Clip) []Keyframe {
 	add := func(at int64, v float64) {
 		out = append(out, Keyframe{AtUs: at - c.StartUs, Property: "volume", Value: v})
 	}
+	const ramps = duckAttackUs + duckReleaseUs
+	prev := int64(math.MinInt64 / 2)
 	for _, s := range spans {
 		if s.b+duckReleaseUs <= c.StartUs || s.a-duckAttackUs >= c.EndUs() {
 			continue
 		}
-		add(s.a-duckAttackUs, 1)
+		if gap := s.a - prev; gap < ramps {
+			out = out[:len(out)-1] // 上一段来不及完全恢复
+			f := float64(gap) / ramps
+			add(prev+int64(math.Round(duckReleaseUs*f)), low+(1-low)*f)
+		} else {
+			add(s.a-duckAttackUs, 1)
+		}
 		add(s.a, low)
 		add(s.b, low)
 		add(s.b+duckReleaseUs, 1)
+		prev = s.b
 	}
 	return out
+}
+
+// duckExpr 压低曲线的 ffmpeg 表达式：按时间二分，每次只算附近几段。
+// 整条写成一个和式的话，长片里几千段人声会让导出慢到按段数平方增长。
+func duckExpr(keys []Keyframe) string {
+	if len(keys) <= 9 {
+		return "(" + pwlExpr(keys, "t", 1, 0) + ")"
+	}
+	mid := len(keys) / 2 // 分界点两边都带上，曲线才连得上
+	return fmt.Sprintf("if(lt(t,%s),%s,%s)", ff(float64(keys[mid].AtUs)/1e6), duckExpr(keys[:mid+1]), duckExpr(keys[mid:]))
 }
 
 // mixedClip 把整轨音量和压低合进片段自身的音量，供只认片段音量的剪映草稿使用。
@@ -158,7 +154,8 @@ func mixedClip(p *Project, t *Track, c *Clip, spans []timeSpan) *Clip {
 		v := clampProp("volume", AnimValue(c, "volume", t)) * keysValue(duck, t) * gain
 		cp.Keyframes = append(cp.Keyframes, Keyframe{AtUs: t, Property: "volume", Value: v})
 	}
-	cp.Keyframes = cleanKeys(cp.Keyframes)
+	// 不走 cleanKeys：它最多留 600 个，长片里人声段多，会把后面的压低截掉
+	sort.SliceStable(cp.Keyframes, func(i, j int) bool { return cp.Keyframes[i].AtUs < cp.Keyframes[j].AtUs })
 	return &cp
 }
 
@@ -167,7 +164,8 @@ type mixArgs struct {
 	ClipIDs  []string           `json:"clipIds"`
 	AmountDB *float64           `json:"amountDb"`
 	TargetDB *float64           `json:"targetDb"`
-	Gains    map[string]float64 `json:"gains"` // normalize：引擎测量后填入，单位分贝
+	Gains    map[string]float64 `json:"gains,omitempty"` // normalize：引擎测量后填入，单位分贝
+	Note     string             `json:"note,omitempty"`  // duck：引擎填入，哪些素材没有波形
 }
 
 // mixTargets 要处理的片段。没有指定时：压低找音乐，统一响度找全部有声片段；锁定轨道不动。
@@ -281,6 +279,9 @@ func opMixAudio(p *Project, raw json.RawMessage) (*OpResult, error) {
 	t, _, c := p.FindClip(res.ClipIDs[0])
 	res.TrackID, res.AtUs = t.ID, c.StartUs
 	res.Info = fmt.Sprintf("%d 段", len(res.ClipIDs))
+	if a.Action == "duck" && a.Note != "" {
+		res.Info += "；" + a.Note
+	}
 	return res, nil
 }
 
@@ -326,7 +327,8 @@ var (
 	rePeak = regexp.MustCompile(`(?m)^\s*Peak:\s*(-?[\d.]+|-inf) dBFS`)
 )
 
-// measureLoudness 测出每个片段要加减多少分贝，写回参数。其他操作原样返回。不能持有 e.mu。
+// measureLoudness 混音操作写入前的测量：统一响度测出每段要加减多少分贝，压低音乐准备人声波形。
+// 结果写回参数，其他操作原样返回。不能持有 e.mu。
 func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, error) {
 	if op.Type != "mix_audio" {
 		return op, nil
@@ -335,11 +337,31 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 	if err != nil {
 		return op, err
 	}
-	if a.Action != "normalize" {
+	if a.Action == "unduck" {
 		return op, nil
 	}
 	p, err := e.GetProject(pid)
 	if err != nil {
+		return op, err
+	}
+	if a.Action == "duck" {
+		// 先把人声的波形准备好，之后预览和导出直接用；取不到的写进结果
+		work := cloneProject(p)
+		a.Note = ""
+		clean, err := json.Marshal(a)
+		if err != nil {
+			return op, err
+		}
+		op.Args = clean
+		if _, err := opMixAudio(work, clean); err != nil {
+			return op, nil // 参数或目标的问题留给写入时报
+		}
+		_, rough, err := e.duckSpans(ctx, work, true)
+		if err != nil {
+			return op, err
+		}
+		a.Note = roughNote(rough)
+		op.Args, err = json.Marshal(a)
 		return op, err
 	}
 	if !e.FFmpeg.Available {
