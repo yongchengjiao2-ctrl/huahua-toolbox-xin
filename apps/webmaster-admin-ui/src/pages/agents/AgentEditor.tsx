@@ -5,7 +5,7 @@ import { Button, Checkbox, Chip, Drawer, Field, Input, Select, Switch, Textarea,
 import { useConfirm } from "@/components/kit";
 import "@/engines/feature-editor.js";
 import { CheckList, useCheck } from "./Checks";
-import { FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, saveFlow, saveSkill, type AgentPage, type Flow, type Pricing, type SkillCatalog, type SkillRecord } from "./data";
+import { BASIS, FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentPage, type Flow, type Pricing, type SkillCatalog, type SkillRecord } from "./data";
 
 interface Choice {
   id: string;
@@ -41,6 +41,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
   const [listener, setListener] = useState("");
   const [unit, setUnit] = useState<PriceUnit>("");
   const [amount, setAmount] = useState("");
+  const [basis, setBasis] = useState<Pricing["basis"]>("output");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [checkId, setCheckId] = useState("");
@@ -63,6 +64,8 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
     const p = record.pricing;
     setUnit(p && p.unit !== "second" ? p.unit : id === "new" ? "call" : "");
     setAmount(p?.points ? String(p.points) : "");
+    // 只有本来就按分钟的，存下的时长算法才有意义
+    setBasis(p?.unit === "minute" ? p.basis : suggested?.basis || "output");
   };
   useEffect(() => {
     load().catch((e) => setError((e as Error).message));
@@ -70,8 +73,9 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
   }, []);
 
   const status = data.items.find((v) => v.id === id);
+  const suggested = status?.suggested;
   const crafts = useMemo(() => [...new Set(data.tools.map((t) => t.craft))], [data.tools]);
-  const pricing: Pricing | undefined = unit === "" ? undefined : { unit, points: unit === "free" ? 0 : Number(amount), basis: src?.record.pricing?.basis || "input", rounding: src?.record.pricing?.rounding || "ceil" };
+  const pricing: Pricing | undefined = unit === "" ? undefined : { unit, points: unit === "free" ? 0 : Number(amount), basis: unit === "minute" ? basis : src?.record.pricing?.basis || "input", rounding: src?.record.pricing?.rounding || "ceil" };
   const hears = !!draft?.tools?.includes("get_transcript");
   const speechChanged = !!src && (hears ? listener : "") !== (src.listeners.find((c) => c.id === heard(src.flow)?.routeId)?.id || "");
   const dirty =
@@ -207,10 +211,10 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                   onChange={(v) => {
                     setDone("");
                     setModel(v);
-                    // 第一次选模型时默认按次收费，免得漏填价格；填过的不动
+                    // 第一次选模型时先填上默认价，免得漏填；填过的不动
                     if (!src.record.pricing && !pinned(src.flow) && unit === "") {
-                      setUnit("call");
-                      setAmount("2");
+                      setUnit(suggested?.unit === "minute" ? "minute" : "call");
+                      setAmount(String(suggested?.points || 2));
                     }
                   }}
                   placeholder={src.choices.length ? "选择模型" : "还没有可用的模型"}
@@ -237,7 +241,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                 </div>
               )}
               <div className="ag-two">
-                <Field label="收费方式" hint="用户每次付固定价；模型调用几次由任务决定">
+                <Field label="收费方式" hint="按次是每次付固定价；按分钟是越长付得越多">
                   <Select
                     value={unit}
                     onChange={(v) => {
@@ -245,8 +249,8 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                       setUnit(v as PriceUnit);
                     }}
                     options={[
-                      { value: "call", label: "按次" },
                       { value: "minute", label: "按分钟" },
+                      { value: "call", label: "按次" },
                       { value: "free", label: "免费" },
                       { value: "", label: "跟随模型单价" },
                     ]}
@@ -267,6 +271,22 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                   </Field>
                 )}
               </div>
+              {unit === "minute" && (
+                <Field label="按哪个时长算" hint={basis === "output" ? "时间线上最后一段结束的时间" : "导入的视频加起来，图片、音乐、音效不算；没有视频就按时间线"}>
+                  <Select
+                    value={basis}
+                    onChange={(v) => {
+                      setDone("");
+                      setBasis(v as Pricing["basis"]);
+                    }}
+                    options={[
+                      { value: "output", label: BASIS.output },
+                      { value: "input", label: BASIS.input },
+                    ]}
+                  />
+                </Field>
+              )}
+              {unit === "minute" && Number(amount) > 0 && <p className="hh-muted ag-example">例：{priceExample(Number(amount), src.record.pricing?.rounding || "ceil")}</p>}
             </section>
             <section>
               <h3>可用工具</h3>

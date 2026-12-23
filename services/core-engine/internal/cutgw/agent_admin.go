@@ -23,12 +23,14 @@ type AgentDraft struct {
 	License string               `json:"license,omitempty"`
 	Source  *skillSource         `json:"source,omitempty"`
 	Pricing *catalog.PlanPricing `json:"pricing,omitempty"`
-	Bound   bool                 `json:"bound"`
-	Model   string               `json:"model,omitempty"`
-	Label   string               `json:"modelName,omitempty"`
-	Channel string               `json:"channel,omitempty"`
-	Points  float64              `json:"servicePoints,omitempty"`
-	Priced  bool                 `json:"costKnown"`
+	// Suggested fills the form of a preset which has no price yet.
+	Suggested *catalog.PlanPricing `json:"suggested,omitempty"`
+	Bound     bool                 `json:"bound"`
+	Model     string               `json:"model,omitempty"`
+	Label     string               `json:"modelName,omitempty"`
+	Channel   string               `json:"channel,omitempty"`
+	Points    float64              `json:"servicePoints,omitempty"`
+	Priced    bool                 `json:"costKnown"`
 }
 
 func (g *Gateway) AgentDrafts() ([]AgentDraft, error) {
@@ -56,7 +58,7 @@ func (g *Gateway) AgentDrafts() ([]AgentDraft, error) {
 			ID: v.ID, Name: v.Name, Summary: v.Summary, Version: v.Version, Sort: v.Sort, Enabled: v.Enabled,
 			Preset: slices.ContainsFunc(presets, func(p editSkill) bool { return p.ID == v.ID }),
 			Tools:  FrozenStep{FeatureID: agentFeature, Tools: v.Tools}.AgentTools(), Legacy: len(v.Tools) == 0,
-			License: v.License, Source: v.Source, Pricing: v.Pricing,
+			License: v.License, Source: v.Source, Pricing: v.Pricing, Suggested: agentPrice(v.ID),
 		}
 		if n := d.workflowIndex(agentFeature, v.ID); n >= 0 {
 			for _, step := range d.Workflows[n].activeSteps() {

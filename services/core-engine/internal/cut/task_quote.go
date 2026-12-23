@@ -13,6 +13,9 @@ import (
 	"slices"
 )
 
+// errEmptyTimeline is found before anything reaches the cloud: no hold exists.
+var errEmptyTimeline = errors.New("时间线还是空的，先把素材放到时间线再发送。积分没有动")
+
 // Only metadata and the project fingerprint leave the desktop. No script,
 // filenames, media paths or cloud credentials are sent to the web UI.
 func (s *Server) taskQuote(w http.ResponseWriter, r *http.Request) {
@@ -60,12 +63,10 @@ func (s *Server) taskQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client, _ := url.ParseQuery(clientQuery)
-	var sources, timeline int64
-	for _, source := range input.Sources {
-		sources += source.Duration
-	}
-	for _, clip := range input.Clips {
-		timeline = max(timeline, clip.Start+clip.Duration)
+	sources, timeline := input.QuotedMaterialUs(published.FeatureID, published.Pricing != nil), input.TimelineUs()
+	if v := published.Pricing; timeline == 0 && v != nil && v.Unit == "minute" && v.Basis == "output" {
+		fail(w, 400, errEmptyTimeline)
+		return
 	}
 	payload := map[string]any{
 		"narrationCharacters": utf8.RuneCountInString(cutjob.RoughScript(input.Script)),

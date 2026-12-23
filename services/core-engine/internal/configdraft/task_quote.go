@@ -24,6 +24,7 @@ var (
 	ErrBillingLocked = errors.New("站长还没有开放收费功能，没有冻结积分")
 	ErrRequote       = errors.New("报价已失效或价格、权限发生变化，请重新报价并确认")
 	ErrQuoteInput    = planquote.ErrQuoteInput
+	ErrQuoteTimeline = errors.New("时间线还是空的，请先把素材放到时间线。没有冻结积分")
 	ErrQuoteBusy     = errors.New("待确认报价过多，请稍后再试")
 	requestKey       = regexp.MustCompile("^[a-zA-Z0-9_-]{12,80}$")
 	hashKey          = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -107,6 +108,9 @@ func (t *TaskQuotes) calculate(uid string, in TaskInput, a membership.PricingAcc
 	}
 	var q TaskQuote
 	rate := d.Workflow.Pricing
+	if rate != nil && rate.Unit == "minute" && rate.Basis == "output" && in.TimelineDurationUs == 0 {
+		return zero, ErrQuoteTimeline
+	}
 	if !selectQuotedSteps(&d, in.SelectedExtras) {
 		return zero, ErrQuoteInput
 	}

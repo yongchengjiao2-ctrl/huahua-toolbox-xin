@@ -13,7 +13,7 @@ import { ChatSend } from "./ChatSend";
 import { requestRecharge } from "./TopBar";
 import { ask } from "@/fx/confirm";
 import { agentPlans, skillName } from "@/lib/agentSkill";
-import { planPrice,testPlan } from "./releasePrice";
+import { measureText,minuteEstimate,planPrice,testPlan,type Measure } from "./releasePrice";
 import { create } from "zustand";
 import { AgentRound } from "./AgentRound";
 import type { EditAction, AgentTurn, PlanQuote, ExecutionPreview, CutProgress } from "@/lib/api";
@@ -84,6 +84,11 @@ export function ProjectGenerate({owner,api,project,plan,disabled,expanded=true}:
   </div>;
 }
 
+const measured=(q:PlanQuote):Measure|undefined=>{
+  const line=q.lines.find(l=>l.kind==="plan"&&l.unit==="minute"&&l.durationUs);
+  return line&&{us:line.durationUs!,minutes:line.pricing?.rounding==="exact"?undefined:line.units,micros:q.finalMicros};
+};
+
 // A quote only measures inputs. Only an explicit click may reserve funds and execute.
 export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,scope,ready=true,onDone,onBusy,label,client=api}:{
   turn:GenerationInput; plan:PricedPlan; client?:QuoteAPI;
@@ -97,7 +102,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   const version=JSON.stringify([catalog?.release?.version,catalog?.runtimeMode,runtime,test]);
   const {owner,projectId,hash}=turn;
   const binding=JSON.stringify([version,turn,extras,disabled]);
-  const [offer,setOffer]=useState<{binding:string;micros:number}>();
+  const [offer,setOffer]=useState<{binding:string;micros:number;measure?:Measure}>();
   const [error,warn]=useState("");
   const [busy,setBusy]=useState(false);
   const active=useRef(false);
@@ -107,7 +112,12 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
   const price=plan.pricing;
   const base=price?.unit==="free"?0:price?.unit==="call"?price.points:undefined;
   const estimate=test?0:base==null?undefined:Math.round((base+(extras?.includes("cut.tts")?price?.ttsExtraPoints||0:0)+(extras?.includes("cut.sfx.text")?price?.sfxExtraPoints||0:0))*1e6);
-  const amount=offer?.binding===binding?offer.micros:estimate;
+  const project=useCut(s=>s.project);
+  // 按分钟的先在本机算出这次大约多少，时间线一变就跟着变；服务器的报价回来后以它为准
+  const minute=!test&&agent?minuteEstimate(plan,project):undefined;
+  const quoted=offer?.binding===binding?offer:undefined;
+  const measure=quoted?.measure??minute;
+  const amount=quoted?.micros??estimate??minute?.micros;
   const low=account.status==="ready"&&account.owner===owner&&account.balance!=null&&amount!=null&&amount>0&&Math.round(account.balance*1e6)<amount;
   function check(t:GenerationInput){
     const s=useCut.getState(), c=s.catalog;
@@ -135,7 +145,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     if(disabled||!ready||estimate!=null||defer)return;
     let stale=false;
     const timer=setTimeout(()=>quote(turn).then(q=>{
-      if(!stale&&!submitting.current)setOffer({binding,micros:q.finalMicros});
+      if(!stale&&!submitting.current)setOffer({binding,micros:q.finalMicros,measure:measured(q)});
     }).catch(e=>{if(!stale&&!submitting.current)warn(e.message)}),500);
     return ()=>{stale=true;clearTimeout(timer)};
   },[binding,ready,defer]);
@@ -174,7 +184,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
       }
       const q=previous?.q??await quote(input);
       if(q.finalMicros!==amount){
-        setOffer({binding:currentBinding,micros:q.finalMicros});
+        setOffer({binding:currentBinding,micros:q.finalMicros,measure:measured(q)});
         warn(amount==null?"已算出本次费用，请核对后再点击":"价格已变化，请核对后再点击");
         return;
       }
@@ -240,8 +250,9 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
     (amount==null?planPrice(plan):amount===0?"免费":amount/1e6+" 积分");
   if(agent)return <div className="r17-generate" data-quote-ready={amount!=null}>
     {error&&<small role="alert">{["已算出本次费用，请核对后再点击","价格已变化，请核对后再点击","运行模式已变化，请刷新后核对价格","上次确认结果未知，请先核对钱包流水及任务记录"].includes(error)?error:chatReason(error)}</small>}
+    {measure&&!test&&<small className="cp-measure" data-measure>{measureText(measure)}</small>}
     {low&&!disabled&&<small role="alert" className="r17-low">余额不足 · <button type="button" className="link-btn" onClick={()=>requestRecharge(agent?"chat":"generate",amount)}>去充值</button></small>}
-    <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={test?"测试0积分":display.replace(" 积分","积分")} onSend={start}
+    <ChatSend scope={scope+(test?"。测试不扣积分，供应商可能计费。":"")} price={test?"测试0积分":measure?undefined:display.replace(" 积分","积分")} onSend={start}
       reason={reason||(disabled?"当前账号暂不可用":busy?"正在处理上一条指令":!ready?"请输入改片指令":low?"积分不足，请先充值":"")}/>
   </div>;
   return <div className="r17-generate">

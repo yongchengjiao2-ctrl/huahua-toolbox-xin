@@ -6,6 +6,8 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+
+	"huahua-toolbox/core-engine/internal/catalog"
 )
 
 // Adapted from AIYOUMOVIE and video-editing-skills, both MIT. The embedded
@@ -27,6 +29,16 @@ func agentPresets() ([]editSkill, error) {
 	}
 	var items []editSkill
 	return items, json.Unmarshal(raw, &items)
+}
+
+// agentPrice is only a suggestion for the operator. It never applies itself
+// and it is not part of the preset, so saved catalogues compare as before.
+func agentPrice(id string) *catalog.PlanPricing {
+	switch id {
+	case "agent-auto-cut", "agent-captions", "agent-audio-polish", "agent-render-qc":
+		return &catalog.PlanPricing{Unit: "minute", Points: 2, Basis: "output", Rounding: "ceil"}
+	}
+	return nil
 }
 
 // AgentLicenses returns the notices of the adapted text.

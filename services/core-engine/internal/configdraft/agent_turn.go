@@ -111,6 +111,9 @@ func (s Service) stored(task, uid, key string, v any) (bool, error) {
 type storedTurn struct {
 	Turn   cutjob.AgentTurn  `json:"turn"`
 	Memory cutgw.AgentMemory `json:"memory"`
+	// Heard is the length of all verified sources. The price may be based on
+	// the videos alone, recognition still covers every recording.
+	Heard int64 `json:"heardUs,omitempty"`
 }
 
 func turnKey(seq int) string { return "turn:" + strconv.Itoa(seq) }
@@ -248,7 +251,7 @@ func (s Service) AgentTurn(ctx context.Context, uid string, req cutjob.AgentRequ
 	if err != nil {
 		return cutjob.AgentTurn{}, s.turnFailed(at, uid, req.Seq, status, err)
 	}
-	body, err := s.sealJSON(id, uid, storedTurn{out, reply})
+	body, err := s.sealJSON(id, uid, storedTurn{out, reply, req.Input.AllSourcesUs()})
 	if err != nil {
 		return out, err
 	}
@@ -326,7 +329,11 @@ func (s Service) speechAllowed(at agentTask, audio string, us int64) error {
 	if err != nil {
 		return err
 	}
-	limit := at.price.Input.SourceDurationUs + speechSlack
+	var first storedTurn
+	if _, err := s.stored(at.task.TaskID, at.task.UserID, turnKey(1), &first); err != nil {
+		return err
+	}
+	limit := max(first.Heard, at.price.Input.SourceDurationUs) + speechSlack
 	different, total := us, us
 	seen := map[string]bool{audio: true}
 	for _, a := range past {

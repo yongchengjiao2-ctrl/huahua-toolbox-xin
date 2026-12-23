@@ -139,7 +139,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
           <span className="hh-muted">还没有选</span>
         ),
     },
-    { key: "price", title: "价格", render: (v) => <span className="ag-nowrap">{priceText(v)}</span> },
+    { key: "price", title: "价格", render: (v) => <PriceCell v={v} /> },
     { key: "cost", title: "平均成本", render: (v) => <AverageCost v={v} /> },
     {
       key: "act",
@@ -163,7 +163,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
       {canEdit && bare.length > 1 && (
         <div className="ag-banner is-plain" role="status">
           <span>
-            <b>{bare.length} 个 Skill 还没有选模型。</b>可以一次选好同一个模型和价格，之后再分别改。
+            <b>{bare.length} 个 Skill 还没有选模型。</b>可以一次选好模型、各自定价，之后再分别改。
           </span>
           <Button size="sm" variant="primary" onClick={() => setSetup(true)}>
             一次设好
@@ -249,6 +249,16 @@ function Tools({ names, all, legacy }: { names: string[]; all: Tool[]; legacy: b
         </span>
       ))}
       {legacy && <small className="hh-muted">没有设置，按旧版 10 种动作</small>}
+    </div>
+  );
+}
+
+function PriceCell({ v }: { v: AgentSkill }) {
+  const [price, note] = priceText(v).replace("）", "").split("（");
+  return (
+    <div className="ag-cell">
+      <span className="ag-nowrap">{price}</span>
+      {note && <small className="ag-nowrap">{note}</small>}
     </div>
   );
 }
