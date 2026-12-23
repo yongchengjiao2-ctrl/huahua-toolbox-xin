@@ -304,6 +304,9 @@ func (s Service) cutAccess(uid string, a membership.PricingAccount) entitlement.
 		UserID: uid, Role: string(u.Role), MembershipTier: string(a.Plan.ID), HasPaidMember: a.Paid, PaidTopupMicros: a.Topup, FirstMonthTrialActive: a.Trial}})
 	return access
 }
+
+// TaskAllowed 已确认的任务现在还能不能继续。运营关闭、换了模式、用户被停用时不能；
+// 发布新版本或撤回灰度不影响它，它按确认时的快照做完（HH-31、HH-48）。
 func (s Service) TaskAllowed(t membership.CutTaskBinding) bool {
 	stamp, ok := s.Prices.Gateway.RuntimeFor(t.UserID)
 	if !ok || !stamp.Matches(t.RuntimeMode, t.RuntimeRev) {
@@ -312,8 +315,8 @@ func (s Service) TaskAllowed(t membership.CutTaskBinding) bool {
 	if stamp.Rev == 0 {
 		return true
 	}
-	_, hashes, err := s.Prices.Registry.PublishedFor(t.UserID)
-	return err == nil && slices.Contains(hashes, t.ConfigHash)
+	released, err := s.Prices.Registry.WasReleased(t.ConfigHash)
+	return err == nil && released
 }
 
 type TaskPrice struct {

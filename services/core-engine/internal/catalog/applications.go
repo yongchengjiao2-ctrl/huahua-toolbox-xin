@@ -139,6 +139,13 @@ func (r *Registry) seed() error {
  app_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, hashes TEXT NOT NULL)`); err != nil {
 		return err
 	}
+	// 上线过的版本只增不减。旧库从发布记录和当前清单补齐，只预览过的不算
+	if _, err = exec(`CREATE TABLE IF NOT EXISTS released_hashes(hash TEXT PRIMARY KEY);
+ INSERT OR IGNORE INTO released_hashes(hash) SELECT j.value FROM client_releases r,json_each(r.hashes) j WHERE typeof(j.value)='text';
+ INSERT OR IGNORE INTO released_hashes(hash) SELECT j.value FROM release_log l,json_each(l.body,'$.Stable') j WHERE typeof(j.value)='text';
+ INSERT OR IGNORE INTO released_hashes(hash) SELECT j.value FROM release_log l,json_each(l.body,'$.Candidate') j WHERE l.revision>=0 AND typeof(j.value)='text'`); err != nil {
+		return err
+	}
 	if _, err = exec(cutTurnTable); err != nil {
 		return err
 	}

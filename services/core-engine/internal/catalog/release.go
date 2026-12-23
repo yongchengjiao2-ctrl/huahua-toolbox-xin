@@ -69,8 +69,37 @@ func (r *Registry) Published(app string) (int64, []string, error) {
 func (r *Registry) SwapRelease(app string, expected int64, hashes []string) error {
 	r.releaseMu.Lock()
 	defer r.releaseMu.Unlock()
-	return swap(r.db, app, expected, hashes)
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = swap(tx, app, expected, hashes); err != nil {
+		return err
+	}
+	if err = markReleased(tx, hashes); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
+
+func markReleased(tx *sql.Tx, hashes []string) error {
+	for _, h := range hashes {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO released_hashes(hash) VALUES(?)", h); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WasReleased 这个版本是否真的给用户用过（灰度或全量）。之后换了新版、撤回或恢复都仍为真：
+// 新报价看 PublishedFor，已经确认的任务看这里，按自己的快照做完。
+func (r *Registry) WasReleased(hash string) (bool, error) {
+	var n int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM released_hashes WHERE hash=?", hash).Scan(&n)
+	return n > 0, err
+}
+
 func swap(db interface {
 	Exec(string, ...any) (sql.Result, error)
 }, app string, expected int64, hashes []string) error {
@@ -210,6 +239,9 @@ func (r *Registry) AppendRelease(e ReleaseEvent) error {
 	idx := int64(-1)
 	if e.Action != "preview" {
 		if err = swap(tx, "cut", rev, e.Stable); err != nil {
+			return err
+		}
+		if err = markReleased(tx, append(append([]string{}, e.Stable...), e.Candidate...)); err != nil {
 			return err
 		}
 		e.Revision++

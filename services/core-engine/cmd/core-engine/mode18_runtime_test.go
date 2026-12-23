@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"huahua-toolbox/core-engine/internal/cutjob"
 
@@ -102,6 +103,7 @@ func TestMode18Runtime(t *testing.T) {
 	catalogCheck(other, "test", true, false)
 	call(root, "POST", "/v1/chat/completions", nil, 403)
 	var rev int64
+	prompt, routes := "fixture", map[string]cutgw.Route{}
 	publish := func(audio bool) string {
 		t.Helper()
 		cap, kind, protocol, unit := "title", "chat", "chat", "次"
@@ -115,12 +117,17 @@ func TestMode18Runtime(t *testing.T) {
 		if audio {
 			route.Voice = "fixture"
 		}
-		r, e := gateway.Store().Upsert(route)
-		if e != nil {
-			t.Fatal(e)
+		// 只发布新版本不会重存线路和密钥
+		r, saved := routes[route.ID]
+		if !saved {
+			var e error
+			if r, e = gateway.Store().Upsert(route); e != nil {
+				t.Fatal(e)
+			}
+			routes[route.ID] = r
 		}
 		plan := cutgw.SkillRef{ID: "talk-clear", Version: 7}
-		st := cutgw.FrozenStep{ID: cap, FeatureID: id, Primary: cutgw.FrozenTarget{Route: r, Protocol: protocol}, Skills: []cutgw.SkillRef{plan}, Prompt: "fixture", OnFailure: "stop"}
+		st := cutgw.FrozenStep{ID: cap, FeatureID: id, Primary: cutgw.FrozenTarget{Route: r, Protocol: protocol}, Skills: []cutgw.SkillRef{plan}, Prompt: prompt, OnFailure: "stop"}
 		price := int64(1000000)
 		cfg := pricing.Config{ToolID: "huahua-edit", Rule: catalog.PriceRule{AppID: "cut", FeatureID: id, Unit: unit, Base: &price}, Models: []cutgw.PriceSource{{ID: r.ID, Unit: unit, Micros: price, Enabled: true}}, Schemes: []cutgw.PriceScheme{{ID: plan.ID, Enabled: true, ServiceIDs: []string{r.ID}}}}
 		f := catalog.Features(catalog.FeatureQuery{AppID: "cut", FeatureID: id}, false)[0]
@@ -218,6 +225,41 @@ func TestMode18Runtime(t *testing.T) {
 	binding, _ = wallet.CutTask(uid, id)
 	if binding.Settlement.Charged != paid.Final || paid.Final <= 0 {
 		t.Fatal("live charge")
+	}
+	// 确认之后、调用途中、交付之前发布新版本，都按自己的快照做完，只扣一次旧报价
+	for i, when := range []string{"确认后", "调用中", "交付前"} {
+		held := quote(false)
+		if id, e = confirm(held); e != nil {
+			t.Fatal(when, e)
+		}
+		was := input.Hash
+		release := func() { prompt = fmt.Sprint("新版本 ", i); input.Hash = publish(false) }
+		if when == "确认后" {
+			release()
+			svc.RecoverCuts(time.Now(), false)
+		} else if when == "调用中" {
+			stub.replace = func() { stub.replace = nil; release() }
+		}
+		if out, e = svc.Execute(context.Background(), uid, cutjob.Request{Task: id, Input: in}); e != nil {
+			t.Fatal(when, e)
+		}
+		if when == "交付前" {
+			release()
+		}
+		for range 2 {
+			if e = svc.Acknowledge(uid, cutjob.Ack{Task: id, Project: in.Project, Rev: 1, Digest: cutjob.Hash(out)}); e != nil {
+				t.Fatal(when, e)
+			}
+		}
+		binding, _ = wallet.CutTask(uid, id)
+		if s := binding.Settlement; binding.ConfigHash != was || was == input.Hash || s.Outcome != "applied" || s.Charged != held.Final || s.Released != 0 {
+			t.Fatalf("%s %+v", when, binding)
+		}
+		old := input
+		old.Hash = was
+		if _, e = svc.Quote(uid, old); e == nil {
+			t.Fatal(when, "旧版本还能报价")
+		}
 	}
 	id, e = confirm(quote(false))
 	if e != nil {

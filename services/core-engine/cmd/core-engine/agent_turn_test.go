@@ -192,6 +192,9 @@ type agentRig struct {
 	project       string
 	media         []string
 	drop          func(path string) bool // return true to lose the response
+	config        func(method, path string, body any, want int) object
+	act           func(action string) object
+	pilot         func() // the tester syncs, as after a pilot
 	mu            sync.Mutex
 }
 
@@ -204,11 +207,22 @@ const (
 
 func newAgentRig(t *testing.T) *agentRig {
 	t.Helper()
+	return newAgentRigMode(t, false)
+}
+
+// managed 对应线上：运行模式由后台控制，任务记着自己的配置哈希和模式编号。
+func newAgentRigMode(t *testing.T, managed bool) *agentRig {
+	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("需要 ffmpeg")
 	}
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_MASTER_KEY", "")
+	if managed {
+		t.Setenv("HUAHUA_CUT_BILLING", "1")
+		t.Setenv("HUAHUA_CUT_RUNTIME_MANAGED", "1")
+		t.Setenv("HUAHUA_MASTER_KEY", strings.Repeat("x", 32))
+	}
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir := t.TempDir()
@@ -284,21 +298,28 @@ func newAgentRig(t *testing.T) *agentRig {
 		plans = append(plans, object{"FeatureID": "cut.agent", "PlanID": id})
 	}
 	const release = "/api/v1/webmaster/config-release"
-	act := func(action string) {
+	act := func(action string) object {
 		t.Helper()
 		v := call("GET", release+"?featureId=cut.agent", nil, 200)
 		body := object{"Action": action, "FeatureID": "cut.agent", "Tester": uid, "Revision": v["Live"].(object)["Revision"], "Seq": v["Seq"]}
 		if action == "preview" {
 			body["Plans"], body["RequireReceipt"] = plans, true
 		}
-		call("POST", release, body, 200)
+		return call("POST", release, body, 200)
 	}
 	version, features := cut.ClientProfile()
 	query := gw + "/client-config?appId=cut&schema=1&version=" + version + "&feature=" + strings.Join(features, "&feature=")
+	if managed {
+		call("PUT", gw+"/admin/runtime-mode", object{"mode": "live", "rev": 0, "confirmLive": true}, 200)
+	}
+	receipt := func() {
+		cfg := call("GET", query, nil, 200)
+		call("POST", gw+"/client-config/receipt", object{"device": strings.Repeat("a", 32), "client": version, "version": cfg["version"], "revision": cfg["revision"]}, 204)
+	}
+	rig.config, rig.act, rig.pilot = call, act, receipt
 	act("preview")
 	act("pilot")
-	cfg := call("GET", query, nil, 200)
-	call("POST", gw+"/client-config/receipt", object{"device": strings.Repeat("a", 32), "client": version, "version": cfg["version"], "revision": cfg["revision"]}, 204)
+	receipt()
 	act("pass")
 	act("full")
 	for _, p := range call("GET", query, nil, 200)["plans"].([]any) {
@@ -310,14 +331,22 @@ func newAgentRig(t *testing.T) *agentRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { rig.reg.Close() })
-	gateway := cutgw.New(app.CutGateway.Store(), cutgw.RouteOptions{Client: &http.Client{Transport: rig.model}, Billing: cutgw.MembershipBilling{E: wallet},
-		ResolveUser: func(r *http.Request) (string, bool, bool) {
-			u, e := app.Auth.AuthenticateRequest(r)
-			if e != nil {
-				return "", false, false
-			}
-			return u.ID, u.Role == "admin", true
-		}})
+	gateway := app.CutGateway
+	if managed {
+		// 线上只有一个网关，换掉的只是对外的传输层
+		old := http.DefaultTransport
+		http.DefaultTransport = providerOnly{rig.model, old}
+		t.Cleanup(func() { http.DefaultTransport = old })
+	} else {
+		gateway = cutgw.New(app.CutGateway.Store(), cutgw.RouteOptions{Client: &http.Client{Transport: rig.model}, Billing: cutgw.MembershipBilling{E: wallet},
+			ResolveUser: func(r *http.Request) (string, bool, bool) {
+				u, e := app.Auth.AuthenticateRequest(r)
+				if e != nil {
+					return "", false, false
+				}
+				return u.ID, u.Role == "admin", true
+			}})
+	}
 	mux := http.NewServeMux()
 	gateway.RegisterRoutes(mux)
 	rig.svc = registerTaskQuotes(mux, pricing.Service{Users: app.Auth, Gateway: gateway, Members: wallet, Access: app.Entitlement, Registry: rig.reg})
