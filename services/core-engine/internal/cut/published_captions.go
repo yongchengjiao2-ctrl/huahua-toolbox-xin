@@ -164,7 +164,7 @@ func segmentCues(p *Project, segs []cutjob.Segment, limit int64) []CaptionCue {
 // estimatedCues：云端只给了文字、没有分段时间时，按句拆开，按字数排进有人声的区间。时间是估算的。
 func estimatedCues(p *Project, text string, limit int64) []CaptionCue {
 	lines := captionSentences(text)
-	spans := voiceSpans(p)
+	spans, _ := voiceSpans(p, nil)
 	var total int64
 	for i := range spans {
 		spans[i].b = min(spans[i].b, limit)

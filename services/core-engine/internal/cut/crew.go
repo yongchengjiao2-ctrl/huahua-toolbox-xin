@@ -197,6 +197,20 @@ func crewAction(p *Project, op Op) CrewStep {
 	return do("edit", "修改时间线")
 }
 
+func (s *PlanStep) setCrew(c CrewStep) { s.Role, s.RoleName, s.Verb = c.Role, c.RoleName, c.Verb }
+
+// nameCrew 给每一步标上工种和动作。边预演边看，后面的步骤才认得出前面新建的是字幕还是标题。
+func nameCrew(p *Project, steps []*PlanStep) {
+	work := cloneProject(p)
+	for _, s := range steps {
+		s.setCrew(crewAction(work, s.Op))
+	}
+	_, _, _ = previewPlan(work, steps, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
+		steps[i].setCrew(crewAction(work, op))
+		return apply()
+	})
+}
+
 // crewTarget 由写入后的工程和结果得出落点。
 func crewTarget(p *Project, r *OpResult) *CrewTarget {
 	if r == nil {

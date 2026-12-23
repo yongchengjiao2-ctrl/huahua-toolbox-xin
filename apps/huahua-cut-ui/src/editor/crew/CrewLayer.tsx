@@ -4,7 +4,7 @@ import { AudioLines } from "lucide-react";
 import { thumbUrl } from "@/lib/api";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import { US } from "@/lib/util";
-import { BOX_MS, CURSOR_SIZE, ease, fadeIn, placeLabels, RING_MS, ROLE_COLORS, type Box, type CursorStyle } from "./motion";
+import { BOX_MS, CURSOR_SIZE, ease, fadeIn, placeLabels, RING_MS, roleColor, type Box, type CursorStyle } from "./motion";
 import { clearCrew, crew, follow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
 import "./crew.css";
 
@@ -175,7 +175,7 @@ export function CrewLayer() {
     <div className="crew" ref={root} aria-hidden data-cursor-style={style}>
       {cursors.map((c) => {
         const media = c.from ? project.media.find((m) => m.id === c.from) : undefined;
-        const color = { "--c": ROLE_COLORS[c.role] || ROLE_COLORS.edit } as React.CSSProperties;
+        const color = { "--c": roleColor(c.role) } as React.CSSProperties;
         const landed = c.landed !== undefined;
         return (
           <div key={c.key} style={color}>

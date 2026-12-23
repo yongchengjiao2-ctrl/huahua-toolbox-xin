@@ -59,15 +59,19 @@ type PlanMark struct {
 }
 
 type PlanStep struct {
-	Label     string    `json:"label"`
-	Group     string    `json:"group,omitempty"` // 镜头 / 字幕 / 音频 / 调色 / 导出…，用于计划卡分组与光标配色
-	Ref       string    `json:"ref,omitempty"`   // 给后续步骤引用：args 里写 "$ref" 取首个片段 ID，"$ref#1" 取第二个，"$ref.track" 取轨道 ID
-	Op        Op        `json:"op"`
-	DependsOn []int     `json:"dependsOn,omitempty"`
-	Status    string    `json:"status"` // waiting | running | done | failed | skipped
-	Cursor    int       `json:"cursor"`
-	Result    *OpResult `json:"result,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	Label     string `json:"label"`
+	Group     string `json:"group,omitempty"` // 镜头 / 字幕 / 音频 / 调色 / 导出…，用于计划卡分组与光标配色
+	Ref       string `json:"ref,omitempty"`   // 给后续步骤引用：args 里写 "$ref" 取首个片段 ID，"$ref#1" 取第二个，"$ref.track" 取轨道 ID
+	Op        Op     `json:"op"`
+	DependsOn []int  `json:"dependsOn,omitempty"`
+	// 工种与动作由引擎填，计划卡和时间线光标用同一个 role 取色
+	Role     string    `json:"role,omitempty"`
+	RoleName string    `json:"roleName,omitempty"`
+	Verb     string    `json:"verb,omitempty"`
+	Status   string    `json:"status"` // waiting | running | done | failed | skipped
+	Cursor   int       `json:"cursor"`
+	Result   *OpResult `json:"result,omitempty"`
+	Error    string    `json:"error,omitempty"`
 }
 
 var cursorColors = []string{"#FF5FA2", "#7C5CFF", "#22D3EE", "#FFB020", "#34D399", "#F472B6", "#60A5FA", "#F97316",
@@ -145,6 +149,7 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 	if e.planRun[projectID] == nil {
 		plan.base = timelineHash(e.projects[projectID])
 	}
+	nameCrew(e.projects[projectID], steps)
 	if expected != nil {
 		current := e.projects[projectID]
 		if current.Rev != *expected {
