@@ -902,7 +902,7 @@ func (s *Service) buildTimelineFromRoughCut(
 			assets[pm.ID] = pm
 			frames := int64(math.Max(1, math.Round(pm.DurationSec*30.0)))
 			shotKey := fmt.Sprintf("ch_%d", idx+1)
-			_ = tl.AppendLinkedShotBilingual(shotKey, pm.Name, timeline.RationalTime{0, 30}, timeline.RationalTime{frames, 30}, "", "", pm.HasAudio)
+			_ = tl.AppendLinkedShotBilingual(shotKey, pm.Name, timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: frames, Rate: 30}, "", "", pm.HasAudio)
 			for i := range tl.Clips {
 				if tl.Clips[i].AssetID == shotKey {
 					tl.Clips[i].AssetID = pm.ID
@@ -944,11 +944,11 @@ func (s *Service) buildTimelineFromRoughCut(
 			if item.Speaker != "" {
 				label += " · " + item.Speaker
 			}
-			_ = tl.AppendLinkedShotBilingual(fmt.Sprintf("rc_%d", idx+1), label, timeline.RationalTime{0, 30}, timeline.RationalTime{frames, 30}, item.TextZh, item.TextEn, true)
+			_ = tl.AppendLinkedShotBilingual(fmt.Sprintf("rc_%d", idx+1), label, timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: frames, Rate: 30}, item.TextZh, item.TextEn, true)
 		}
 	} else {
 		// Script-only project without audio: create placeholder track slot without fabricating fake dialogue timestamps
-		_ = tl.AppendLinkedShotBilingual("rc_pending", "待音频定位占位段", timeline.RationalTime{0, 30}, timeline.RationalTime{90, 30}, "", "", false)
+		_ = tl.AppendLinkedShotBilingual("rc_pending", "待音频定位占位段", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 90, Rate: 30}, "", "", false)
 	}
 
 	// Export draft FIRST so if export fails (e.g. lock / busy / bad path), we don't leave an orphan project or swallow credits!
@@ -1909,13 +1909,13 @@ func (s *Service) runProductionWorkflowInternal(
 				}
 				metaMap[m.ID] = m
 				frames := int64(math.Max(1, math.Round(probedOut.DurationSec*30.0)))
-				_ = tl.AppendLinkedShotBilingual(m.ID, filepath.Base(st.MP4Path), timeline.RationalTime{0, 30}, timeline.RationalTime{frames, 30}, "", "", probedOut.HasAudio)
+				_ = tl.AppendLinkedShotBilingual(m.ID, filepath.Base(st.MP4Path), timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: frames, Rate: 30}, "", "", probedOut.HasAudio)
 			} else {
 				durFrames := int64(math.Max(30, math.Round(targetSec*30.0)))
 				if st.Lane == "split" && !req.SkipEpisodeCover {
-					_ = tl.AppendLinkedShotBilingual("cover_frame", "首帧编号封面贴片", timeline.RationalTime{0, 30}, timeline.RationalTime{1, 30}, "", "", false)
+					_ = tl.AppendLinkedShotBilingual("cover_frame", "首帧编号封面贴片", timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 1, Rate: 30}, "", "", false)
 				}
-				_ = tl.AppendLinkedShotBilingual("main_"+st.Key, st.Label, timeline.RationalTime{0, 30}, timeline.RationalTime{durFrames, 30}, st.Label, "", true)
+				_ = tl.AppendLinkedShotBilingual("main_"+st.Key, st.Label, timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: durFrames, Rate: 30}, st.Label, "", true)
 				st.VerifyMethod = "draft"
 				st.EngineUsed = "jianying_draft"
 			}
@@ -2700,7 +2700,7 @@ func (s *Service) PlanSmartMix(ctx context.Context, userID string, req SmartMixR
 			durFrames := int64(math.Max(1, math.Round(c.DurationSec*30.0)))
 			totalFrames += durFrames
 			key := fmt.Sprintf("mx_%d", idx+1)
-			_ = tl.AppendLinkedShotBilingual(key, c.MediaName, timeline.RationalTime{srcFrames, 30}, timeline.RationalTime{durFrames, 30}, "", "", true)
+			_ = tl.AppendLinkedShotBilingual(key, c.MediaName, timeline.RationalTime{Value: srcFrames, Rate: 30}, timeline.RationalTime{Value: durFrames, Rate: 30}, "", "", true)
 			for k := range tl.Clips {
 				if tl.Clips[k].AssetID == key {
 					tl.Clips[k].AssetID = c.AssetID

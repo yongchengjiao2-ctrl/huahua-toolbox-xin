@@ -92,7 +92,7 @@ type FirstFrameExecuteRequest struct {
 	VideoDir                string `json:"videoDir"`
 	CoverDir                string `json:"coverDir"`
 	OutputDir               string `json:"outputDir"`
-	Mode                    string `json:"mode"`                    // "ffmpeg" | "jianying_draft"
+	Mode                    string `json:"mode"` // "ffmpeg" | "jianying_draft"
 	Ratio                   string `json:"ratio"`
 	ScaleMode               string `json:"scaleMode,omitempty"`     // "fit" (等比留黑边) | "fill" (裁切铺满) | "stretch" (拉伸)
 	OperationMode           string `json:"operationMode,omitempty"` // "replace" (替换首帧) | "prepend" (前置插入1帧)
@@ -336,8 +336,8 @@ func (s *Service) ExecuteFirstFrameBatchWithProgress(
 			}
 			draftName := fmt.Sprintf("首帧贴片_第%02d集_%s", ep, strings.TrimSuffix(filepath.Base(vp), filepath.Ext(vp)))
 			tl, _ := timeline.NewTimelineWithRationalFPS("ff_"+strconv.Itoa(ep), draftName, ratio, 30, 1)
-			_ = tl.AppendLinkedShotBilingual("cov", filepath.Base(cp), timeline.RationalTime{0, 30}, timeline.RationalTime{1, 30}, "", "", false)
-			_ = tl.AppendLinkedShotBilingual("vid", filepath.Base(vp), timeline.RationalTime{1, 30}, timeline.RationalTime{durFrames - 1, 30}, "", "", true)
+			_ = tl.AppendLinkedShotBilingual("cov", filepath.Base(cp), timeline.RationalTime{Value: 0, Rate: 30}, timeline.RationalTime{Value: 1, Rate: 30}, "", "", false)
+			_ = tl.AppendLinkedShotBilingual("vid", filepath.Base(vp), timeline.RationalTime{Value: 1, Rate: 30}, timeline.RationalTime{Value: durFrames - 1, Rate: 30}, "", "", true)
 
 			assets := map[string]timeline.MediaAssetMeta{}
 			if pmCov != nil {
@@ -997,7 +997,7 @@ func (s *Service) scanSingleVideoBorder(
 			FileName: pm.Name, DisplayPath: disp, EpisodeNumber: ep,
 			Width: pm.Width, Height: pm.Height, DurationSeconds: pm.DurationSec,
 			Status: "通过", DetectionMode: "header_only",
-			Summary: "基础头校验完成（当前环境未挂载 FFmpeg，跳过像素级帧采样）",
+			Summary:   "基础头校验完成（当前环境未挂载 FFmpeg，跳过像素级帧采样）",
 			Incidents: []VideoBorderIncident{}, ScannedAt: nowStr,
 		}
 	}
