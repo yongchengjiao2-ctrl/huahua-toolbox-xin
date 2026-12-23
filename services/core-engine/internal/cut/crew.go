@@ -98,6 +98,10 @@ func crewAction(p *Project, op Op) CrewStep {
 		out := do("media", "替换素材")
 		out.From = a.MediaID
 		return out
+	case opAddMedia:
+		return do("sound", "导入声音")
+	case opExport:
+		return do("deliver", "导出成片")
 	case "add_solid":
 		return do("media", "放入色块")
 	case "create_folder", "rename_folder", "delete_folder", "move_media", "note_media":

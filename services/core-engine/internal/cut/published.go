@@ -25,7 +25,11 @@ var errChanged = errors.New("任务输入已变化，请核对工程和报价")
 var errMedia = errors.New("素材无法处理或超过任务限制")
 
 func (e *Engine) publishedInput(ctx context.Context, p *Project, features []string) (cutjob.Input, error) {
-	return e.roughInput(ctx, p, features, nil)
+	in, err := e.roughInput(ctx, p, features, nil)
+	if err == nil && slices.Contains(features, "cut.agent") && len(in.Clips) == 0 {
+		err = errors.New("请先在时间线添加片段")
+	}
+	return in, err
 }
 func (e *Engine) roughInput(ctx context.Context, p *Project, features []string, ranges []cutjob.FrameRange) (cutjob.Input, error) {
 	in := cutjob.Input{Project: p.ID, Rev: p.Rev, Script: p.Script}
@@ -59,16 +63,13 @@ func (e *Engine) roughInput(ctx context.Context, p *Project, features []string, 
 	if len(in.Clips) > 4096 || len(in.Sources) > 1000 || len(in.Script) > 100000 {
 		return in, errMedia
 	}
-	if slices.Contains(features, "cut.agent") && len(in.Clips) == 0 {
-		return in, errors.New("请先在时间线添加片段")
-	}
 	if slices.Contains(features, "cut.copywrite") && slices.Contains(features, "cut.tts") && strings.TrimSpace(cutjob.RoughScript(in.Script)) == "" {
 		return in, errors.New("此粗剪方案含配音，请先填写剧本")
 	}
 	if slices.Contains(features, "cut.copywrite") && !slices.ContainsFunc(in.Sources, func(m cutjob.Source) bool { return m.Kind == "video" || m.Kind == "image" }) {
 		return in, errors.New("粗剪需要画面素材")
 	}
-	if slices.Contains(features, "cut.asr") {
+	if slices.Contains(features, "cut.asr") && !slices.Contains(features, "cut.agent") {
 		id := ""
 		if p.DurationUs() == 0 {
 			if len(p.Media) != 1 {
@@ -126,6 +127,8 @@ type agentTurn struct {
 	Owner       string              `json:"owner"`
 	Project     string              `json:"projectId"`
 	Rev         int64               `json:"revision"`
+	// Multi：多轮 Agent。它自己读素材、排计划，空时间线也能开始
+	Multi bool `json:"multi,omitempty"`
 }
 
 func (h *AIHub) checkTurn(t *agentTurn) error {
@@ -210,6 +213,13 @@ func (e *Engine) turnInput(ctx context.Context, p *Project, features []string, t
 		return cutjob.Input{}, err
 	}
 	view.Script = string(payload)
+	if t.Multi {
+		in, err := e.roughInput(ctx, &view, features, nil)
+		if err == nil && len(in.Clips)+len(in.Sources) == 0 {
+			err = errors.New("请先导入素材")
+		}
+		return in, err
+	}
 	return e.publishedInput(ctx, &view, features)
 }
 

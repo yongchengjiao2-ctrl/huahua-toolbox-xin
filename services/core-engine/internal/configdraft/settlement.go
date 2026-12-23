@@ -45,6 +45,15 @@ func (s Service) recoverCuts(now time.Time, boot bool, verified map[string]strin
 	}
 }
 
+// appliedRevision accepts what a delivery may report. A multi-turn plan runs
+// many steps and planning may record notes, so any later revision is genuine.
+func appliedRevision(t membership.CutTaskBinding, e catalog.CutEvent, rev int64) bool {
+	if e.Turns > 0 && t.FeatureID == agentFeature {
+		return rev > t.ProjectRev
+	}
+	return validAppliedRevision(t, rev)
+}
+
 func (s Service) ReconcileCut(uid, id string) error {
 	t, ok := s.Prices.Members.CutTask(uid, id)
 	if !ok {
@@ -90,7 +99,14 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 			}
 			stop = "timed_out"
 		case "queued", "running":
-			if boot {
+			if e.Turns > 0 {
+				// Between turns nothing runs here. The desktop resumes after a
+				// restart of either side, only an abandoned task expires.
+				if now.Sub(e.Idle()) < agentIdle {
+					return nil
+				}
+				stop = "timed_out"
+			} else if boot {
 				stop = "interrupted"
 			} else if now.Sub(time.UnixMilli(e.Started)) >= 15*time.Minute {
 				stop = "timed_out"
@@ -103,7 +119,7 @@ func (s Service) reconcile(t membership.CutTaskBinding, now time.Time, boot bool
 			}
 			stop = "expired"
 		case "applied":
-			if e.Feature != t.FeatureID || !validAppliedRevision(t, e.Applied) || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
+			if e.Feature != t.FeatureID || !appliedRevision(t, e, e.Applied) || e.Digest == "" || e.Total != e.Done || (e.Total > 0 && e.Micros != t.Final) {
 				return ErrTask
 			}
 		case "failed", "cancelled", "expired", "timed_out", "interrupted":

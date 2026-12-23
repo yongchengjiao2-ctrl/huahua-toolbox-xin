@@ -139,6 +139,9 @@ func (r *Registry) seed() error {
  app_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, hashes TEXT NOT NULL)`); err != nil {
 		return err
 	}
+	if _, err = exec(cutTurnTable); err != nil {
+		return err
+	}
 	if _, err = exec(`CREATE TABLE IF NOT EXISTS cut_executions(
  task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,config_hash TEXT NOT NULL,state TEXT NOT NULL,
  output BLOB,applied_revision INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);

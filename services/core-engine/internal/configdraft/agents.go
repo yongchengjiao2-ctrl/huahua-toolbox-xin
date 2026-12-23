@@ -211,7 +211,7 @@ func (s Service) agentUsage(ctx context.Context) (map[string]AgentUsage, []Agent
 		if t.Settlement.Outcome != "" {
 			row.State = t.Settlement.Outcome
 		}
-		row.Stoppable = t.Settlement.LedgerID == "" && stoppable(row.State)
+		row.Stoppable = t.Settlement.LedgerID == "" && (stoppable(row.State) || row.State == "ready" && e.Turns > 0)
 		tasks[t.TaskID] = row
 	}
 	err = s.Prices.Registry.WalkAttempts(ctx, func(task string, a catalog.Attempt) error {

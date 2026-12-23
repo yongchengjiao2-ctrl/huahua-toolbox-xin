@@ -38,7 +38,10 @@ type EditPlan struct {
 	Error     string     `json:"error,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
+	// TaskID：这份计划属于哪个已冻结积分的 Agent 任务，完整执行后才结算
+	TaskID string `json:"taskId,omitempty"`
 
+	digest          string // Agent 计划的指纹，和工程一起落盘，崩溃后据此判断有没有执行完
 	audio           *dialogAudioPlan
 	expectedRev     *int64 // Local previews are valid only for this project revision.
 	base            string // 提交时时间线的指纹；执行前对不上就作废。空 = 提交时前面还有计划在执行
@@ -89,7 +92,7 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 	return e.submitPlanAt(projectID, source, title, summary, steps, manual, nil)
 }
 
-func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []*PlanStep, manual bool, expected *int64) (*EditPlan, error) {
+func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []*PlanStep, manual bool, expected *int64, bind ...func(*EditPlan)) (*EditPlan, error) {
 	e.mu.Lock()
 	projectID = e.resolveID(projectID)
 	if _, ok := e.projects[projectID]; !ok {
@@ -117,7 +120,7 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 				known = true
 			}
 		}
-		if !known {
+		if !known && !(len(bind) > 0 && (s.Op.Type == opAddMedia || s.Op.Type == opExport)) {
 			e.mu.Unlock()
 			return nil, fmt.Errorf("第 %d 步: %v %s", i+1, ErrUnknownOp, s.Op.Type)
 		}
@@ -150,6 +153,9 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 		plan.base = timelineHash(e.projects[projectID])
 	}
 	nameCrew(e.projects[projectID], steps)
+	for _, fn := range bind {
+		fn(plan)
+	}
 	if expected != nil {
 		current := e.projects[projectID]
 		if current.Rev != *expected {
@@ -242,6 +248,9 @@ func (e *Engine) DiscardPlan(id string) error {
 func (e *Engine) publishPlan(id, projectID string) {
 	if p, err := e.GetPlan(id); err == nil {
 		e.Hub.Publish(Event{Type: "plan", ProjectID: projectID, Data: p})
+		if p.TaskID != "" {
+			e.agentPlanChanged(p)
+		}
 	}
 }
 
@@ -269,6 +278,9 @@ func (e *Engine) voidPlanLocked(p *EditPlan) {
 }
 
 func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) error {
+	if err := e.agentMayRun(id); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	p, ok := e.plans[id]
 	if !ok {

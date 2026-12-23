@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -15,7 +16,6 @@ import (
 	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/cutjob"
 	"huahua-toolbox/core-engine/internal/membership"
-	"huahua-toolbox/core-engine/internal/pricing"
 )
 
 var ErrTask = errors.New("任务、工程版本或已确认用量不匹配")
@@ -108,6 +108,18 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 		}
 		switch step.FeatureID {
 		case "cut.asr":
+			if task.FeatureID == agentFeature {
+				// Recognized on demand while the agent works. The quoted size
+				// must still be the material that was confirmed.
+				var material int64
+				for _, m := range in.Sources {
+					material += m.Duration
+				}
+				if material != q.SourceDurationUs {
+					return p, ErrTask
+				}
+				break
+			}
 			duration := cutjob.WAVDuration(in.Audio)
 			if duration <= 0 || duration > q.DurationUs+1000 || duration+1000 < q.DurationUs || (duration+59999999)/60000000 > units {
 				return p, ErrTask
@@ -179,6 +191,14 @@ func (s Service) execute(ctx context.Context, uid string, req cutjob.Request) (o
 	price, err := verifyInput(task, req.Input, &d)
 	if err != nil {
 		return out, err
+	}
+	if task.FeatureID == agentFeature {
+		// The single-call dialog has no use for the on-demand speech step.
+		main := slices.IndexFunc(d.Workflow.Steps, func(v cutgw.FrozenStep) bool { return v.FeatureID == agentFeature })
+		if main < 0 {
+			return out, ErrTask
+		}
+		d.Workflow.Steps, price.Steps = d.Workflow.Steps[main:main+1], price.Steps[main:main+1]
 	}
 	reg := prices.Registry
 	if err = reg.RegisterCut(task.TaskID, uid, task.ProjectID, task.FeatureID, task.ConfigHash, task.Final); err != nil {
@@ -284,13 +304,7 @@ func (s Service) execute(ctx context.Context, uid string, req cutjob.Request) (o
 		if (e == cutgw.ErrFrozenUnavailable || e == cutgw.ErrFrozenRejected) && step.OnFailure == "fallback" && step.Backup != nil {
 			// Never replay uncertain submissions. Even a definite rejection needs a
 			// matching price, unit, membership and frozen backup before retry.
-			item := price.Steps[i]
-			sel := item.Selection
-			sel.ServiceID = step.Backup.Route.ID
-			now := time.Now()
-			account := prices.Members.PricingAccount(uid, now)
-			backup, calcErr := pricing.Calculate(d.Prices[sel.ServiceID].Config, sel, account, item.Access, uid, now)
-			if (step.FeatureID == "cut.tts" && !sameVoice(step.Primary.Route.Voice, step.Backup.Route.Voice)) || calcErr != nil || backup.PlanID != item.PlanID || (price.Retail == nil && backup.Final != item.Final) || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
+			if !s.backupPriced(uid, &d, step, price.Steps[i], price.Retail != nil) {
 				return out, ErrRequote
 			}
 			v, e = call(*step.Backup, "retry")
@@ -352,7 +366,7 @@ func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
 	if !ok || a.Project != t.ProjectID {
 		return ErrTask
 	}
-	if !validAppliedRevision(t, a.Rev) {
+	if e, err := s.Prices.Registry.CutCheckpoint(t.TaskID, uid, t.ConfigHash, t.ProjectID, t.FeatureID, t.Final); err != nil || !appliedRevision(t, e, a.Rev) {
 		return ErrTask
 	}
 	release := func() {}

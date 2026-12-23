@@ -32,6 +32,7 @@ type CutEvent struct {
 	Error   string   `json:"error,omitempty"`
 	Digest  string   `json:"digest,omitempty"`
 	Applied int64    `json:"appliedRevision,omitempty"`
+	Turns   int      `json:"turns,omitempty"`
 }
 
 func appendCutEvent(tx *sql.Tx, uid string, e CutEvent) error {
@@ -73,6 +74,10 @@ func (r *Registry) RegisterCut(task, uid, project, feature, hash string, micros 
 // A single SQLite connection serializes each compare-and-update. Cancellation
 // cannot be overwritten by a late provider response.
 func (r *Registry) transition(task, uid string, change func(*CutEvent) bool, output []byte) error {
+	return r.transitionWith(task, uid, change, output, nil)
+}
+
+func (r *Registry) transitionWith(task, uid string, change func(*CutEvent) bool, output []byte, also func(*sql.Tx) error) error {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -99,6 +104,16 @@ func (r *Registry) transition(task, uid string, change func(*CutEvent) bool, out
 	}
 	if err = appendCutEvent(tx, uid, event); err != nil {
 		return err
+	}
+	if also != nil {
+		if err = also(tx); err != nil {
+			return err
+		}
+	}
+	if event.Turns > 0 && !unfinished(event.State) {
+		if _, err = tx.Exec("DELETE FROM cut_turns WHERE task_id=?", task); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -186,7 +201,9 @@ func (r *Registry) CancelCut(task, uid string) error { return r.StopCut(task, ui
 // the wallet afterwards, exactly as for a cancellation by the user.
 func (r *Registry) StopCut(task, uid, reason string) error {
 	err := r.transition(task, uid, func(e *CutEvent) bool {
-		if e.State != "running" && e.State != "queued" && e.State != "confirmed" {
+		// A plan of the multi-turn agent is delivered by executing it. Until
+		// then it can still be given up.
+		if e.State != "running" && e.State != "queued" && e.State != "confirmed" && !(e.State == "ready" && e.Turns > 0) {
 			return false
 		}
 		e.State, e.Phase, e.Error = "cancelled", "cancelled", reason

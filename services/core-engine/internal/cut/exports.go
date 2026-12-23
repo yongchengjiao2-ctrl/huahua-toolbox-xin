@@ -841,7 +841,7 @@ func (x *Exporter) requestSprites(ctx context.Context, j *ExportJob, p *Project,
 		return nil, "无法生成文字画面"
 	}
 	w := &spriteWait{dir: dir, want: map[string]bool{}, tracks: map[string]*SpriteTrack{}, last: time.Now(), done: make(chan struct{})}
-	req := SpriteRequest{JobID: j.ID, Width: j.Width, Height: j.Height, FPS: j.FPS, DurationUs: p.DurationUs()}
+	req := SpriteRequest{JobID: j.ID, Width: j.Width, Height: j.Height, FPS: j.FPS, DurationUs: j.DurationUs}
 	for _, k := range keys {
 		w.want[k] = true
 		g := SpriteGroupClips{Key: k}
@@ -887,6 +887,12 @@ func (x *Exporter) requestSprites(ctx context.Context, j *ExportJob, p *Project,
 			}
 		}
 	}
+}
+
+func (x *Exporter) dropSprites(id string) {
+	x.mu.Lock()
+	delete(x.sprites, id)
+	x.mu.Unlock()
 }
 
 var spriteFileRe = regexp.MustCompile(`^[a-z0-9_]{1,40}\.png$`)

@@ -13,6 +13,7 @@ import (
 
 func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 	registerCutProgress(mux, s)
+	registerCutAgent(mux, s)
 	for _, path := range []string{"task-input", "task-run", "task-result", "task-applied"} {
 		mux.HandleFunc("/api/v1/cut/"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -99,18 +100,24 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 			if writeAgentError(w, err) {
 				return
 			}
-			switch err {
-			case nil:
-				writeJSON(w, 200, result)
-			case configdraft.ErrBillingLocked:
-				writeErr(w, 423, err.Error())
-			case configdraft.ErrTask, configdraft.ErrStopped, configdraft.ErrRunning, configdraft.ErrRequote:
-				writeErr(w, 409, err.Error())
-			case cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, cutgw.ErrFrozenUnavailable:
-				writeErr(w, 502, err.Error())
-			default:
-				writeErr(w, 503, "任务记录暂不可用")
+			if err != nil {
+				writeCutTaskError(w, err)
+				return
 			}
+			writeJSON(w, 200, result)
 		})
+	}
+}
+
+func writeCutTaskError(w http.ResponseWriter, err error) {
+	switch err {
+	case configdraft.ErrBillingLocked:
+		writeErr(w, 423, err.Error())
+	case configdraft.ErrTask, configdraft.ErrStopped, configdraft.ErrRunning, configdraft.ErrRequote:
+		writeErr(w, 409, err.Error())
+	case cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, cutgw.ErrFrozenUnavailable:
+		writeErr(w, 502, err.Error())
+	default:
+		writeErr(w, 503, "任务记录暂不可用")
 	}
 }

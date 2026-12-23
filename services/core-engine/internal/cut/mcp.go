@@ -197,6 +197,7 @@ func mcpTools() []mcpTool {
 				a, _ := decode[struct{ ID, ProjectID string }](args)
 				return e.Music.Import(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.ID)
 			}},
+		lookTool(),
 		{Name: "get_frame", Title: "看画面", Description: "取某个素材在指定时间的画面（JPEG 图片），用于判断镜头内容。",
 			InputSchema: obj(map[string]any{"mediaId": str("素材 ID"), "atUs": us("素材内时间"), "projectId": projectIDProp}, "mediaId"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
@@ -670,6 +671,9 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 		out, err := t.run(ctx, s.e, client, p.Arguments)
 		if err != nil {
 			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": "错误：" + err.Error()}}, "isError": true})
+		}
+		if parts, ok2 := out.(mcpContent); ok2 {
+			return ok(map[string]any{"content": []map[string]any(parts)})
 		}
 		if img, isImg := out.(imageContent); isImg {
 			return ok(map[string]any{"content": []map[string]any{{"type": "image", "data": img.Data, "mimeType": img.MIME}}})

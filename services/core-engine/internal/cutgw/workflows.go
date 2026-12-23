@@ -201,7 +201,7 @@ func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) erro
 	}
 	seen := map[string]bool{}
 	enabled := map[string]bool{}
-	hasMain := false
+	hasMain, speechStep := false, false
 	soundSteps := map[string]bool{}
 	for _, step := range flow.Steps {
 		if !routeID.MatchString(step.ID) || seen[step.ID] {
@@ -229,6 +229,12 @@ func (flow Workflow) validate(g *Gateway, d channelFile, set *editSkillSet) erro
 			return errors.New("配音和文字音效后不能再修改规划")
 		} else if step.FeatureID == flow.FeatureID {
 			hasMain = true
+		} else if flow.FeatureID == agentFeature && step.FeatureID == "cut.asr" {
+			// Used on demand by get_transcript, never as an upfront step.
+			if hasMain || speechStep {
+				return errors.New("识别台词限一次，请放在对话步骤之前")
+			}
+			speechStep = true
 		} else if flow.FeatureID != "cut.copywrite" || step.FeatureID != "cut.vision" && step.FeatureID != "cut.asr" {
 			return errors.New("该功能不支持此步骤")
 		}

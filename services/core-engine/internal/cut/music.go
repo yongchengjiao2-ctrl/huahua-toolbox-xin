@@ -163,31 +163,40 @@ func (m *MusicLib) ServeStream(w http.ResponseWriter, r *http.Request, id string
 	return m.lib.ServeLibraryAudioStream(w, r, id)
 }
 
-// Import 把一首歌 / 一个音效放进草稿的素材库，返回素材。个人库使用本地原文件。
-func (m *MusicLib) Import(ctx context.Context, pid string, actor Actor, id string) (*Media, error) {
+// fetch 把一首歌 / 一个音效准备成本机文件，返回路径。个人库使用本地原文件。
+func (m *MusicLib) fetch(id string) (string, error) {
 	m.init()
 	var path string
 	if strings.HasPrefix(id, "local_") {
 		var err error
 		path, err = m.localPath(id, "", "")
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 	} else if strings.HasPrefix(id, "lx_") {
 		var err error
 		path, err = m.lxPath(id, "", "音乐")
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 	} else {
 		if m.lib == nil {
-			return nil, errors.New("音乐音效库不可用")
+			return "", errors.New("音乐音效库不可用")
 		}
 		res, err := m.lib.CopyAudioToDir(id, filepath.Join(m.e.DataDir, "music-cache"))
 		if err != nil {
-			return nil, errors.New("取不到这个音频：" + err.Error())
+			return "", errors.New("取不到这个音频：" + err.Error())
 		}
 		path, _ = res["destPath"].(string)
+	}
+	return path, nil
+}
+
+// Import 把一首歌 / 一个音效放进草稿的素材库，返回素材。
+func (m *MusicLib) Import(ctx context.Context, pid string, actor Actor, id string) (*Media, error) {
+	path, err := m.fetch(id)
+	if err != nil {
+		return nil, err
 	}
 	_, added, _, err := m.e.ImportPaths(ctx, pid, actor, []string{path})
 	if err != nil {
