@@ -5,7 +5,7 @@ import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
-import { native } from "@/lib/native";
+import { native, takeDrop } from "@/lib/native";
 import { fmtPts, useCut } from "@/lib/store";
 
 export const RATIOS: { r: string; name: string; hint: string; w: number; h: number }[] = [
@@ -216,8 +216,7 @@ export function NewWizard() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setOver(false);
-                  const wv = (window as any).chrome?.webview;
-                  if (wv?.postMessageWithAdditionalObjects && e.dataTransfer.files.length) wv.postMessageWithAdditionalObjects("files-dropped", e.dataTransfer.files);
+                  takeDrop(e.dataTransfer);
                 }}
               >
                 <Upload size={30} />

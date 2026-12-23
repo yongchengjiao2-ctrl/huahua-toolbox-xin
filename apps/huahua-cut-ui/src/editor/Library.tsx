@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "@/fx/confirm";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
-import { native } from "@/lib/native";
+import { native, takeDrop } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
 import type { AIInput, Clip, Media, Op } from "@/lib/types";
 import { CloudCapCard, priceText, TaskList } from "./AIGen";
@@ -258,9 +258,7 @@ function MediaTab() {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setOver(false);
-        // WebView2：把 File 对象交给宿主换成本机路径（文件夹也可以）
-        const wv = (window as any).chrome?.webview;
-        if (wv?.postMessageWithAdditionalObjects && e.dataTransfer.files.length) wv.postMessageWithAdditionalObjects("files-dropped", e.dataTransfer.files);
+        takeDrop(e.dataTransfer);
       }}
     >
       <div className="srch">

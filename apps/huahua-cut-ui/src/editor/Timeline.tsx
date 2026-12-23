@@ -17,6 +17,7 @@ import { ShortcutsButton } from "./Shortcuts";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, shotCuts, snap, snapPoints } from "./ops";
+import { takeDrop } from "@/lib/native";
 
 const RULER = 27;
 const PAD = 8;
@@ -764,9 +765,7 @@ export function Timeline() {
     }
     if(e.dataTransfer.files.length){
       e.preventDefault();
-      const wv=(window as any).chrome?.webview;
-      if(!wv?.postMessageWithAdditionalObjects)return st().toast("请从素材库拖入文件夹","info");
-      wv.postMessageWithAdditionalObjects(JSON.stringify({type:"timeline-files",projectId:project.id,trackId:drop.row?.track.id,at:drop.us}),e.dataTransfer.files);
+      takeDrop(e.dataTransfer,{projectId:project.id,trackId:drop.row?.track.id,at:drop.us});
       return;
     }
     if (!mid) return;

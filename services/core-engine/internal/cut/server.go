@@ -243,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 		p, _, err := s.E.Redo(r.PathValue("id"), Actor{Kind: "ui"})
 		s.replyProject(w, p, err)
 	})
+	api("POST /api/cut/uploads", s.upload)
 	api("POST /api/cut/projects/{id}/media", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
 			Paths  []string `json:"paths"`
