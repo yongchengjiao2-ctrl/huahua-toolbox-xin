@@ -23,7 +23,7 @@ const { spawn } = require('child_process');
       const texts = async () => JSON.stringify(JSON.parse(await call('get_project', { projectId: pid }))).split('第一集').length - 1; const before = await texts();
       console.log((await call('submit_edit_plan', { projectId: pid, title: '加一个片头标题', summary: '前 2 秒放标题', steps: [{ label: '写标题', group: '包装', op: { type: 'add_text', args: { text: '第一集', startUs: 0, durationUs: 2000000 } } }] })).slice(0, 200));
       const run = p.getByRole('button', { name: /^(执行|开始执行|确认执行)/ }).first(); await run.waitFor(); await shot(p, '51-MCP-等你执行'); await run.click();
-      await p.getByRole('button', { name: /撤销整组/ }).last().waitFor(); assert.equal(await texts(), before + 1); await shot(p, '52-MCP-已执行');
+      for (let i = 0; i < 40 && (await texts()) === before; i++) await p.waitForTimeout(200); assert.equal(await texts(), before + 1); await p.waitForTimeout(1200); await shot(p, '52-MCP-已执行');
       await p.getByRole('button', { name: /撤销整组/ }).last().click(); for (let i = 0; i < 20 && (await texts()) !== before; i++) await p.waitForTimeout(200); assert.equal(await texts(), before); console.log('计划执行和撤销都对');
     }
     c.kill(); await t.done();

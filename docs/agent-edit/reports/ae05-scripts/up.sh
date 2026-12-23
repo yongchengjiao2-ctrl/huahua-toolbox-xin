@@ -9,7 +9,9 @@ if [ ! -f "$W/srv.pem" ]; then ( cd "$W"
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=AE05 local CA"
   openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=api.demo-model.test"
   echo "subjectAltName=DNS:api.demo-model.test" > ext; openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 30 -extfile ext ) 2>/dev/null; fi
-mkdir -p "$W/data/bin"; cp "${HH_BIN:-$R/.local-data/agent-edit/bin}"/{core,cut}-engine "$W/data/bin/" || exit 1
+mkdir -p "$W/data/bin"
+# 重启时不指定 HH_BIN，就继续用这个目录里原来的程序
+if [ -n "$HH_BIN" ] || [ ! -x "$W/data/bin/cut-engine" ]; then cp "${HH_BIN:-$R/.local-data/agent-edit/bin}"/{core,cut}-engine "$W/data/bin/" || exit 1; fi
 setsid node "$H/fake-upstream.cjs" "$W" > "$W/fake.log" 2>&1 & echo $! > "$W/fake.pid"
 export HTTPS_PROXY=http://127.0.0.1:19100 NO_PROXY=127.0.0.1,localhost SSL_CERT_FILE="$W/ca.pem" HUAHUA_AGENT_DATA="$W/data"; unset HTTP_PROXY http_proxy https_proxy
 setsid bash "$R/scripts/start-agent-edit.sh" --no-open --skip-build > "$W/run.log" 2>&1 & echo $! > "$W/run.pid"
