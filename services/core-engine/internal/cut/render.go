@@ -930,6 +930,8 @@ type audClip struct {
 	inUs   int64
 	start  float64 // 容器起始
 	speedK float64
+	gain   float64    // 整轨音量倍数，0 = 不变
+	duck   []Keyframe // 人声处压低的曲线
 }
 
 func atempoChain(speed float64) []string {
@@ -1014,6 +1016,12 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 				chain = append(chain, "volume="+ff(vol))
 			}
 		}
+		if a.gain > 0 && math.Abs(a.gain-1) > 1e-6 {
+			chain = append(chain, "volume="+ff(a.gain))
+		}
+		if len(a.duck) > 0 {
+			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe("("+pwlExpr(a.duck, "t", 1, 0)+")")))
+		}
 		if c.FadeInUs > 0 {
 			chain = append(chain, fmt.Sprintf("afade=t=in:st=0:d=%s", ff(float64(c.FadeInUs)/1e6)))
 		}
@@ -1095,6 +1103,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 		}
 	}
 	doneRev := 0
+	spans := voiceSpans(p)
 	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
 		t := p.Tracks[ti]
 		for _, c := range t.Clips {
@@ -1137,10 +1146,10 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			if isVisual {
 				out.vis[c.ID] = &visClip{clip: withAnim(c), media: m, info: info, path: path, inUs: inUs, rev: rev}
 			}
-			hearable := !t.Muted && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
+			hearable := !trackSilent(p, t) && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
 				(t.Kind == TrackAudio || (t.Kind == TrackVideo && !t.Hidden && c.Kind == "video"))
 			if hearable {
-				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start})
+				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start, gain: dbGain(t.VolumeDB), duck: duckKeys(spans, c)})
 			}
 		}
 	}

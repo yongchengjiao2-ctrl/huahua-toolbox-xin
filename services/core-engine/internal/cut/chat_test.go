@@ -82,6 +82,7 @@ func TestPlanPauseStopUndo(t *testing.T) {
 	if pl.Status != "pending" || len(pl.Marks) != 6 || pl.Marks[0].Kind != "add" {
 		t.Fatalf("手动计划: %s marks=%+v", pl.Status, pl.Marks)
 	}
+	watchPlans(t, e) // 没有界面连接时不等待，这里要看中途状态
 	if err := e.ApprovePlan(pl.ID, 1, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +140,20 @@ func TestPlanPauseStopUndo(t *testing.T) {
 	for _, tr := range cur.Tracks {
 		texts += len(tr.Clips)
 	}
-	if texts == 0 || texts == 6 {
-		t.Fatalf("停止时应完成一部分: %d", texts)
+	if texts != 0 || got.Error != planStopped || e.HistoryInfo(p.ID)["canUndo"] == true {
+		t.Fatalf("停止后应恢复到执行前且不留撤销记录: 剩 %d 段 %s", texts, got.Error)
 	}
+	// 重新提交并完整执行，再看整组撤销
+	for _, s := range steps {
+		s.Error, s.Result = "", nil
+	}
+	if pl, err = e.submitPlan(p.ID, "test", "六个字", "", steps, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ApprovePlan(pl.ID, 1, 50); err != nil {
+		t.Fatal(err)
+	}
+	waitPlanDone(t, e, pl.ID)
 	// 后面又有别的修改时不能单独撤销这一轮
 	if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "标记", []Op{mustOp("add_marker", map[string]any{"atUs": 0})}); err != nil {
 		t.Fatal(err)
@@ -331,6 +343,7 @@ func TestPlansQueuePerProject(t *testing.T) {
 		}
 		return pl
 	}
+	watchPlans(t, e)
 	slow, fast := mk("慢", 6), mk("快", 1)
 	if err := e.ApprovePlan(slow.ID, 1, 3); err != nil { // 每步约 0.3 秒
 		t.Fatal(err)

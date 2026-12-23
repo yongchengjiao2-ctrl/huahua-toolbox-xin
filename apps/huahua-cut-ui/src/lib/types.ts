@@ -4,6 +4,8 @@ export type TrackKind = "video" | "audio" | "text" | "sticker" | "effect" | "tra
 export interface Media {
   id: string; name: string; path: string; kind: "video" | "audio" | "image";
   durationUs: number; width?: number; height?: number; hasAudio: boolean; source?: string; note?: string;
+  /** 看过画面后记下的笔记，只供剪辑参考 */
+  scene?: { text: string };
   /** 素材面板里所在的文件夹，空 = 最外层 */
   folder?: string;
 }
@@ -40,11 +42,13 @@ export interface Clip {
   startUs: number; inUs: number; durationUs: number; speed: number; reversed?: boolean; volume: number;
   fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
+  /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
+  duckDb?: number; sfxMeta?: unknown;
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
 }
-export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
+export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
@@ -83,7 +87,12 @@ export interface ChatState {
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
-  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
+  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number;
+  /** 执行时的光标样式 */
+  cursorStyle?: "arrow" | "compact" | "crosshair";
+  /** 执行时时间线不自动跟随 */
+  followOff?: boolean;
+  exportDir?: string; jianyingDir?: string;
   /** 图片放进时间线的默认时长 */
   imageDurUs?: number;
   /** 默认转场时长 */

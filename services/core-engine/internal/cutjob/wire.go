@@ -81,7 +81,16 @@ type Edit struct {
 	ClipID      string       `json:"clipId,omitempty"`
 	To          int64        `json:"toUs,omitempty"`
 }
+
+// Segment 是识别结果的一段。MediaID 为空时是时间线时间，否则是该素材自己的时间。
+type Segment struct {
+	MediaID string `json:"mediaId,omitempty"`
+	Start   int64  `json:"startUs"`
+	End     int64  `json:"endUs"`
+	Text    string `json:"text"`
+}
 type Result struct {
+	Segments    []Segment    `json:"segments,omitempty"`
 	AudioTracks []RoughAudio `json:"audioTracks,omitempty"`
 	Feature     string       `json:"featureId"`
 	Text        string       `json:"text,omitempty"`

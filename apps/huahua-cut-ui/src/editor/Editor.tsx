@@ -16,6 +16,7 @@ import { LocalStatus, McpButton, PointsPill } from "./TopBar";
 import { Player } from "./Player";
 import { RechargeDrawer } from "./RechargeDrawer";
 import { Timeline } from "./Timeline";
+import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
 import { native } from "@/lib/native";
 
@@ -303,6 +304,7 @@ export function Editor() {
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {s.storyboardOpen && <StoryboardPanel />}
       <RechargeDrawer />
+      <CrewLayer />
     </div>
   );
 }

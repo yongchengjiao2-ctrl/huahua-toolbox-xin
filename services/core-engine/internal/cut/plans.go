@@ -2,6 +2,9 @@ package cut
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +41,11 @@ type EditPlan struct {
 
 	audio           *dialogAudioPlan
 	expectedRev     *int64 // Local previews are valid only for this project revision.
+	base            string // 提交时时间线的指纹；执行前对不上就作废。空 = 提交时前面还有计划在执行
+	still           bool   // 系统开启了「减少动态效果」：不等待动画，直接写入
 	paused, stopped bool
 	wake            chan struct{}
+	cancel          context.CancelFunc // 停止时立刻打断等待和测量
 }
 
 // PlanMark 计划会改动的地方：change 修改、delete 删除的现有片段；add 新增片段（落在现有轨道上时给出位置）。
@@ -136,6 +142,9 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 		title = "剪辑计划"
 	}
 	plan := &EditPlan{ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now(), Manual: manual}
+	if e.planRun[projectID] == nil {
+		plan.base = timelineHash(e.projects[projectID])
+	}
 	if expected != nil {
 		current := e.projects[projectID]
 		if current.Rev != *expected {
@@ -233,6 +242,28 @@ func (e *Engine) publishPlan(id, projectID string) {
 
 // ApprovePlan 开始执行。cursors / pace 为 0 时用设置里的默认值。
 func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
+	return e.approvePlan(id, cursors, pace, false)
+}
+
+// timelineHash 时间线内容的指纹：只看轨道和画布，导入素材、改名不算时间线变化。
+func timelineHash(p *Project) string {
+	if p == nil {
+		return ""
+	}
+	b, _ := json.Marshal([]any{p.Tracks, p.Width, p.Height, p.FPS})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+var errPlanStale = errors.New("时间线已变化，这份计划已作废，请重新规划")
+
+// voidPlanLocked 规划之后时间线变了：计划作废，不能再执行。
+func (e *Engine) voidPlanLocked(p *EditPlan) {
+	now := time.Now()
+	p.NeedsApproval, p.Status, p.Error, p.DoneAt = false, "discarded", errPlanStale.Error(), &now
+}
+
+func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) error {
 	e.mu.Lock()
 	p, ok := e.plans[id]
 	if !ok {
@@ -245,8 +276,23 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 	}
 	if proj := e.projects[p.ProjectID]; p.expectedRev != nil && proj != nil && *p.expectedRev != proj.Rev {
 		rev := proj.Rev
+		e.voidPlanLocked(p)
 		e.mu.Unlock()
+		e.publishPlan(id, p.ProjectID)
 		return &RevisionConflict{Rev: rev}
+	}
+	// 前面有计划在执行时，和那一串计划开始前的时间线比较：排在后面执行是用户自己点的，不算变化。
+	if now := e.projects[p.ProjectID]; now != nil && p.base != "" {
+		current := timelineHash(now)
+		if e.planRun[p.ProjectID] != nil {
+			current = e.planFrom[p.ProjectID]
+		}
+		if current != p.base {
+			e.voidPlanLocked(p)
+			e.mu.Unlock()
+			e.publishPlan(id, p.ProjectID)
+			return errPlanStale
+		}
 	}
 	if cursors <= 0 {
 		cursors = e.Settings.Cursors
@@ -257,7 +303,7 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 	if pace <= 0 {
 		pace = e.Settings.Pace
 	}
-	p.NeedsApproval = false
+	p.NeedsApproval, p.still = false, still
 	p.Status, p.Cursors, p.Pace = "running", cursors, pace
 	if _, ok := e.projects[p.ProjectID]; !ok {
 		p.Status, p.Error = "failed", "草稿已删除"
@@ -270,7 +316,10 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		p.Status = "queued"
 	} else {
 		e.planBusy[p.ProjectID] = id
+		e.planFrom[p.ProjectID] = timelineHash(e.projects[p.ProjectID])
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
 	finished := make(chan struct{})
 	e.planRun[p.ProjectID] = finished
 	e.mu.Unlock()
@@ -280,6 +329,7 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 			<-previous
 		}
 		defer close(finished)
+		defer cancel()
 		e.mu.Lock()
 		proj, ok := e.projects[p.ProjectID]
 		if !ok {
@@ -289,7 +339,7 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 			e.publishPlan(id, p.ProjectID)
 			return
 		}
-		if p.expectedRev != nil && *p.expectedRev != proj.Rev {
+		if p.expectedRev != nil && *p.expectedRev != proj.Rev && !p.stopped {
 			p.Status, p.Error = "failed", "工程已更新，请重新生成计划"
 			e.releasePlanLocked(p, finished)
 			e.mu.Unlock()
@@ -301,13 +351,16 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		}
 		e.planBusy[p.ProjectID] = id
 		before := snapshot(proj)
+		if p.audio == nil {
+			e.planHold[p.ProjectID] = true // 从这里到整组完成，磁盘上一直是执行前的草稿
+		}
 		e.mu.Unlock()
 		e.publishPlan(id, p.ProjectID)
 		if p.audio != nil {
-			e.runDialogAudio(p, before, finished)
+			e.runDialogAudio(ctx, p, before, finished)
 			return
 		}
-		e.runPlan(id, before, finished)
+		e.runPlan(ctx, p, before, finished)
 	}()
 	return nil
 }
@@ -316,6 +369,7 @@ func (e *Engine) releasePlanLocked(p *EditPlan, finished chan struct{}) {
 	if e.planRun[p.ProjectID] == finished {
 		delete(e.planRun, p.ProjectID)
 		delete(e.planBusy, p.ProjectID)
+		delete(e.planFrom, p.ProjectID)
 	}
 }
 
@@ -355,140 +409,6 @@ func trackDelta(prev, next *Project) *planPatch {
 	return patch
 }
 
-func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
-	e.mu.Lock()
-	plan := e.plans[id]
-	steps := plan.Steps
-	cursors, pace, projectID := plan.Cursors, plan.Pace, plan.ProjectID
-	e.mu.Unlock()
-
-	// Stagger cursor starts so even long plans display each operation before its commit.
-	cursors = max(1, cursors)
-	stepDelay := time.Duration(float64(180*time.Millisecond) / max(1, pace))
-	refIDs := map[string]*OpResult{}
-
-	done := make([]bool, len(steps))
-	failed := make([]bool, len(steps))
-	applied := 0
-	nextCursor := 0
-
-	for {
-		// 选出依赖都完成的下一波
-		wave := []int{}
-		for i, s := range steps {
-			if done[i] || failed[i] {
-				continue
-			}
-			ready, blocked := true, false
-			for _, d := range s.DependsOn {
-				if failed[d] {
-					blocked = true
-				}
-				if !done[d] {
-					ready = false
-				}
-			}
-			if blocked {
-				failed[i] = true
-				e.setStep(id, i, func(st *PlanStep) { st.Status = "skipped"; st.Error = "依赖步骤失败" })
-				continue
-			}
-			if ready {
-				wave = append(wave, i)
-			}
-		}
-		if len(wave) == 0 {
-			break
-		}
-		for start := 0; start < len(wave); start += cursors {
-			batch := wave[start:min(start+cursors, len(wave))]
-			if !e.planGate(id) {
-				for _, idx := range wave[start:] {
-					failed[idx] = true
-					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
-				}
-				break
-			}
-			for _, idx := range batch {
-				cursor := nextCursor % cursors
-				nextCursor++
-				currentOp := resolveRefs(steps[idx].Op, refIDs)
-				if !e.planGate(id) {
-					failed[idx] = true
-					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
-					continue
-				}
-				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
-				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": currentOp, "label": steps[idx].Label}})
-				if e.Hub.Count() > 0 || len(steps) <= 12 {
-					time.Sleep(stepDelay)
-				}
-				if !e.planGate(id) {
-					failed[idx] = true
-					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
-					continue
-				}
-				actor := Actor{Kind: "agent", Name: steps[idx].Label, Cursor: cursor, Color: CursorColor(cursor)}
-				e.mu.Lock()
-				prev := e.projects[projectID]
-				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{currentOp}, false)
-				if err == nil && e.Hub.Count() > 0 {
-					current := e.projects[projectID]
-					if patch := trackPatch(prev, current); patch != nil {
-						e.Hub.Publish(Event{Type: "plan.patch", ProjectID: projectID, Rev: current.Rev, Data: patch, Results: res})
-					}
-				}
-				e.mu.Unlock()
-				status := "done"
-				if err != nil {
-					status = "failed"
-					failed[idx] = true
-					e.setStep(id, idx, func(st *PlanStep) { st.Status = "failed"; st.Error = err.Error() })
-				} else {
-					if steps[idx].Ref != "" && len(res) > 0 {
-						refIDs[steps[idx].Ref] = res[0]
-					}
-					applied++
-					done[idx] = true
-					e.setStep(id, idx, func(st *PlanStep) {
-						st.Status = "done"
-						if len(res) > 0 {
-							st.Result = res[0]
-						}
-					})
-				}
-				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": status, "cursor": cursor, "color": CursorColor(cursor)}})
-			}
-		}
-	}
-
-	e.mu.Lock()
-	if applied > 0 {
-		e.syncPlanVoiceLocked(projectID, before, steps, done)
-		e.histFor(projectID).pushUndo(before, "计划："+plan.Title, plan.ID)
-	}
-	now := time.Now()
-	plan.DoneAt = &now
-	plan.Status = "done"
-	plan.paused = false
-	nFail := 0
-	for i := range steps {
-		if failed[i] {
-			nFail++
-		}
-	}
-	if plan.stopped {
-		plan.Status = "stopped"
-		plan.Error = fmt.Sprintf("已停止：完成 %d / %d 步", applied, len(steps))
-	} else if nFail > 0 {
-		plan.Status = "failed"
-		plan.Error = fmt.Sprintf("%d 步未完成", nFail)
-	}
-	e.releasePlanLocked(plan, finished)
-	e.mu.Unlock()
-	e.publishPlan(id, projectID)
-}
-
 func (e *Engine) setStep(planID string, idx int, fn func(*PlanStep)) {
 	e.mu.Lock()
 	if p, ok := e.plans[planID]; ok && idx < len(p.Steps) {
@@ -520,12 +440,12 @@ func resolveRefs(op Op, refs map[string]*OpResult) Op {
 	return Op{Type: op.Type, Args: json.RawMessage(s)}
 }
 
-// planGate 在每一步开始前调用：暂停时等待继续；已停止返回 false。
-func (e *Engine) planGate(id string) bool {
+// planGate 在每一步写入前调用：暂停时等待继续；已停止返回 false。
+func (e *Engine) planGate(ctx context.Context, id string) bool {
 	for {
 		e.mu.Lock()
 		p, ok := e.plans[id]
-		if !ok || p.stopped {
+		if !ok || p.stopped || ctx.Err() != nil {
 			e.mu.Unlock()
 			return false
 		}
@@ -535,11 +455,15 @@ func (e *Engine) planGate(id string) bool {
 		}
 		ch := p.wake
 		e.mu.Unlock()
-		<-ch
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return false
+		}
 	}
 }
 
-// PausePlan / ResumePlan / StopPlan：执行中暂停、继续、停止。停止后已完成的步骤保留，整组仍可一次撤销。
+// PausePlan / ResumePlan / StopPlan：执行中暂停、继续、停止。停止 = 时间线恢复到执行前，不留撤销记录。
 func (e *Engine) PausePlan(id string) error {
 	return e.planCtl(id, func(p *EditPlan) error {
 		if p.Status != "running" {
@@ -567,6 +491,9 @@ func (e *Engine) StopPlan(id string) error {
 			return errors.New("计划不在执行中")
 		}
 		p.stopped = true
+		if p.cancel != nil {
+			p.cancel()
+		}
 		if p.paused {
 			p.paused = false
 			close(p.wake)
@@ -651,6 +578,12 @@ func dryRunMarks(p *Project, steps []*PlanStep) []PlanMark {
 
 // dryRun 依次执行全部步骤（解析 $ref）；返回第一处错误（带步骤序号），work 停在出错前。
 func dryRun(work *Project, steps []*PlanStep) ([]*OpResult, error) {
+	out, _, err := previewPlan(work, steps, nil)
+	return out, err
+}
+
+// previewPlan 是 dryRun 的完整版：observe 可以在每一步前后观察 work，出错时一并返回步骤序号。
+func previewPlan(work *Project, steps []*PlanStep, observe func(int, Op, func() (*OpResult, error)) (*OpResult, error)) ([]*OpResult, int, error) {
 	refs := map[string]*OpResult{}
 	out := make([]*OpResult, len(steps))
 	for i, s := range steps {
@@ -662,20 +595,32 @@ func dryRun(work *Project, steps []*PlanStep) ([]*OpResult, error) {
 					name = name[:j]
 				}
 				if _, ok := refs[name]; !ok {
-					return out, fmt.Errorf("第 %d 步（%s）引用了不存在的 %s：ref 要写在前面的步骤上", i+1, s.Label, m)
+					return out, i, fmt.Errorf("第 %d 步（%s）引用了不存在的 %s：ref 要写在前面的步骤上", i+1, s.Label, m)
 				}
 			}
 		}
-		r, err := Apply(work, op)
+		apply := func() (*OpResult, error) {
+			if ids, waiting := loudnessTargets(work, op); waiting {
+				return &OpResult{ClipIDs: ids, Info: "执行时测量响度"}, nil // 预演不跑 ffmpeg
+			}
+			return Apply(work, op)
+		}
+		var r *OpResult
+		var err error
+		if observe != nil {
+			r, err = observe(i, op, apply)
+		} else {
+			r, err = apply()
+		}
 		if err != nil {
-			return out, fmt.Errorf("第 %d 步（%s）%s 失败：%v", i+1, s.Label, s.Op.Type, err)
+			return out, i, fmt.Errorf("第 %d 步（%s）%s 失败：%v", i+1, s.Label, s.Op.Type, err)
 		}
 		out[i] = r
 		if s.Ref != "" {
 			refs[s.Ref] = r
 		}
 	}
-	return out, nil
+	return out, -1, nil
 }
 
 var refPattern = regexp.MustCompile(`"\$[A-Za-z0-9_]+(?:#\d+|\.track)?"`)

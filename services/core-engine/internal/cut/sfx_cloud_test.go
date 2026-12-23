@@ -132,7 +132,9 @@ func TestSFXCloudRecovery(t *testing.T) {
 	if call("POST", "jobs", 200).Outputs[0] != out.Outputs[0] || posts.Load() != 1 || gets.Load() != 1 {
 		t.Fatal("duplicate order")
 	}
+	re.AI.mu.Lock()
 	re.AI.CloudTok = "other"
+	re.AI.mu.Unlock()
 	call("GET", endpoint, 400)
 	p, err = re.GetProject(p.ID)
 	if err != nil || len(p.Media) != 1 {
