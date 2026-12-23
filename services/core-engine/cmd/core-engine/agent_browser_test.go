@@ -18,7 +18,9 @@ import (
 
 // TestAgentBrowser drives the built client through the real chain of
 // newAgentRig: only the provider's transport is a local script. Its text
-// refers to what the engine really returned.
+// refers to what the engine really returned. Any three videos of 6 s or more
+// will do: the canvas follows them and times come from the clips.
+// Run it with landscape and with portrait material.
 //
 //	HH_AGENT_UI=<dist> HH_AGENT_MEDIA=<videos> HH_AGENT_SHOTS=<out> go test -run TestAgentBrowser ./cmd/core-engine
 func TestAgentBrowser(t *testing.T) {
@@ -32,7 +34,7 @@ func TestAgentBrowser(t *testing.T) {
 	if len(files) < 3 {
 		t.Fatal("素材不足")
 	}
-	p, err := rig.engine.CreateProject("海边一天", "16:9")
+	p, err := rig.engine.CreateProject("海边一天", cut.RatioOriginal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +62,9 @@ func TestAgentBrowser(t *testing.T) {
 			t.Error("浏览器没有放行")
 		}
 	}
-	first := func() (a, b string) {
+	first := func() (a, b *cut.Clip) {
 		c := rig.draft().MainTrack().Clips
-		return c[0].ID, c[1].ID
+		return c[0], c[1]
 	}
 	edit := func(r modelRequest) modelReply {
 		a, b := first()
@@ -72,9 +74,9 @@ func TestAgentBrowser(t *testing.T) {
 			return modelReply{Text: "我先看看三段素材的画面，", Calls: []modelCall{{"get_project", object{}},
 				{"look_at_media", object{"mediaId": rig.media[0], "frames": 3}}, {"look_at_media", object{"mediaId": rig.media[1], "frames": 2}}, {"look_at_media", object{"mediaId": rig.media[2], "frames": 2}}}}
 		case 2:
-			return modelReply{Text: "第一段开头两秒画面没有变化，可以剪短，", Calls: []modelCall{{"split_clip", object{"clipId": a, "at": 2}}, {"trim_clip", object{"clipId": b, "end": 9}}}}
+			return modelReply{Text: "第一段开头两秒画面没有变化，可以剪短，", Calls: []modelCall{{"split_clip", object{"clipId": a.ID, "at": 2}}, {"trim_clip", object{"clipId": b.ID, "end": float64(b.StartUs+b.DurationUs/2) / 1e6}}}}
 		case 3:
-			return modelReply{Text: "接上第三段，再加标题，", Calls: []modelCall{{"delete_clips", object{"clipIds": []string{a}, "ripple": true}},
+			return modelReply{Text: "接上第三段，再加标题，", Calls: []modelCall{{"delete_clips", object{"clipIds": []string{a.ID}, "ripple": true}},
 				{"add_clip", object{"mediaId": rig.media[2], "duration": 3}}, {"add_title", object{"text": "海边一天", "duration": 2}}, {"get_frame", object{"at": 1}}}}
 		}
 		return modelReply{Text: "第一段剪掉开头两秒，第二段收短，最后接上第三段并加了标题。请确认。", Calls: []modelCall{{"submit_plan", object{"title": "剪短并接上第三段", "summary": "剪掉开头两秒，接上第三段，开头加标题"}}}}
@@ -108,7 +110,7 @@ func TestAgentBrowser(t *testing.T) {
 		"submit": func(r modelRequest) modelReply {
 			a, _ := first()
 			if r.Turn == 1 {
-				return modelReply{Calls: []modelCall{{"split_clip", object{"clipId": a, "at": 1}}}}
+				return modelReply{Calls: []modelCall{{"split_clip", object{"clipId": a.ID, "at": 1}}}}
 			}
 			return submit()
 		},

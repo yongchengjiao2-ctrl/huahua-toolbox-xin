@@ -210,6 +210,8 @@ func TestAgentToolsMatchExecution(t *testing.T) {
 		t.Fatal("确认前改了正式草稿")
 	}
 	b.refuse("trim_clip", map[string]any{"clipId": "none", "end": 1}, "没有片段")
+	// 时间不在片段里时，告诉模型片段在哪，它才改得对
+	b.refuse("trim_clip", map[string]any{"clipId": right, "end": sec(find(right).StartUs) - 1}, fmt.Sprintf("现在是 %.2f 到 %.2f 秒", sec(find(right).StartUs), sec(find(right).EndUs())))
 	b.refuse("split_clip", map[string]any{"clipId": first, "at": 99}, "片段内部")
 	b.refuse("set_audio", map[string]any{"clipIds": []string{first}, "volumeDb": 13}, "之间")
 	b.refuse("set_audio", map[string]any{"clipIds": []string{first, pic}, "volumeDb": 1}, "有声音")

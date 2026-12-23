@@ -279,7 +279,7 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 			hi = micro(*a.End)
 		}
 		if lo < 0 || hi-lo < Second/30 {
-			return out, errors.New("修剪后片段太短，请检查时间")
+			return out, fmt.Errorf("修剪后片段太短：这个片段现在是 %.2f 到 %.2f 秒，start 和 end 都按时间线算", sec(c.StartUs), sec(c.EndUs()))
 		}
 		// 先剪右边：主轨剪掉开头后整段会前移，右边界就不好对了
 		if hi != c.EndUs() {
