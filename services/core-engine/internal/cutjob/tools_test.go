@@ -7,13 +7,18 @@ import (
 )
 
 func TestToolTable(t *testing.T) {
-	want := strings.Fields("get_project list_media get_transcript look_at_media note_media get_frame search_media analyze_media add_clip move_clip trim_clip split_clip delete_clips set_speed add_title set_captions set_grade set_audio mix_audio set_transition set_transform freeze_frame set_track close_gaps search_audio import_audio export submit_plan")
+	want := strings.Fields("get_project list_media get_transcript read_script look_at_media note_media get_frame search_media analyze_media review_takes add_clip move_clip trim_clip split_clip delete_clips set_speed add_title set_captions set_bilingual_captions set_grade set_audio mix_audio set_transition set_transform freeze_frame set_track close_gaps search_audio import_audio detach_audio compose_score make_sound place_sound export submit_plan")
 	crafts := []Craft{CraftMedia, CraftCut, CraftSound, CraftGrade, CraftTitle, CraftCaption, CraftDeliver}
 	var got []string
 	for _, tool := range Tools() {
 		got = append(got, tool.Name)
 		if tool.Label == "" || !slices.Contains(crafts, tool.Craft) {
 			t.Errorf("incomplete tool %+v", tool)
+		}
+	}
+	for _, tool := range Tools() {
+		if desc, params := AgentToolSchema(tool.Name); desc == "" || params["type"] != "object" {
+			t.Errorf("%s has no schema", tool.Name)
 		}
 	}
 	if !slices.Equal(got, want) {

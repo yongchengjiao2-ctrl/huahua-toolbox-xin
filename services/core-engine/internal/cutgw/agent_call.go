@@ -80,6 +80,10 @@ func agentMessages(step FrozenStep, req cutjob.AgentRequest, memory map[string]A
 		runes := []rune(script)
 		brief["script"] = string(runes[:min(len(runes), 8000)])
 	}
+	if slices.Contains(step.AgentTools(), "read_script") {
+		// The first part is above. The whole script is read on the desktop.
+		brief["scriptCharacters"] = max(turn.ScriptLength, len([]rune(strings.TrimSpace(turn.Script))))
+	}
 	data, _ := json.Marshal(brief)
 	out := []any{msg("system", step.Prompt+agentLoopGuide), msg("user", string(data))}
 	if v := req.Overview; v != nil && (v.Text != "" || len(v.Images) > 0) {

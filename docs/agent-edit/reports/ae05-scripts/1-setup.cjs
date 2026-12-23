@@ -1,4 +1,4 @@
-// 第一步：空数据 → 后台加渠道 → 一次设好 4 个 Skill → 发布 → 剪辑端登录、建项目、导入素材。
+// 第一步：空数据 → 后台加渠道 → 一次设好 5 个 Skill → 发布 → 剪辑端登录、建项目、导入素材。
 // 用法 node 1-setup.cjs <工作目录> <截图目录> <素材目录>
 (async () => {
   const [, , W, out, media] = process.argv; const t = await require('./lib.cjs')(W, out); const { env, token, A, C, page, shot, fs, assert } = t;
@@ -28,7 +28,7 @@
     await c.locator('.wz-file').nth(files.length - 1).waitFor({ timeout: 30000 }); await shot(c, '21-剪辑端-选素材'); await c.getByRole('button', { name: '创建项目' }).click(); await c.locator('[data-media-id]').nth(files.length - 1).waitFor({ timeout: 30000 }); await c.waitForTimeout(1500); await shot(c, '22-剪辑端-新草稿');
     for (const n of ['归来·庭院回身', '花径长廊', '茶室对话']) { const m = c.locator('[data-media-id]', { hasText: n }).first(); await m.hover(); await m.getByRole('button', { name: '放进时间线' }).click(); await c.waitForTimeout(700); }
     await c.mouse.move(700, 700); await c.waitForTimeout(800); await shot(c, '23-剪辑端-放进时间线');
-    await c.locator('.skill-btn').click(); await c.waitForTimeout(300); await shot(c, '24-剪辑端-选Skill'); assert.equal(await c.locator('[data-skill^="agent-"]').count(), 4); await c.keyboard.press('Escape');
+    await c.locator('.skill-btn').click(); await c.waitForTimeout(300); await shot(c, '24-剪辑端-选Skill'); assert.equal(await c.locator('[data-skill^="agent-"]').count(), 5); await c.keyboard.press('Escape');
     console.log(JSON.stringify(await t.books())); await t.done();
   } catch (e) { await t.done(e); }
 })();

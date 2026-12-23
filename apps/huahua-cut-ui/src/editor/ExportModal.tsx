@@ -37,6 +37,9 @@ export function fmtBytes(b: number) {
   return `${Math.max(1, Math.round(b / 1024))} KB`;
 }
 
+export const OPEN_EXPORT = "cut:open-export";
+export const openExport = () => window.dispatchEvent(new Event(OPEN_EXPORT));
+
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const p = useCut((s) => s.project)!;
   const info = useCut((s) => s.exportInfo);

@@ -39,6 +39,8 @@ import (
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/sfxseed"
 )
 
 const Prefix = "/api/v1/cut"
@@ -46,7 +48,9 @@ const Prefix = "/api/v1/cut"
 type RouteOptions struct {
 	Locked       bool
 	AllowMockSFX bool
-	Preview      bool
+	// Sound replaces the Seed Audio request in tests. Nil sends the real one.
+	Sound   func(context.Context, sfxseed.Input) (sfxseed.Result, error)
+	Preview bool
 	// ResolveUser 从请求里认出登录用户（JWT）；admin 决定能否改后台路由。
 	ResolveUser func(r *http.Request) (userID string, admin bool, ok bool)
 	Billing     Billing
@@ -958,7 +962,7 @@ func (g *Gateway) catalogFor(uid string) map[string]any {
 		}
 	}
 	fmt.Fprintf(h, "/%s/%d/%t", stamp.Mode, stamp.Rev, locked)
-	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "agentTurns": true, "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
+	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "agentTurns": true, "agentToolset": cutjob.AgentToolset, "billingLocked": locked, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "testAccess": allowed && stamp.Mode == "test",
 		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
 		"capabilities": caps}
 }

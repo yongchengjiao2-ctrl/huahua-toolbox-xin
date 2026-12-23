@@ -26,42 +26,59 @@ type Tool struct {
 	Label    string `json:"label"`
 	Craft    Craft  `json:"craft"`
 	ReadOnly bool   `json:"readOnly"`
+	// Film marks the tools made for the film Skill. The console does not
+	// preselect them for other Skills.
+	Film bool `json:"film,omitempty"`
 }
 
 // ToolSubmitPlan only hands a finished plan to the user. Without it an agent
 // could never deliver, so it is part of every effective whitelist.
 const ToolSubmitPlan = "submit_plan"
 
+// ToolMakeSound needs the optional sound step of a Skill.
+const ToolMakeSound = "make_sound"
+
+// AgentToolset tells a desktop which tools the server knows. A server without
+// it refuses every request that names the tools of the film Skill.
+const AgentToolset = 2
+
 // tools is the complete set, in display order. There is no approval tool.
 var tools = []Tool{
-	{"get_project", "读取时间线", CraftMedia, true},
-	{"list_media", "读取素材列表", CraftMedia, true},
-	{"get_transcript", "读取逐字稿", CraftCaption, true},
-	{"look_at_media", "查看素材画面", CraftMedia, true},
-	{"note_media", "记录画面笔记", CraftMedia, true},
-	{"get_frame", "查看成片画面", CraftCut, true},
-	{"search_media", "查找素材", CraftMedia, true},
-	{"analyze_media", "分析素材", CraftMedia, true},
-	{"add_clip", "放入素材", CraftMedia, false},
-	{"move_clip", "移动片段", CraftCut, false},
-	{"trim_clip", "修剪片段", CraftCut, false},
-	{"split_clip", "分割片段", CraftCut, false},
-	{"delete_clips", "删除片段", CraftCut, false},
-	{"set_speed", "调整速度", CraftCut, false},
-	{"add_title", "添加标题", CraftTitle, false},
-	{"set_captions", "制作字幕", CraftCaption, false},
-	{"set_grade", "调色", CraftGrade, false},
-	{"set_audio", "调整音量和淡变", CraftSound, false},
-	{"mix_audio", "混音和压低音乐", CraftSound, false},
-	{"set_transition", "设置转场", CraftCut, false},
-	{"set_transform", "调整构图", CraftCut, false},
-	{"freeze_frame", "定格画面", CraftCut, false},
-	{"set_track", "设置轨道", CraftSound, false},
-	{"close_gaps", "补上空隙", CraftCut, false},
-	{"search_audio", "查找音乐音效", CraftSound, true},
-	{"import_audio", "导入音乐音效", CraftSound, false},
-	{"export", "导出成片", CraftDeliver, false},
-	{ToolSubmitPlan, "提交计划", CraftCut, true},
+	{"get_project", "读取时间线", CraftMedia, true, false},
+	{"list_media", "读取素材列表", CraftMedia, true, false},
+	{"get_transcript", "读取逐字稿", CraftCaption, true, false},
+	{"read_script", "读取剧本", CraftCaption, true, true},
+	{"look_at_media", "查看素材画面", CraftMedia, true, false},
+	{"note_media", "记录画面笔记", CraftMedia, true, false},
+	{"get_frame", "查看成片画面", CraftCut, true, false},
+	{"search_media", "查找素材", CraftMedia, true, false},
+	{"analyze_media", "分析素材", CraftMedia, true, false},
+	{"review_takes", "检查重拍", CraftMedia, true, true},
+	{"add_clip", "放入素材", CraftMedia, false, false},
+	{"move_clip", "移动片段", CraftCut, false, false},
+	{"trim_clip", "修剪片段", CraftCut, false, false},
+	{"split_clip", "分割片段", CraftCut, false, false},
+	{"delete_clips", "删除片段", CraftCut, false, false},
+	{"set_speed", "调整速度", CraftCut, false, false},
+	{"add_title", "添加标题", CraftTitle, false, false},
+	{"set_captions", "制作字幕", CraftCaption, false, false},
+	{"set_bilingual_captions", "制作中英字幕", CraftCaption, false, true},
+	{"set_grade", "调色", CraftGrade, false, false},
+	{"set_audio", "调整音量和淡变", CraftSound, false, false},
+	{"mix_audio", "混音和压低音乐", CraftSound, false, false},
+	{"set_transition", "设置转场", CraftCut, false, false},
+	{"set_transform", "调整构图", CraftCut, false, false},
+	{"freeze_frame", "定格画面", CraftCut, false, false},
+	{"set_track", "设置轨道", CraftSound, false, false},
+	{"close_gaps", "补上空隙", CraftCut, false, false},
+	{"search_audio", "查找音乐音效", CraftSound, true, false},
+	{"import_audio", "导入音乐音效", CraftSound, false, false},
+	{"detach_audio", "分离原声", CraftSound, false, true},
+	{"compose_score", "分段配乐", CraftSound, false, true},
+	{ToolMakeSound, "生成音效", CraftSound, false, true},
+	{"place_sound", "放入音效", CraftSound, false, true},
+	{"export", "导出成片", CraftDeliver, false, false},
+	{ToolSubmitPlan, "提交计划", CraftCut, true, false},
 }
 
 // actionTools maps each action of the single-call dialog to the tool that

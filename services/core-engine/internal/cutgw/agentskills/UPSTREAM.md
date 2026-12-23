@@ -1,6 +1,6 @@
 # 预置 Agent Skill 的来源
 
-`presets.json` 的 4 个 Skill 改写自下面两个 MIT 项目。工作流的含义保持原意，译成中文，工具名换成花花剪辑的工具名。
+`presets.json` 的前 4 个 Skill 改写自下面两个 MIT 项目；「漫剧成片·中英双语」是花花自己写的，做法参考 `internal/cut/skillpack/manju-bilingual/SKILL.md`。工作流的含义保持原意，译成中文，工具名换成花花剪辑的工具名。
 
 | 来源 | 版本 | 许可 |
 |---|---|---|

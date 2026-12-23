@@ -5,7 +5,7 @@ import { Button, Checkbox, Chip, Drawer, Field, Input, Select, Switch, Textarea,
 import { useConfirm } from "@/components/kit";
 import "@/engines/feature-editor.js";
 import { CheckList, useCheck } from "./Checks";
-import { BASIS, FEATURE, bindModel, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentPage, type Flow, type Pricing, type SkillCatalog, type SkillRecord } from "./data";
+import { BASIS, FEATURE, HELPERS, bindModel, helperRule, loadCatalog, loadChannels, loadFlows, loadRoutes, priceExample, saveFlow, saveSkill, type AgentPage, type Flow, type Pricing, type SkillCatalog, type SkillRecord } from "./data";
 
 interface Choice {
   id: string;
@@ -22,14 +22,13 @@ interface Loaded {
   record: SkillRecord;
   flow: Flow | null;
   choices: Choice[];
-  listeners: Choice[];
+  helpers: Record<string, Choice[]>;
 }
 type PriceUnit = "" | "call" | "free" | "minute";
 const REQUIRED = "submit_plan";
 const blank = (tools: string[]): SkillRecord => ({ id: "skill-" + crypto.randomUUID(), featureId: FEATURE, layer: "plan", name: "", summary: "", prompt: "", category: "剪辑", sort: 2000, enabled: true, selected: true, tools });
 const pinned = (flow: Flow | null) => flow?.steps.find((s) => s.featureId === FEATURE)?.primary;
-const SPEECH = "cut.asr";
-const heard = (flow: Flow | null) => flow?.steps.find((s) => s.featureId === SPEECH && s.enabled !== false)?.primary;
+const bound = (flow: Flow | null, feature: string) => flow?.steps.find((s) => s.featureId === feature && s.enabled !== false)?.primary;
 
 export function AgentEditor({ id, data, close, saved, publish, goChannels }: { id: string; data: AgentPage; close: () => void; saved: () => Promise<void>; publish?: () => void; goChannels: () => void }) {
   const toast = useToast();
@@ -38,7 +37,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<SkillRecord | null>(null);
   const [model, setModel] = useState("");
-  const [listener, setListener] = useState("");
+  const [picks, setPicks] = useState<Record<string, string>>({});
   const [unit, setUnit] = useState<PriceUnit>("");
   const [amount, setAmount] = useState("");
   const [basis, setBasis] = useState<Pricing["basis"]>("output");
@@ -49,18 +48,18 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
 
   const load = async () => {
     const [catalog, flows, channels, routes] = await Promise.all([loadCatalog(), loadFlows(), loadChannels(), loadRoutes()]);
-    const defaults = data.tools.filter((t) => t.readOnly).map((t) => t.name);
+    const defaults = data.tools.filter((t) => t.readOnly && !t.film).map((t) => t.name);
     const record = id === "new" ? blank(defaults) : catalog.skills.find((s) => s.id === id && s.featureId === FEATURE);
     if (!record) throw new Error("没有找到这个 Skill，可能已被删除");
     const flow = (flows.items || []).find((f) => f.planId === record.id) || null;
     const choices = window.hhModelChoices(FEATURE, channels, routes) as unknown as Choice[];
-    const listeners = window.hhModelChoices(SPEECH, channels, routes) as unknown as Choice[];
+    const helpers = Object.fromEntries(HELPERS.map((h) => [h.feature, window.hhModelChoices(h.feature, channels, routes) as unknown as Choice[]]));
     const now = pinned(flow);
-    setSrc({ catalog, record, flow, choices, listeners });
+    setSrc({ catalog, record, flow, choices, helpers });
     // 旧 Skill 没有工具字段时，按服务器给出的等效清单勾好
     setDraft({ ...record, tools: record.tools?.length ? record.tools : data.items.find((v) => v.id === record.id)?.tools || defaults, enabled: record.enabled && record.selected !== false });
     setModel(choices.find((c) => c.id === now?.routeId)?.id || "");
-    setListener(listeners.find((c) => c.id === heard(flow)?.routeId)?.id || "");
+    setPicks(Object.fromEntries(HELPERS.map((h) => [h.feature, helpers[h.feature].find((c) => c.id === bound(flow, h.feature)?.routeId)?.id || ""])));
     const p = record.pricing;
     setUnit(p && p.unit !== "second" ? p.unit : id === "new" ? "call" : "");
     setAmount(p?.points ? String(p.points) : "");
@@ -76,8 +75,10 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
   const suggested = status?.suggested;
   const crafts = useMemo(() => [...new Set(data.tools.map((t) => t.craft))], [data.tools]);
   const pricing: Pricing | undefined = unit === "" ? undefined : { unit, points: unit === "free" ? 0 : Number(amount), basis: unit === "minute" ? basis : src?.record.pricing?.basis || "input", rounding: src?.record.pricing?.rounding || "ceil" };
-  const hears = !!draft?.tools?.includes("get_transcript");
-  const speechChanged = !!src && (hears ? listener : "") !== (src.listeners.find((c) => c.id === heard(src.flow)?.routeId)?.id || "");
+  const asked = HELPERS.filter((h) => draft?.tools?.includes(h.tool));
+  const wanted = (h: (typeof HELPERS)[number]) => (asked.includes(h) ? picks[h.feature] || "" : "");
+  const savedPick = (h: (typeof HELPERS)[number]) => src?.helpers[h.feature].find((c) => c.id === bound(src.flow, h.feature)?.routeId)?.id || "";
+  const helpersChanged = !!src && HELPERS.some((h) => wanted(h) !== savedPick(h));
   const dirty =
     !!src &&
     !!draft &&
@@ -85,7 +86,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
       JSON.stringify([draft.name, draft.summary, draft.prompt, draft.enabled, draft.tools]) !== JSON.stringify([src.record.name, src.record.summary, src.record.prompt, src.record.enabled && src.record.selected !== false, src.record.tools?.length ? src.record.tools : status?.tools]) ||
       JSON.stringify(pricing) !== JSON.stringify(src.record.pricing && { unit: src.record.pricing.unit, points: src.record.pricing.points, basis: src.record.pricing.basis, rounding: src.record.pricing.rounding }) ||
       model !== (src.choices.find((c) => c.id === pinned(src.flow)?.routeId)?.id || "") ||
-      speechChanged);
+      helpersChanged);
 
   const set = (v: Partial<SkillRecord>) => {
     setDone("");
@@ -107,7 +108,7 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
       let notice = say(next.notice || "已保存草稿，还没发布，剪辑端仍是旧版");
       const choice = src.choices.find((c) => c.id === model);
       const changed = choice && (copy || choice.id !== pinned(src.flow)?.routeId);
-      if (choice && (changed || speechChanged)) {
+      if (choice && (changed || helpersChanged)) {
         step = "模型";
         const targetOf = async (c: Choice) => (c.binding ? (await bindModel(c.binding)).target : { routeId: c.id, accountId: c.accountId, supplierId: c.baseUrl, model: c.model });
         const primary = changed ? await targetOf(choice) : pinned(src.flow)!;
@@ -115,17 +116,15 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
         const old = src.flow;
         // 保留旧编辑器里设置的备选、参数等，只换主模型
         const steps = old?.steps.length ? old.steps.map((s) => (s.featureId === FEATURE ? { ...s, primary, inheritFrom: undefined, skillId: s.skillId === draft.id || !s.skillId ? target.id : s.skillId } : s)) : [main];
-        const ear = hears && src.listeners.find((c) => c.id === listener);
-        if (speechChanged || (copy && ear)) {
-          // 识别放在对话之前，只在 Agent 要读台词时才调用
-          const rest = steps.filter((s) => s.featureId !== SPEECH);
-          if (ear) {
-            let rule = next.skills.find((s) => s.featureId === SPEECH && s.enabled);
-            if (!rule) {
-              next = await saveSkill(next.rev, { id: "speech-lines", skillId: "speech-lines", featureId: SPEECH, layer: "plan", name: "逐句识别", summary: "给 Agent 读台词用", description: "给 Agent 读台词用", prompt: "准确转写，保留原话和标点。", category: "剪辑", sort: 2100, enabled: true, selected: false } as SkillRecord);
-              rule = next.skills.find((s) => s.id === "speech-lines")!;
-            }
-            rest.unshift({ id: "speech", featureId: SPEECH, skillId: rule.id, onFailure: "stop", primary: await targetOf(ear) });
+        for (const h of [...HELPERS].reverse()) {
+          const pick = src.helpers[h.feature].find((c) => c.id === wanted(h));
+          if (wanted(h) === savedPick(h) && !(copy && pick)) continue;
+          // 放在对话之前，只在 Agent 要用时才调用
+          const rest = steps.filter((s) => s.featureId !== h.feature);
+          if (pick) {
+            const rule = await helperRule(next, h);
+            next = rule.catalog;
+            rest.unshift({ id: h.feature === "cut.asr" ? "speech" : "sound", featureId: h.feature, skillId: rule.id, onFailure: "stop", primary: await targetOf(pick) });
           }
           steps.splice(0, steps.length, ...rest);
         }
@@ -221,18 +220,18 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                   options={src.choices.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}`, description: c.reason || undefined, disabled: !!c.reason }))}
                 />
               </Field>
-              {hears && (
-                <Field label="识别台词（可选）" hint="素材没有逐字稿时用它识别，费用由你承担。不选时 Agent 会如实告诉用户读不到台词">
+              {asked.map((h) => (
+                <Field key={h.feature} label={h.label} hint={src.helpers[h.feature].some((c) => !c.reason) ? h.hint : h.missing}>
                   <Select
-                    value={listener}
+                    value={picks[h.feature] || ""}
                     onChange={(v) => {
                       setDone("");
-                      setListener(v);
+                      setPicks((all) => ({ ...all, [h.feature]: v }));
                     }}
-                    options={[{ value: "", label: "不识别" }, ...src.listeners.map((c) => ({ value: c.id, label: `${c.display} · ${c.source}`, description: c.reason || undefined, disabled: !!c.reason }))]}
+                    options={[{ value: "", label: h.none }, ...src.helpers[h.feature].map((c) => ({ value: c.id, label: `${c.display} · ${c.source}`, description: c.reason || undefined, disabled: !!c.reason }))]}
                   />
                 </Field>
-              )}
+              ))}
               {!src.choices.some((c) => !c.reason) && (
                 <div className="u6-row">
                   <Button size="sm" variant="secondary" onClick={goChannels}>

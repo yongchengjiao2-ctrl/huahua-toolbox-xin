@@ -45,7 +45,7 @@ type CrewStep struct {
 func crewDuration(c CrewStep, op Op, pace float64) time.Duration {
 	ms := crewDefaultMs
 	switch {
-	case op.Type == "add_clip" || op.Type == "place_sfx":
+	case op.Type == "add_clip" || op.Type == "place_sfx" || op.Type == "add_overlay" || op.Type == "place_music":
 		ms = crewPlaceMs
 	case c.Role == "caption":
 		ms = crewCaptionMs
@@ -90,6 +90,16 @@ func crewAction(p *Project, op Op) CrewStep {
 		}
 		out.From = a.MediaID
 		return out
+	case "add_overlay":
+		out := do("media", "盖上空镜")
+		out.From = a.MediaID
+		return out
+	case "place_music":
+		out := do("sound", "放入配乐")
+		out.From = a.MediaID
+		return out
+	case "set_bilingual_captions":
+		return do("caption", "写入中英字幕")
 	case "place_sfx":
 		out := do("sound", "放入音效")
 		out.From = a.MediaID
@@ -396,6 +406,10 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 			kind = TrackAudio
 		}
 		return placeNew(kind)
+	case "add_overlay":
+		return place(nil, false, TrackVideo)
+	case "place_music":
+		return place(nil, false, TrackAudio)
 	case "add_solid":
 		return placeNew(TrackVideo)
 	case "add_effect":

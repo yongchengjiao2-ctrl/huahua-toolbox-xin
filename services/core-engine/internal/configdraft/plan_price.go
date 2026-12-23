@@ -49,8 +49,8 @@ func (q *TaskQuote) bundle(feature, plan string, rate catalog.PlanPricing, in Ta
 // sends the saved script, excluding the user's editing advice.
 func (in TaskInput) stepDimensions(feature, step string) (int64, int64) {
 	duration, chars := in.DurationUs, in.Characters
-	if feature == agentFeature && step == "cut.asr" {
-		// Speech is recognized on demand, so the estimate covers the material.
+	if feature == agentFeature && (step == "cut.asr" || step == "cut.sfx.text") {
+		// Speech and effects are produced on demand, so the estimate covers the material.
 		return min(max(in.SourceDurationUs, 60000000), 60000000000), chars
 	}
 	if feature == "cut.copywrite" {

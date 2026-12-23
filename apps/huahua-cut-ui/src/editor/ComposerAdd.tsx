@@ -1,9 +1,10 @@
-import { AtSign, Check, Plus } from "lucide-react";
+import { AtSign, Check, FileText, Plus, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { thumbUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import { shortDur } from "@/lib/util";
 import { clipLabel } from "./ChatRefs";
+import { SCRIPT_TYPES, openScript, uploadScript } from "./ChatScript";
 
 /**
  * 输入框左下角「＋」和在输入框里打 @：选要引用的内容。
@@ -14,6 +15,7 @@ export function ComposerAdd({ open, setOpen, insert, disabled }: { open: boolean
   const selection = useCut((s) => s.selection);
   const box = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
+  const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
     setQ("");
@@ -37,10 +39,15 @@ export function ComposerAdd({ open, setOpen, insert, disabled }: { open: boolean
   };
   return (
     <div className="cadd" ref={box}>
-      <button type="button" className="ic" aria-label="添加参考" title="引用片段或素材（@）" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}><Plus /></button>
+      <button type="button" className="ic" aria-label="添加参考" title="带上剧本，或引用片段和素材（@）" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}><Plus /></button>
       {open && (
         <div className="cadd-pop" role="dialog" aria-label="引用片段或素材" onKeyDown={(e) => e.stopPropagation()}>
           <label className="srch"><AtSign /><input autoFocus placeholder="找片段或素材" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          {!q && project && <div className="cadd-script">
+            <button type="button" onClick={() => { setOpen(false); openScript(); }}><FileText />{project.script?.trim() ? "查看和修改剧本" : "粘贴剧本"}</button>
+            <button type="button" onClick={() => file.current?.click()}><Upload />上传剧本</button>
+            <input ref={file} type="file" hidden accept={SCRIPT_TYPES} aria-label="选择剧本文件" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setOpen(false); void uploadScript(f); } }} />
+          </div>}
           <div className="cadd-list">
             {clips.length > 0 && <h5>时间线片段</h5>}
             {clips.map(({ c, name }) => {

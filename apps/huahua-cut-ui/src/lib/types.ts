@@ -82,6 +82,10 @@ export interface EditPlan {
   manual?: boolean;
   /** 所属的 Agent 任务，完整执行后才结算 */
   taskId?: string;
+  /** 每场用了哪条、弃掉哪条，还缺什么 */
+  notes?: { title: string; text: string }[];
+  /** 从空时间线剪出了成片，完成后提示导出 */
+  offerExport?: boolean;
   /** 已整组撤销 */
   undone?: boolean;
   marks?: PlanMark[];

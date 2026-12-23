@@ -219,6 +219,7 @@ export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/
 export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
+export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;
 export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
 export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
 export const eventsUrl = () => `/api/cut/events?${q()}`;

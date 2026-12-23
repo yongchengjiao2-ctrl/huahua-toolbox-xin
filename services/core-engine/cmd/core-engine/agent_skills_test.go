@@ -115,7 +115,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	status := func(want string) {
 		t.Helper()
 		p := list(handler, admin)
-		if len(p.Items) != 4 || len(p.Tools) != 28 {
+		if len(p.Items) != 5 || len(p.Tools) != 35 {
 			t.Fatal(len(p.Items), len(p.Tools))
 		}
 		for _, v := range p.Items {
@@ -125,7 +125,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 		}
 	}
 
-	// Empty data: four drafts, each saying what is missing.
+	// Empty data: five drafts, each saying what is missing.
 	status("draft")
 	if p := list(handler, admin); p.Items[0].Issue != "还没有选模型" || !p.Items[0].Preset || p.Items[0].License != "MIT" {
 		t.Fatalf("%+v", p.Items[0])
@@ -158,7 +158,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	put("/channels", object{"id": "agents", "name": "测试渠道", "directory": "manual", "baseUrl": "https://mock.invalid/v1", "credential": "fixture-secret", "models": []object{{"id": "see-and-call", "kind": "text", "protocol": "chat", "capability": "title", "basePrice": 1, "multiplier": 1}}})
 	target := put("/model-binding", object{"featureId": "cut.agent", "channelId": "agents", "modelId": "see-and-call"})["target"]
 	var plans []object
-	for i, id := range []string{"agent-auto-cut", "agent-captions", "agent-audio-polish", "agent-render-qc"} {
+	for i, id := range []string{"agent-auto-cut", "agent-captions", "agent-audio-polish", "agent-render-qc", "agent-film-bilingual"} {
 		rev, saved = catalogue()
 		s := saved[id]
 		s["pricing"] = object{"unit": "call", "points": i + 1, "basis": "input", "rounding": "ceil"}
@@ -202,7 +202,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	status("published")
 	public := raw(handler, member, "GET", query, nil, 200)
 	var release4 struct{ Plans []catalog.ClientPlan }
-	if json.Unmarshal([]byte(public), &release4) != nil || len(release4.Plans) != 4 {
+	if json.Unmarshal([]byte(public), &release4) != nil || len(release4.Plans) != 5 {
 		t.Fatal(public)
 	}
 	for _, private := range []string{"submit_plan", "工作流程", "see-and-call", "mock.invalid"} {

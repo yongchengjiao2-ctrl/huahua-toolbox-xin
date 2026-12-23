@@ -17,9 +17,10 @@ import (
 var agentSkillFiles embed.FS
 
 const (
-	agentSeedVersion = 1
+	agentSeedVersion = 2
 	maxSkills        = 256
 	maxAgentSkills   = 32
+	filmSkill        = "agent-film-bilingual"
 )
 
 func agentPresets() ([]editSkill, error) {
@@ -37,6 +38,8 @@ func agentPrice(id string) *catalog.PlanPricing {
 	switch id {
 	case "agent-auto-cut", "agent-captions", "agent-audio-polish", "agent-render-qc":
 		return &catalog.PlanPricing{Unit: "minute", Points: 2, Basis: "output", Rounding: "ceil"}
+	case filmSkill: // captions 2 + music and effects 2
+		return &catalog.PlanPricing{Unit: "minute", Points: 4, Basis: "input", Rounding: "ceil"}
 	}
 	return nil
 }
@@ -51,10 +54,35 @@ func AgentLicenses() map[string]string {
 	return out
 }
 
+// newPresets lists the presets a catalogue saved by an earlier version does not
+// have yet. They are offered in the console and added only on request.
+func (set *editSkillSet) newPresets() []editSkill {
+	if set.AgentSeed == 0 || set.AgentSeed >= agentSeedVersion {
+		return nil
+	}
+	items, _ := agentPresets()
+	used := set.all()
+	return slices.DeleteFunc(items, func(v editSkill) bool {
+		// The first generation had four; one missing now was deleted.
+		return v.ID != filmSkill || slices.ContainsFunc(used, func(u editSkill) bool { return u.ID == v.ID || u.SkillID == v.ID })
+	})
+}
+
+// addPresets puts them next to the operator's own Skills, which stay as they are.
+func (set *editSkillSet) addPresets(old *editSkillSet) error {
+	items := old.newPresets()
+	if len(items) == 0 {
+		return errors.New("自带的 Skill 已经齐了，请刷新")
+	}
+	set.Skills = append(slices.Clone(old.Skills), items...)
+	set.AgentSeed = agentSeedVersion
+	return nil
+}
+
 // seedAgents offers the presets once. The marker is stored with the first
 // save, so a preset the operator deleted never comes back by itself.
 func (set *editSkillSet) seedAgents() error {
-	if set.AgentSeed >= agentSeedVersion {
+	if set.AgentSeed > 0 {
 		return nil
 	}
 	items, err := agentPresets()

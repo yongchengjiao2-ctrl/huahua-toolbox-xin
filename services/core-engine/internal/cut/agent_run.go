@@ -119,6 +119,7 @@ type agentSession struct {
 	work     *Project
 	settling bool
 	lastPush time.Time
+	takes    map[string]map[string]any // 检查过的重拍，只在这次打开期间有效
 }
 
 type agentBook struct {
@@ -481,6 +482,20 @@ func (e *Engine) interruptAgent(s *agentSession, msg string) {
 
 var agentAbilities = cutjob.AgentToolNames()
 
+// agentTools 只报云端认识的工具：旧云端看到成片 Skill 的工具会拒绝整个请求。
+func (h *AIHub) agentTools() []string {
+	h.mu.Lock()
+	known := h.catalog != nil && h.catalog.AgentToolset >= cutjob.AgentToolset
+	h.mu.Unlock()
+	if known {
+		return agentAbilities
+	}
+	return slices.DeleteFunc(slices.Clone(agentAbilities), func(name string) bool {
+		t, _ := cutjob.FindTool(name)
+		return t.Film
+	})
+}
+
 func (e *Engine) runAgent(ctx context.Context, s *agentSession) {
 	if msg := e.agentStale(s); msg != "" {
 		e.failAgent(s, agentStopped, "stale", msg)
@@ -810,7 +825,7 @@ func (e *Engine) agentRequestLocked(s *agentSession) cutjob.AgentRequest {
 		}
 		return out
 	}
-	req := cutjob.AgentRequest{Task: s.ID, Seq: s.Seq, Input: s.Input, Tools: agentAbilities, Earlier: s.Earlier}
+	req := cutjob.AgentRequest{Task: s.ID, Seq: s.Seq, Input: s.Input, Tools: e.AI.agentTools(), Earlier: s.Earlier}
 	if v := s.Overview; v != nil && (v.Text != "" || len(v.Shots) > 0) {
 		look := load(*v)
 		req.Overview = &look
@@ -827,7 +842,7 @@ func (e *Engine) agentRequestLocked(s *agentSession) cutjob.AgentRequest {
 
 // ---------- 交给用户确认 ----------
 
-func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, summary string) error {
+func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, summary string, notes []PlanNote) error {
 	s.mu.Lock()
 	steps, seq := slices.Clone(s.Steps), s.Seq-1
 	s.mu.Unlock()
@@ -844,9 +859,12 @@ func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, su
 		return errPlanStale
 	}
 	// 在最新的草稿上从头预演一遍，保证用户点执行时每一步都做得到
-	if _, err := dryRun(cloneProject(p), steps); err != nil {
+	work := cloneProject(p)
+	if _, err := dryRun(work, steps); err != nil {
 		return err
 	}
+	notes, summary = planNotes(work, notes), clip(namedMedia(work, summary), 400)
+	offer := builtFromScratch(p, work, steps)
 	digest := planDigest(steps)
 	if err := e.AI.agentPost(ctx, s.Owner, "/agent-plan", cutjob.AgentPlan{Task: s.ID, Seq: seq, Digest: digest}, nil, nil); err != nil {
 		return &agentSubmitError{err}
@@ -861,7 +879,7 @@ func (e *Engine) submitAgentPlan(ctx context.Context, s *agentSession, title, su
 	s.mu.Unlock()
 	// 计划执行时会改每一步的状态，所以交出去的是另一份
 	plan, err := e.submitPlanAt(s.ProjectID, "花花 Agent", title, summary, copySteps(steps), true, nil, func(v *EditPlan) {
-		v.TaskID, v.digest, v.base = s.ID, digest, s.Base
+		v.TaskID, v.digest, v.base, v.Notes, v.OfferExport = s.ID, digest, s.Base, notes, offer
 	})
 	if err != nil {
 		return err

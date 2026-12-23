@@ -124,6 +124,17 @@ type AgentTranscript struct {
 	Segments []Segment `json:"segments,omitempty"`
 }
 
+// AgentSound asks for one sound effect of a confirmed task.
+type AgentSound struct {
+	Task     string `json:"taskId"`
+	Text     string `json:"text"`
+	Duration int64  `json:"durationUs"`
+}
+type AgentSoundFile struct {
+	Task  string `json:"taskId"`
+	Audio []byte `json:"audio"`
+}
+
 // AgentCancelReasons are the only explanations a client may attach.
 var AgentCancelReasons = map[string]string{
 	"no_plan":   "没有排出计划",

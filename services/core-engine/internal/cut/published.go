@@ -117,6 +117,8 @@ func publishedFrame(path string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+const agentScriptBytes = 60000
+
 // agentTurn is local-only. Freeze the user intent together with the project
 // and the selected release without writing anything back to the saved script.
 type agentTurn struct {
@@ -203,12 +205,19 @@ func (e *Engine) turnInput(ctx context.Context, p *Project, features []string, t
 			return cutjob.Input{}, errChanged
 		}
 	}
+	// 多轮 Agent 用 read_script 在本机读完整剧本，这里只带开头；不然几万字的剧本会超出一次请求的上限
+	script, length := p.Script, 0
+	if t.Multi && len(script) > agentScriptBytes {
+		runes := []rune(script)
+		script, length = string(runes[:min(len(runes), 8000)]), len(runes)
+	}
 	// Structured separation keeps quotes, newlines and arbitrary script text intact.
 	payload, err := json.Marshal(struct {
 		Script      string   `json:"已保存剧本"`
 		Instruction string   `json:"本轮改片指令"`
 		Selected    []string `json:"selected,omitempty"`
-	}{p.Script, t.Instruction, t.Selected})
+		Length      int      `json:"剧本总字数,omitempty"`
+	}{script, t.Instruction, t.Selected, length})
 	if err != nil {
 		return cutjob.Input{}, err
 	}

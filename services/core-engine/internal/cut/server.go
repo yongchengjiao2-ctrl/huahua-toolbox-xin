@@ -436,6 +436,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/plans", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"plans": s.E.ListPlans(r.URL.Query().Get("projectId"))})
 	})
+	api("GET /api/cut/plans/{id}/sounds/{n}", s.planSound)
 	api("POST /api/cut/plans/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
 			Cursors int     `json:"cursors"`

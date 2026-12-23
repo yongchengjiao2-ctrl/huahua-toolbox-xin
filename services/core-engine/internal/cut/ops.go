@@ -33,7 +33,7 @@ var OpTypes = []string{
 	"add_track", "set_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
-	"mix_audio", "close_gaps", "note_media",
+	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
 	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
 }
 
@@ -178,6 +178,12 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opCloseGaps(p, op.Args)
 	case "note_media":
 		return opNoteMedia(p, op.Args)
+	case "set_bilingual_captions":
+		return opSetBilingualCaptions(p, op.Args)
+	case "add_overlay":
+		return opAddOverlay(p, op.Args)
+	case "place_music":
+		return opPlaceMusic(p, op.Args)
 	case opAddMedia:
 		return applyAddMedia(p, op.Args)
 	case opExport:

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +26,7 @@ import (
 	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/cutjob"
 	"huahua-toolbox/core-engine/internal/pricing"
+	"huahua-toolbox/core-engine/internal/sfxseed"
 )
 
 // The whole path is real here: desktop engine, HTTP, gateway, wallet and
@@ -338,7 +341,7 @@ func newAgentRigMode(t *testing.T, managed bool) *agentRig {
 		http.DefaultTransport = providerOnly{rig.model, old}
 		t.Cleanup(func() { http.DefaultTransport = old })
 	} else {
-		gateway = cutgw.New(app.CutGateway.Store(), cutgw.RouteOptions{Client: &http.Client{Transport: rig.model}, Billing: cutgw.MembershipBilling{E: wallet},
+		gateway = cutgw.New(app.CutGateway.Store(), cutgw.RouteOptions{Sound: rig.sound, Client: &http.Client{Transport: rig.model}, Billing: cutgw.MembershipBilling{E: wallet},
 			ResolveUser: func(r *http.Request) (string, bool, bool) {
 				u, e := app.Auth.AuthenticateRequest(r)
 				if e != nil {
@@ -380,6 +383,26 @@ func newAgentRigMode(t *testing.T, managed bool) *agentRig {
 	rig.open()
 	rig.fixture()
 	return rig
+}
+
+// sound stands in for Seed Audio: a tone of the requested length, or a failure.
+func (rig *agentRig) sound(_ context.Context, in sfxseed.Input) (sfxseed.Result, error) {
+	if in.APIKey != "fixture-secret" || !strings.Contains(in.Prompt, "干净的音效") {
+		return sfxseed.Result{}, fmt.Errorf("unexpected sound request")
+	}
+	if strings.Contains(in.Prompt, "失败") {
+		return sfxseed.Result{Status: "failed"}, nil
+	}
+	out, err := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=500:sample_rate=16000:duration=%f", float64(in.DurationUs)/1e6), "-c:a", "pcm_s16le", "-f", "wav", "-fflags", "+bitexact", "pipe:1").Output()
+	if err != nil {
+		return sfxseed.Result{}, err
+	}
+	// A pipe leaves the sizes open. Fill them in.
+	binary.LittleEndian.PutUint32(out[4:], uint32(len(out)-8))
+	if i := bytes.Index(out, []byte("data")); i > 0 {
+		binary.LittleEndian.PutUint32(out[i+4:], uint32(len(out)-i-8))
+	}
+	return sfxseed.Result{JobID: "sound-1", Status: "ready", Outputs: []sfxseed.Output{{MIME: "audio/wav", DataBase64: base64.StdEncoding.EncodeToString(out)}}}, nil
 }
 
 // open starts a desktop engine on the same data, as after a restart.
@@ -586,7 +609,7 @@ func TestAgentFullPath(t *testing.T) {
 		t.Fatal("轮数", n)
 	}
 	one := rig.model.request(0)
-	if one.images() != 1 || one.Model != "see-and-call" || len(one.Tools) != 28 || !strings.Contains(one.Raw, `"stream":true`) {
+	if one.images() != 1 || one.Model != "see-and-call" || len(one.Tools) != 35 || !strings.Contains(one.Raw, `"stream":true`) {
 		t.Fatalf("第一轮 %d 图 %d 工具", one.images(), len(one.Tools))
 	}
 	if two := rig.model.request(1); two.images() != 2 || !strings.Contains(two.Raw, "左上角是素材内时间：0.4s、1.2s、2.0s、2.8s、3.6s") {

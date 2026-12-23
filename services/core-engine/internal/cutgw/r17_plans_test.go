@@ -66,7 +66,7 @@ func TestR17PlanDraft(t *testing.T) {
 	s.Categories[roughFeature] = []string{"问答"}
 	e.admin("PUT", path+"?draft=1", s, 200)
 	s = read()
-	if len(s.Skills) != 18+4 || // 18 rough-cut plans and 4 Agent presets
+	if len(s.Skills) != 18+5 || // 18 rough-cut plans and 5 Agent presets
 		s.Skills[0].Category != "问答" {
 		t.Fatal("delete")
 	}

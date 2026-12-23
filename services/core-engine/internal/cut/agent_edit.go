@@ -180,6 +180,7 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 			SourceStart float64  `json:"sourceStart"`
 			Duration    float64  `json:"duration"`
 			AudioOnly   bool     `json:"audioOnly"`
+			Overlay     bool     `json:"overlay"`
 		}
 		if err = strict(raw, &a); err != nil {
 			return
@@ -198,6 +199,16 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 			}
 		} else if left := float64(m.DurationUs)/1e6 - a.SourceStart; a.Duration > left+0.05 {
 			return out, fmt.Errorf("素材只剩 %.2f 秒可用，用不了 %.2f 秒", left, a.Duration)
+		}
+		if a.Overlay {
+			if a.Start == nil || a.TrackID != "" || a.AudioOnly {
+				return out, errors.New("当空镜用时要给 start，不要给 trackId 和 audioOnly")
+			}
+			if m.Kind == "audio" {
+				return out, errors.New("声音不能当空镜")
+			}
+			add("盖上空镜「"+clip(m.Name, 16)+"」", "add_overlay", map[string]any{"mediaId": m.ID, "startUs": micro(*a.Start), "inUs": micro(a.SourceStart), "durationUs": micro(a.Duration)})
+			break
 		}
 		args := map[string]any{"mediaId": m.ID, "inUs": micro(a.SourceStart), "asAudio": a.AudioOnly}
 		if a.Duration > 0 {
