@@ -260,17 +260,21 @@ type Confirmed = {
 const useConfirmed = create<Record<string, Confirmed>>(() => ({}));
 
 const TERMINAL = ["cancelled","failed","expired","timed_out","interrupted"];
-/** 本次打开后这个草稿的云端对话花了多少积分：已结算按实扣，未结算按冻结，取消 / 失败按 0（失败自动退回） */
+/** 本次打开后这个草稿的云端对话：已扣多少、还冻结多少积分。取消、失败会退回，不计 */
 export function useAgentSpend(owner?: string, projectId?: string) {
-  // 引擎比进度轮询更早知道多轮任务已经退回
-  const returned = useCut(s => s.agentRuns.filter(r => r.billing === "returned").map(r => r.id).join(" "));
-  return useConfirmed(tasks => Object.values(tasks).reduce((n, t) => {
-    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking || returned.split(" ").includes(t.taskId)) return n;
-    const e = t.event;
-    if (e?.bill) return n + e.bill.chargedMicros / 1e6;
-    if (e && TERMINAL.includes(e.state)) return n;
-    return n + t.micros / 1e6;
-  }, 0));
+  const tasks = useConfirmed();
+  const runs = useCut(s => s.agentRuns);
+  let charged = 0, held = 0;
+  for (const t of Object.values(tasks)) {
+    if (!t.fromAgent || t.owner !== owner || t.projectId !== projectId || t.checking) continue;
+    const e = t.event, points = t.micros / 1e6;
+    if (e?.bill) { charged += e.bill.chargedMicros / 1e6; continue; }
+    // 引擎比进度轮询更早知道多轮任务扣了还是退了
+    const billing = runs.find(r => r.id === t.taskId)?.billing;
+    if (billing === "charged") charged += points;
+    else if (billing !== "returned" && !(e && TERMINAL.includes(e.state))) held += points;
+  }
+  return { charged, held };
 }
 
 export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, project, undo, onSupplement,feed=[],onEdit,empty }: {

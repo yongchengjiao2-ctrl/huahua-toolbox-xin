@@ -22,7 +22,10 @@ type Attempt struct {
 
 	// Sent is set right before the request leaves the server. Images counts the
 	// pictures inside it. Quantity is in millionths of Unit, like a quote.
-	Sent     bool   `json:",omitempty"`
+	Sent bool `json:",omitempty"`
+	// Speech identifies the recognized audio of a multi-turn task.
+	Speech   string `json:",omitempty"`
+	SpeechUs int64  `json:",omitempty"`
 	Images   int    `json:",omitempty"`
 	Unit     string `json:",omitempty"`
 	Quantity int64  `json:",omitempty"`

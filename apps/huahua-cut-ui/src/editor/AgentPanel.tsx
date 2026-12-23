@@ -431,7 +431,8 @@ export function AgentPanel() {
   const mode:ChatMode=picked??(sawCloud?"cloud":"local");
   const setMode=(m:ChatMode)=>{setPicked(m);try{localStorage.setItem("cut-chat-mode",m)}catch{}};
   const legacySpend=(chat?.projectId===projectId?chat?.messages||[]:[]).reduce((n,m)=>n+(m.cost||0),0);
-  const spend=useAgentSpend(owner,projectId)+legacySpend;
+  const spend=useAgentSpend(owner,projectId);
+  const charged=spend.charged+legacySpend;
 
   // 聊天消息、不属于对话的计划（分镜表 / 编程工具 / 本机 AI）、本机任务，按时间排在一条流里
   const items = useMemo(() => {
@@ -508,7 +509,7 @@ export function AgentPanel() {
     legacy={!catalog?.release&&svc?{name:svc.name,price:priceText(svc)}:undefined}
     onPick={id=>{if(id===LOCAL_SKILL)setMode("local");else{setMode("cloud");if(id)pick(id)}}}/>;
   const foot=<>
-    <span className="agent-spend" title="这个草稿、这个账号在本次打开后的对话消耗">本次对话已用 <b className="num">{fmtPts(spend)}</b> 积分</span>
+    <span className="agent-spend" title="这个草稿、这个账号在本次打开后的对话积分。冻结的积分做成了才扣，没做成会退回">本次对话已扣 <b className="num">{fmtPts(charged)}</b>{spend.held>0&&<> · 冻结 <b className="num">{fmtPts(spend.held)}</b></>} 积分</span>
     <span className="agent-rule">成功才扣，失败退回</span>
     <i />
     {!catalog?.release && <button type="button" className="ic" title="新对话" aria-label="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}

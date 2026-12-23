@@ -14,6 +14,12 @@ import (
 	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
+var (
+	errCloudOffline = errors.New("连不上花花云端，请检查网络")
+	errCloudBroken  = errors.New("和花花云端的连接断开了")
+	errAgentTooLong = errors.New("内容超出这个模型能读的长度，整理后仍然放不下")
+)
+
 // gatewayError 是网关给出的明确结论。Code 决定剪辑端怎么处理，Msg 直接给用户看。
 type gatewayError struct {
 	Status    int
@@ -56,7 +62,7 @@ func (h *AIHub) agentPost(ctx context.Context, owner, path string, in, out any, 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("连不上花花云端，请检查网络")
+		return errCloudOffline
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -103,7 +109,7 @@ func (h *AIHub) agentPost(ctx context.Context, owner, path string, in, out any, 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return errors.New("和花花云端的连接断开了")
+	return errCloudBroken
 }
 
 // agentOutcome 查一个任务最后的状态，用来核对拿不准的回执。

@@ -16,7 +16,7 @@ const [, , url, out] = process.argv; if (out) fs.mkdirSync(out, { recursive: tru
     await p.keyboard.press('Escape'); await p.reload(); await row.getByRole('button', { name: '检查' }).click(); await p.locator('.ag-checks li', { hasText: '识别台词' }).waitFor();
     return p.locator('.ag-checks li', { hasText: '识别台词' }).innerText();
   };
-  assert.match(await choose(/不识别/), /请留意[\s\S]*没有选识别服务/); await shot('10-后台检查提醒'); await p.getByRole('button', { name: '关闭' }).last().click();
+  assert.match(await choose(/不识别/), /请留意[\s\S]*没配识别台词/); await shot('10-后台检查提醒'); await p.getByRole('button', { name: '关闭' }).last().click();
   assert.match(await choose(/listen/), /通过[\s\S]*已选识别服务/);
   assert.deepEqual(flows, [['cut.agent'], ['cut.asr', 'cut.agent']]); assert.deepEqual(errors, []); console.log('PASS'); await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

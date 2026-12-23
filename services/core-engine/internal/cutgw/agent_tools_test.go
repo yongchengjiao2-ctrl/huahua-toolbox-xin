@@ -80,7 +80,7 @@ func TestSkillCheckFindsProblems(t *testing.T) {
 	if strings.Contains(out, "识别台词") {
 		t.Error("没有勾选读取逐字稿，不该提示识别服务", out)
 	}
-	if out := string(e.admin("GET", "/admin/edit-skills?check=agent-captions", nil, 200)); !strings.Contains(out, "没有选识别服务") {
+	if out := string(e.admin("GET", "/admin/edit-skills?check=agent-captions", nil, 200)); !strings.Contains(out, "没配识别台词") {
 		t.Error("字幕制作没有提示识别服务", out)
 	}
 	e.admin("GET", "/admin/edit-skills?check=nothing", nil, 404)
