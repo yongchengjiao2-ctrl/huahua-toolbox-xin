@@ -254,8 +254,7 @@
 .dials { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; margin: 2px 0 6px; }
 .dial { text-align: center; font-size: var(--hh-fs-12); color: var(--hh-text-2); }
 .dial__ring { width: 72px; height: 72px; margin-bottom: 5px; border-radius: 50%; position: relative; cursor: grab; touch-action: none; }
-.dial__ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#a8524a, #b08a3c, #4f8f58, #3f8a93, #4a62ad, #8f4a98, #a8524a); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
-.dial__ring--y::before { background: linear-gradient(#e8e8e4, #55554f 55%, #2a2a28); }
+.dial__ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 90deg, #a8524a, #b08a3c, #4f8f58, #3f8a93, #4a62ad, #8f4a98, #a8524a); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
 .dial__ring i { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--hh-text); }
 .more-fields { margin-top: 6px; }
 .more-fields > summary { list-style: none; cursor: pointer; height: 28px; display: flex; align-items: center; color: var(--hh-text-3); font-size: var(--hh-fs-12); }

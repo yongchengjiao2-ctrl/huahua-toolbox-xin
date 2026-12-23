@@ -17,10 +17,10 @@ import (
 )
 
 func TestGradeFiltersAndEscaping(t *testing.T) {
-	if got := gradeFilters(nil); len(got) != 0 {
+	if got := gradeFilters(nil, ""); len(got) != 0 {
 		t.Fatalf("空调色应无滤镜: %v", got)
 	}
-	fs := gradeFilters(&Grade{Look: "mono", Intensity: 1, Exposure: 0.2})
+	fs := gradeFilters(&Grade{Look: "mono", Intensity: 1, Exposure: 0.2}, "")
 	if len(fs) != 2 || !strings.HasPrefix(fs[0], "colorchannelmixer=") || !strings.HasPrefix(fs[1], "lutrgb=") {
 		t.Fatalf("黑白+曝光: %v", fs)
 	}

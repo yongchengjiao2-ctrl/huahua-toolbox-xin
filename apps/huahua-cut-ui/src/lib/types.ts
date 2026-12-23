@@ -21,9 +21,13 @@ export interface Crop { l: number; t: number; r: number; b: number }
 export interface Background { kind: "blur" | "color"; color?: string; blur?: number }
 /** 片段动画：入场 / 出场，或整段组合动画（互斥） */
 export interface ClipAnim { in?: string; inUs?: number; out?: string; outUs?: number; combo?: string }
+/** 色轮位置：x 向右、y 向下，半径不超过 1；红 0°、绿 120°、蓝 240° */
+export interface WheelPoint { x: number; y: number }
 export interface Grade {
   look?: string; intensity: number; exposure: number; contrast: number; saturation: number;
-  temperature: number; tint: number; highlights: number; shadows: number; sharpen?: number; vignette?: number;
+  temperature: number; tint: number; highlights: number; midtones?: number; shadows: number;
+  shadowWheel?: WheelPoint | null; midtoneWheel?: WheelPoint | null; highlightWheel?: WheelPoint | null;
+  sharpen?: number; vignette?: number;
 }
 export interface Transition { kind: string; durationUs: number }
 export interface TextStyle {
