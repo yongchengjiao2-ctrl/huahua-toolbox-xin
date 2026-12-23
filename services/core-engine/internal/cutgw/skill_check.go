@@ -115,7 +115,13 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 	if v.FeatureID == agentFeature && slices.Contains(cutjob.EffectiveTools(v.Tools), "get_transcript") {
 		n := d.workflowIndex(v.FeatureID, v.ID)
 		if n >= 0 && slices.ContainsFunc(d.Workflows[n].activeSteps(), func(s WorkflowStep) bool { return s.FeatureID == "cut.asr" }) {
-			add("speech", "识别台词", "ok", "已选识别服务，素材没有逐字稿时自动识别")
+			// The material length is reported by the client. Only a price per
+			// minute makes a longer one cost more.
+			if v.Pricing != nil && v.Pricing.Unit == "call" {
+				add("speech", "识别台词", "warn", "已选识别服务，但这个 Skill 按次收费。识别按素材时长花钱，素材越长你付得越多，建议改用按分钟收费")
+			} else {
+				add("speech", "识别台词", "ok", "已选识别服务，素材没有逐字稿时自动识别")
+			}
 		} else {
 			add("speech", "识别台词", "warn", "没配识别台词，用户没有字幕的素材读不到台词。请在编辑页的「识别台词」里选一个")
 		}
