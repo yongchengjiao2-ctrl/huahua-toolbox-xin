@@ -22,7 +22,6 @@ import { useCut, ACCOUNT_HINT } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { when } from "@/lib/util";
 import { crew, snapshot as crewVersion, subscribe as onCrew } from "./crew/state";
-import { ROLE_COLORS } from "./crew/motion.ts";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
 import { TrialCard,useFlow } from "./ScriptFlow";
@@ -259,7 +258,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   };
   // 每个正在干活的光标一行，和时间线上的光标同色同名
   const workers = [...crew.values()].filter((c) => c.key.startsWith(plan.id + ":")).map((c) => ({
-    key: c.key, text: `${c.roleName} · ${c.verb}`, color: ROLE_COLORS[c.role] || ROLE_COLORS.edit,
+    key: c.key, text: `${c.roleName} · ${c.verb}`, role: c.role,
   }));
   // 停止由卡片统一写一句；失败时引擎给的原因里已经写明第几步、时间线已恢复
   const restored = plan.status === "stopped" && /已恢复/.test(plan.error || "");

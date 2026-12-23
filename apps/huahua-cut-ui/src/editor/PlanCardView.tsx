@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { RoleDot } from "./crew/RoleDot";
 
 /** 计划卡六种状态（附录 2 的 4.7），加一个「整组已撤销」 */
 export type PlanState = "planning" | "interrupted" | "confirm" | "running" | "done" | "stopped" | "undone";
@@ -9,9 +10,9 @@ const TITLE: Record<PlanState, string> = {
   done: "剪辑已完成", stopped: "剪辑已停止", undone: "已撤销整组",
 };
 
-export interface PlanStepView { label: string; status?: "waiting" | "running" | "done" | "failed" | "skipped"; error?: string }
-/** 正在干活的光标：工种颜色 + 在做什么 */
-export interface PlanWorker { key: string; color: string; text: string }
+export interface PlanStepView { label: string; status?: "waiting" | "running" | "done" | "failed" | "skipped"; error?: string; role?: string }
+/** 正在干活的光标：工种 + 在做什么 */
+export interface PlanWorker { key: string; role: string; text: string }
 
 /**
  * 计划卡的外观，只管显示。
@@ -46,7 +47,7 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
         </>
       )}
       {live && workers.length > 0 && (
-        <div className="pc__w" aria-label="正在进行的动作">{workers.map((w) => <div key={w.key}><i style={{ background: w.color }} />{w.text}</div>)}</div>
+        <div className="pc__w" aria-label="正在进行的动作">{workers.map((w) => <div key={w.key}><RoleDot role={w.role} />{w.text}</div>)}</div>
       )}
       {extra}
       {state === "stopped" && (restored || reason) && <p className="pc__r">{restored ? "时间线已恢复到执行前。" : ""}{reason}</p>}
@@ -56,7 +57,7 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
           <ol>
             {steps.map((s, i) => (
               <li key={i} className={s.status || ""} title={s.error || undefined}>
-                <span>{s.label}</span>{s.status === "done" && <Check aria-label="已完成" />}{s.status === "failed" && <X aria-label="失败" />}
+                <RoleDot role={s.role} size={7} /><span>{s.label}</span>{s.status === "done" && <Check aria-label="已完成" />}{s.status === "failed" && <X aria-label="失败" />}
                 {s.error && <small>{s.error}</small>}
               </li>
             ))}

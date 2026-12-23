@@ -42,6 +42,4 @@ export function when(iso: string): string {
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-export const CURSOR_COLORS = ["#FF5FA2", "#7C5CFF", "#22D3EE", "#FFB020", "#34D399", "#F472B6", "#60A5FA", "#F97316",
-  "#A78BFA", "#2DD4BF", "#FACC15", "#FB7185", "#38BDF8", "#4ADE80", "#E879F9", "#FDBA74"];
 
