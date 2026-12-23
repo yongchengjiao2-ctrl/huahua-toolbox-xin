@@ -38,7 +38,7 @@ const H = { 'X-Cut-Token': D.token };
     await p.route('**/api/cut/cloud/wallet', (r) => r.fulfill({ json: { balanceMicros: 100e6, reservedMicros: 2e6, used30dMicros: 138e6, orders: [{ id: 'o1', title: '积分包 500', provider: 'wechat_native', status: 'credited', points: 500, amountFen: 5000, createdAt: ago(72) }] } }));
   };
 
-  if (want(6)) { const p = await page(); await p.waitForTimeout(900); if (await p.locator('.timeline').count()) await p.locator('.topbar__brand').click(); while (await p.locator('.tab').count()) { await p.locator('.tab').first().hover(); await p.locator('.tab__x').first().click(); await p.waitForTimeout(300); } await p.waitForTimeout(900); await save(p, '6-项目首页'); await p.context().close(); }
+  if (want(6)) { const p = await page(); await p.waitForTimeout(900); if (await p.locator('.timeline').count()) await p.locator('.topbar__brand').click(); while (await p.locator('.tab').count()) { await p.locator('.tab').first().hover(); await p.locator('.tab__x').first().click(); await p.waitForTimeout(300); } await p.waitForTimeout(900); await p.waitForFunction(() => { const i = [...document.querySelectorAll('.draft .cov img')]; return i.length >= 5 && i.every((x) => x.complete && x.naturalWidth); }, null, { timeout: 20000 }); await save(p, '6-项目首页'); await p.context().close(); }
   if ([1, 2, 3, 4, 5, 7].some(want)) {
     const p = await page(); await demo(p); await p.reload(); await p.waitForTimeout(900); await edit(p); await two(p); await at(p, 8, 'V1'); await at(p, 5.5);
     if (want(7)) { await p.locator('.tb-agent').click(); await p.waitForTimeout(500); await save(p, '7-收起Agent'); await p.locator('.tb-agent').click(); }

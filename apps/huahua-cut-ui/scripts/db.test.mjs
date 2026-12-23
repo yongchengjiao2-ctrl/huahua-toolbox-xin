@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { fmtDb, parseDb, toDb, toGain } from "../src/editor/db.ts";
+assert.equal(fmtDb(1), "0.0"); assert.equal(fmtDb(0), "−∞"); assert.equal(fmtDb(0.5), "-6.0"); assert.equal(fmtDb(2), "6.0"); assert.equal(fmtDb(0.9999), "0.0");
+assert.equal(toGain(0), 1); assert.equal(toGain(-Infinity), 0); assert.equal(toGain(-90), 0.001); assert.equal(toGain(40), toGain(12));
+for (let db = -60; db <= 12; db += 0.1) assert.equal(fmtDb(toGain(db)), db.toFixed(1).replace(/^-0\.0$/, "0.0"), `往返 ${db}`);
+for (const t of ["−∞", "-∞", "-inf", "静音"]) assert.equal(parseDb(t), 0);
+assert.equal(parseDb("−6 dB"), toGain(-6)); assert.equal(parseDb("+3.5"), toGain(3.5)); assert.equal(parseDb(".5"), toGain(0.5));
+for (const t of ["", "-", "abc", "1.2.3"]) assert.equal(parseDb(t), undefined);
+assert.equal(toDb(0), -Infinity);
+console.log("分贝换算通过");

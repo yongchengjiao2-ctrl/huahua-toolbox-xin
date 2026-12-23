@@ -8,6 +8,7 @@ import { findClip, useCut } from "@/lib/store";
 import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types";
 import { ago, shortDur, tc, US } from "@/lib/util";
 import { ColorDials } from "./ColorDials";
+import { DB_MAX, DB_MIN, fmtDb, parseDb, toDb, toGain } from "./db";
 import { useSample } from "./Library";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
@@ -94,6 +95,48 @@ function NumBox({ v, min, max, step, fmt, onCommit, onReset }: {
   );
 }
 
+/** 音量：按分贝显示和输入，写回草稿的仍是倍数。拖到最左边或输入 −∞ 是静音，双击数字回到原声 */
+function DbSlider({ value, onCommit, extra, below }: { value: number; onCommit: (gain: number) => void; extra?: ReactNode; below?: ReactNode }) {
+  const [g, setG] = useState(value);
+  const [edit, setEdit] = useState<string | null>(null);
+  useEffect(() => setG(value), [value]);
+  const mute = DB_MIN - 1; // 滑条最左边多留一格给静音
+  const pos = g > 0 ? Math.min(DB_MAX, Math.max(DB_MIN, toDb(g))) : mute;
+  const save = (x: number) => { setG(x); if (x !== value) onCommit(x); };
+  const done = () => {
+    const x = edit === null || edit === fmtDb(g) ? undefined : parseDb(edit); // 没改过的数字不写回，免得四舍五入改动原值
+    setEdit(null);
+    if (x !== undefined) save(x);
+  };
+  const text = g > 0 ? `${fmtDb(g)} 分贝` : "静音";
+  return (
+    <div className="prow">
+      <span className="prow__k" title="音量">{extra}音量</span>
+      <input type="range" aria-label="音量" aria-valuetext={text} min={mute} max={DB_MAX} step={0.5} value={pos}
+        style={{ "--a": "0%", "--v": `${((pos - mute) / (DB_MAX - mute)) * 100}%` } as React.CSSProperties}
+        onChange={(e) => { const p = Number(e.target.value); setG(p < DB_MIN ? 0 : toGain(p)); }} onPointerUp={() => save(g)} onKeyUp={() => save(g)} />
+      <span className="numbox" title="分贝，−60 到 12；输入 −∞ 静音，双击回到 0">
+        <input aria-label="音量（分贝）" value={edit ?? fmtDb(g)} inputMode="text"
+          onFocus={(e) => { setEdit(fmtDb(g)); requestAnimationFrame(() => e.target.select()); }}
+          onChange={(e) => setEdit(e.target.value)} onBlur={done} onDoubleClick={() => { setEdit(null); save(1); }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            const el = e.target as HTMLInputElement;
+            if (e.key === "Enter") el.blur();
+            if (e.key === "Escape") { setEdit(null); requestAnimationFrame(() => el.blur()); }
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+              if (g > 0 || d > 0) { const x = toGain(g > 0 ? toDb(g) + d : DB_MIN); setEdit(null); save(x); }
+            }
+          }} />
+        <i>dB</i>
+      </span>
+      {below}
+    </div>
+  );
+}
+
 function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <div className="field toggle-row">
@@ -167,7 +210,7 @@ function Swatches({ value, onPick, allowNone }: { value: string; onPick: (c: str
  * 可打关键帧的属性：显示播放头处的值；◆ 在播放头处添加 / 删除关键帧。
  * 属性已有关键帧时，拖动滑块 = 在播放头处写关键帧（已有则改值），否则改静态值。
  */
-function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset, log }: { log?: boolean; clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void; reset?: number }) {
+function KeyedSlider({ clip, prop, label, min = 0, max = 1, step, fmt, onStatic, reset, log, db }: { /** 音量按分贝 */ db?: boolean; log?: boolean; clip: Clip; prop: string; label: string; min?: number; max?: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void; reset?: number }) {
   const apply = useCut((s) => s.apply);
   const playhead = useCut((s) => s.playheadUs);
   const fps = useCut((s) => s.project?.fps || 30);
@@ -194,9 +237,11 @@ function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset, 
       {EASES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
     </select>
   );
+  const commit = (v: number) => { if (keys.length) { if (inRange) put(v); } else onStatic(v); };
+  if (db) return <DbSlider value={value} extra={extra} below={below} onCommit={commit} />;
   return (
     <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra} below={below} reset={reset} log={log}
-      onCommit={(v) => (keys.length ? inRange && put(v) : onStatic(v))} />
+      onCommit={commit} />
   );
 }
 
@@ -308,7 +353,7 @@ function AudioFields({ clip }: { clip: Clip }) {
   const maxFade = Math.min(10, clip.durationUs / US / 2);
   return (
     <>
-      <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} reset={1} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
+      <KeyedSlider clip={clip} prop="volume" label="音量" db onStatic={(v) => set({ volume: v }, "音量")} />
       <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
       <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
       <More label="静音、降噪、变声">
@@ -711,7 +756,7 @@ function MultiInspector({clips}:{clips: Clip[]}) {
   const change=(group:Clip[],name:string,patch:(c:Clip)=>Record<string,unknown>)=>
     apply(group.map(c=>({type:"set_clip",args:{clipId:c.id,patch:patch(c)}})),"批量"+name);
   const updateText=(key:string,value:unknown)=>change(text,"文字样式",c=>({style:{...(c.style||{size:.055,color:"#ffffff"}),[key]:value}}));
-  const volume=(group:Clip[])=><Slider label="音量" min={0} max={3} value={group[0].volume??1} fmt={pct} onCommit={v=>change(group,"音量",()=>({volume:v}))}/>;
+  const volume=(group:Clip[])=><DbSlider value={group[0].volume??1} onCommit={v=>change(group,"音量",()=>({volume:v}))}/>;
   const position=(group:Clip[],key:"x"|"y"|"opacity"|"scale"|"rotation",label:string,min:number,max:number)=>
     <Slider label={label} min={min} max={max} step={key==="rotation"?1:.01} value={group[0].transform[key]} onCommit={v=>change(group,label,c=>({transform:{...c.transform,[key]:v}}))}/>;
   return <div className="panel-body multi-inspector">

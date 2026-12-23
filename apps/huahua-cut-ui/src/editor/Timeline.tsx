@@ -6,7 +6,7 @@ import { VoiceSplit } from "./VoiceSplit";
 import {
   ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2,
 } from "lucide-react";
-import { Popover } from "@hh/ui";
+import { Popover, useEscape } from "@hh/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl, waveUrl } from "@/lib/api";
@@ -217,6 +217,7 @@ export function Timeline() {
   const [tool, setTool] = useState<"select" | "blade">("select");
   const follow = useCut((s) => !s.settings.followOff);
   const [menu, setMenu] = useState<{ x: number; y: number; clip: Clip } | null>(null);
+  useEscape(!!menu, () => setMenu(null));
   const dragRef = useRef<Drag | null>(null);
   const dropRef = useRef<{ us: number; row?: Row } | null>(null);
   const dirty = useRef(true);
