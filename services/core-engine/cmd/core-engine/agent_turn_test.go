@@ -950,6 +950,102 @@ func TestAgentReopened(t *testing.T) {
 	}
 }
 
+// Recognition stays within the material that was priced, also for a client
+// which sends other audio directly.
+func TestAgentSpeechLimit(t *testing.T) {
+	rig := newAgentRig(t)
+	rig.model.reset(func(modelRequest) modelReply { return modelReply{Text: "半句，", Cut: true} })
+	cut.SetAgentRetry(20 * time.Millisecond)
+	run := rig.begin(skillCaptions, "加字幕")
+	rig.wait(run.ID, "interrupted")
+	var material int64
+	for _, m := range rig.draft().Media {
+		material += m.DurationUs
+	}
+	tone := func(hz int, d time.Duration) []byte {
+		path := filepath.Join(t.TempDir(), "a.wav")
+		if out, err := exec.Command("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=%d:sample_rate=16000:duration=%f", hz, d.Seconds()), "-c:a", "pcm_s16le", path).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+		b, _ := os.ReadFile(path)
+		return b
+	}
+	send := func(task string, audio []byte, want int) string {
+		t.Helper()
+		raw, _ := json.Marshal(cutjob.AgentSpeech{Task: task, Audio: audio})
+		r, _ := http.NewRequest("POST", rig.cloud.URL+"/api/v1/cut/agent-speech", bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+rig.member)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != want {
+			t.Fatalf("got %d want %d %s", res.StatusCode, want, b)
+		}
+		return string(b)
+	}
+	heard := func() int { rig.model.mu.Lock(); defer rig.model.mu.Unlock(); return rig.model.speech }
+	all := time.Duration(material) * time.Microsecond
+	// One piece longer than everything.
+	if out := send(run.ID, tone(300, all+5*time.Second), 409); !strings.Contains(out, "agent_speech_limit") || heard() != 0 {
+		t.Fatal(out, heard())
+	}
+	first := tone(400, all-2*time.Second)
+	send(run.ID, first, 200)
+	send(run.ID, first, 200) // the same audio is neither recognized nor counted twice
+	send(run.ID, tone(500, 2*time.Second), 200)
+	if heard() != 2 {
+		t.Fatal(heard())
+	}
+	attempts := len(rig.attempts(run.ID))
+	if out := send(run.ID, tone(600, 4*time.Second), 409); !strings.Contains(out, "agent_speech_limit") {
+		t.Fatal(out)
+	}
+	send(run.ID, first, 200)
+	if heard() != 2 || len(rig.attempts(run.ID)) != attempts {
+		t.Fatal("超出后仍然调用了上游")
+	}
+}
+
+// The same failing call is counted and answered with a hint, never stopped.
+func TestAgentRepeatedFailure(t *testing.T) {
+	rig := newAgentRig(t)
+	seen := make(chan int, 8)
+	rig.model.reset(func(r modelRequest) modelReply {
+		if r.Turn > 1 {
+			v := r.last()
+			hint, _ := v[len(v)-1]["hint"].(string)
+			if (r.Turn > 2) != strings.Contains(hint, fmt.Sprintf("连续失败 %d 次", r.Turn-1)) {
+				t.Error(r.Turn, v)
+			}
+			seen <- rig.run(rig.engine.ListAgents(rig.project)[0].ID).Retries
+		}
+		if r.Turn == 5 {
+			return submitAfterFix()
+		}
+		return modelReply{Calls: []modelCall{{"get_project", object{}}, {"split_clip", `{"at": 2, "clipId":"nothing"}`}}}
+	})
+	run := rig.begin(skillAll, "切开")
+	rig.wait(run.ID, "waiting")
+	for want := range 4 {
+		if got := <-seen; got != want {
+			t.Fatal("重试次数", got, want)
+		}
+	}
+	if v := rig.run(run.ID); v.Retries != 0 {
+		t.Fatal("换了做法以后没有清零", v.Retries)
+	}
+}
+
+// submitAfterFix does something else and submits in one turn.
+func submitAfterFix() modelReply {
+	v := submit()
+	v.Calls = append([]modelCall{{"add_title", object{"text": "一", "duration": 2}}}, v.Calls...)
+	return v
+}
+
 func TestAgentManyTurns(t *testing.T) {
 	rig := newAgentRig(t)
 	const turns = 42

@@ -13,13 +13,14 @@ export function LookedAt({ frames, busy, max = 6 }: { frames: LookedFrame[]; bus
   const seen = project ? frames.filter((f) => f.src || project.media.some((m) => m.id === f.mediaId && m.kind !== "audio")) : [];
   if (!project || !seen.length) return null;
   const ids = [...new Set(seen.map((f) => f.mediaId))];
+  const clips = ids.filter(Boolean); // 空的是成片画面
   // 正在看时点名最新的一段，看完点名第一段
   const lead = (busy ? seen[seen.length - 1] : seen[0]).mediaId;
   const name = (project.media.find((m) => m.id === lead)?.name || (lead ? "素材" : "成片")).replace(/\.[a-z0-9]{2,4}$/i, "");
   const shown = busy ? seen.slice(-max) : seen.slice(0, max);
   return (
     <div className="lookat" aria-label="看过的画面">
-      <div className="lookat__t"><ScanEye aria-hidden />{busy ? `正在看「${name}」` : ids.length > 1 ? `看了「${name}」等 ${ids.length} 处画面` : `看了「${name}」的画面`}</div>
+      <div className="lookat__t"><ScanEye aria-hidden />{busy ? `正在看「${name}」` : `看了「${name}」${clips.length > 1 ? `等 ${clips.length} 段素材` : ""}${clips.length && ids.length > clips.length ? "和成片" : ""}的画面`}</div>
       <div className="lookat__row">
         {shown.map((f, i) => (
           <i key={`${f.mediaId}:${f.atUs}:${i}`} style={{ backgroundImage: `url("${f.src || thumbUrl(project.id, f.mediaId, f.atUs, 200)}")` }}>

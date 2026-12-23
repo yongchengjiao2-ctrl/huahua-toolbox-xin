@@ -93,6 +93,12 @@ func TestAgentBrowser(t *testing.T) {
 			}
 			return modelReply{Text: "准备切开，", Cut: true}
 		},
+		"stuck": func(r modelRequest) modelReply {
+			if r.Turn == 4 {
+				return modelReply{Wait: true}
+			}
+			return modelReply{Text: "我把第一段切开，", Calls: []modelCall{{"split_clip", object{"clipId": "nothing", "at": 2}}}}
+		},
 		"answer": func(r modelRequest) modelReply {
 			return modelReply{Text: "时间线上有两段画面，这次没有需要改动的地方。"}
 		},
@@ -136,6 +142,21 @@ func TestAgentBrowser(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer stop()
 	cmd := exec.CommandContext(ctx, "node", "testdata/agent-browser.cjs", srv.URL, p.ID, shots)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAgentAdminBrowser needs the built admin site and HH_AGENT_ADMIN=1.
+func TestAgentAdminBrowser(t *testing.T) {
+	if os.Getenv("HH_AGENT_ADMIN") == "" {
+		t.Skip("构建后台并设置 HH_AGENT_ADMIN 后运行")
+	}
+	rig := newAgentRig(t)
+	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "node", "testdata/agent-admin.cjs", rig.cloud.URL, os.Getenv("HH_AGENT_SHOTS"))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
