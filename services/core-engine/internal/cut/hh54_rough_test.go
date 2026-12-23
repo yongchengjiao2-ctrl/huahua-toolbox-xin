@@ -72,7 +72,7 @@ func TestHH54RoughLocked(t *testing.T) {
 	h.catalog = &locked
 	h.mu.Unlock()
 	before := ce.balance()
-	if _, err := ce.e.StartAnalysis(ce.p.ID, nil, true); err == nil || !strings.Contains(err.Error(), "锁定") {
+	if _, err := ce.e.StartAnalysis(ce.p.ID, nil, true); err == nil || !strings.Contains(err.Error(), "没有开放收费") {
 		t.Fatal(err)
 	}
 	if atomic.LoadInt32(&ce.calls) != 0 || ce.balance() != before {
