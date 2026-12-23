@@ -24,24 +24,21 @@ func registerCutBilling(mux *http.ServeMux, s configdraft.Service) {
 		switch r.Method {
 		case "GET":
 			tasks := wallet.CutBindings()
-			pending := func(id string) bool {
-				for _, v := range reviews[id] {
-					if v.Handled == 0 {
-						return true
-					}
-				}
-				return false
+			issues := map[string]string{}
+			for _, t := range tasks {
+				issues[t.TaskID] = configdraft.CutIssue(t, reviews[t.TaskID])
 			}
+			rank := map[string]int{configdraft.CutIssueAnomaly: 2, configdraft.CutIssueCost: 1}
 			sort.Slice(tasks, func(i, j int) bool {
 				a, b := tasks[i], tasks[j]
-				if pending(a.TaskID) != pending(b.TaskID) {
-					return pending(a.TaskID)
+				if x, y := rank[issues[a.TaskID]], rank[issues[b.TaskID]]; x != y {
+					return x > y
 				}
 				return a.ConfirmedAt.After(b.ConfirmedAt)
 			})
 			rows := make([]any, 0, len(tasks))
 			for _, t := range tasks {
-				rows = append(rows, map[string]any{"userId": t.UserID, "taskId": t.TaskID, "featureId": t.FeatureID, "confirmedAt": t.ConfirmedAt, "reservationId": t.ReservationID, "runtimeMode": t.RuntimeMode, "runtimeRev": t.RuntimeRev, "testAccess": t.RuntimeMode == "test", "held": t.Final, "bill": t.Settlement, "reviews": reviews[t.TaskID]})
+				rows = append(rows, map[string]any{"userId": t.UserID, "taskId": t.TaskID, "featureId": t.FeatureID, "confirmedAt": t.ConfirmedAt, "reservationId": t.ReservationID, "runtimeMode": t.RuntimeMode, "runtimeRev": t.RuntimeRev, "testAccess": t.RuntimeMode == "test", "held": t.Final, "bill": t.Settlement, "reviews": reviews[t.TaskID], "issue": issues[t.TaskID]})
 			}
 			writeJSON(w, 200, map[string]any{"rows": rows})
 		case "POST":

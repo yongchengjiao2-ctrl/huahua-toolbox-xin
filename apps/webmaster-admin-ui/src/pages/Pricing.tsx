@@ -247,7 +247,7 @@ function Catalog() {
           rowKey={(p) => p.id}
           minWidth={720}
           columns={[
-            { key: "name", title: "档位", render: (p) => <span>{p.name}<small className="adm-cell-sub hh-mono">{p.id}</small></span> },
+            { key: "name", title: "档位", render: (p) => <span title={p.id}>{p.name}</span> },
             { key: "price", title: "价格（元）", render: (p) => (p.id === "free" ? <Chip size="sm" tone="success">免费</Chip> : pi(p.id, "price")) },
             { key: "days", title: "周期（天）", render: (p) => pi(p.id, "days", 80) },
             { key: "points", title: "发放积分", render: (p) => pi(p.id, "points") },
@@ -658,7 +658,7 @@ function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConf
           </Field>
           {(c.schemes || []).length > 0 && <h4 className="adm-subtitle">剪辑方案报价</h4>}
           {(c.schemes || []).map((s) => (
-            <Field key={s.id} label={`${s.name} · ${s.id}`}>
+            <Field key={s.id} label={s.name}>
               <Input mono inputMode="decimal" value={sch[s.id] || ""} onChange={(e) => setSch({ ...sch, [s.id]: e.target.value })} suffix={`积分 / ${unit}`} placeholder="沿用功能价" />
             </Field>
           ))}

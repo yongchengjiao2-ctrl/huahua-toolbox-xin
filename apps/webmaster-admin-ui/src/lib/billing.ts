@@ -1,6 +1,6 @@
 /* 财务页共用：状态文案、金额解析、CSV 导出。全部数据来自接口，这里只做展示换算。 */
 import type { Tone } from "@hh/ui";
-import type { FinanceRow } from "@/api/types";
+import type { CutBillingRow, FinanceRow } from "@/api/types";
 import { channelName, fmtTime, points } from "@/lib/format";
 
 /** finance 行的状态（订单状态，或流水类型） */
@@ -126,4 +126,9 @@ export const FINANCE_CSV_HEADER = ["时间（北京）", "订单号", "用户", 
 export function nowLocalInput() {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+}
+
+/** 总览「剪辑结算异常」、积分账本「待处理」、收费上线检查共用：是不是异常由后端判断 */
+export function openCutReviews(rows: Pick<CutBillingRow, "issue">[]) {
+  return rows.filter((r) => r.issue === "anomaly").length;
 }

@@ -581,6 +581,8 @@ export interface CutBillingRow {
   testAccess?: boolean;
   held: number;
   bill: CutSettlement;
+  /** anomaly 退不回、扣不上、对不上账；cost 积分已结清，只花了模型费用 */
+  issue?: "anomaly" | "cost" | "";
   reviews: { reason: string; opened: number; handled: number; actor?: string; note?: string }[] | null;
 }
 

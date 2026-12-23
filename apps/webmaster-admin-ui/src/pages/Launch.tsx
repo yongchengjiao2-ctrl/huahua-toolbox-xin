@@ -54,7 +54,6 @@ export function LaunchPage() {
                 </div>
                 <p className="adm-launch__value">{c.value}</p>
                 <p className="adm-launch__why">为什么：{c.why}</p>
-                <small className="adm-launch__src">数据来源：{c.source}</small>
               </div>
               <Button size="sm" variant={c.state === "pass" ? "ghost" : "secondary"} iconRight={<ArrowRight />} onClick={() => go(c.action.page)}>
                 {c.action.label}

@@ -19,6 +19,7 @@ import type { FinanceResponse, FinanceRow, OpsBoardResponse } from "@/api/types"
 import { PageHeader } from "@/components/PageHeader";
 import { RevenueChart } from "@/components/RevenueChart";
 import { bjDate, change, greeting, channelName, daysBetween, fmtShort, fmtTime, num, points, yuan } from "@/lib/format";
+import { openCutReviews } from "@/lib/billing";
 import { loadOverview, MAX_DAYS, rangeOf, type OverviewData, type Range } from "@/lib/overview";
 import { displayName, useApp } from "@/store/app";
 import { legacyUrl } from "@/nav";
@@ -425,7 +426,7 @@ function waitMinutes(at?: string) {
   return m < 60 ? `${m} 分钟` : m < 1440 ? `${Math.floor(m / 60)} 小时` : `${Math.floor(m / 1440)} 天`;
 }
 function Todo({ ops, pending, pendingFen, openBugs, cutRows }: { ops: OpsBoardResponse | null; pending: number | null; pendingFen: number; openBugs?: number; cutRows: CutBillingRow[] | null }) {
-  const openCut = (cutRows || []).filter((r) => (r.reviews || []).some((v) => !v.handled)).length;
+  const openCut = openCutReviews(cutRows || []);
   const card = (k: string) => ops?.cards.find((c) => c.Key === k);
   const failed = card("failed");
   const issues = card("issues");
@@ -446,11 +447,11 @@ function Todo({ ops, pending, pendingFen, openBugs, cutRows }: { ops: OpsBoardRe
       icon: <AlertTriangle />,
       tone: "danger",
       title: "剪辑结算异常",
-      // 口径（UI-05 对照 cut-billing 确定）：剪辑结算里还有未处理核对记录的任务数，与积分账本「待核对」相同；
+      // 口径：积分退不回、扣不上、对不上账的任务数，与积分账本「待处理」相同。正常取消、停止、只回答问题的不算；
       // 今日失败任务已自动退回，只作说明；未核销收款属于订单，不计入
       n: cutRows ? openCut : null,
       sub: openCut
-        ? `${openCut} 个任务的冻结或结算待核对${failed?.Total ? ` · 今日失败 ${failed.Total} 个已自动退回` : ""}`
+        ? `${openCut} 个任务的积分退不回、扣不上或对不上账${failed?.Total ? ` · 今日失败 ${failed.Total} 个已自动退回` : ""}`
         : `冻结、结算与失败退回都对得上${failed?.Total ? ` · 今日失败 ${failed.Total} 个已自动退回` : ""}${issues?.Total ? ` · 另有 ${issues.Total} 笔收款未核销（见订单）` : ""}`,
       href: "#/ledger",
     },

@@ -398,6 +398,53 @@ func TestHH27Execution(t *testing.T) {
 	if err != nil || len(reviews[cancelReq.Task]) < 2 {
 		t.Fatal("missing late receipt", reviews, err)
 	}
+	// 用户取消、积分已退：只算模型费用，不报异常。对不上账的必须两处都报。
+	get := func(url string) []byte {
+		req := httptest.NewRequest("GET", url, nil)
+		req.Header.Set("Authorization", "Bearer "+root)
+		w := httptest.NewRecorder()
+		app.Handler.ServeHTTP(w, req)
+		return []byte(want(w, 200))
+	}
+	issueOf := func() (issue string, board bool) {
+		var page struct{ Rows []struct{ TaskID, Issue string } }
+		if err := json.Unmarshal(get(bills), &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range page.Rows {
+			if r.TaskID == cancelReq.Task {
+				issue = r.Issue
+			}
+		}
+		var ops struct {
+			Cards []struct {
+				Key  string
+				Rows []struct{ ID string }
+			}
+		}
+		if err := json.Unmarshal(get("/api/v1/webmaster/ops-board"), &ops); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range ops.Cards {
+			for _, r := range c.Rows {
+				board = board || c.Key == "issues" && r.ID == cancelReq.Task
+			}
+		}
+		return
+	}
+	if issue, board := issueOf(); issue != configdraft.CutIssueCost || board {
+		t.Fatal("正常取消被算成异常", issue, board)
+	}
+	const broken = "结算或流水同步异常"
+	if err := reg.FlagCut(cancelReq.Task, uid, broken); err != nil {
+		t.Fatal(err)
+	}
+	if issue, board := issueOf(); issue != configdraft.CutIssueAnomaly || !board {
+		t.Fatal("真异常没有报出来", issue, board)
+	}
+	if err := reg.ResolveCut(cancelReq.Task, uid, broken, uid, "测试"); err != nil {
+		t.Fatal(err)
+	}
 	row := reviews[cancelReq.Task][0]
 	action := map[string]string{"taskId": cancelReq.Task, "userId": uid, "reason": row.Reason, "action": "retry"}
 	want(call(app.Handler, other, bills, action), 403)

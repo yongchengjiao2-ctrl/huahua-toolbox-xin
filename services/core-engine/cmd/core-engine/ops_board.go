@@ -9,6 +9,7 @@ import (
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/configdraft"
 	"huahua-toolbox/core-engine/internal/membership"
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/webmaster"
@@ -117,12 +118,18 @@ func registerOpsBoard(mux *http.ServeMux, reg *catalog.Registry, users *auth.Ser
 				writeErr(w, 503, "无法读取对账待办")
 				return
 			}
-			for id, list := range reviews {
-				for _, v := range list {
+			for _, t := range wallet.CutBindings() {
+				if configdraft.CutIssue(t, reviews[t.TaskID]) != configdraft.CutIssueAnomaly {
+					continue // 只剩模型费用的不算财务异常，在「任务与成本」里看
+				}
+				item := opsItem{ID: t.TaskID, Title: "剪辑结算", Detail: "冻结、扣除和退回的数目对不上", Action: "cutBilling", At: t.Settlement.At}
+				for _, v := range reviews[t.TaskID] {
 					if v.Handled == 0 {
-						issues.Rows = append(issues.Rows, opsItem{ID: id, Title: "剪辑结算", Detail: v.Reason, Action: "cutBilling", At: time.UnixMilli(v.Opened)})
+						item.Detail, item.At = v.Reason, time.UnixMilli(v.Opened)
+						break
 					}
 				}
+				issues.Rows = append(issues.Rows, item)
 			}
 		}
 		if allowed(adminaccess.ManualReviews) {
