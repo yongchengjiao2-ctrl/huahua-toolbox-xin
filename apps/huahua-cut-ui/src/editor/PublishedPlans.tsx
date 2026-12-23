@@ -214,7 +214,15 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
         const goal=agentTurn(input);
         if(agent&&goal?.multi){
           // 从这里起过程由引擎推送；这一条交给 AgentRound 显示
-          const run=await client.agentStart(id,goal);
+          let run;
+          try{run=await client.agentStart(id,goal)}
+          catch(e){
+            // 本机明确拒绝了：没有开始，积分由引擎退回。没收到回复的按原来的方式处理，可以取消
+            const current=useConfirmed.getState()[id];
+            if(!(e as {status?:number}).status||!current)throw e;
+            useConfirmed.setState({[id]:{...current,pending:false,unstarted:chatReason((e as Error).message)}});
+            return;
+          }
           useCut.setState(s=>s.project?.id===projectId&&!s.agentRuns.some(r=>r.id===run.id)?{agentRuns:[run,...s.agentRuns]}:{});
           patch({pending:false});
           return;
@@ -249,6 +257,7 @@ export function Generate({turn,plan,disabled,reason,extras,prepare,defer,agent,s
 }
 
 type Confirmed = {
+  /** 没有开始的原因 */ unstarted?:string;
   sentAt?:number; checking?:boolean; undone?:boolean; skill?:string;
   runtime?:number;
   source?:ProjectInput; cancelOnly?:boolean; partial?:EditAction[];
@@ -359,7 +368,18 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
   const latest=useRef<HTMLElement>(null);
   const runs=useCut(s=>s.agentRuns);
   const plans=useCut(s=>s.plans);
-  const visible=Object.values(tasks).filter(t => !runs.some(r=>r.id===t.taskId) && t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !t.checking&&(!onSupplement || !t.fromAgent)));
+  // 别的窗口发的任务拿不到要求：没开始就退回的不显示；刚确认的等一会儿，多半马上变成正在规划或退回
+  const [,look]=useState(0);
+  const FRESH=15_000;
+  const nameless=(t:Confirmed)=>agentView&&!t.turn?.instruction&&!t.applied&&!t.event?.bill?.chargedMicros;
+  const fresh=(t:Confirmed)=>nameless(t)&&t.event?.state==="confirmed"&&Date.now()-(t.sentAt||0)<FRESH;
+  const waiting=Object.values(tasks).some(t=>t.projectId===projectId&&fresh(t));
+  useEffect(()=>{
+    if(!waiting)return;
+    const timer=setInterval(()=>look(n=>n+1),2000);
+    return ()=>clearInterval(timer);
+  },[waiting]);
+  const visible=Object.values(tasks).filter(t => !(nameless(t)&&t.event?.state==="cancelled") && !fresh(t) && !runs.some(r=>r.id===t.taskId) && t.owner === owner && t.projectId === projectId && (agentView ? t.fromAgent : !t.checking&&(!onSupplement || !t.fromAgent)));
   // Chat ordering is fixed at send time. Later progress and settlement events must not move a row.
   if(!agentView)visible.reverse().sort((a,b)=>(b.event?.seq??Infinity)-(a.event?.seq??Infinity));
   const newest=visible[0];
@@ -393,8 +413,16 @@ export function ConfirmedTasks({ api, projectId, owner, agentView, catalog, proj
         task.pending||executing?"正在生成…":"等待执行";
       const edit=value&&onEdit?()=>onEdit(value):undefined;
       const testRun=task.runtime!=null&&catalog?.runtimeMode==="test"&&task.micros===0;
-      const cost=task.checking?undefined:{label:testRun?"测试 · 0 积分":task.event?.bill?"实扣 "+task.event.bill.chargedMicros/1e6+" 积分":
-        terminal||state==="cancelled"?"未扣费 · 已退回":"云端 · "+task.micros/1e6+" 积分",tone:(task.event?.bill||!terminal?"accent":"neutral") as "accent"|"neutral"};
+      const refunded=!!terminal&&!task.event?.bill?.chargedMicros;
+      const cost=task.checking?undefined:{label:testRun?"测试 · 0 积分":refunded?(task.micros?"未扣费 · 已退回":"未扣费"):task.unstarted?"正在退回积分":task.event?.bill?"实扣 "+task.event.bill.chargedMicros/1e6+" 积分":
+        "云端 · "+task.micros/1e6+" 积分",tone:(refunded||task.unstarted?"neutral":"accent") as "accent"|"neutral"};
+      if(task.unstarted){
+        merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||""} title="这次没有开始" skill={task.skill} refs={task.turn?.selected?.map(clipLabel)} cost={cost}
+          status={task.unstarted+"，这次没有开始"+(!task.micros?"":terminal?"，积分已退回":"，积分正在退回")}>
+          {edit&&<button type="button" className="btn" title="把这条要求放回输入框，核对价格后再发送" onClick={edit}>重试</button>}
+        </ChatRound>});
+        continue;
+      }
       merged.push({at,key:"task:"+task.taskId,node:<ChatRound at={at} text={value||"历史对话"} status={status}
         skill={task.skill||skillName(agentPlans(catalog).find(p=>p.hash===task.turn?.hash))||undefined}
         refs={task.turn?.selected?.map(clipLabel)} cost={cost} previewing={!!preview&&!task.pending&&!stale&&!failed}

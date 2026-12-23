@@ -26,6 +26,8 @@ export function chatReason(raw = "") {
   if (guide) return guide[1];
   const reasons: [RegExp,string][] = [
     [/还没有素材/, "项目里还没有素材，先导入视频、图片或声音再发送"],
+    [/已有任务在进行|正在执行/, "这个项目已有任务在进行"],
+    [/磁盘空间/, "任务记录保存失败，请检查磁盘空间"],
     [/agent_invalid_stream|中途断了/, "模型的回复中途断了"],
     [/agent_empty_body|没有给出内容/, "模型没有给出内容"],
     [/agent_invalid_tool|没有的工具/, "模型用了这个 Skill 没有的工具"],
@@ -53,10 +55,10 @@ export function chatReason(raw = "") {
 export type RoundCost = { label: string; tone?: "success" | "accent" | "info" | "neutral" };
 
 /** 一轮对话：上面是用户指令（引用的片段显示成 @ Token），左侧是一张「改片方案卡」；出错时是「报错卡」，可「重试」 */
-export function ChatRound({at,text,status,success,error,onEdit,children,local,refs,cost,previewing,skill}:{
+export function ChatRound({at,text,status,success,error,onEdit,children,local,refs,cost,previewing,skill,title:named}:{
   local?:boolean;at:number;text:string;status:string;success?:boolean;error?:string;onEdit?:()=>void;children?:ReactNode;
   refs?:string[];cost?:RoundCost;previewing?:boolean;
-  /** 这一轮用的 Skill 名 */ skill?:string;
+  /** 这一轮用的 Skill 名 */ skill?:string; /** 卡片标题，不给就按状态写 */ title?:string;
 }) {
   const ref=useRef<HTMLElement>(null);
   const time=new Date(at);
@@ -73,7 +75,7 @@ export function ChatRound({at,text,status,success,error,onEdit,children,local,re
     :/模型/.test(explanation||"")
     ?"草稿没有改动，积分会退回。可以重试；一直不行请换一个 Skill 或联系站长。"
     :explanation?.includes("镜头")?"可选中视频后再按镜头分割。":"请检查目标片段、时间范围和操作内容，再编辑指令。不会自动重发。";
-  const title=error?"这轮没有改成":success?"剪辑已完成":/撤销/.test(status)?"已撤销整组":/取消/.test(status)?"已取消":previewing?"等待确认":/变化/.test(status)?"需要重新生成":/正在应用|应用确认/.test(status)?"正在执行":"正在规划";
+  const title=named||(error?"这轮没有改成":success?"剪辑已完成":/撤销/.test(status)?"已撤销整组":/取消/.test(status)?"已取消":previewing?"等待确认":/变化/.test(status)?"需要重新生成":/正在应用|应用确认/.test(status)?"正在执行":"正在规划");
   const working=title==="正在规划";
   return <article className="chat-round" ref={ref}>
     <div className="chat-user">

@@ -122,8 +122,9 @@ type agentSession struct {
 }
 
 type agentBook struct {
-	mu   sync.Mutex
-	runs map[string]*agentSession
+	mu       sync.Mutex
+	runs     map[string]*agentSession
+	starting map[string]string // 草稿 → 正在开始的任务；两个窗口同时发送时只让一个开始
 }
 
 func (e *Engine) agentDir(pid string) string { return filepath.Join(e.ProjectDir(pid), "agent") }
@@ -217,6 +218,7 @@ func (s *agentSession) active() bool {
 // ---------- 开始 ----------
 
 var errAgentGone = errors.New("任务不存在")
+var errAgentBusy = errors.New("这个项目已有任务在进行，请等它完成或先停止")
 
 // StartAgent 用一个已经确认并冻结积分的任务开始规划。重复调用返回同一个任务，不会开始两次。
 func (e *Engine) StartAgent(ctx context.Context, task string, turn agentTurn) (*AgentRun, error) {
@@ -229,7 +231,12 @@ func (e *Engine) StartAgent(ctx context.Context, task string, turn agentTurn) (*
 		return s.viewLocked(), nil
 	}
 	turn.Multi = true
-	s, err := e.newAgent(ctx, task, turn)
+	var s *agentSession
+	release, err := e.claimAgent(turn.Project, task)
+	if err == nil {
+		defer release() // 等任务登记成「正在规划」再放开
+		s, err = e.newAgent(ctx, task, turn)
+	}
 	if err != nil {
 		// 积分已经冻结，但这里开始不了：立刻退回
 		go func() {
@@ -258,6 +265,25 @@ func (e *Engine) StartAgent(ctx context.Context, task string, turn agentTurn) (*
 	return s.viewLocked(), nil
 }
 
+func (e *Engine) claimAgent(pid, task string) (func(), error) {
+	e.agents.mu.Lock()
+	defer e.agents.mu.Unlock()
+	if by := e.agents.starting[pid]; by != "" && by != task {
+		return nil, errAgentBusy
+	}
+	if e.agents.starting == nil {
+		e.agents.starting = map[string]string{}
+	}
+	e.agents.starting[pid] = task
+	return func() {
+		e.agents.mu.Lock()
+		defer e.agents.mu.Unlock()
+		if e.agents.starting[pid] == task {
+			delete(e.agents.starting, pid)
+		}
+	}, nil
+}
+
 func agentTaskID(id string) bool {
 	return len(id) <= 128 && !strings.ContainsFunc(id, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
@@ -281,7 +307,7 @@ func (e *Engine) newAgent(ctx context.Context, task string, turn agentTurn) (*ag
 		status := old.Status
 		old.mu.Unlock()
 		if status == agentPlanning || status == agentRunning {
-			return nil, errors.New("上一个任务还没结束，请等它完成或先停止")
+			return nil, errAgentBusy
 		}
 	}
 	e.mu.Lock()

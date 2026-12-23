@@ -481,6 +481,18 @@ func (rig *agentRig) shape() string { return cutjob.Hash(rig.draft().Tracks) }
 // begin quotes, confirms and starts, exactly like the client.
 func (rig *agentRig) begin(skill, instruction string) *cut.AgentRun {
 	rig.t.Helper()
+	task, agent := rig.hold(skill, instruction)
+	var run cut.AgentRun
+	_ = json.Unmarshal(rig.api("POST", "/api/cut/agent/runs", object{"taskId": task, "agent": agent}, 200), &run)
+	if run.ID != task {
+		rig.t.Fatal("run", run)
+	}
+	return &run
+}
+
+// hold quotes and confirms without starting.
+func (rig *agentRig) hold(skill, instruction string) (string, object) {
+	rig.t.Helper()
 	p := rig.draft()
 	agent := object{"instruction": instruction, "hash": rig.hash[skill], "owner": rig.memberID, "projectId": p.ID, "revision": p.Rev, "multi": true}
 	var quote struct {
@@ -493,12 +505,7 @@ func (rig *agentRig) begin(skill, instruction string) *cut.AgentRun {
 		Task string `json:"taskId"`
 	}
 	_ = json.Unmarshal(rig.api("POST", "/api/cut/task-confirmations", object{"agent": agent, "quoteId": quote.QuoteID, "requestId": "request_" + quote.QuoteID, "requestDigest": quote.Digest, "acceptedMicros": quote.Final}, 200), &held)
-	var run cut.AgentRun
-	_ = json.Unmarshal(rig.api("POST", "/api/cut/agent/runs", object{"taskId": held.Task, "agent": agent}, 200), &run)
-	if run.ID != held.Task {
-		rig.t.Fatal("run", run)
-	}
-	return &run
+	return held.Task, agent
 }
 
 func (rig *agentRig) run(id string) cut.AgentRun {
@@ -709,6 +716,48 @@ func TestAgentInjectionAndGrant(t *testing.T) {
 		t.Fatal("放弃后没有退回")
 	}
 	rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", nil, 400)
+}
+
+// 两个窗口同时发送：只有一个开始，另一个说清楚原因并全额退回。
+func TestAgentStartsOnce(t *testing.T) {
+	rig := newAgentRig(t)
+	rig.model.reset(func(modelRequest) modelReply { return modelReply{Wait: true} })
+	start := rig.balance()
+	var tasks [2]string
+	var agents [2]object
+	for i := range tasks {
+		tasks[i], agents[i] = rig.hold(skillAll, fmt.Sprint("窗口", i))
+	}
+	var replies [2][]byte
+	var wg sync.WaitGroup
+	for i := range tasks {
+		wg.Go(func() {
+			replies[i] = rig.api("POST", "/api/cut/agent/runs", object{"taskId": tasks[i], "agent": agents[i]}, 0)
+		})
+	}
+	wg.Wait()
+	busy, won := 0, ""
+	for i, b := range replies {
+		if strings.Contains(string(b), "这个项目已有任务在进行") {
+			busy++
+		} else {
+			won = tasks[i]
+		}
+	}
+	if busy != 1 || won == "" {
+		t.Fatalf("%s\n%s", replies[0], replies[1])
+	}
+	rig.until("没开始的退回", func() bool { return rig.balance() == start-3000000 })
+	rig.wait(won, "planning")
+	rig.api("POST", "/api/cut/agent/runs/"+won+"/stop", nil, 200)
+	rig.billing(won, "returned")
+	if rig.balance() != start {
+		t.Fatal(rig.balance())
+	}
+	// 占位已经放开，可以再发一条
+	if run := rig.begin(skillAll, "再来"); run.Status != "planning" {
+		t.Fatal(run.Status)
+	}
 }
 
 // 空项目：四个 Skill 都在报价时说清楚，不冻结；只要素材库里有东西就能发。

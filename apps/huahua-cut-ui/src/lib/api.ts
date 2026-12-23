@@ -17,7 +17,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as any).error || `请求失败 ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status });
   return data as T;
 }
 
