@@ -2,7 +2,8 @@ import "./CompactHome.css";
 import { ask } from "@/fx/confirm";
 import { Folder, MoreHorizontal, Pencil, Plus, Search, Sparkle, Trash2 } from "lucide-react";
 import { Button, CatFace, Dialog, Field, Input } from "@hh/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { ContextMenu } from "@/editor/ContextMenu";
 import { AppBar } from "@/editor/TopBar";
 import { planPrice } from "@/editor/releasePrice";
 import { priceText } from "@/editor/AIGen";
@@ -19,12 +20,6 @@ export function Home() {
   const [q, setQ] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-
-  useEffect(() => {
-    const close = () => setMenu(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, []);
 
   const list = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   // 导入文件夹：先选文件夹，再进向导（素材那一步已经填好）
@@ -76,7 +71,7 @@ export function Home() {
                   {p.cover && <img key={p.updatedAt} src={coverUrl(p.id, p.updatedAt)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
                   {p.durationUs > 0 && <em>{shortDur(p.durationUs)}</em>}
                 </button>
-                <button type="button" className="more" aria-label={`${p.name} 的更多操作`} onClick={(e) => { e.stopPropagation(); setMenu({ id: p.id, x: Math.min(e.clientX, innerWidth - 170), y: e.clientY }); }}><MoreHorizontal /></button>
+                <button type="button" className="more" aria-label={`${p.name} 的更多操作`} onClick={(e) => { e.stopPropagation(); setMenu({ id: p.id, x: e.clientX || e.currentTarget.getBoundingClientRect().left, y: e.clientY || e.currentTarget.getBoundingClientRect().bottom }); }}><MoreHorizontal /></button>
                 <b className="nm">{p.name}</b>
                 <span className="meta">{p.ratio === "original" ? "原始比例" : p.ratio} · {ago(p.updatedAt)}</span>
               </section>
@@ -89,11 +84,11 @@ export function Home() {
       </main>
 
       {menu && (
-        <div className="menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
-          <button onClick={() => { const p = projects.find((x) => x.id === menu.id); setRenaming({ id: menu.id, name: p?.name || "" }); setMenu(null); }}>
+        <ContextMenu key={menu.id} x={menu.x} y={menu.y} label="项目操作" onClose={() => setMenu(null)}>
+          <button role="menuitem" onClick={() => { const p = projects.find((x) => x.id === menu.id); setRenaming({ id: menu.id, name: p?.name || "" }); setMenu(null); }}>
             <Pencil /> 重命名
           </button>
-          <button className="danger" onClick={async () => {
+          <button role="menuitem" className="danger" onClick={async () => {
             const id = menu.id;
             const name = projects.find((x) => x.id === id)?.name || "";
             setMenu(null);
@@ -101,7 +96,7 @@ export function Home() {
           }}>
             <Trash2 /> 删除
           </button>
-        </div>
+        </ContextMenu>
       )}
       <Dialog
         open={!!renaming}

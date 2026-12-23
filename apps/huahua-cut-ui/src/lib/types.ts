@@ -154,6 +154,8 @@ export interface ExportOptions {
   hw: boolean;
   /** 剪映草稿：把素材复制进草稿文件夹 */
   copyMedia?: boolean;
+  /** 复制素材时：草稿要拷去的那台电脑的剪映草稿目录 */
+  draftRoot?: string;
 }
 
 export interface ExportJob {

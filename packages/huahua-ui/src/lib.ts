@@ -120,6 +120,7 @@ export function useAnchorPosition(
       if (placement === "top" && top < 8) top = a.bottom + gap;
       let left =
         placement === "bottom-end" ? a.right - fw : placement === "top" || placement === "bottom" ? a.left + a.width / 2 - fw / 2 : a.left;
+      top = Math.max(8, Math.min(top, vh - fh - 8)); // 上下都放不下时也留在窗口里
       left = Math.max(8, Math.min(left, vw - fw - 8));
       setPos({ top, left });
     };

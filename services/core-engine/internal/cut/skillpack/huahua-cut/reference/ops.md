@@ -27,6 +27,7 @@
 |---|---|
 | `add_track` | `{kind: "video"\|"audio"\|"text", name}` |
 | `set_track` | `{trackId, name?, muted?, locked?, hidden?, solo?, volumeDb?}`（`solo` 只听这条轨道；`volumeDb` 整轨音量 -60..12） |
+| `move_track` | `{trackId, direction: "up"\|"down"}`，或用 `aboveTrackId` / `belowTrackId` 指定放到哪条轨道的上面 / 下面（画中画、贴纸、特效、文字轨越靠上越盖在前面；主轨固定在它们最下面；声音轨只在声音轨之间换；锁定的轨道不能移） |
 | `mix_audio` | `{action: "duck"\|"unduck"\|"normalize", clipIds?, amountDb?, targetDb?}`（人声处压低音乐默认 -12 dB；不传 clipIds 自动找） |
 | `close_gaps` | `{trackIds?}`（不传 = 全部未锁定的视频和音频轨） |
 | `note_media` | `{mediaId, text}`（画面笔记，最多 800 字，不会出现在画面上） |
@@ -34,7 +35,7 @@
 | `add_text` | `{text, trackId?, startUs, durationUs, style?, y?}` |
 | `add_solid` | `{color, startUs?, durationUs, trackId?}` |
 | `set_captions` | `{cues:[{startUs, durationUs, text, linkedTo?}], style?, replace}` |
-| `move_clip` | `{clipId, startUs, trackId?}` |
+| `move_clip` | `{clipId, startUs, trackId?, newTrack?, removeEmptyTrack?}`（`removeEmptyTrack` 原轨道空了就一起删） |
 | `trim_clip` | `{clipId, side: "left"\|"right", toUs}`（`toUs` 是时间线上的新边界） |
 | `split_clip` | `{clipId, atUs}`（时间线时间，返回两段的 ID；只给 `trackId` 切整条轨，两个都不给会切开所有轨道） |
 | `delete_clips` | `{clipIds, ripple}` |

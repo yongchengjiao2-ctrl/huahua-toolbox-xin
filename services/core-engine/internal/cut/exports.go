@@ -32,6 +32,7 @@ type ExportOptions struct {
 	Codec      string `json:"codec"`               // h264 | hevc
 	HW         bool   `json:"hw"`                  // 优先硬件编码
 	CopyMedia  bool   `json:"copyMedia,omitempty"` // 剪映草稿：把素材复制进草稿目录
+	DraftRoot  string `json:"draftRoot,omitempty"` // 剪映草稿、复制素材时：草稿要拷去的那台电脑的剪映草稿目录
 }
 
 type ExportJob struct {
@@ -284,6 +285,14 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		return nil, errors.New("时间线是空的")
 	}
 	normalizeOptions(&o, p)
+	if o.Format != "jianying" || !o.CopyMedia {
+		o.DraftRoot = ""
+	}
+	root, err := cleanDraftRoot(o.DraftRoot)
+	if err != nil {
+		return nil, err
+	}
+	o.DraftRoot = root
 	dir := strings.TrimSpace(o.Dir)
 	if dir == "" {
 		dir = x.e.exportDir()
@@ -1050,7 +1059,7 @@ func (e *Engine) ExtractAudio(ctx context.Context, projectID, mediaID string, st
 // renderJianying：导出剪映草稿（不渲染，只转换时间线；倒放 / 定格 / 色块会生成少量素材文件）。
 func (x *Exporter) renderJianying(ctx context.Context, j *ExportJob, p *Project) error {
 	x.update(j, true, func(j *ExportJob) { j.Stage = "生成剪映草稿" })
-	res, err := x.e.WriteJianyingDraft(ctx, p, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, func(stage string, f float64) {
+	res, err := x.e.WriteJianyingDraft(ctx, p, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, j.Options.DraftRoot, func(stage string, f float64) {
 		x.update(j, false, func(j *ExportJob) { j.Stage, j.Progress = stage, f })
 	})
 	if err != nil {

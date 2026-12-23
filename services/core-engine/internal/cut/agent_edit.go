@@ -720,6 +720,7 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 			Solo     *bool    `json:"solo,omitempty"`
 			Locked   *bool    `json:"locked,omitempty"`
 			VolumeDB *float64 `json:"volumeDb,omitempty"`
+			Move     string   `json:"move,omitempty"`
 		}
 		if err = strict(raw, &a); err != nil {
 			return
@@ -731,13 +732,32 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 		if err = within("volumeDb", a.VolumeDB, -60, 12); err != nil {
 			return out, err
 		}
+		if a.Move != "" && a.Move != "up" && a.Move != "down" {
+			return out, errors.New("move 只能是 up 或 down")
+		}
+		dir := a.Move
+		a.Move = ""
 		args := map[string]any{}
 		b, _ := json.Marshal(a)
 		_ = json.Unmarshal(b, &args)
-		if len(args) < 2 {
+		if len(args) < 2 && dir == "" {
 			return out, errors.New("没有要改的项")
 		}
-		add("设置轨道「"+clip(t.Name, 16)+"」", "set_track", args)
+		move := func() {
+			if dir != "" {
+				add("移动轨道「"+clip(t.Name, 16)+"」", "move_track", map[string]any{"trackId": t.ID, "direction": dir})
+			}
+		}
+		unlock := a.Locked != nil && !*a.Locked
+		if !unlock { // 同时要锁定时先换位
+			move()
+		}
+		if len(args) > 1 {
+			add("设置轨道「"+clip(t.Name, 16)+"」", "set_track", args)
+		}
+		if unlock {
+			move()
+		}
 	case "close_gaps":
 		var a struct {
 			TrackIDs []string `json:"trackIds"`

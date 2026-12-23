@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -121,6 +122,7 @@ type jyWriter struct {
 	stage     string // 暂存目录（写完整体改名为 final）
 	final     string // 草稿最终目录
 	copyMedia bool
+	root      string // 另一台电脑上的剪映草稿目录；空 = 就在本机这个位置打开
 	work      string // 倒放等中间文件
 	progress  func(string, float64)
 
@@ -163,7 +165,55 @@ func (w *jyWriter) addMat(kind string, m map[string]any) {
 // finalPath：暂存目录里的文件在草稿最终位置的路径（剪映用正斜杠）。
 func (w *jyWriter) finalPath(stagePath string) string {
 	rel, _ := filepath.Rel(w.stage, stagePath)
-	return filepath.ToSlash(filepath.Join(w.final, rel))
+	return w.foldPath() + "/" + filepath.ToSlash(rel)
+}
+
+// foldPath / rootPath：草稿文件夹和草稿根目录，按打开草稿的那台电脑写。
+func (w *jyWriter) foldPath() string {
+	if w.root != "" {
+		return strings.TrimSuffix(w.root, "/") + "/" + filepath.Base(w.final)
+	}
+	return filepath.ToSlash(w.final)
+}
+
+func (w *jyWriter) rootPath() string {
+	if w.root != "" {
+		return w.root
+	}
+	return filepath.ToSlash(filepath.Dir(w.final))
+}
+
+var winDrive = regexp.MustCompile(`^[A-Za-z]:([\\/]|$)`)
+
+// cleanDraftRoot 整理用户填的「剪映电脑上的草稿目录」：Windows 路径（盘符或 \\服务器\共享）的反斜杠换成
+// 剪映草稿里用的正斜杠，去掉两头的引号和末尾的斜杠。要求是完整路径，和本机是什么系统无关。
+func cleanDraftRoot(s string) (string, error) {
+	s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), `"“”`))
+	if s == "" {
+		return "", nil
+	}
+	bad := errors.New("剪映电脑上的草稿目录要填完整路径，例如 D:\\JianyingPro Drafts")
+	head := ""
+	switch {
+	case winDrive.MatchString(s):
+		head, s = strings.ToUpper(s[:1])+":", strings.ReplaceAll(s[2:], `\`, "/")
+	case strings.HasPrefix(s, `\\`):
+		head, s = "/", strings.ReplaceAll(s[1:], `\`, "/")
+	case !strings.HasPrefix(s, "/"):
+		return "", bad
+	}
+	if head != "" && strings.ContainsAny(s, `:*?"<>|`) {
+		return "", bad
+	}
+	for _, part := range strings.Split(s, "/") {
+		if part == ".." || part == "." {
+			return "", bad
+		}
+	}
+	if s = path.Clean("/" + s); head == "/" && strings.Count(s, "/") < 2 {
+		return "", bad // 只有服务器名，没有共享目录
+	}
+	return head + s, nil
 }
 
 func (w *jyWriter) resource(name string) string {
@@ -184,7 +234,7 @@ func (w *jyWriter) mediaPath(src string) (string, error) {
 	if p, ok := w.copied[src]; ok {
 		return p, nil
 	}
-	dst := filepath.Join(w.stage, "Resources", "media", fmt.Sprintf("%02d_%s", len(w.copied)+1, filepath.Base(src)))
+	dst := filepath.Join(w.stage, "Resources", "media", fmt.Sprintf("%02d_%s", len(w.copied)+1, badName.ReplaceAllString(filepath.Base(src), "_")))
 	if err := copyFile(src, dst); err != nil {
 		return "", fmt.Errorf("复制素材失败：%w", err)
 	}
@@ -887,9 +937,10 @@ func (w *jyWriter) build() error {
 			w.note("特效轨没有带进剪映草稿（剪映的特效素材需要在剪映里重新添加）")
 		}
 	}
-	for _, kind := range []TrackKind{TrackVideo, TrackText, TrackSticker, TrackAudio} {
+	// 画面类（画中画、文字、贴纸）按时间线上的上下顺序写，和预览、成片一致；声音轨放最后
+	for _, sound := range []bool{false, true} {
 		for i := len(w.p.Tracks) - 1; i >= 0; i-- {
-			if t := w.p.Tracks[i]; t.Kind == kind && !(kind == TrackVideo && t.Main) {
+			if t := w.p.Tracks[i]; (t.Kind == TrackAudio) == sound && t.Kind != TrackEffect && !t.Main {
 				order = append(order, t)
 			}
 		}
@@ -975,7 +1026,7 @@ func (w *jyWriter) content(draftID string) map[string]any {
 			materials[k] = []any{}
 		}
 	}
-	plat := map[string]any{"app_id": 3704, "app_source": "lv", "app_version": "5.9.0", "os": jyOS()}
+	plat := map[string]any{"app_id": 3704, "app_source": "lv", "app_version": "5.9.0", "os": w.os()}
 	return map[string]any{
 		"canvas_config": map[string]any{"width": w.p.Width, "height": w.p.Height, "ratio": "original"},
 		"color_space":   0,
@@ -996,8 +1047,9 @@ func (w *jyWriter) content(draftID string) map[string]any {
 	}
 }
 
-func jyOS() string {
-	if runtime.GOOS == "darwin" {
+func (w *jyWriter) os() string {
+	switch {
+	case w.root == "" && runtime.GOOS == "darwin", strings.HasPrefix(w.root, "/") && !strings.HasPrefix(w.root, "//"):
 		return "mac"
 	}
 	return "windows"
@@ -1014,7 +1066,7 @@ func (w *jyWriter) meta(draftID, name string) map[string]any {
 		"draft_cloud_materials": []any{}, "draft_cloud_purchase_info": "", "draft_cloud_template_id": "",
 		"draft_cloud_tutorial_info": "", "draft_cloud_videocut_purchase_info": "", "draft_cover": "", "draft_deeplink_url": "",
 		"draft_enterprise_info": map[string]any{"draft_enterprise_extra": "", "draft_enterprise_id": "", "draft_enterprise_name": "", "enterprise_material": []any{}},
-		"draft_fold_path":       filepath.ToSlash(w.final), "draft_id": draftID, "draft_is_ai_packaging_used": false,
+		"draft_fold_path":       w.foldPath(), "draft_id": draftID, "draft_is_ai_packaging_used": false,
 		"draft_is_ai_shorts": false, "draft_is_ai_translate": false, "draft_is_article_video_draft": false,
 		"draft_is_from_deeplink": "false", "draft_is_invisible": false,
 		"draft_materials": []any{
@@ -1023,7 +1075,7 @@ func (w *jyWriter) meta(draftID, name string) map[string]any {
 			map[string]any{"type": 8, "value": []any{}},
 		},
 		"draft_materials_copied_info": []any{}, "draft_name": name, "draft_new_version": "", "draft_removable_storage_device": "",
-		"draft_root_path": filepath.ToSlash(filepath.Dir(w.final)), "draft_segment_extra_info": []any{}, "draft_timeline_materials_size_": 0,
+		"draft_root_path": w.rootPath(), "draft_segment_extra_info": []any{}, "draft_timeline_materials_size_": 0,
 		"tm_draft_cloud_completed": "", "tm_draft_cloud_modified": 0, "tm_draft_create": now, "tm_draft_modified": now,
 		"tm_draft_removed": 0, "tm_duration": w.p.DurationUs(),
 	}
@@ -1040,10 +1092,18 @@ func (e *Engine) JianyingRoot() string {
 	return filepath.Join(e.exportDir(), "剪映草稿")
 }
 
-// WriteJianyingDraft 生成草稿到 finalDir（已存在则报错）。先写到同级暂存目录，写完整体改名，避免剪映读到半个草稿。
-func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, workDir string, copyMedia bool, progress func(string, float64)) (*JianyingResult, error) {
+// WriteJianyingDraft 生成草稿到 finalDir（已存在则报错）。复制素材时可以给 draftRoot：草稿要拷去的那台电脑的剪映草稿目录。
+// 先写到同级暂存目录，写完整体改名，避免剪映读到半个草稿。
+func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, workDir string, copyMedia bool, draftRoot string, progress func(string, float64)) (*JianyingResult, error) {
 	if p.DurationUs() <= 0 {
 		return nil, errors.New("时间线是空的")
+	}
+	if !copyMedia { // 引用原文件时素材不在草稿里，换电脑一定打不开，不改路径
+		draftRoot = ""
+	}
+	draftRoot, err := cleanDraftRoot(draftRoot)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := os.Stat(finalDir); err == nil {
 		return nil, fmt.Errorf("草稿已存在：%s", finalDir)
@@ -1060,7 +1120,7 @@ func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, w
 	if workDir == "" {
 		workDir = filepath.Join(stage, ".work")
 	}
-	w := &jyWriter{e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, work: workDir, progress: progress,
+	w := &jyWriter{e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, root: draftRoot, work: workDir, progress: progress,
 		mats: map[string][]any{}, matByFP: map[string]map[string]any{}, copied: map[string]string{}, warn: map[string]bool{}}
 	if err := w.build(); err != nil {
 		return nil, err
@@ -1084,7 +1144,9 @@ func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, w
 		return nil, fmt.Errorf("写入草稿目录失败：%w", err)
 	}
 	// 已有剪映索引（root_meta_info.json）的目录里顺便登记，剪映首页立刻能看到
-	if _, err := os.Stat(filepath.Join(parent, "root_meta_info.json")); err == nil {
+	if draftRoot != "" { // 登记会把路径改回本机，这份草稿是给另一台电脑的
+		w.note("素材路径按 " + draftRoot + " 写好了：把整个草稿文件夹拷到那个目录下，不要改文件夹名字")
+	} else if _, err := os.Stat(filepath.Join(parent, "root_meta_info.json")); err == nil {
 		if err := timeline.UpsertDraftInRootMetaInfo(finalDir, parent); err != nil {
 			w.note("草稿已生成，但登记到剪映草稿列表失败；重启剪映后即可看到")
 		}

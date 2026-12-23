@@ -1,3 +1,4 @@
+import { MenuKeys } from "./ContextMenu";
 import { PublishedPlans } from "./PublishedPlans";
 import {
   AudioLines, Bot, ChevronRight, Copy, Download, FileUp, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, Upload, Wand2,
@@ -73,10 +74,12 @@ function ImportMenu() {
   return (
     <>
       <button type="button" ref={anchor} className="ic lt-in" title={busy ? "导入中" : "导入"} aria-label="导入" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}><Download /></button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="menu-pop" role="menu">
+      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="menu-pop">
+        <MenuKeys label="导入">
         <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFiles("media"), mediaDir.current))}><FileUp /> 导入文件</button>
         <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFolders(), mediaDir.current))}><FolderInput /> 导入文件夹</button>
         <button type="button" role="menuitem" onClick={() => run(() => { requestAnimationFrame(() => window.dispatchEvent(new Event(NEW_FOLDER))); })}><FolderPlus /> 新建文件夹</button>
+        </MenuKeys>
       </Popover>
     </>
   );

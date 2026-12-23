@@ -60,6 +60,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     codec: saved.codec || "h264",
     hw: saved.hw ?? true,
     copyMedia: saved.copyMedia ?? false,
+    draftRoot: saved.draftRoot || "",
   });
   const [name, setName] = useState(p.name);
   const [probing, setProbing] = useState(true);
@@ -72,6 +73,9 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
 
   const draft = o.format === "jianying";
   const dir = draft ? settings.jianyingDir || info?.jianyingDir || "" : settings.exportDir || info?.defaultDir || "";
+  // 完整路径：D:\\… 、\\\\服务器\\共享 或 /Users/…
+  const root = o.draftRoot?.trim().replace(/^["“]|["”]$/g, "") || "";
+  const rootBad = draft && !!o.copyMedia && !!root && !/^([a-z]:([\\/]|$)|\\\\[^\\]+\\[^\\]|\/)/i.test(root);
   const audioOnly = o.format === "mp3" || o.format === "wav";
   const hwList = info?.hwEncoders || [];
   const hwOk = hwList.some((e) => e.startsWith(o.codec === "hevc" ? "hevc" : "h264"));
@@ -109,7 +113,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
         <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
         <Button onClick={onClose}>取消</Button>
         {/* 这里是当前窗口唯一的提交操作，用白色主按钮 */}
-        <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
+        <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0 || rootBad} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
       </>}
     >
       <div className="ex-body">
@@ -157,9 +161,15 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
                 <Seg aria-label="素材" value={o.copyMedia ? "copy" : "ref"} onChange={(v) => set({ copyMedia: v === "copy" })}
                   options={[{ value: "ref", label: "引用原文件" }, { value: "copy", label: "复制进草稿" }]} />
               </Field>
+              {o.copyMedia && (
+                <Field label="剪映电脑上的草稿目录（可不填）" error={rootBad ? "要填完整路径，例如 D:\\JianyingPro Drafts" : undefined}
+                  hint={root ? "素材路径会按这个目录写。导出后把整个草稿文件夹拷到那个目录下，不要改文件夹名字" : "草稿就在本机打开时不用填。不填又拷到别的电脑，要在剪映里重新链接素材，素材在草稿的 Resources 文件夹里"}>
+                  <Input value={o.draftRoot} placeholder="例如 D:\JianyingPro Drafts" onChange={(e) => set({ draftRoot: e.target.value })} />
+                </Field>
+              )}
               <div className="ex-note">
                 时间线、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
-                剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，可以把草稿文件夹拷到装了剪映的电脑。"}
+                剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，要拷到装了剪映的电脑上打开，请选「复制进草稿」。"}
               </div>
             </>
           )}

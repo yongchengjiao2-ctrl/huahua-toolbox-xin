@@ -31,7 +31,7 @@ var ErrUnknownOp = errors.New("未知操作")
 
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
-	"add_track", "set_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
+	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
@@ -119,6 +119,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opDeleteTrack(p, op.Args)
 	case "set_track":
 		return opSetTrack(p, op.Args)
+	case "move_track":
+		return opMoveTrack(p, op.Args)
 	case "place_sfx":
 		return opPlaceSFX(p, op.Args)
 	case "add_clip":
@@ -327,6 +329,80 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 			packMain(t, "") // 重新打开磁吸：合拢空隙
 		}
 	}
+	return &OpResult{TrackID: t.ID}, nil
+}
+
+// opMoveTrack 换轨道的上下位置。画面类轨道（画中画、贴纸、特效、文字）越靠上越盖在前面，主轨固定在它们最下面；
+// 声音轨只在声音轨之间换。只动这一条轨道，其他轨道的先后、所有片段的内容和时间都不变。
+func opMoveTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		TrackID   string `json:"trackId"`
+		Direction string `json:"direction"` // up | down：和相邻的一条互换
+		Above     string `json:"aboveTrackId"`
+		Below     string `json:"belowTrackId"`
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	given := 0
+	for _, s := range []string{a.Direction, a.Above, a.Below} {
+		if s != "" {
+			given++
+		}
+	}
+	if given != 1 {
+		return nil, errors.New("请在 direction、aboveTrackId、belowTrackId 里给一个")
+	}
+	t := p.FindTrack(a.TrackID)
+	if t == nil {
+		return nil, errors.New("轨道不存在")
+	}
+	if t.Main {
+		return nil, errors.New("主轨固定在画面轨道的最下面")
+	}
+	if t.Locked {
+		return nil, errors.New("轨道已锁定，请先解锁")
+	}
+	peer := func(o *Track) bool { return !o.Main && (o.Kind == TrackAudio) == (t.Kind == TrackAudio) }
+	target, after := a.Above, false
+	switch a.Direction {
+	case "":
+		if a.Below != "" {
+			target, after = a.Below, true
+		}
+	case "up", "down":
+		at, step := slices.Index(p.Tracks, t), -1
+		if a.Direction == "down" {
+			step, after = 1, true
+		}
+		for i := at + step; i >= 0 && i < len(p.Tracks) && target == ""; i += step {
+			if peer(p.Tracks[i]) {
+				target = p.Tracks[i].ID
+			}
+		}
+		if target == "" {
+			return nil, errors.New("轨道已经在最" + map[string]string{"up": "上", "down": "下"}[a.Direction] + "面")
+		}
+	default:
+		return nil, errors.New("direction 只能是 up 或 down")
+	}
+	o := p.FindTrack(target)
+	switch {
+	case o == nil:
+		return nil, errors.New("目标轨道不存在")
+	case o == t:
+		return nil, errors.New("不能以自己为准")
+	case o.Main && after && t.Kind != TrackAudio:
+		return nil, errors.New("主轨固定在画面轨道的最下面")
+	case !peer(o) && !(o.Main && t.Kind != TrackAudio):
+		return nil, errors.New("声音轨只能在声音轨之间换位，画面轨只能在画面轨之间换位")
+	}
+	rest := slices.DeleteFunc(slices.Clone(p.Tracks), func(x *Track) bool { return x == t })
+	at := slices.Index(rest, o)
+	if after {
+		at++
+	}
+	p.Tracks = slices.Insert(rest, at, t)
 	return &OpResult{TrackID: t.ID}, nil
 }
 
@@ -687,6 +763,9 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		TrackID string `json:"trackId"`
 		// NewTrack：放到一条新建的同类轨道上（视频即画中画轨，建在主轨上方）
 		NewTrack bool `json:"newTrack"`
+		// RemoveEmptyTrack：原来的轨道因此空了就一起删掉（主轨除外）。界面上拖动时用；
+		// 默认不删，免得同一批操作里后面还要用到那条轨道
+		RemoveEmptyTrack bool `json:"removeEmptyTrack"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -723,6 +802,9 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	c.StartUs = a.StartUs
 	dst = placeOnTrack(p, dst, c, true)
+	if a.RemoveEmptyTrack && !src.Main && len(src.Clips) == 0 {
+		p.Tracks = slices.DeleteFunc(p.Tracks, func(t *Track) bool { return t == src })
+	}
 	return &OpResult{ClipIDs: []string{c.ID}, TrackID: dst.ID, AtUs: c.StartUs}, nil
 }
 

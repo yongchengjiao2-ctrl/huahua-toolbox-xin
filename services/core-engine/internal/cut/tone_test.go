@@ -257,7 +257,7 @@ func TestToneExportAndStillAgree(t *testing.T) {
 			}
 		}
 	}
-	draft, err := e.WriteJianyingDraft(t.Context(), p, filepath.Join(t.TempDir(), "draft"), t.TempDir(), false, func(string, float64) {})
+	draft, err := e.WriteJianyingDraft(t.Context(), p, filepath.Join(t.TempDir(), "draft"), t.TempDir(), false, "", func(string, float64) {})
 	if err != nil || !strings.Contains(strings.Join(draft.Warnings, "\n"), "中间调") {
 		t.Fatal("剪映导出没有提醒", err, draft)
 	}
