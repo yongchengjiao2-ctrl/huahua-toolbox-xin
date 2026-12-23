@@ -61,13 +61,12 @@
 .pc__n { margin-top: 6px; color: var(--hh-text-2); }
 .pc__w { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--hh-surface-3); }
 .pc__w div { display: flex; align-items: center; gap: 9px; line-height: 26px; min-width: 0; }
-.pc__w i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .pc__d { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 6px; color: var(--hh-text-2); }
 .agent .pc__d .btn { height: 26px; padding: 0 8px; margin-right: -8px; font-size: var(--hh-fs-12); }
 .pc__d .btn svg { width: 13px; height: 13px; }
 .pc__s { margin: 0 0 12px; }
 .pc__s summary { cursor: pointer; }
-.pc__s ol { margin: 0; padding: 6px 0 0 16px; list-style: none; color: var(--hh-text-2); }
+.pc__s ol { margin: 0; padding: 6px 0 0; list-style: none; color: var(--hh-text-2); }
 .pc__s li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .pc__s li svg { width: 13px; height: 13px; color: var(--hh-success-text); }
 .pc__s li.failed, .pc__s li.failed svg { color: var(--hh-danger-text); }
