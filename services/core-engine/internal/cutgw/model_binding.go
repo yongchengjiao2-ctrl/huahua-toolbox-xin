@@ -57,7 +57,7 @@ func (g *Gateway) bindModel(w http.ResponseWriter, r *http.Request) {
 		Route
 		FeatureID string `json:"featureId"`
 	}{route, req.FeatureID}
-	writeJSON(w, 200, map[string]any{"featureId": req.FeatureID, "route": view, "target": target, "locked": g.opt.Locked})
+	writeJSON(w, 200, map[string]any{"featureId": req.FeatureID, "route": view, "target": target, "locked": g.opt.Locked, "notice": catalog.PublishIssue(req.FeatureID)})
 }
 
 func (s *Store) bindModel(req modelBinding) (Route, error) {

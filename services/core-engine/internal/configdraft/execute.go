@@ -19,6 +19,10 @@ import (
 )
 
 var ErrTask = errors.New("任务、工程版本或已确认用量不匹配")
+
+// ErrStopped replaces the internal conflict seen by a request whose task was
+// cancelled by the user or stopped by the operator while it was running.
+var ErrStopped = errors.New("任务已中止，冻结的积分会退回")
 var ErrRunning = errors.New("任务执行中或未取得有效结果，请勿重复提交")
 
 func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (TaskPrice, error) {
@@ -144,7 +148,17 @@ func verifyInput(task membership.CutTaskBinding, in cutjob.Input, d *Document) (
 	return p, nil
 }
 
-func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (out cutjob.Output, err error) {
+func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (cutjob.Output, error) {
+	out, err := s.execute(ctx, uid, req)
+	if err != nil {
+		if state, _, e := s.Prices.Registry.CutResult(req.Task, uid); e == nil && state == "cancelled" {
+			err = ErrStopped
+		}
+	}
+	return out, err
+}
+
+func (s Service) execute(ctx context.Context, uid string, req cutjob.Request) (out cutjob.Output, err error) {
 	prices := s.Prices
 	stamp, allowed := prices.Gateway.RuntimeFor(uid)
 	if !allowed {

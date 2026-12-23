@@ -32,8 +32,11 @@ type Attempt struct {
 func AttemptReceipt(task string, number int) string { return fmt.Sprintf("task:%s:%d", task, number) }
 
 // Called reports whether the provider was contacted. Attempts stored before
-// the Sent field are recognized by their outcome.
-func (a Attempt) Called() bool { return a.Sent || a.HTTP != 0 || a.Status == "success" }
+// the Sent field are recognized by their outcome. "started" is a request still
+// in flight, or one whose answer was lost in a crash.
+func (a Attempt) Called() bool {
+	return a.Sent || a.HTTP != 0 || a.Status == "success" || a.Status == "started"
+}
 
 // WalkAttempts reads every stored attempt once, including failed ones: the
 // site pays the provider for those too.

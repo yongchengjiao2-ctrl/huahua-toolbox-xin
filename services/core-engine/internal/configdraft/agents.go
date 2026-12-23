@@ -2,9 +2,12 @@ package configdraft
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/catalog"
@@ -109,6 +112,7 @@ func (s Service) AgentSkills(ctx context.Context, client Client) ([]AgentSkill, 
 			v.APIs = append(v.APIs, AgentAPI{"语音识别接口（需要逐字稿时）", "/audio/transcriptions"})
 		}
 		fresh := ""
+		var saved Document
 		if raw, err := s.build(Request{AppID: "cut", FeatureID: agentFeature, PlanID: d.ID, Client: client}); err != nil {
 			v.Issue = err.Error()
 			if !d.Bound {
@@ -116,11 +120,22 @@ func (s Service) AgentSkills(ctx context.Context, client Client) ([]AgentSkill, 
 			}
 		} else {
 			fresh = Snapshot{string(raw)}.Hash()
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				return nil, nil, err
+			}
 		}
 		if hash := stable[d.ID]; hash != "" {
 			v.Status = "published"
-			if hash != fresh || !v.Selected {
+			if !v.Selected || fresh == "" {
 				v.Status = "changed"
+			} else if hash != fresh {
+				released, err := s.document(hash)
+				if err != nil {
+					return nil, nil, err
+				}
+				if !sameForClients(released, saved) {
+					v.Status = "changed"
+				}
 			}
 		}
 		if hash := pilot[d.ID]; hash != "" && hash != stable[d.ID] {
@@ -131,14 +146,33 @@ func (s Service) AgentSkills(ctx context.Context, client Client) ([]AgentSkill, 
 	return out, tasks, nil
 }
 
+func (s Service) document(hash string) (Document, error) {
+	snap, err := s.Load(hash)
+	if err != nil {
+		return Document{}, err
+	}
+	return snap.Internal()
+}
+
+// sameForClients ignores the channel revision. Entering a cost price or an
+// unrelated model raises it without changing anything a release contains.
+func sameForClients(a, b Document) bool {
+	plain := func(d Document) map[string]string {
+		m := fields(d)
+		for k := range m {
+			if strings.HasSuffix(k, "渠道版本") {
+				delete(m, k)
+			}
+		}
+		return m
+	}
+	return maps.Equal(plain(a), plain(b))
+}
+
 func (s Service) agentHashes(hashes []string) (map[string]string, map[string]int64, error) {
 	out, versions := map[string]string{}, map[string]int64{}
 	for _, hash := range hashes {
-		snap, err := s.Load(hash)
-		if err != nil {
-			return nil, nil, err
-		}
-		d, err := snap.Internal()
+		d, err := s.document(hash)
 		if err != nil {
 			return nil, nil, err
 		}

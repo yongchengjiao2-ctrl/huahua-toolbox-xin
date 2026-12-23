@@ -76,6 +76,8 @@ func (g *Gateway) checkSkill(d channelFile, set *editSkillSet, id string) ([]Ski
 		add("variables", "变量", "fail", "没有填值："+strings.Join(open, "、"))
 	case len(unused) > 0:
 		add("variables", "变量", "warn", "正文没有用到："+strings.Join(unused, "、"))
+	case len(v.Variables) == 0:
+		add("variables", "变量", "ok", "没有使用变量")
 	default:
 		add("variables", "变量", "ok", fmt.Sprintf("%d 个变量都有值", len(v.Variables)))
 	}
@@ -147,8 +149,16 @@ func (g *Gateway) checkModel(d channelFile, set *editSkillSet, v editSkill) (lev
 			if _, _, err := g.stepTarget(d, step, *t, true); err != nil {
 				return "fail", t.Model + "：" + err.Error()
 			}
-			if !slices.Contains(models, t.Model) {
-				models = append(models, t.Model)
+			name := t.Model
+			for _, c := range d.Items {
+				for _, m := range c.Models {
+					if "channel:"+c.ID == t.AccountID && m.ID == t.Model && m.DisplayName != "" {
+						name = m.DisplayName
+					}
+				}
+			}
+			if !slices.Contains(models, name) {
+				models = append(models, name)
 			}
 		}
 	}

@@ -50,6 +50,8 @@ export interface FeatureItem {
   revision: number;
   hidden: boolean;
   entries: FeatureEntry[];
+  /** AE-02：不能发布的原因（封面、人声分离）；空表示可以发布 */
+  publishIssue?: string;
 }
 export interface EngineState {
   readonly token: string;

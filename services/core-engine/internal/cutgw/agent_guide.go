@@ -14,7 +14,7 @@ var (
 	ErrAgentTarget      = errors.New("无法确定要修改的片段或素材。请选中目标片段，或指明轨道和片段位置。")
 	ErrAgentTime        = errors.New("操作时间超出片段或素材范围。请检查起止时间和时长，分割点须落在片段内部。")
 	ErrAgentUnsupported = errors.New("当前不支持该操作。请尝试裁短、分割、移动、删除、字幕、音量、转场，或用本机添加音乐和音效。")
-	ErrAgentTools       = errors.New("所选 Skill 没有开放这项操作。请换一个 Skill，或请站长在后台「Agent Skill」勾选对应工具。")
+	ErrAgentTools       = errors.New("所选 Skill 没有开放这项操作。请换一个 Skill，或联系站长开放。")
 	ErrAgentConflict    = errors.New("返回的动作与本轮指令冲突。请拆分指令，逐项预览后再应用。")
 	ErrAgentLimit       = errors.New("一次最多处理 64 个动作，请减少操作数量或分批提交。")
 )

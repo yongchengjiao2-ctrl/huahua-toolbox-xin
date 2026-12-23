@@ -11,24 +11,24 @@ import (
 // AgentDraft is the operator's working copy of one cut.agent Skill together
 // with the model it is bound to. Prompt and credentials stay in the gateway.
 type AgentDraft struct {
-	ID       string               `json:"id"`
-	Name     string               `json:"name"`
-	Summary  string               `json:"summary"`
-	Version  int64                `json:"version"`
-	Sort     int                  `json:"sort"`
-	Enabled  bool                 `json:"enabled"`
-	Preset   bool                 `json:"preset"`
-	Tools    []string             `json:"tools"`
-	Legacy   bool                 `json:"legacyTools"`
-	License  string               `json:"license,omitempty"`
-	Source   *skillSource         `json:"source,omitempty"`
-	Pricing  *catalog.PlanPricing `json:"pricing,omitempty"`
-	Bound    bool                 `json:"bound"`
-	Model    string               `json:"model,omitempty"`
-	Channel  string               `json:"channel,omitempty"`
-	Protocol string               `json:"-"`
-	Points   float64              `json:"servicePoints,omitempty"`
-	Priced   bool                 `json:"costKnown"`
+	ID      string               `json:"id"`
+	Name    string               `json:"name"`
+	Summary string               `json:"summary"`
+	Version int64                `json:"version"`
+	Sort    int                  `json:"sort"`
+	Enabled bool                 `json:"enabled"`
+	Preset  bool                 `json:"preset"`
+	Tools   []string             `json:"tools"`
+	Legacy  bool                 `json:"legacyTools"`
+	License string               `json:"license,omitempty"`
+	Source  *skillSource         `json:"source,omitempty"`
+	Pricing *catalog.PlanPricing `json:"pricing,omitempty"`
+	Bound   bool                 `json:"bound"`
+	Model   string               `json:"model,omitempty"`
+	Label   string               `json:"modelName,omitempty"`
+	Channel string               `json:"channel,omitempty"`
+	Points  float64              `json:"servicePoints,omitempty"`
+	Priced  bool                 `json:"costKnown"`
 }
 
 func (g *Gateway) AgentDrafts() ([]AgentDraft, error) {
@@ -74,6 +74,11 @@ func (g *Gateway) AgentDrafts() ([]AgentDraft, error) {
 				for _, c := range d.Items {
 					if c.ID == item.Channel {
 						item.Channel = c.Name
+						for _, m := range c.Models {
+							if m.ID == item.Model {
+								item.Label = m.DisplayName
+							}
+						}
 						break
 					}
 				}

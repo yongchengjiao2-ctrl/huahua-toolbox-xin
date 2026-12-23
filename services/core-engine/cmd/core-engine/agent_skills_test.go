@@ -316,6 +316,11 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	if u := usage("agent-captions"); u.Unpriced != 0 || u.CostMicros != cost {
 		t.Fatalf("%+v", u)
 	}
+	for _, v := range list(handler, admin).Items {
+		if v.ID != "agent-captions" && v.Status != "published" {
+			t.Fatalf("a cost price marks %s as %s", v.ID, v.Status)
+		}
+	}
 	if u := usage("agent-auto-cut"); u.WastedTasks != 1 || u.WastedCost != cost {
 		t.Fatalf("%+v", u)
 	}
@@ -339,7 +344,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 		t.Fatal("no hold")
 	}
 	p := list(live, admin)
-	if !p.Tasks[0].Stoppable || p.Tasks[0].Task != running.Task || p.Tasks[0].User != memberID {
+	if !p.Tasks[0].Stoppable || p.Tasks[0].Task != running.Task || p.Tasks[0].User != memberID || p.Tasks[0].Calls != 1 {
 		t.Fatalf("%+v", p.Tasks[0])
 	}
 	raw(live, member, "POST", adminaccess.AgentStop, object{"taskId": running.Task}, 403)
@@ -352,8 +357,8 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider call not aborted")
 	}
-	if e := <-finished; e == nil {
-		t.Fatal("stopped task delivered a result")
+	if e := <-finished; e != configdraft.ErrStopped {
+		t.Fatal("stopped task:", e)
 	}
 	if balance() != start {
 		t.Fatalf("balance %d want %d", balance(), start)
