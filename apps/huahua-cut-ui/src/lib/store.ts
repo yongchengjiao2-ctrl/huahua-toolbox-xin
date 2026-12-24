@@ -4,6 +4,7 @@ import { api, eventsUrl, noteEditions } from "./api";
 import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
+import { flushLater, hasLater } from "./later";
 import { onImportProgress, queueImport } from "./imports";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep, userScrolled } from "@/editor/crew/state";
 
@@ -40,6 +41,7 @@ async function settleEdits() {
   // 正在输入的名称、字幕等在失焦时提交
   const el = document.activeElement;
   if (el instanceof HTMLElement && el !== document.body) el.blur();
+  void flushLater();
   while (pendingOps.size) await Promise.allSettled([...pendingOps]);
 }
 let openSeq = 0;
@@ -535,6 +537,7 @@ export const useCut = create<State>((set, get) => ({
   },
 
   async apply(ops, label, onDone) {
+    if (hasLater()) await flushLater(); // 刚连点过数值、还没写进去的先写
     const p = get().project;
     if (!p || ops.length === 0) return false;
     if (livePlan(get())) {
@@ -560,6 +563,7 @@ export const useCut = create<State>((set, get) => ({
   },
 
   async undo() {
+    await flushLater();
     const p = get().project;
     if (!p) return;
     try {
@@ -571,6 +575,7 @@ export const useCut = create<State>((set, get) => ({
   },
 
   async redo() {
+    await flushLater();
     const p = get().project;
     if (!p) return;
     try {
@@ -744,6 +749,7 @@ export const useCut = create<State>((set, get) => ({
   },
 
   async startExport(options) {
+    await flushLater();
     const p = get().project;
     if (!p) return false;
     try {

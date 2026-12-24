@@ -12,6 +12,7 @@ import { comboOf, type EditorKeyId, keyDef } from "@/lib/keys";
 import { keyAction, SHORTCUTS_EVENT, useKeys } from "./Shortcuts";
 import { AppBar } from "./TopBar";
 import { Player } from "./Player";
+import { PREVIEW_BIG } from "./stage/StageLayer";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
@@ -163,6 +164,7 @@ export function Editor() {
       "second.next": () => step(US),
       "go.start": () => seek(0),
       "go.end": () => { st().setPlaying(false); seek(timelineEnd(st().project!)); },
+      "preview.big": () => window.dispatchEvent(new Event(PREVIEW_BIG)),
       split: () => {
         const ops = keyOps.split(st().project!, st().selection, st().playheadUs);
         if (ops.length) st().apply(ops, "分割");

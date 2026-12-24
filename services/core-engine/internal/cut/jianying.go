@@ -838,7 +838,7 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 		sh, _ := parseColor(st.Shadow)
 		blur := st.ShadowBlur
 		if blur <= 0 {
-			blur = 0.15
+			blur = 0.3 // 没写时和预览、成片一样
 		}
 		// 剪映面板的「模糊」0–100，写进草稿要再 /100/6；距离与角度用剪映默认值
 		style["shadows"] = []any{map[string]any{"diffuse": math.Round(math.Min(1, blur)*100/6) / 100, "alpha": sh.a, "distance": 5.0,

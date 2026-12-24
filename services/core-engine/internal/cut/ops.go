@@ -1287,6 +1287,9 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if hasRamp {
 		c.Ramp = nil // 整体替换，不与旧曲线合并
 	}
+	if _, ok := probe["keyframes"]; ok {
+		c.Keyframes = nil // 整体替换。留着旧的，新列表里没写的缓动会沿用原来同一位置的
+	}
 	cleaned, _ := json.Marshal(probe)
 	if err := json.Unmarshal(cleaned, c); err != nil {
 		return nil, fmt.Errorf("patch 字段错误: %w", err)

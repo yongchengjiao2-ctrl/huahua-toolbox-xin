@@ -803,6 +803,11 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		var cw, ch int
 		if c.Kind == "solid" {
 			cw, ch = W, H
+			if !geoKF && math.Abs(tr.Scale-1) > 1e-6 {
+				k := math.Min(tr.Scale, 4) // 上限和下面一样，只是防止中间画面过大
+				cw, ch = even(float64(W)*k), even(float64(H)*k)
+				chain = append(chain, fmt.Sprintf("scale=%d:%d", cw, ch))
+			}
 		} else {
 			fit := math.Min(float64(W)/float64(srcW), float64(H)/float64(srcH))
 			k := fit * tr.Scale

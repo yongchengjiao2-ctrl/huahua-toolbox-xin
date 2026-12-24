@@ -1,7 +1,7 @@
 import { useKeys } from "./Shortcuts";
 import { ChevronDown, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
 import { shownProject, timelineEnd, useCut } from "@/lib/store";
 import { follow } from "./crew/state";
@@ -14,6 +14,9 @@ import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
 import { drawText } from "./textdraw";
+import { drawnSize, shownAt } from "./stage/geometry";
+import { useLive, withLive } from "./stage/live";
+import { PREVIEW_BIG, stageBusy, StageLayer } from "./stage/StageLayer";
 
 type El = HTMLVideoElement | HTMLAudioElement;
 
@@ -204,10 +207,10 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
     }
   } else if (color) {
     ctx.fillStyle = color;
-    ctx.fillRect(-W / 2 / s, -H / 2 / s, W / s, H / s);
+    ctx.fillRect(-W / 2, -H / 2, W, H);
     if (c.grade?.vignette) {
       ctx.filter = "none";
-      drawVignette(ctx, W / s, H / s, c.grade.vignette);
+      drawVignette(ctx, W, H, c.grade.vignette);
     }
   }
   ctx.restore();
@@ -318,6 +321,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
     }
     // 背景填充 → 片段；有入场转场时合成过渡画面，紧挨着上一段时背景也跟着转场出现
     const paint = (src: CanvasImageSource | null, sw: number, sh: number, c: Clip, color?: string) => {
+      if (src) drawnSize.set(c.id, [sw, sh]); // 选框按实际画出来的大小算
       const k = transitionAt(c, t), join = k !== null && !!before(tr, c);
       if (!join) drawBackdrop(ctx, src, sw, sh, c, W, H);
       const draw = () => {
@@ -346,7 +350,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       } else if (c.kind === "solid") {
         paint(null, 0, 0, c, c.color || "#000");
       } else if (c.kind === "text" || c.kind === "caption") {
-        drawText(ctx, c, t, W, H);
+        if (useLive.getState().editing !== c.id) drawText(ctx, c, t, W, H);
       }
     }
   }
@@ -370,11 +374,16 @@ export function Player() {
   useEffect(() => {
     if (!big) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); setBig(false); }
+      if (e.key === "Escape" && !stageBusy()) { e.stopPropagation(); setBig(false); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [big]);
+  const toggleBig = useCallback(() => setBig((v) => !v), []);
+  useEffect(() => {
+    window.addEventListener(PREVIEW_BIG, toggleBig);
+    return () => window.removeEventListener(PREVIEW_BIG, toggleBig);
+  }, [toggleBig]);
   useEffect(() => {
     if (!ratioOpen) return;
     const close = () => setRatioOpen(false);
@@ -407,7 +416,7 @@ export function Player() {
     let stuckAt = 0;
     const loop = (now: number) => {
       const st = useCut.getState();
-      const p = shownProject(st);
+      const shown = shownProject(st), p = shown && withLive(shown); // 正在拖的改动先叠上去看
       const cv = canvasRef.current;
       if (p && cv) {
         // 跟随执行：跳到刚放上去的画面。上一帧还没解出来就先等等，最多等 1 秒
@@ -438,9 +447,7 @@ export function Player() {
         }
         const bctx = back.getContext("2d")!;
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        // 停在结尾时画最后一帧，不是黑屏
-        const e = timelineEnd(p);
-        const at = e > 0 && t >= e ? Math.max(0, e - US / (p.fps || 30) / 2) : t;
+        const at = shownAt(p, t); // 停在结尾时画最后一帧，不是黑屏
         const { alive, pending } = render(bctx, poolRef.current, p, at, st.playing && !buffering, W, H, st.project!);
         stuckAt = pending ? stuckAt || now : 0;
         if (!pending || !st.playing) waitingAt=0;
@@ -481,7 +488,8 @@ export function Player() {
   return (
     <div className={`panel player${big ? " big" : ""}`}>
       <div className="stagebox" ref={boxRef}>
-        <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} onDoubleClick={() => setBig(!big)} />
+        <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
+        <StageLayer w={size.w} h={size.h} onBig={toggleBig}>{/* 蒙版等画面工具放在这里 */}</StageLayer>
       </div>
       <div className="pbar">
         <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>
@@ -503,7 +511,7 @@ export function Player() {
               </div>
             )}
           </div>
-          <button className="ic" aria-label={big ? "退出放大" : "放大预览"} title={big ? "退出放大（Esc）" : "放大预览（双击画面）"} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
+          <button className="ic" aria-label={big ? "退出放大" : "放大预览"} title={keys.tip(big ? "退出放大（Esc）" : "放大预览", "preview.big")} onClick={toggleBig}>{big ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
       </div>
     </div>
