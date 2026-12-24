@@ -113,6 +113,7 @@ if ! grep -Fq '/api/v1/updater/download/pause' "$ROOT/apps/workspace-web/app.js"
   mkdir -p "$STAGE_ROOT/workspace-ui"
   cp -a "$ROOT/apps/workspace-ui/"{src,public,package.json,package-lock.json,tsconfig.json,vite.config.ts,index.html} "$STAGE_ROOT/workspace-ui/"
   (cd "$STAGE_ROOT/workspace-ui" && npm ci --no-fund --no-audit && npm run build)
+  cp -an "$ROOT/apps/workspace-web/yingce-canvas/assets/." "$STAGE_ROOT/workspace-web/yingce-canvas/assets/"
   cp -a "$STAGE_ROOT/workspace-web" "$STAGE_APP/ui"
 else
   cp -a "$ROOT/apps/workspace-web" "$STAGE_APP/ui"

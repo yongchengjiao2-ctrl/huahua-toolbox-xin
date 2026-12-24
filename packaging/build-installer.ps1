@@ -259,6 +259,9 @@ if (!(Select-String -LiteralPath (Join-Path $workspaceWebSrc 'app.js') -SimpleMa
         npm.cmd run build
         if ($LASTEXITCODE) { throw "工作台编译失败" }
     } finally { Pop-Location }
+    # Some canvas chunks exist only in workspace-web. Keep newly built files on collisions.
+    & robocopy.exe "$root\apps\workspace-web\yingce-canvas\assets" "$workspaceWebSrc\yingce-canvas\assets" /E /XC /XN /XO /MT:8 /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw "Failed to include canvas assets ($LASTEXITCODE)" }
 }
 Copy-WorkspaceAssets $workspaceWebSrc (Join-Path $stageApp "ui")
 # 剥离未引用的历史试验资源（保留 brand/ 与 chunks/ 供暖焦官方前端完整运行）
