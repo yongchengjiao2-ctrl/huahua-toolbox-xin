@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.23',
+  version: '6.9.24',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.23 正式版',
+  ver: 'v6.9.24 正式版',
   date: '2026-12-24',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
@@ -184,7 +184,7 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.23', size: '内置', mock: 'timeline',
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.24', size: '内置', mock: 'timeline',
     tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
     desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。支持本机试剪，云端模型暂未开放。',
     feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '时间线精修和手动导出'] },
@@ -312,6 +312,11 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.24', date: '2026-12-24', title: '花花工具箱 6.9.24 · 画面调整与蒙版', items: [
+    '剪辑工作区可调整面板宽度与时间线高度，竖屏预览更清晰。',
+    '支持框选片段，在播放器中拖动画面或按住 Ctrl 滚动鼠标滚轮缩放。',
+    '可在预览画面中拖动手柄调整蒙版，锁定轨道时会提示操作限制。'
+  ] },
   { ver: '6.9.23', date: '2026-12-24', title: '花花工具箱 6.9.23 · 素材导入与时间线剪辑', items: [
     '重复导入素材时可查看每次导入的结果，素材删除键也可以自定义。',
     '时间线可围绕播放头缩放，支持批量分离原声、标记入点和出点并导出选定区域。',
