@@ -37,6 +37,8 @@ type history struct {
 	redoI []string
 	// 导入不进撤销栈，撤销到导入之前的版本时靠它补回素材
 	imports []importMark
+	// 内容换过的素材：撤销恢复旧草稿时，时长、尺寸仍以磁盘上的新文件为准
+	files map[string]Media
 }
 
 func popStr(s []string) (string, []string) {
@@ -843,6 +845,10 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 	defer e.mu.Unlock()
 	projectID = e.resolveID(projectID)
 	e.awaitPlanLocked(projectID) // 素材已经准备好了，等计划结束再登记，恢复时才不会丢
+	return e.addMediaLocked(projectID, actor, items, folders)
+}
+
+func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, folders []string) (*Project, error) {
 	p, ok := e.projects[projectID]
 	if !ok {
 		return nil, errors.New("草稿不存在")
@@ -858,7 +864,19 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 		for _, ex := range p.Media {
 			if ex.Path == m.Path {
 				dup = true
-				m.ID = ex.ID
+				m.ID, m.known = ex.ID, true
+				if m.renewed = m.replaces(ex); m.renewed {
+					ex.takeFile(m)
+					ex.Edition++
+					if h := e.histFor(projectID); h.files == nil {
+						h.files = map[string]Media{ex.ID: *ex}
+					} else {
+						h.files[ex.ID] = *ex
+					}
+				}
+				if m.Stamp != "" {
+					ex.Stamp = m.Stamp
+				}
 				// 旧草稿里竖拍素材的宽高可能记反了：重新导入时改正素材，画布不动
 				if m.Width > 0 && m.Height > 0 {
 					ex.Width, ex.Height = m.Width, m.Height

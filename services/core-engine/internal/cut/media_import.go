@@ -38,7 +38,19 @@ type ImportResult struct {
 	Project  *Project
 	Imported []*Media
 	Failed   []ImportFailure
-	Existing int // Imported 里本来就在草稿里的
+	Existing int      // Imported 里本来就在草稿里的
+	Updated  []string // 其中文件内容换过、已经刷新的
+}
+
+// known 列出本来就在草稿里的素材编号，界面用来定位。
+func (r *ImportResult) known() []string {
+	out := []string{}
+	for _, m := range r.Imported {
+		if m.known {
+			out = append(out, m.ID)
+		}
+	}
+	return out
 }
 
 // ImportProgress 随 import.progress 事件推给界面。
@@ -74,7 +86,7 @@ func (e *Engine) Import(ctx context.Context, projectID string, actor Actor, in I
 	e.mu.Lock()
 	projectID = e.resolveID(projectID) // 先认准草稿：导入要花时间，中途可能切到别的草稿
 	if outside {
-		err = e.planBusyLocked(projectID)
+		err = e.importBusyLocked(projectID)
 	}
 	e.mu.Unlock()
 	if err != nil {
@@ -122,26 +134,30 @@ func (e *Engine) Import(ctx context.Context, projectID string, actor Actor, in I
 		}
 		return
 	}
-	fresh := make([]string, 0, len(res.Imported))
-	for _, m := range res.Imported {
-		fresh = append(fresh, m.ID)
-	}
-	p, err := e.AddMedia(projectID, actor, res.Imported)
+	p, err := e.register(projectID, actor, res.Imported, outside)
 	if err != nil {
 		return
 	}
-	for i, m := range res.Imported {
-		if fresh[i] != m.ID { // AddMedia 发现同一个文件已经在草稿里，换成了原来的编号
+	for _, m := range res.Imported {
+		if m.known {
 			res.Existing++
+		}
+		if m.renewed {
+			res.Updated = append(res.Updated, m.ID)
+			e.renewAnalysis(projectID, m.ID)
 		}
 	}
 	res.Project = p
 	if e.AutoAnalyze && actor.Kind != "agent" {
 		ids := make([]string, 0, len(res.Imported))
 		for _, m := range res.Imported {
-			ids = append(ids, m.ID)
+			if a := e.analysisOf(p.ID, m.ID); !m.known || m.renewed || a == nil || a.Status != "done" {
+				ids = append(ids, m.ID)
+			}
 		}
-		_, _ = e.StartAnalysis(p.ID, ids, false)
+		if len(ids) > 0 {
+			_, _ = e.StartAnalysis(p.ID, ids, false)
+		}
 	}
 	if p.Cover == "" {
 		pickCover(p)
@@ -150,6 +166,45 @@ func (e *Engine) Import(ctx context.Context, projectID string, actor Actor, in I
 		}
 	}
 	return
+}
+
+// register：人和外部工具导入时，识别期间计划开始了就直接说明，不等。计划可能一直暂停着，等下去这次导入就不会返回。
+func (e *Engine) register(projectID string, actor Actor, items []*Media, outside bool) (*Project, error) {
+	if !outside {
+		return e.AddMedia(projectID, actor, items)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.importBusyLocked(projectID); err != nil {
+		return nil, err
+	}
+	return e.addMediaLocked(projectID, actor, items, nil)
+}
+
+var errTooSlow = errors.New("读取太久没有反应。网络盘或移动硬盘可能断开了，请先确认能打开，再重试")
+
+const fileLimit = 90 * time.Second
+
+// limited 给一步读盘操作设时限：断开的网络盘会让系统调用一直不返回，不能连累后面的导入。
+func limited[T any](ctx context.Context, d time.Duration, f func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	type reply struct {
+		v   T
+		err error
+	}
+	ch := make(chan reply, 1)
+	go func() {
+		v, err := f(ctx)
+		ch <- reply{v, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.v, r.err
+	case <-ctx.Done():
+		var none T
+		return none, errTooSlow
+	}
 }
 
 // listImport 把文件夹展开成文件；打不开的、里面没有素材的记进失败清单。
@@ -205,8 +260,12 @@ func listImport(in ImportRequest, res *ImportResult) (files []importItem) {
 }
 
 func (e *Engine) importOne(ctx context.Context, it importItem, copyDir string) (*Media, error) {
-	before, err := os.Stat(it.path)
+	stat := func(context.Context) (os.FileInfo, error) { return os.Stat(it.path) }
+	before, err := limited(ctx, fileLimit, stat)
 	if err != nil {
+		if errors.Is(err, errTooSlow) {
+			return nil, err
+		}
 		return nil, errors.New(fileReason(it.path, err))
 	}
 	if why := unusable(it.path, before); why != "" {
@@ -218,14 +277,18 @@ func (e *Engine) importOne(ctx context.Context, it importItem, copyDir string) (
 			return nil, errors.New("没有复制成功：" + fileReason(it.path, err))
 		}
 	}
-	m, err := e.probe(ctx, src)
+	m, err := limited(ctx, fileLimit, func(ctx context.Context) (*Media, error) { return e.probe(ctx, src) })
 	if err != nil {
+		if errors.Is(err, errTooSlow) {
+			return nil, err
+		}
 		return nil, errors.New(probeReason(it.path, err, e.uploadRel(it.path) != ""))
 	}
 	// 读的过程中文件还在变：时长和画面都不可靠
 	if after, err := os.Stat(it.path); err == nil && after.Size() != before.Size() {
 		return nil, errors.New(stillWriting)
 	}
+	m.Stamp = fmt.Sprintf("%d:%d", before.Size(), before.ModTime().UnixMilli())
 	m.Folder = it.folder
 	if copyDir != "" {
 		m.Note = "原文件：" + it.path

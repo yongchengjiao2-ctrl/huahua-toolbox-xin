@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useState } from "react";
-import { clearFailed, isStaged, retryFailed, useImports } from "@/lib/imports";
+import { cancelImport, clearFailed, isStaged, retryFailed, useImports } from "@/lib/imports";
 import { useCut } from "@/lib/store";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
@@ -21,7 +21,8 @@ export function ImportStatus() {
     <div className="imp" aria-live="polite">
       {now && (
         <div className="imp-run" data-import-progress>
-          <span>{now.total ? `正在导入 ${Math.min(now.done + 1, now.total)} / ${now.total}` : now.started ? "正在查看文件" : "等待导入"}{behind > 0 && `，后面还有 ${behind} 批`}</span>
+          <span>{now.held ? "正在执行剪辑计划，结束后自动导入" : now.total ? `正在导入 ${Math.min(now.done + 1, now.total)} / ${now.total}` : now.started ? "正在查看文件" : "等待导入"}{behind > 0 && `，后面还有 ${behind} 批`}</span>
+          <button type="button" aria-label="取消导入" title="取消导入" onClick={() => cancelImport(now.batch)}><X /></button>
           {now.name && <small title={now.name}>{now.name}</small>}
           <progress max={Math.max(1, now.total)} value={now.total ? now.done : undefined} aria-label="导入进度" />
         </div>

@@ -31,6 +31,14 @@ func (e *Engine) mediaFor(projectID, mediaID string) (*Media, error) {
 	return m, nil
 }
 
+// cacheID 是缓存里认这份素材用的名字；同一路径的文件换了内容就换一个。
+func (m *Media) cacheID() string {
+	if m.Edition == 0 {
+		return m.Path
+	}
+	return fmt.Sprintf("%s#%d", m.Path, m.Edition)
+}
+
 func cacheKey(parts ...string) string {
 	h := sha1.Sum([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(h[:8])
@@ -54,7 +62,7 @@ func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs 
 	atUs = max(0, min(atUs, m.DurationUs-1)) // 超出片尾的取最后一刻，不能取成开头
 	// 量化到 0.25 秒，提高缓存命中
 	atUs = atUs / (Second / 4) * (Second / 4)
-	out := filepath.Join(e.cacheDir(projectID), "thumb", cacheKey(m.Path, fmt.Sprint(atUs), fmt.Sprint(height))+".jpg")
+	out := filepath.Join(e.cacheDir(projectID), "thumb", cacheKey(m.cacheID(), fmt.Sprint(atUs), fmt.Sprint(height))+".jpg")
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}

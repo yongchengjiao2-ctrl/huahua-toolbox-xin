@@ -34,9 +34,10 @@ class Pool {
   }
   img(pid: string, mediaId: string) {
     let im = this.imgs.get(mediaId);
-    if (!im) {
+    const src = mediaUrl(pid, mediaId);
+    if (!im || im.getAttribute("src") !== src) {
       im = new Image();
-      im.src = mediaUrl(pid, mediaId);
+      im.src = src;
       this.imgs.set(mediaId, im);
     }
     return im;

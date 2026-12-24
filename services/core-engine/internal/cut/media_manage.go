@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 )
@@ -102,6 +103,12 @@ type importMark struct {
 }
 
 func (h *history) keepImports(p *Project) {
+	for _, m := range p.Media {
+		if now, ok := h.files[m.ID]; ok && now.Path == m.Path && now.Edition != m.Edition {
+			m.takeFile(&now)
+			m.Edition, m.Stamp = now.Edition, now.Stamp
+		}
+	}
 	added := false
 	for _, mark := range h.imports {
 		if p.Rev >= mark.rev {
@@ -124,6 +131,43 @@ func (h *history) keepImports(p *Project) {
 	if added {
 		pickCover(p)
 	}
+}
+
+// replaces：m 是刚识别的，和草稿里的 old 路径相同。文件内容换过才算。
+// 旧草稿没有记大小和修改时间，只能看时长；宽高可能是早先记反了，不作数。
+func (m *Media) replaces(old *Media) bool {
+	if m.Stamp == "" {
+		return false
+	}
+	if old.Stamp != "" {
+		return m.Stamp != old.Stamp
+	}
+	return old.DurationUs != m.DurationUs
+}
+
+// takeFile 换成新文件的信息；画面笔记作废。
+func (m *Media) takeFile(now *Media) {
+	m.Kind, m.DurationUs, m.Width, m.Height, m.HasAudio, m.Scene = now.Kind, now.DurationUs, now.Width, now.Height, now.HasAudio, nil
+}
+
+// renewAnalysis：文件换过，原来的镜头、节拍、台词都不对了。
+func (e *Engine) renewAnalysis(pid, mid string) {
+	_ = os.Remove(e.speechPart(pid, mid))
+	a := e.an()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	pa := e.paLocked(pid)
+	it := pa.items[mid]
+	if it == nil {
+		return
+	}
+	*it = MediaAnalysis{MediaID: mid, Status: it.Status, Cost: it.Cost}
+	if it.Status == "running" && pa.cancel != nil {
+		pa.cancel() // 还在队列里，停下以后从头来
+	} else if it.Status == "done" {
+		it.Status = ""
+	}
+	e.saveAnalysisLocked(pid, pa)
 }
 
 // adoptCanvas：画幅「原始」时，第一个画面素材决定画布大小。

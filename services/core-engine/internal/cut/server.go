@@ -272,13 +272,18 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		res, err := s.E.Import(r.Context(), r.PathValue("id"), Actor{Kind: "ui"}, ImportRequest{Paths: a.Paths, Folder: a.Folder, Items: a.Items, Batch: a.Batch})
+		var busy *planBusyError
+		if errors.As(err, &busy) { // 界面会等计划结束再导，读入的文件先留着
+			writeJSON(w, 409, map[string]any{"error": err.Error(), "busy": true})
+			return
+		}
 		s.E.uploadsImported(a.Paths) // 没有进草稿的读入文件不留下
 		failed := append([]ImportFailure{}, res.Failed...)
 		if err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error(), "failed": failed})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"project": res.Project, "imported": append([]*Media{}, res.Imported...), "failed": failed, "existing": res.Existing}) // 空的也给 []，界面不用判断 null
+		writeJSON(w, 200, map[string]any{"project": res.Project, "imported": append([]*Media{}, res.Imported...), "failed": failed, "existing": res.Existing, "updated": append([]string{}, res.Updated...), "known": res.known()}) // 空的也给 []，界面不用判断 null
 	})
 	api("GET /api/cut/projects/{id}/media/{mid}/file", func(w http.ResponseWriter, r *http.Request) {
 		m, err := s.E.mediaFor(r.PathValue("id"), r.PathValue("mid"))

@@ -15,6 +15,10 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   await c.waitForTimeout(1500); const a = (await media()).map((m) => m.name).join(), bad = await c.locator('[data-import-failed]').innerText();
   await c.getByRole('button', { name: '导入', exact: true }).click(); const fc = c.waitForEvent('filechooser'); await c.getByRole('menuitem', { name: '导入文件', exact: true }).click(); fs.copyFileSync(M + '/散/乙.mp4', data + '/yi.mp4'); await (await fc).setFiles([data + '/yi.mp4']); // 无头浏览器在英文系统里选不了中文路径，和页面无关
   for (let i = 0; i < 40 && (await media()).length < 2; i++) await c.waitForTimeout(150);
+  // 再选同一个文件、取消后再选：每次都要有反应（浏览器版每次读入一份新的副本，所以会多一份）
+  const again = async (files) => { await c.getByRole('button', { name: '导入', exact: true }).click(); const w = c.waitForEvent('filechooser'); await c.getByRole('menuitem', { name: '导入文件', exact: true }).click(); const f = await w; if (files) await f.setFiles(files); else await f.element().evaluate((el) => el.dispatchEvent(new Event('cancel'))); };
+  const count = async (n) => { for (let i = 0; i < 40 && (await media()).length < n; i++) await c.waitForTimeout(150); return (await media()).length === n; };
+  await again([data + '/yi.mp4']); const r1 = await count(3); await again(null); await c.waitForTimeout(1200); await again([data + '/yi.mp4']); const r2 = await count(4); console.log(r1 && r2 ? '通过 重复选择、取消后再选' : '失败 重复选择', r1, r2);
   const z = (await media()).map((m) => m.name).join(); await b.close(); eng.kill(); fs.rmSync(data, { recursive: true, force: true });
-  const ok = a === '拖入.mp4' && /坏的/.test(bad) && /损坏/.test(bad) && /重新选择/.test(bad) && z === '拖入.mp4,yi.mp4'; console.log(ok ? '通过' : '失败', a, '|', z, '|', bad.replace(/\n/g, ' ')); process.exit(ok ? 0 : 1);
+  const ok = a === '拖入.mp4' && /坏的/.test(bad) && /损坏/.test(bad) && /重新选择/.test(bad) && z === '拖入.mp4,yi.mp4,yi.mp4,yi.mp4' && r1 && r2; console.log(ok ? '通过' : '失败', a, '|', z, '|', bad.replace(/\n/g, ' ')); process.exit(ok ? 0 : 1);
 })().catch((e) => { console.log(e.message); process.exit(1); });

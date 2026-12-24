@@ -1,5 +1,6 @@
 import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { ImportStatus } from "./ImportStatus";
+import { useImports } from "@/lib/imports";
 import { deleteFolder, deleteMedia } from "./mediaActions";
 import { PublishedPlans } from "./PublishedPlans";
 import {
@@ -106,12 +107,12 @@ function useTargetClip() {
 const movedWith = (id: string) => { const sel = useCut.getState().mediaSel; return sel.includes(id) ? sel : [id]; };
 const addClips = (ids: string[]) => useCut.getState().apply(ids.map((mediaId) => ({ type: "add_clip", args: { mediaId } })), "添加素材");
 
-function MediaCard({ m, on, onPick, onMenu }: { m: Media; on: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
+function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
   const pid = useCut((s) => s.project!.id);
   const [hover, setHover] = useState(false);
   return (
     <div
-      className={on ? "as on" : "as"}
+      className={`as${on ? " on" : ""}${flash ? " flash" : ""}`}
       data-media-id={m.id}
       role="option"
       aria-selected={on}
@@ -235,6 +236,21 @@ function MediaTab() {
   const folders = p.folders || [];
   // 当前文件夹被删 / 改名后回到最外层
   useEffect(() => { if (dir && !folders.includes(dir)) setDir(""); }, [folders.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 再次导入已有的素材：翻到它所在的文件夹，闪几下指给用户看
+  const reveal = useImports((s) => s.reveal);
+  const [flash, setFlash] = useState<string[]>([]);
+  useEffect(() => {
+    if (!reveal || reveal.projectId !== p.id || Date.now() - reveal.at > 3000) return;
+    const all = p.media.filter((m) => reveal.ids.includes(m.id));
+    if (!all.length) return;
+    if (!all.some((m) => (m.folder || "") === dir)) setDir(all[0].folder || "");
+    setQ("");
+    setSub("all");
+    setFlash(reveal.ids);
+    const show = window.setTimeout(() => document.querySelector(".as.flash")?.scrollIntoView({ block: "nearest" }), 60);
+    const end = window.setTimeout(() => setFlash([]), 2600);
+    return () => { clearTimeout(show); clearTimeout(end); };
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const picked = useCut((s) => s.mediaSel);
   const selectMedia = useCut((s) => s.selectMedia);
   const from = useRef(""); // Shift 连选的起点
@@ -325,7 +341,7 @@ function MediaTab() {
           {children.map((f) => (
             <FolderCard key={f} path={f} count={itemsIn(f)} renaming={renaming === f} onOpen={() => setDir(f)} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
           ))}
-          {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} onPick={(e) => pick(m.id, e)}
+          {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} flash={flash.includes(m.id)} onPick={(e) => pick(m.id, e)}
             onMenu={(e) => {
               e.preventDefault();
               const ids = picked.includes(m.id) ? picked : [m.id];

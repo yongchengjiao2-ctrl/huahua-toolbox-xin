@@ -15,7 +15,7 @@ export const token = sessionStorage.getItem("cut-token") || localStorage.getItem
 const localService=(cap:string,id:string)=>cap==="scenes"&&id==="scenes.local";
 const disabled="当前版本 AI 仅开放 MCP，请在账号设置中连接";
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   if(/^\/api\/cut\/(?:agent\/|task-|ai\/write|cloud\/(orders|login|logout))|\/chat(?:\/|$)|\/ai\/tasks\/[^/]+\/rerun/.test(path))throw Error(disabled);
   if(method==="POST"&&path==="/api/cut/ai/tasks"){
     const input=body as {capability:string;serviceId:string};
@@ -30,11 +30,12 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     /\/sfx\/(quote|jobs|requests)|\/analysis\/(estimate|resume)|\/vision\//.test(path))throw Error(disabled);
   const r = await fetch(path, {
     method,
+    signal,
     headers: { "Content-Type": "application/json", "X-Cut-Token": token },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status, failed: (data as any).failed });
+  if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status, failed: (data as any).failed, busy: !!(data as any).busy });
   if(path==="/api/cut/settings"&&data?.soundMode==="cloud")data.soundMode="local";
   if(path.startsWith("/api/cut/ai/catalog")){
     const catalog=data as AICatalog;
@@ -159,7 +160,7 @@ export const api = {
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
   undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
-  importMedia: (id: string, body: { paths?: string[]; folder?: string; items?: { path: string; folder: string }[]; batch?: string }) => req<ImportDone>("POST", `/api/cut/projects/${id}/media`, body).then((r) => ({ ...r, imported: r.imported || [], failed: r.failed || [], existing: r.existing || 0 })),
+  importMedia: (id: string, body: { paths?: string[]; folder?: string; items?: { path: string; folder: string }[]; batch?: string }, signal?: AbortSignal) => req<ImportDone>("POST", `/api/cut/projects/${id}/media`, body, signal).then((r) => ({ ...r, updated: r.updated || [], imported: r.imported || [], failed: r.failed || [], existing: r.existing || 0 })),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
   approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace, still: matchMedia("(prefers-reduced-motion: reduce)").matches }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),
@@ -213,14 +214,20 @@ export const api = {
   launchJianying: () => req("POST", "/api/cut/jianying/launch"),
 };
 
+/** 素材内容的版本：文件换过以后地址跟着变，浏览器不会再用旧画面 */
+const editions = new Map<string, number>();
+export const noteEditions = (media: { id: string; edition?: number }[]) => media.forEach((m) => { if (m.edition) editions.set(m.id, m.edition); });
+/** 界面缓存用的名字 */
+export const mediaKey = (mid: string) => { const n = editions.get(mid); return n ? `${mid}@${n}` : mid; };
+const ver = (mid: string) => { const n = editions.get(mid); return n ? `&v=${n}` : ""; };
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
-export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q()}`;
+export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q(ver(mid))}`;
 export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;
-export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
-export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
+export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}${ver(mid)}`)}`;
+export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50" + ver(mid))}`;
 export const eventsUrl = () => `/api/cut/events?${q()}`;
 export const exportFileUrl = (id: string) => `/api/cut/exports/${id}/file?${q()}`;
 export const musicUrl = (id: string) => `/api/cut/music/${encodeURIComponent(id)}/stream?${q()}`;

@@ -173,7 +173,7 @@ func mcpTools() []mcpTool {
 					}
 					return nil, err
 				}
-				return map[string]any{"imported": r.Imported, "failed": r.Failed, "existing": r.Existing}, nil
+				return map[string]any{"imported": r.Imported, "failed": r.Failed, "existing": r.Existing, "updated": r.Updated}, nil
 			}},
 		{Name: "search_music", Title: "找音乐音效", Description: "仅在显式配置的本地索引或洛雪下载中搜索，不读取工具箱共享库，返回 id、名称、时长、BPM。用 import_music 导入后再 add_clip 放进时间线。",
 			InputSchema: obj(map[string]any{"query": str("关键词：名字、风格、情绪，如「轻快」「鼓点」「转场 嗖」"), "kind": str("音乐 | 音效 | lx（洛雪音乐下载），默认音乐")}),

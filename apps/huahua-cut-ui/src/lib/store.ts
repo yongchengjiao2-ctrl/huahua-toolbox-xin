@@ -1,6 +1,6 @@
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
-import { api, eventsUrl } from "./api";
+import { api, eventsUrl, noteEditions } from "./api";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { onImportProgress, queueImport } from "./imports";
@@ -837,6 +837,9 @@ export const useCut = create<State>((set, get) => ({
     }
   },
 }));
+
+// 比界面先知道文件换过，重画时地址已经是新的
+useCut.subscribe((s, old) => { if (s.project && s.project.media !== old.project?.media) noteEditions(s.project.media); });
 
 export const MAX_ZOOM = 800;
 /** 时间线可见宽度（像素），由时间线组件更新 */

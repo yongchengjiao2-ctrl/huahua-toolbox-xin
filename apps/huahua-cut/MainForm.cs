@@ -87,8 +87,23 @@ internal sealed class MainForm : Form
 
     private void Reply(string id, object payload)
     {
-        if (string.IsNullOrEmpty(id)) return;
-        view.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new { replyTo = id, payload }));
+        if (string.IsNullOrEmpty(id) || IsDisposed) return;
+        view.CoreWebView2?.PostWebMessageAsJson(Json.Serialize(new { replyTo = id, payload }));
+    }
+
+    /// <summary>
+    /// 弹系统对话框要等消息回调先返回：在回调里直接弹，对话框自己的消息循环会嵌在 WebView2 的回调里，
+    /// 之后界面发来的消息可能不再送达。取消、出错也一定回复，界面不会一直等。
+    /// </summary>
+    private void ReplyFromDialog<T>(string id, T cancelled, Func<T> show)
+    {
+        BeginInvoke(new Action(() =>
+        {
+            T result = cancelled;
+            try { result = show(); }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+            finally { Reply(id, result); }
+        }));
     }
 
     private void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -96,8 +111,14 @@ internal sealed class MainForm : Form
         // 拖放文件：界面用 postMessageWithAdditionalObjects 把 File 交过来，这里换成本机路径
         if (e.AdditionalObjects != null && e.AdditionalObjects.Count > 0)
         {
-            var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToArray();
-            string meta = e.TryGetWebMessageAsString();
+            var paths = new string[0];
+            string meta = null;
+            try
+            {
+                paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToArray();
+                meta = e.TryGetWebMessageAsString();
+            }
+            catch (Exception ex) { Debug.WriteLine(ex); } // 读不到路径也往下走，界面会提示
             if (meta != null && meta.StartsWith("{", StringComparison.Ordinal))
             {
                 var target = Json.Deserialize<Dictionary<string, object>>(meta);
@@ -126,7 +147,7 @@ internal sealed class MainForm : Form
                     break;
                 case "pick-files":
                     string kind = payload is Dictionary<string, object> pd && pd.TryGetValue("kind", out var k) ? k as string ?? "media" : "media";
-                    Reply(id, PickFiles(kind));
+                    ReplyFromDialog(id, new string[0], () => PickFiles(kind));
                     break;
                 case "reveal":
                     string path = payload as string ?? "";
@@ -134,23 +155,14 @@ internal sealed class MainForm : Form
                     else if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
                     break;
                 case "pick-folder":
-                    // WebView2 callbacks must return before a native modal dialog starts.
-                    BeginInvoke(new Action(() =>
-                    {
-                        string result = "";
-                        try
-                        {
-                            if (payload is Dictionary<string, object> fd)
-                                result = PickFolder(fd.TryGetValue("initial", out var fi) ? fi as string ?? "" : "", fd.TryGetValue("title", out var ft) ? ft as string ?? "" : "");
-                            else result = PickFolder(payload as string ?? "");
-                        }
-                        finally { Reply(id, result); }
-                    }));
+                    ReplyFromDialog(id, "", () => payload is Dictionary<string, object> fd
+                        ? PickFolder(fd.TryGetValue("initial", out var fi) ? fi as string ?? "" : "", fd.TryGetValue("title", out var ft) ? ft as string ?? "" : "")
+                        : PickFolder(payload as string ?? ""));
                     break;
                 case "pick-folders":
                     // 导入素材文件夹：资源管理器样式，可多选
                     string ft2 = payload is Dictionary<string, object> pf && pf.TryGetValue("title", out var t2) ? t2 as string ?? "" : "";
-                    Reply(id, FolderPicker.Pick(this, string.IsNullOrEmpty(ft2) ? "选择素材文件夹（含子文件夹，可多选）" : ft2, "", true));
+                    ReplyFromDialog(id, new string[0], () => FolderPicker.Pick(this, string.IsNullOrEmpty(ft2) ? "选择素材文件夹（含子文件夹，可多选）" : ft2, "", true));
                     break;
                 case "zoom":
                     // 界面缩放（设置 → 通用），整页缩放，坐标计算不受影响

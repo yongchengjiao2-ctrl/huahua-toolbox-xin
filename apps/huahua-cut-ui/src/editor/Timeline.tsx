@@ -10,7 +10,7 @@ import { Popover } from "@hh/ui";
 import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
-import { api, thumbUrl, waveUrl } from "@/lib/api";
+import { api, mediaKey, thumbUrl, waveUrl } from "@/lib/api";
 import { fitZoom, livePlan, MAX_ZOOM, minZoom, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
@@ -127,7 +127,7 @@ function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 9
   // 缩得很小时一格就是几十秒，取画面的时刻也按格子大小取整，缩放时能接着用已经有的
   const unit = stepUs > 8 * US ? (US / 2) * 2 ** Math.floor(Math.log2(stepUs / US)) : US / 2;
   const q = Math.max(0, Math.round(tUs / unit) * unit);
-  const k = `${mid}:${q}`;
+  const k = `${mediaKey(mid)}:${q}`;
   const im = thumbs.get(k);
   if (!im) wanted.set(k, thumbUrl(pid, mid, q, height));
   return im?.complete && im.naturalWidth ? im : null;
@@ -150,20 +150,21 @@ function loadThumbs() {
 }
 
 function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
-  const w = waves.get(mid);
+  const key = mediaKey(mid);
+  const w = waves.get(key);
   if (w === "loading" || w instanceof Float32Array) return w;
   if (w && Date.now() < w.retry) return "failed";
-  waves.set(mid, "loading");
+  waves.set(key, "loading");
   fetch(waveUrl(pid, mid))
     .then(async (r) => {
       const d = await r.json();
       if (!r.ok || !Array.isArray(d.peaks)) throw new Error(d.error);
-      waves.set(mid, Float32Array.from(d.peaks));
+      waves.set(key, Float32Array.from(d.peaks));
     })
     .catch(() => {
       // 失败了过一会儿自己再试，间隔越来越长，最多 5 分钟
       const n = (w?.n || 0) + 1, wait = Math.min(300_000, 5000 * 2 ** n);
-      waves.set(mid, { retry: Date.now() + wait, n });
+      waves.set(key, { retry: Date.now() + wait, n });
       window.setTimeout(() => onAsset(), wait + 50);
     })
     .finally(() => onAsset());

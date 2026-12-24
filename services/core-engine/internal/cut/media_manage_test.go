@@ -492,3 +492,92 @@ func TestImportReasons(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// 用户反馈：「导入一次素材后，素材无法再次导入」。同一个文件再导：没变就说已有；内容换了要刷新；删掉以后能回来
+func TestImportSameFileAgain(t *testing.T) {
+	e, pid, dir := folderEngine(t)
+	f := filepath.Join(dir, "样片.mp4")
+	imp := func() (ImportResult, *Media) {
+		t.Helper()
+		r, err := e.Import(t.Context(), pid, uiActor, ImportRequest{Paths: []string{f}})
+		if err != nil || len(r.Imported) != 1 {
+			t.Fatal(r.Failed, err)
+		}
+		return r, must(e.GetProject(pid)).FindMedia(r.Imported[0].ID)
+	}
+	_, a := imp()
+	thumb := must(e.Thumbnail(t.Context(), pid, a.ID, 0, 90))
+	mustDo(t, e, pid, op("note_media", map[string]any{"mediaId": a.ID, "text": "旧画面"}))
+	e.updateAnalysis(pid, a.ID, func(x *MediaAnalysis) { x.Status, x.Shots = "done", []Shot{{OutUs: Second}}; x.mark("shots") })
+	if r, b := imp(); r.Existing != 1 || len(r.Updated) != 0 || b.ID != a.ID || !e.analysisOf(pid, a.ID).has("shots") {
+		t.Fatal("没变的文件被当成新的", r.Existing, r.Updated)
+	}
+	makeClip(t, e, f, "color=red:size=320x240:rate=25:duration=3")
+	later := time.Now().Add(time.Minute)
+	_ = os.Chtimes(f, later, later)
+	r, b := imp()
+	if len(r.Updated) != 1 || b.ID != a.ID || b.DurationUs != 3*Second || b.Width != 320 || b.Scene != nil || e.analysisOf(pid, a.ID).has("shots") {
+		t.Fatalf("换过内容没有刷新 %v %+v", r.Updated, b)
+	}
+	if must(e.Thumbnail(t.Context(), pid, a.ID, 0, 90)) == thumb {
+		t.Fatal("缩略图还是旧的")
+	}
+	// 撤销恢复的是旧草稿，但磁盘上已经是新文件
+	if _, _, err := e.Undo(pid, uiActor); err != nil {
+		t.Fatal(err)
+	}
+	if m := must(e.GetProject(pid)).FindMedia(a.ID); m.DurationUs != 3*Second || m.Edition != b.Edition {
+		t.Fatalf("撤销后又变回旧时长 %+v", m)
+	}
+	mustDo(t, e, pid, op("delete_media", map[string]any{"mediaIds": []string{a.ID}}))
+	if r, c := imp(); r.Existing != 0 || c == nil || len(r.Project.Media) != 1 {
+		t.Fatal("删除后导不回来", r.Existing)
+	}
+}
+
+// 识别素材的过程中计划开始了（或停在暂停）：马上说明，不能一直不返回；读入的文件留着等重试
+func TestImportNeverWaitsForPlan(t *testing.T) {
+	e, pid, dir := folderEngine(t)
+	ch, stop := e.Hub.Subscribe()
+	defer stop()
+	go func() {
+		for raw := range ch {
+			if strings.Contains(string(raw), "import.progress") {
+				e.mu.Lock()
+				e.planBusy[pid], e.planRun[pid] = "x", make(chan struct{})
+				e.mu.Unlock()
+				return
+			}
+		}
+	}()
+	staged := filepath.Join(e.uploadRoot(), "0123456789abcdef", "样片.mp4")
+	put(t, filepath.Join(dir, "样片.mp4"), staged)
+	done := make(chan map[string]any, 1)
+	go func() {
+		_, out := postJSON(t, e, "/api/cut/projects/"+pid+"/media", map[string]any{"paths": []string{staged}, "batch": "b"})
+		done <- out
+	}()
+	select {
+	case out := <-done:
+		if out["busy"] != true || !onDiskFile(staged) {
+			t.Fatal(out, onDiskFile(staged))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("计划没结束，导入一直不返回")
+	}
+	e.mu.Lock()
+	delete(e.planBusy, pid)
+	delete(e.planRun, pid)
+	e.mu.Unlock()
+	if code, out := postJSON(t, e, "/api/cut/projects/"+pid+"/media", map[string]any{"paths": []string{staged}}); code != 200 {
+		t.Fatal("计划结束后导不进来", out)
+	}
+}
+
+func TestImportFileTimeout(t *testing.T) {
+	hang := make(chan struct{})
+	defer close(hang)
+	if _, err := limited(t.Context(), 50*time.Millisecond, func(context.Context) (int, error) { <-hang; return 1, nil }); !errors.Is(err, errTooSlow) {
+		t.Fatal(err)
+	}
+}

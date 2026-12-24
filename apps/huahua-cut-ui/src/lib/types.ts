@@ -8,6 +8,8 @@ export interface Media {
   scene?: { text: string };
   /** 素材面板里所在的文件夹，空 = 最外层 */
   folder?: string;
+  /** 同一路径的文件内容换过几次 */
+  edition?: number;
 }
 /** 检查器「素材信息」 */
 export interface MediaDetail {

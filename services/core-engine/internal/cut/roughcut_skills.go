@@ -418,7 +418,7 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 				return nil, errors.New("现在接的识别服务只返回整段文字、没有时间戳，做不了逐字字幕：请换支持 verbose_json 的识别模型（如 whisper-1、whisper-large-v3）")
 			}
 		} else {
-			out := filepath.Join(work, cacheKey(m.Path, "words")+".words.json")
+			out := filepath.Join(work, cacheKey(m.cacheID(), "words")+".words.json")
 			ctx, cancel := skillCtx(m.DurationUs)
 			_, err := e.runSkill(ctx, "captions", "transcribe.py", "--input", m.Path, "--out", out, "--model", "small", "--device", "cpu", "--compute-type", "int8")
 			cancel()
