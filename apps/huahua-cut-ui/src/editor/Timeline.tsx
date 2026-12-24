@@ -1031,11 +1031,12 @@ export function Timeline() {
   /** 一次放进多个素材：画面依次排在一条画面轨上，声音依次排在一条声音轨上，一步撤销 */
   const addMany = (items: Media[], at: number, target?: Track) => {
     const image = st().settings.imageDurUs || 3 * US, ops: Op[] = [];
+    let from = Math.max(0, Math.round(at)); // 画面贴到片段接缝上时，声音跟它从同一处开始
     const lay = (list: Media[], track: Track | undefined, kind: string) => {
       if (!list.length) return;
       if (track?.locked) return st().toast(`${kind}轨道已锁定，先解锁再放`, "err");
-      let start = Math.max(0, Math.round(at));
-      if (track?.main && !track.free) start = track.clips.reduce((sum, c) => sum + (at > c.startUs + c.durationUs / 2 ? c.durationUs : 0), 0);
+      if (track?.main && !track.free) from = track.clips.reduce((sum, c) => sum + (at > c.startUs + c.durationUs / 2 ? c.durationUs : 0), 0);
+      let start = from;
       for (const m of list) {
         ops.push({ type: "add_clip", args: { mediaId: m.id, startUs: start, ...(track ? { trackId: track.id } : {}) } });
         start += m.kind === "image" ? image : m.durationUs;
