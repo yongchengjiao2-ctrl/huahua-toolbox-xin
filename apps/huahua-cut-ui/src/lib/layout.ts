@@ -22,7 +22,7 @@ export const PANE_NAMES: Record<Pane, string> = { lib: "素材", player: "播放
 const DEFAULT: Record<Pane, [number, number]> = { lib: [252, 260], player: [640, 360], insp: [320, 260], tl: [640, 360], agent: [462, 320] };
 export const MIN: Record<Pane, [number, number]> = { lib: [190, 150], player: [300, 200], insp: [260, 150], tl: [420, 170], agent: [320, 200] };
 /** 自动加宽的上限：横屏 / 竖屏。竖屏画面窄，两边不跟着撑得太宽 */
-const ROOM: Partial<Record<Pane, [number, number]>> = { lib: [480, 320], insp: [460, 360] };
+const ROOM: Partial<Record<Pane, [number, number]>> = { lib: [500, 320], insp: [480, 360] };
 /** 标题 28、播放控制 44、画面四周留白 8 */
 export const STAGE_PAD = 8;
 const CHROME_H = 28 + 44 + STAGE_PAD * 2;
