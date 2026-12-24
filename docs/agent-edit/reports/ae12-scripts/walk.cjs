@@ -54,6 +54,8 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     'frame.prev': ['ArrowLeft', { prep: base, see: time }], 'frame.next': ['ArrowRight', { prep: base, see: time }],
     'second.prev': ['Shift+ArrowLeft', { prep: base, see: time }], 'second.next': ['Shift+ArrowRight', { prep: base, see: time }],
     'go.start': ['Home', { prep: base, see: time }], 'go.end': ['End', { prep: base, see: time }],
+    'preview.big': ['f', { prep: base, see: () => c.locator('.player.big').count(), back: async () => { await c.getByRole('button', { name: '退出放大' }).click(); await sleep(120); } }],
+    ...Object.fromEntries([['left', 'ArrowLeft'], ['right', 'ArrowRight'], ['up', 'ArrowUp'], ['down', 'ArrowDown']].flatMap(([d, k]) => [[`stage.${d}`, k], [`stage.${d}.far`, 'Shift+' + k]]).map(([d, k]) => [d, [k, { prep: async () => { await seek(3); const r = await c.locator('.stagebox canvas').first().boundingBox(); await c.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await sleep(80); }, see: async () => { await sleep(700); return JSON.stringify((await P()).tracks.find((t) => t.main).clips.map((x) => x.transform)); }, back: undo }]])),
     split: ['Control+b', edit], 'trim.left': ['q', edit], 'trim.right': ['w', edit],
     delete: ['Delete', edit], 'delete.alt': ['Backspace', edit], ripple: ['Shift+Delete', edit], 'ripple.alt': ['Shift+Backspace', edit], duplicate: ['Control+d', edit],
     copy: ['Control+c', { prep: async () => { await c.locator('.toast').waitFor({ state: 'detached' }).catch(() => {}); await base(); }, see: () => c.getByText(/已复制 \d+ 个片段/).count() }],

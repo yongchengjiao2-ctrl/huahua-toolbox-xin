@@ -51,7 +51,8 @@ export function layoutText(ctx: Ctx2D, c: Clip, text: string, H: number) {
 
 /** 文字真正画出来的范围（含描边和底色，不含阴影），坐标以锚点为原点，没有算片段的缩放 */
 export function textInk(ctx: Ctx2D, c: Clip, text: string, H: number) {
-  const { st, size, lh, rows } = layoutText(ctx, c, text, H);
+  const fine = 8; // 浏览器量字形时往外取整到 1 像素，放大量再除回来才准
+  const { st, size, lh, rows } = layoutText(ctx, c, text, H * fine);
   const line = st.stroke && st.strokeWidth ? (st.strokeWidth * size) / 2 : 0;
   const pad = size * 0.3;
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
@@ -61,7 +62,8 @@ export function textInk(ctx: Ctx2D, c: Clip, text: string, H: number) {
     l = Math.min(l, x - m.actualBoundingBoxLeft - line); r = Math.max(r, x + m.actualBoundingBoxRight + line);
     t = Math.min(t, y - m.actualBoundingBoxAscent - line); b = Math.max(b, y + m.actualBoundingBoxDescent + line);
   }
-  return l < r ? { l, t, r, b } : { l: -size / 2, t: -size / 2, r: size / 2, b: size / 2 };
+  if (l >= r) { l = t = -size / 2; r = b = size / 2; }
+  return { l: l / fine, t: t / fine, r: r / fine, b: b / fine };
 }
 
 export function drawText(ctx: Ctx2D, c0: Clip, t: number, W: number, H: number) {

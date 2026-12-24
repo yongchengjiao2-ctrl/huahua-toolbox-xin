@@ -107,7 +107,7 @@ export function NumBox({ text, unit, label, title, mixed, disabled, parse, onSet
   return (
     <span className={`numbox${mixed ? " is-mixed" : ""}`} title={title || "直接输入，或用上下键、滚轮调；按住 Shift 走大步，双击复位"}>
       <input ref={input} aria-label={label} disabled={disabled} inputMode={mode} value={edit ?? shown} placeholder={mixed ? MIXED : undefined}
-        onFocus={(e) => { setEdit(shown); requestAnimationFrame(() => e.target.select()); }}
+        onFocus={(e) => { setEdit(shown); const el = e.target; requestAnimationFrame(() => document.activeElement === el && el.select()); /* 已经离开的不能再选，否则焦点会被抢回来 */ }}
         onChange={(e) => setEdit(e.target.value)}
         onBlur={done}
         onDoubleClick={() => { setEdit(null); onReset(); }}

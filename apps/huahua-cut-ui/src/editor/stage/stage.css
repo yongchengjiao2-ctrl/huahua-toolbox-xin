@@ -1,6 +1,7 @@
 /* 画面上的选框和改字。和画布放在同一个格子里，大小一样 */
 .stagebox > canvas, .stagebox > .stage-layer { grid-area: 1 / 1; }
-.stage-layer { position: relative; outline: none; touch-action: none; user-select: none; --sel: #fff; }
+.stage-layer { position: relative; touch-action: none; user-select: none; --sel: #fff; }
+.stage-layer, .stage-layer:focus, .stage-layer:focus-visible { outline: none; box-shadow: none; }
 .stage-layer.is-off { pointer-events: none; }
 .sbox { position: absolute; left: 0; top: 0; pointer-events: none; outline: 1.5px solid var(--sel); box-shadow: 0 0 0 2.5px rgba(0, 0, 0, 0.35); }
 .sbox[hidden], .sline[hidden], .stip[hidden] { display: none; }
