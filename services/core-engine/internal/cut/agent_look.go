@@ -325,6 +325,16 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 	a := from * fps / Second
 	target := max(a, atUs*fps/Second)
 	b := max(target+1, (to*fps+Second-1)/Second)
+	// 渲染按帧取整，这里只要 atUs 这一刻：片段的起止往前靠到帧上，这一刻在场的一定画进目标帧
+	for _, t := range still.Tracks {
+		for _, c := range t.Clips {
+			f0, f1 := c.StartUs*fps/Second, c.EndUs()*fps/Second
+			if c.EndUs() > atUs {
+				f1 = max(f1, target+1)
+			}
+			c.StartUs, c.DurationUs = f0*frameUs, max(1, f1-f0)*frameUs
+		}
+	}
 	lists := map[string]string{}
 	if len(shown) > 0 {
 		wait, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -352,7 +362,7 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 	}
 	caps := e.caps(ctx, false)
 	layers := buildLayers(still, prep.vis, spec.TextSprites)
-	graph := strings.Replace(segmentGraph(spec, caps, layers, segment{a, b}, lists), "[vout]", "[whole]", 1)
+	graph := strings.Replace(segmentGraph(spec, caps, layers, segment{a: a, b: b}, lists), "[vout]", "[whole]", 1)
 	// 直接出 RGB：转成视频用的颜色再转回来会偏色
 	graph = strings.Replace(graph, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[whole]", "format=rgb24[whole]", 1)
 	graph = strings.TrimRight(graph, "\n") + fmt.Sprintf(";\n[whole]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[vout]\n", target-a, target-a+1)

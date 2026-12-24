@@ -161,12 +161,17 @@ func TestExportJianyingDraft(t *testing.T) {
 				}
 			}
 			ts, td := rng(s["target_timerange"])
+			lo, hi := int64(0), td // 文字从片段开头算；视频、声音的关键帧按素材时间记
+			if src, ok := s["source_timerange"].(map[string]any); ok && tr.Type != "text" {
+				start, n := rng(src)
+				lo, hi = start, start+n+1
+			}
 			for _, kl := range s["common_keyframes"].([]any) {
 				last := int64(-1)
 				for _, k := range kl.(map[string]any)["keyframe_list"].([]any) {
 					off := num(k.(map[string]any)["time_offset"])
-					if off <= last || off < 0 || off > td {
-						t.Fatalf("关键帧时间 %d（片段长 %d，上一帧 %d）", off, td, last)
+					if off <= last || off < lo || off > hi {
+						t.Fatalf("关键帧时间 %d（应在 %d 到 %d，上一帧 %d）", off, lo, hi, last)
 					}
 					last = off
 				}

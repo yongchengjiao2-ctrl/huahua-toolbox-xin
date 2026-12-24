@@ -7,6 +7,7 @@ import { native } from "@/lib/native";
 import { timelineEnd, useCut } from "@/lib/store";
 import type { ExportOptions } from "@/lib/types";
 import { shortDur, US } from "@/lib/util";
+import { regionOf, stamp } from "./region";
 
 const RES: { id: ExportOptions["resolution"]; name: string }[] = [
   { id: "720", name: "720P" },
@@ -62,6 +63,9 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     copyMedia: saved.copyMedia ?? false,
     draftRoot: saved.draftRoot || "",
   });
+  const region = regionOf(p, useCut((s) => s.regions[p.id]));
+  const [part, setPart] = useState(!!region); // 选了区域就默认导出区域，和时间线上高亮的一致
+  const picked = part ? region : undefined;
   const [name, setName] = useState(p.name);
   const [probing, setProbing] = useState(true);
   const [sending, setSending] = useState(false);
@@ -79,7 +83,8 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   const audioOnly = o.format === "mp3" || o.format === "wav";
   const hwList = info?.hwEncoders || [];
   const hwOk = hwList.some((e) => e.startsWith(o.codec === "hevc" ? "hevc" : "h264"));
-  const dur = timelineEnd(p);
+  const whole = timelineEnd(p);
+  const dur = picked ? picked.endUs - picked.startUs : whole;
   const [w, h] = dims(p.width, p.height, o.resolution);
   const est = useMemo(() => {
     const sec = dur / US;
@@ -92,7 +97,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   const go = async (e: React.MouseEvent) => {
     setSending(true);
     localStorage.setItem(KEY, JSON.stringify(o));
-    const ok = await startExport({ ...o, name, dir, hw: o.hw && hwOk });
+    const ok = await startExport({ ...o, name, dir, hw: o.hw && hwOk, ...picked });
     setSending(false);
     if (ok) {
       burst(e.clientX, e.clientY, 24);
@@ -108,7 +113,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
       className="export-dialog"
       onClose={onClose}
       title={<><Download className="ex-title-ic" /> 导出</>}
-      description={`${p.name} · ${shortDur(dur)}`}
+      description={picked ? `${p.name} · 选定区域 ${stamp(picked.startUs)}–${stamp(picked.endUs)}` : `${p.name} · ${shortDur(dur)}`}
       footer={<>
         <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
         <Button onClick={onClose}>取消</Button>
@@ -120,13 +125,17 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
         <div className="ex-cover">
           {p.cover ? <img src={coverUrl(p.id, String(p.rev))} alt="" /> : <div className="ph"><Film size={30} /></div>}
           <div className="ex-meta">
-            <b>{shortDur(dur)}</b>
+            <b>{picked ? stamp(dur) : shortDur(dur)}</b>
             <span>{draft ? `${p.width}×${p.height} · ${p.fps}fps` : audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
             <span>{draft ? "剪映草稿" : `约 ${fmtBytes(est)}`}</span>
           </div>
         </div>
         <div className="ex-form">
           <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="范围" hint={region ? undefined : "想只导出一段：在时间线上按 I、O 设入点和出点，或按住 Shift 在标尺上拖"}>
+            <Seg aria-label="导出范围" value={picked ? "part" : "whole"} onChange={(v) => setPart(v === "part")}
+              options={[{ value: "whole", label: `整条 ${shortDur(whole)}` }, { value: "part", label: region ? `选定区域 ${stamp(region.endUs - region.startUs)}` : "选定区域", disabled: !region }]} />
+          </Field>
           <Field label="导出至">
             <div className="ex-dir">
               <span title={dir}>{dir || "请选择目录"}</span>
@@ -168,7 +177,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
                 </Field>
               )}
               <div className="ex-note">
-                时间线、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
+                时间线、标记、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
                 剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，要拷到装了剪映的电脑上打开，请选「复制进草稿」。"}
               </div>
             </>

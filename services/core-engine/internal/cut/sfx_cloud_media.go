@@ -33,7 +33,7 @@ func (e *Engine) sfxInputMedia(ctx context.Context, p *Project, a sfxInput) ([]b
 		}
 		// 仅保留选区内完整帧，不向选区外取整。
 		fps := int64(p.FPS)
-		seg := segment{(a.StartUs*fps + Second - 1) / Second, (a.StartUs + a.DurationUs) * fps / Second}
+		seg := segment{a: (a.StartUs*fps + Second - 1) / Second, b: (a.StartUs + a.DurationUs) * fps / Second}
 		if a.DesignVersion != "" && (seg.b-seg.a < 4*fps || p.FPS < 12 || p.FPS > 60 || float64(p.Width)/float64(p.Height) < 0.4 || float64(p.Width)/float64(p.Height) > 2.5) {
 			return nil, "", errors.New("请至少选满 4 秒完整帧，画幅比例 0.4–2.5，帧率 12–60")
 		}

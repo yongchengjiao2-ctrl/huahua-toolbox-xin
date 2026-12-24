@@ -758,9 +758,11 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 
 func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		ClipID  string `json:"clipId"`
-		StartUs int64  `json:"startUs"`
-		TrackID string `json:"trackId"`
+		ClipID string `json:"clipId"`
+		// ClipIDs：和 newTrack 一起用，几段一起移到新轨道，时间不变
+		ClipIDs []string `json:"clipIds"`
+		StartUs int64    `json:"startUs"`
+		TrackID string   `json:"trackId"`
 		// NewTrack：放到一条新建的同类轨道上（视频即画中画轨，建在主轨上方）
 		NewTrack bool `json:"newTrack"`
 		// RemoveEmptyTrack：原来的轨道因此空了就一起删掉（主轨除外）。界面上拖动时用；
@@ -769,6 +771,12 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}](raw)
 	if err != nil {
 		return nil, err
+	}
+	if len(a.ClipIDs) > 0 {
+		if !a.NewTrack {
+			return nil, errors.New("几段一起移动时只能移到新轨道")
+		}
+		return moveToNewTracks(p, a.ClipIDs, a.RemoveEmptyTrack)
 	}
 	src, idx, c := p.FindClip(a.ClipID)
 	if c == nil {
@@ -806,6 +814,51 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		p.Tracks = slices.DeleteFunc(p.Tracks, func(t *Track) bool { return t == src })
 	}
 	return &OpResult{ClipIDs: []string{c.ID}, TrackID: dst.ID, AtUs: c.StartUs}, nil
+}
+
+// moveToNewTracks 把几段移到新轨道：同一条轨道来的放在同一条新轨道，各段在时间线上的位置不变。
+func moveToNewTracks(p *Project, ids []string, removeEmpty bool) (*OpResult, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	res := &OpResult{}
+	for _, src := range slices.Clone(p.Tracks) {
+		var take, stay []*Clip
+		for _, c := range src.Clips {
+			if want[c.ID] {
+				take = append(take, c)
+			} else {
+				stay = append(stay, c)
+			}
+		}
+		if len(take) == 0 {
+			continue
+		}
+		if src.Locked {
+			return nil, errors.New("轨道已锁定")
+		}
+		dst := addTrack(p, src.Kind, "")
+		dst.AudioRole = src.AudioRole
+		dst.Clips = take
+		sortClips(dst)
+		src.Clips = append([]*Clip{}, stay...)
+		if src.Main {
+			packMain(src, "")
+		} else if removeEmpty && len(stay) == 0 {
+			p.Tracks = slices.DeleteFunc(p.Tracks, func(t *Track) bool { return t == src })
+		}
+		for _, c := range dst.Clips {
+			res.ClipIDs = append(res.ClipIDs, c.ID)
+		}
+		if res.TrackID == "" {
+			res.TrackID, res.AtUs = dst.ID, dst.Clips[0].StartUs
+		}
+	}
+	if len(res.ClipIDs) == 0 {
+		return nil, errors.New("片段不存在")
+	}
+	return res, nil
 }
 
 func sourceSpan(c *Clip) int64 {

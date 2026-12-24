@@ -14,6 +14,7 @@ import { Player } from "./Player";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
+import { clearRegion, duplicateOps, markIn, markOut } from "./region";
 
 function useStoredSize(key: string, def: number) {
   const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
@@ -183,9 +184,15 @@ export function Editor() {
       } else if (ctrl && k === "e") {
         e.preventDefault();
         setExporting(true);
-      } else if (ctrl && k === "d" && st.selection.length === 1) {
+      } else if (!ctrl && !e.altKey && !e.shiftKey && (k === "i" || k === "o")) {
         e.preventDefault();
-        st.apply([{ type: "duplicate_clip", args: { clipId: st.selection[0] } }], "复制");
+        k === "i" ? markIn() : markOut();
+      } else if (!ctrl && e.altKey && e.code === "KeyX") {
+        e.preventDefault();
+        clearRegion();
+      } else if (ctrl && k === "d" && st.selection.length) {
+        e.preventDefault();
+        st.apply(duplicateOps(proj, st.selection), "复制");
       } else if (ctrl && k === "c" && st.selection.length) {
         e.preventDefault();
         st.copyClips(st.selection);

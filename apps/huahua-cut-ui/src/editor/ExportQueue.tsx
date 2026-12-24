@@ -7,6 +7,7 @@ import { useCut } from "@/lib/store";
 import type { ExportJob } from "@/lib/types";
 import { shortDur } from "@/lib/util";
 import { fmtBytes } from "./ExportModal";
+import { stamp } from "./region";
 
 const base = (p: string) => p.split(/[\\/]/).pop() || p;
 
@@ -38,6 +39,7 @@ function Row({ j }: { j: ExportJob }) {
           {spec(j)}
           {j.by && j.by !== "ui" && <span className="xq-by">{j.by}</span>}
         </div>
+        {!!j.options.endUs && <div className="xq-sub">选定区域 {stamp(j.options.startUs || 0)}–{stamp(j.options.endUs)}</div>}
         {live && (
           <>
             <Progress value={j.status === "queued" ? undefined : Math.round(j.progress * 100)} tone="info" size="sm" />

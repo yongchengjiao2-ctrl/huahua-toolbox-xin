@@ -156,6 +156,9 @@ export interface ExportOptions {
   copyMedia?: boolean;
   /** 复制素材时：草稿要拷去的那台电脑的剪映草稿目录 */
   draftRoot?: string;
+  /** 选定区域的入点、出点（微秒）；都不填 = 整条 */
+  startUs?: number;
+  endUs?: number;
 }
 
 export interface ExportJob {
@@ -190,6 +193,8 @@ export interface SpriteRequest {
   width: number;
   height: number;
   fps: number;
+  /** 选定区域导出：这之前的不用画 */
+  startUs?: number;
   durationUs: number;
   groups: { key: string; clips: Clip[] }[];
 }

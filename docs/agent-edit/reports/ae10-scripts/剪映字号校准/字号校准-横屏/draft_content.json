@@ -1,0 +1,302 @@
+{
+  "canvas_config": {
+    "height": 1080,
+    "ratio": "original",
+    "width": 1920
+  },
+  "color_space": 0,
+  "config": {
+    "adjust_max_index": 1,
+    "attachment_info": [],
+    "combination_max_index": 1,
+    "export_range": null,
+    "extract_audio_last_index": 1,
+    "lyrics_recognition_id": "",
+    "lyrics_sync": true,
+    "lyrics_taskinfo": [],
+    "maintrack_adsorb": true,
+    "material_save_mode": 0,
+    "multi_language_current": "none",
+    "multi_language_list": [],
+    "multi_language_main": "none",
+    "multi_language_mode": "none",
+    "original_sound_last_index": 1,
+    "record_audio_last_index": 1,
+    "sticker_max_index": 1,
+    "subtitle_keywords_config": null,
+    "subtitle_recognition_id": "",
+    "subtitle_sync": true,
+    "subtitle_taskinfo": [],
+    "system_font_list": [],
+    "video_mute": false,
+    "zoom_info_params": null
+  },
+  "cover": null,
+  "create_time": 0,
+  "duration": 5000000,
+  "extra_info": null,
+  "fps": 25,
+  "free_render_index_mode_on": false,
+  "group_container": null,
+  "id": "7AC1BEF1-24A4-43B4-17DC-665287C7D5BB",
+  "keyframe_graph_list": [],
+  "keyframes": {
+    "adjusts": [],
+    "audios": [],
+    "effects": [],
+    "filters": [],
+    "handwrites": [],
+    "stickers": [],
+    "texts": [],
+    "videos": []
+  },
+  "last_modified_platform": {
+    "app_id": 3704,
+    "app_source": "lv",
+    "app_version": "5.9.0",
+    "os": "windows"
+  },
+  "materials": {
+    "ai_translates": [],
+    "audio_balances": [],
+    "audio_effects": [],
+    "audio_fades": [],
+    "audio_track_indexes": [],
+    "audios": [],
+    "beats": [],
+    "canvases": [],
+    "chromas": [],
+    "color_curves": [],
+    "digital_humans": [],
+    "drafts": [],
+    "effects": [],
+    "flowers": [],
+    "green_screens": [],
+    "handwrites": [],
+    "hsl": [],
+    "images": [],
+    "log_color_wheels": [],
+    "loudnesses": [],
+    "manual_deformations": [],
+    "masks": [],
+    "material_animations": [],
+    "material_colors": [],
+    "multi_language_refs": [],
+    "placeholders": [],
+    "plugin_effects": [],
+    "primary_color_wheels": [],
+    "realtime_denoises": [],
+    "shapes": [],
+    "smart_crops": [],
+    "smart_relights": [],
+    "sound_channel_mappings": [],
+    "speeds": [
+      {
+        "curve_speed": null,
+        "id": "6f17e088074caa864e193526d3dc5f63",
+        "mode": 0,
+        "speed": 1,
+        "type": "speed"
+      },
+      {
+        "curve_speed": null,
+        "id": "452fc963f88b475b087338ea491161e4",
+        "mode": 0,
+        "speed": 1,
+        "type": "speed"
+      }
+    ],
+    "stickers": [],
+    "tail_leaders": [],
+    "text_templates": [],
+    "texts": [
+      {
+        "alignment": 1,
+        "check_flag": 7,
+        "content": "{\"styles\":[{\"bold\":false,\"fill\":{\"alpha\":1,\"content\":{\"render_type\":\"solid\",\"solid\":{\"alpha\":1,\"color\":[1,1,1]}}},\"italic\":false,\"range\":[0,30],\"size\":9,\"strokes\":[],\"underline\":false}],\"text\":\"国国国国国国国国国国国国国国国国国国国国国国国国国国国国国国\"}",
+        "force_apply_line_max_width": false,
+        "global_alpha": 1,
+        "id": "51db1fe1fb73a4572c8c731b88979190",
+        "letter_spacing": 0,
+        "line_feed": 1,
+        "line_max_width": 1,
+        "line_spacing": 0.02,
+        "type": "text",
+        "typesetting": 0
+      },
+      {
+        "alignment": 1,
+        "check_flag": 7,
+        "content": "{\"styles\":[{\"bold\":false,\"fill\":{\"alpha\":1,\"content\":{\"render_type\":\"solid\",\"solid\":{\"alpha\":1,\"color\":[1,1,1]}}},\"italic\":false,\"range\":[0,10],\"size\":26,\"strokes\":[],\"underline\":false}],\"text\":\"国国国国国国国国国国\"}",
+        "force_apply_line_max_width": false,
+        "global_alpha": 1,
+        "id": "cf59fa0d1877eeb1cd0d2646c0ff8231",
+        "letter_spacing": 0,
+        "line_feed": 1,
+        "line_max_width": 1,
+        "line_spacing": 0.02,
+        "type": "text",
+        "typesetting": 0
+      }
+    ],
+    "time_marks": [],
+    "transitions": [],
+    "video_effects": [],
+    "video_trackings": [],
+    "videos": [],
+    "vocal_beautifys": [],
+    "vocal_separations": []
+  },
+  "mutable_config": null,
+  "name": "",
+  "new_version": "110.0.0",
+  "platform": {
+    "app_id": 3704,
+    "app_source": "lv",
+    "app_version": "5.9.0",
+    "os": "windows"
+  },
+  "relationships": [],
+  "render_index_track_mode_on": false,
+  "retouch_cover": null,
+  "source": "default",
+  "static_cover_image_path": "",
+  "time_marks": {
+    "id": "518F1FEB-C670-F13E-FDCD-A12ECD47ACB4",
+    "mark_items": [
+      {
+        "color": "#ffd27a",
+        "id": "D24000EC-0CE8-5352-9D0F-E52B66B81A69",
+        "time_range": {
+          "duration": 0,
+          "start": 2000000
+        },
+        "title": "标记测试"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "attribute": 0,
+      "flag": 0,
+      "id": "F7771EFE-F990-C774-4F4D-94255D1F2D2C",
+      "is_default_name": false,
+      "name": "文本",
+      "segments": [
+        {
+          "clip": {
+            "alpha": 1,
+            "flip": {
+              "horizontal": false,
+              "vertical": false
+            },
+            "rotation": 0,
+            "scale": {
+              "x": 0.9547,
+              "y": 0.9547
+            },
+            "transform": {
+              "x": 0,
+              "y": -0.4
+            }
+          },
+          "common_keyframes": [],
+          "enable_adjust": true,
+          "enable_color_correct_adjust": false,
+          "enable_color_curves": true,
+          "enable_color_match_adjust": false,
+          "enable_color_wheels": true,
+          "enable_lut": true,
+          "enable_smart_color_adjust": false,
+          "extra_material_refs": [
+            "6f17e088074caa864e193526d3dc5f63"
+          ],
+          "id": "567643f5c251b54805324cd8dd21a8b7",
+          "is_tone_modify": false,
+          "keyframe_refs": [],
+          "last_nonzero_volume": 1,
+          "material_id": "51db1fe1fb73a4572c8c731b88979190",
+          "render_index": 0,
+          "reverse": false,
+          "source_timerange": null,
+          "speed": 1,
+          "target_timerange": {
+            "duration": 5000000,
+            "start": 0
+          },
+          "track_attribute": 0,
+          "track_render_index": 0,
+          "uniform_scale": {
+            "on": true,
+            "value": 1
+          },
+          "visible": true,
+          "volume": 1
+        }
+      ],
+      "type": "text"
+    },
+    {
+      "attribute": 0,
+      "flag": 0,
+      "id": "760D9F04-00BF-829B-ED80-290EEE347EDF",
+      "is_default_name": false,
+      "name": "文本",
+      "segments": [
+        {
+          "clip": {
+            "alpha": 1,
+            "flip": {
+              "horizontal": false,
+              "vertical": false
+            },
+            "rotation": 0,
+            "scale": {
+              "x": 0.9915,
+              "y": 0.9915
+            },
+            "transform": {
+              "x": 0,
+              "y": 0.4
+            }
+          },
+          "common_keyframes": [],
+          "enable_adjust": true,
+          "enable_color_correct_adjust": false,
+          "enable_color_curves": true,
+          "enable_color_match_adjust": false,
+          "enable_color_wheels": true,
+          "enable_lut": true,
+          "enable_smart_color_adjust": false,
+          "extra_material_refs": [
+            "452fc963f88b475b087338ea491161e4"
+          ],
+          "id": "d2c0feb9732d8d172bc01f61c4a6272a",
+          "is_tone_modify": false,
+          "keyframe_refs": [],
+          "last_nonzero_volume": 1,
+          "material_id": "cf59fa0d1877eeb1cd0d2646c0ff8231",
+          "render_index": 1,
+          "reverse": false,
+          "source_timerange": null,
+          "speed": 1,
+          "target_timerange": {
+            "duration": 5000000,
+            "start": 0
+          },
+          "track_attribute": 0,
+          "track_render_index": 0,
+          "uniform_scale": {
+            "on": true,
+            "value": 1
+          },
+          "visible": true,
+          "volume": 1
+        }
+      ],
+      "type": "text"
+    }
+  ],
+  "update_time": 0,
+  "version": 360000
+}

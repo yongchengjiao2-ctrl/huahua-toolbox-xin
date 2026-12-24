@@ -33,6 +33,8 @@ type ExportOptions struct {
 	HW         bool   `json:"hw"`                  // 优先硬件编码
 	CopyMedia  bool   `json:"copyMedia,omitempty"` // 剪映草稿：把素材复制进草稿目录
 	DraftRoot  string `json:"draftRoot,omitempty"` // 剪映草稿、复制素材时：草稿要拷去的那台电脑的剪映草稿目录
+	StartUs    int64  `json:"startUs,omitempty"`   // 选定区域的入点；和 endUs 都不填 = 整条
+	EndUs      int64  `json:"endUs,omitempty"`     // 选定区域的出点（这一刻之前为止），不填 = 到片尾
 }
 
 type ExportJob struct {
@@ -293,6 +295,17 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		return nil, err
 	}
 	o.DraftRoot = root
+	grid := o.FPS
+	if o.Format == "jianying" && p.FPS > 0 {
+		grid = p.FPS
+	}
+	if o.StartUs, o.EndUs, err = exportRegion(p, o.StartUs, o.EndUs, grid); err != nil {
+		return nil, err
+	}
+	length := p.DurationUs()
+	if o.EndUs > 0 {
+		length = o.EndUs - o.StartUs
+	}
 	dir := strings.TrimSpace(o.Dir)
 	if dir == "" {
 		dir = x.e.exportDir()
@@ -308,7 +321,7 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 	}
 	o.Dir = dir
 	j := &ExportJob{ID: newID("x"), ProjectID: p.ID, ProjectName: p.Name, Cover: p.Cover, Options: o,
-		FPS: o.FPS, DurationUs: p.DurationUs(), Status: "queued", By: by, CreatedAt: time.Now()}
+		FPS: o.FPS, DurationUs: length, Status: "queued", By: by, CreatedAt: time.Now()}
 	if o.Format == "mp3" || o.Format == "wav" {
 		j.Width, j.Height = 0, 0
 	} else if o.Format == "jianying" {
@@ -506,9 +519,13 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return err
 	}
-	total := p.DurationUs()
+	fromUs, toUs := o.StartUs, o.EndUs
+	if toUs <= 0 {
+		fromUs, toUs = 0, p.DurationUs()
+	}
+	total := toUs - fromUs
 	totalSec := float64(total) / 1e6
-	spec := &RenderSpec{Project: p, W: j.Width, H: j.Height, FPS: o.FPS, WorkDir: work}
+	spec := &RenderSpec{Project: p, W: j.Width, H: j.Height, FPS: o.FPS, WorkDir: work, FromUs: fromUs, ToUs: toUs}
 
 	// 阶段权重：准备 4%，字幕 6%，画面 78%，声音 8%，封装 4%
 	const wPrep, wText, wVideo, wAudio = 0.04, 0.06, 0.78, 0.08
@@ -529,7 +546,7 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	renderAudio := func(base, weight float64) error {
 		x.update(j, true, func(j *ExportJob) { j.Stage, j.Progress = "混合声音", base })
 		script := filepath.Join(work, "audio.graph")
-		if err := os.WriteFile(script, []byte(audioGraph(prep.auds, totalSec)), 0o644); err != nil {
+		if err := os.WriteFile(script, []byte(audioRange(prep.auds, float64(fromUs)/1e6, float64(toUs)/1e6)), 0o644); err != nil {
 			return err
 		}
 		args := []string{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats"}
@@ -564,7 +581,7 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	}
 
 	// 文字与贴纸：请界面按预览同一套代码画成 PNG
-	keys, groups := TextGroups(p)
+	keys, groups := textGroupsIn(p, fromUs, toUs)
 	if len(keys) > 0 {
 		x.update(j, true, func(j *ExportJob) { j.Stage, j.Progress = "生成文字画面", wPrep })
 		sp, w := x.requestSprites(ctx, j, p, keys, groups, work, func(f float64) {
@@ -580,11 +597,24 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	}
 
 	layers := buildLayers(p, prep.vis, spec.TextSprites)
-	totalFrames := int64(math.Ceil(totalSec*float64(o.FPS) - 1e-6))
-	if totalFrames < 1 {
-		totalFrames = 1
+	allFrames := max(1, int64(math.Ceil(float64(p.DurationUs())/1e6*float64(o.FPS)-1e-6)))
+	fromFrame, toFrame := frameOf(fromUs, o.FPS), allFrames
+	if toUs < p.DurationUs() {
+		toFrame = frameOf(toUs, o.FPS)
 	}
-	segs := planSegments(layers, totalFrames, o.FPS)
+	totalFrames := toFrame - fromFrame
+	segs, skip := planRange(layers, fromFrame, toFrame, allFrames, o.FPS)
+	segs[0].skip = skip
+	for _, l := range layers { // 从中间切开的视频，先量出它第一帧的时间
+		if v := l.vis; v != nil && v.clip.Kind == "video" && v.path != "" {
+			for _, sg := range segs {
+				if f := frameOf(v.clip.StartUs, o.FPS); sg.a > f && sg.a < frameOf(l.endUs, o.FPS) {
+					v.first, v.measured = e.firstFrameAt(ctx, v.path, float64(v.inUs)/1e6+v.info.Start), true
+					break
+				}
+			}
+		}
+	}
 
 	enc := pickEncoder(caps, o)
 	x.update(j, true, func(j *ExportJob) { j.Encoder = enc })
@@ -616,11 +646,11 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		runSeg := func(enc string) error {
 			args := []string{"-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats"}
 			args = append(args, scriptArgs(caps, script)...)
-			args = append(args, "-map", "[vout]", "-an", "-frames:v", strconv.FormatInt(sg.b-sg.a, 10), "-r", strconv.Itoa(o.FPS))
+			args = append(args, "-map", "[vout]", "-an", "-frames:v", strconv.FormatInt(min(sg.b, toFrame)-sg.a-sg.skip, 10), "-r", strconv.Itoa(o.FPS))
 			args = append(args, vencArgs(enc, o.Quality, o.FPS)...)
 			args = append(args, "-video_track_timescale", "90000", out)
 			return x.ffmpegProgress(ctx, j, args, func(_ int64, frame int64) {
-				done := float64(sg.a + frame)
+				done := float64(sg.a + sg.skip - fromFrame + frame)
 				f := math.Min(1, done/float64(totalFrames))
 				el := time.Since(started).Seconds()
 				x.update(j, false, func(j *ExportJob) {
@@ -829,7 +859,8 @@ type SpriteRequest struct {
 	Width      int                `json:"width"`
 	Height     int                `json:"height"`
 	FPS        int                `json:"fps"`
-	DurationUs int64              `json:"durationUs"`
+	StartUs    int64              `json:"startUs,omitempty"` // 选定区域导出时，这之前的画面不用画
+	DurationUs int64              `json:"durationUs"`        // 画到时间线的哪一刻
 	Groups     []SpriteGroupClips `json:"groups"`
 }
 
@@ -850,12 +881,20 @@ func (x *Exporter) requestSprites(ctx context.Context, j *ExportJob, p *Project,
 		return nil, "无法生成文字画面"
 	}
 	w := &spriteWait{dir: dir, want: map[string]bool{}, tracks: map[string]*SpriteTrack{}, last: time.Now(), done: make(chan struct{})}
-	req := SpriteRequest{JobID: j.ID, Width: j.Width, Height: j.Height, FPS: j.FPS, DurationUs: j.DurationUs}
+	from, to := j.Options.StartUs, j.Options.EndUs
+	if to <= 0 {
+		from, to = 0, j.DurationUs
+	}
+	req := SpriteRequest{JobID: j.ID, Width: j.Width, Height: j.Height, FPS: j.FPS, StartUs: from, DurationUs: to}
 	for _, k := range keys {
 		w.want[k] = true
 		g := SpriteGroupClips{Key: k}
 		for i := len(groups[k]) - 1; i >= 0; i-- { // 自下而上
-			g.Clips = append(g.Clips, groups[k][i].Clips...)
+			for _, c := range groups[k][i].Clips {
+				if c.StartUs < to && c.EndUs() > from {
+					g.Clips = append(g.Clips, c)
+				}
+			}
 		}
 		req.Groups = append(req.Groups, g)
 	}
@@ -1059,7 +1098,7 @@ func (e *Engine) ExtractAudio(ctx context.Context, projectID, mediaID string, st
 // renderJianying：导出剪映草稿（不渲染，只转换时间线；倒放 / 定格 / 色块会生成少量素材文件）。
 func (x *Exporter) renderJianying(ctx context.Context, j *ExportJob, p *Project) error {
 	x.update(j, true, func(j *ExportJob) { j.Stage = "生成剪映草稿" })
-	res, err := x.e.WriteJianyingDraft(ctx, p, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, j.Options.DraftRoot, func(stage string, f float64) {
+	res, err := x.e.writeJianying(ctx, p, j.Options.StartUs, j.Options.EndUs, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, j.Options.DraftRoot, func(stage string, f float64) {
 		x.update(j, false, func(j *ExportJob) { j.Stage, j.Progress = stage, f })
 	})
 	if err != nil {

@@ -60,8 +60,9 @@ function styleKey(c: Clip, t: number): string {
 
 interface Slot { t: number; key: string; clips: Clip[]; durUs: number }
 
-function plan(clips: Clip[], durUs: number, fps: number): Slot[] {
-  const pts = new Set<number>([0]);
+/** from 之前留空：选定区域导出时那一段不会用到，也不用画 */
+function plan(clips: Clip[], durUs: number, fps: number, from = 0): Slot[] {
+  const pts = new Set<number>([0, from]);
   const frame = US / fps;
   for (const c of clips) {
     const s = Math.max(0, c.startUs), e = Math.min(durUs, c.startUs + c.durationUs);
@@ -79,7 +80,7 @@ function plan(clips: Clip[], durUs: number, fps: number): Slot[] {
     const t = ts[i];
     const next = i + 1 < ts.length ? ts[i + 1] : durUs;
     if (next <= t) continue;
-    const act = clips.filter((c) => t >= c.startUs && t < c.startUs + c.durationUs);
+    const act = t < from ? [] : clips.filter((c) => t >= c.startUs && t < c.startUs + c.durationUs);
     const key = act.map((c) => `${c.id}:${stateKey(c, t)}`).join("|");
     const last = out[out.length - 1];
     if (last && last.key === key) last.durUs += next - t;
@@ -96,7 +97,7 @@ async function post(url: string, token: string, body: BodyInit, json = false) {
 export async function renderAndUpload(req: SpriteRequest, token: string): Promise<void> {
   const cv = new OffscreenCanvas(req.width, req.height);
   const ctx = cv.getContext("2d")!;
-  const plans = req.groups.map((g) => ({ key: g.key, slots: plan(g.clips.map(withAnim), req.durationUs, Math.min(60, req.fps || 30)) }));
+  const plans = req.groups.map((g) => ({ key: g.key, slots: plan(g.clips.map(withAnim), req.durationUs, Math.min(60, req.fps || 30), req.startUs) }));
   const total = plans.reduce((n, g) => n + g.slots.filter((s) => s.clips.length).length, 0);
   const base = `/api/cut/exports/${req.jobId}/sprites`;
   for (const g of plans) {

@@ -439,7 +439,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return place(t, true, t.Kind)
 	case "move_clip":
 		src := onClip(a.ClipID, accessWrite)
-		if src == nil || a.DropEmpty { // 可能连轨道一起删
+		if src == nil || a.DropEmpty || len(a.ClipIDs) > 0 { // 可能连轨道一起删
 			return barrier()
 		}
 		f.add(accessWrite, geoRes(src.ID))
@@ -481,7 +481,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return done
 	case "detach_audio":
 		src := onClip(a.ClipID, accessWrite)
-		if src == nil {
+		if src == nil || len(a.ClipIDs) > 0 || a.TrackID != "" {
 			return barrier()
 		}
 		f.add(accessRead, geoRes(src.ID))

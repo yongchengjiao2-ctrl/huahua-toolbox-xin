@@ -14,6 +14,14 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    group: "选定区域",
+    keys: [
+      ["I / O", "把播放头处设为入点 / 出点"],
+      ["Shift + 拖标尺", "直接拖出一段区域"],
+      ["Alt + X", "清除选定区域"],
+    ],
+  },
+  {
     group: "剪辑",
     keys: [
       ["Ctrl + B", "在播放头分割"],
@@ -32,7 +40,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     keys: [
       ["Ctrl + Z", "撤销"],
       ["Ctrl + Shift + Z / Ctrl + Y", "重做"],
-      ["Ctrl + = / −", "放大 / 缩小时间线"],
+      ["Ctrl + = / −", "以播放头为中心放大 / 缩小时间线"],
       ["Ctrl + 滚轮", "缩放时间线"],
       ["Ctrl + E", "导出"],
       ["?", "打开 / 关闭本列表"],
