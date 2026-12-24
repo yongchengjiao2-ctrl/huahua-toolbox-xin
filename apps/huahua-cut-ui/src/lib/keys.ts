@@ -11,7 +11,7 @@
  */
 export interface KeyDef { id: string; name: string; group: string; key: string; /** 按住时连续触发 */ repeat?: boolean; scope?: string }
 
-const PLAY = "播放与定位", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
+const PLAY = "播放与定位", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图", PANE = "移动版块";
 export const KEYS = [
   { id: "play", name: "播放 / 暂停", group: PLAY, key: "Space" },
   { id: "frame.prev", name: "上一帧", group: PLAY, key: "ArrowLeft", repeat: true },
@@ -49,6 +49,11 @@ export const KEYS = [
   { id: "zoom.out", name: "缩小时间线", group: VIEW, key: "Mod+-", repeat: true },
   { id: "export", name: "导出", group: VIEW, key: "Mod+e" },
   { id: "help", name: "打开 / 关闭快捷键列表", group: VIEW, key: "Shift+/" },
+
+  { id: "pane.left", name: "把刚点过的版块向左移", group: PANE, key: "Alt+Shift+ArrowLeft" },
+  { id: "pane.right", name: "把刚点过的版块向右移", group: PANE, key: "Alt+Shift+ArrowRight" },
+  { id: "pane.up", name: "把刚点过的版块向上移", group: PANE, key: "Alt+Shift+ArrowUp" },
+  { id: "pane.down", name: "把刚点过的版块向下移", group: PANE, key: "Alt+Shift+ArrowDown" },
 ] as const satisfies readonly KeyDef[];
 
 type Def = (typeof KEYS)[number];

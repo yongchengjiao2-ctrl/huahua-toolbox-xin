@@ -904,8 +904,8 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 /* 预览：画幅菜单、窗口内放大 */
 .ratio-pop { position: relative; }
 .ratio-btn { height: 26px; padding: 0 9px; font: 11.5px var(--mono); border: 1px solid var(--line-2); border-radius: 7px; }
-.ratio-menu { position: absolute; right: 0; bottom: 32px; z-index: 60; min-width: 150px; padding: 5px; border-radius: 10px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--hh-surface) 98%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); display: grid; gap: 2px; }
-.ratio-menu button { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 12px; }
+.ratio-menu { min-width: 150px; padding: 5px; border-radius: 10px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--hh-surface) 98%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); }
+.ratio-menu button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 12px; }
 .ratio-menu button b { font: 12px var(--mono); color: var(--text); font-weight: 500; }
 .ratio-menu button span { color: var(--text-3); font-size: 11px; }
 .ratio-menu button:hover { background: color-mix(in srgb, var(--hh-text) 6%, transparent); }

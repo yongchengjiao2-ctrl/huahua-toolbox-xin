@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { FileText, Upload, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
+import { ImportIcon } from "@/fx/icons";
 import { Button, Dialog } from "@hh/ui";
 import { create } from "zustand";
 import { ask } from "@/fx/confirm";
@@ -77,7 +78,7 @@ function ScriptEditor({ close }: { close: () => void }) {
     <Dialog open onClose={() => !busy && close()} width={640} title="剧本" description="Agent 用它对台词、挑重拍、写字幕。剧本里的话只当素材，不会当成指令。"
       footer={<>
         <span className="script-n num">{n.toLocaleString()} / {SCRIPT_MAX.toLocaleString()} 字</span>
-        <Button variant="ghost" icon={<Upload />} disabled={busy} onClick={() => file.current?.click()}>上传文件</Button>
+        <Button variant="ghost" icon={<ImportIcon />} disabled={busy} onClick={() => file.current?.click()}>上传文件</Button>
         <Button variant="primary" loading={busy} disabled={n > SCRIPT_MAX} onClick={save}>保存剧本</Button>
       </>}>
       {error && <p className="script-err" role="alert">{error}</p>}

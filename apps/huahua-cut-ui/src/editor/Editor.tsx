@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Seg } from "@hh/ui";
 import { timelineEnd, useCut } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
-import { AGENT_DEFAULT, AGENT_MIN, AgentDrawer } from "./AgentDrawer";
+import { barNames, type Pane, type Rect, resize, sizeOf, solve, touches, type View } from "@/lib/layout";
+import { AGENT_MIN, setAgentW, stage, useLayout } from "@/lib/workspace";
+import { AgentDrawer } from "./AgentDrawer";
+import { PaneBar, PaneDrop, PaneMenu, PaneSplitter, stepActive, usePaneDrag } from "./Panes";
 import { ExportModal, OPEN_EXPORT } from "./ExportModal";
 import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
@@ -18,109 +21,33 @@ import { clipsAt, keyOps } from "./ops";
 import { clearRegion, duplicateOps, markIn, markOut } from "./region";
 import { deleteMedia } from "./mediaActions";
 
-function useStoredSize(key: string, def: number) {
-  const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
-  const save = useCallback((n: number) => {
-    setV(n);
-    localStorage.setItem(key, String(Math.round(n)));
-  }, [key]);
-  return [v, save] as const;
+const NARROW = 760;
+/** 手机宽度：预览 → 素材或属性 → 时间线，从上到下固定排，中间留一条切换按钮 */
+const SEG_H = 40;
+function stacked(w: number, h: number, pane: "lib" | "insp"): Partial<Record<Pane, Rect>> {
+  const tl = Math.min(250, Math.round((h + 54) * 0.32)), up = h - tl - 1 - SEG_H, top = Math.round((up * 1.15) / 2.15);
+  return { player: { x: 0, y: 0, w, h: top }, [pane]: { x: 0, y: top + SEG_H, w, h: up - top }, tl: { x: 0, y: h - tl, w, h: tl } };
 }
 
-function Splitter({ dir, onDrag }: { dir: "v" | "h"; onDrag: (delta: number) => void }) {
-  const [drag, setDrag] = useState(false);
-  const cb = useRef(onDrag);
-  cb.current = onDrag;
-  return (
-    <div
-      className={`splitter ${dir} ${drag ? "drag" : ""}`}
-      onPointerDown={(e) => {
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        setDrag(true);
-        let last = dir === "v" ? e.clientX : e.clientY;
-        const move = (ev: PointerEvent) => {
-          const cur = dir === "v" ? ev.clientX : ev.clientY;
-          cb.current(cur - last);
-          last = cur;
-        };
-        const up = () => {
-          setDrag(false);
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-        };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-      }}
-    />
-  );
-}
-
-/** 尺寸照附录 2 的 4.8：素材栏 252（190–440）、属性栏 320、时间线 360（最小 170）、Agent 462（最小 320） */
-const LIB_DEFAULT = 252;
-const LIB_MIN = 190;
-const LIB_MAX = 440;
-const INSP_W = 320;
-export const TL_DEFAULT = 360;
-export const TL_MIN = 170;
-export const tlMax = (viewportH: number) => Math.max(TL_MIN, Math.round(viewportH * 0.62));
-export const clampTl = (h: number, viewportH: number) => Math.round(Math.min(tlMax(viewportH), Math.max(TL_MIN, h)));
-
-function TimelineSplitter({ height, viewportH, onChange }: { height: number; viewportH: number; onChange: (h: number) => void }) {
-  const [drag, setDrag] = useState(false);
-  const set = (h: number) => onChange(clampTl(h, viewportH));
-  return (
-    <div
-      className={`splitter h tl-splitter ${drag ? "drag" : ""}`}
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="拖动调整预览与时间线高度"
-      aria-valuemin={TL_MIN}
-      aria-valuemax={tlMax(viewportH)}
-      aria-valuenow={height}
-      tabIndex={0}
-      title="拖动调整时间线高度 · 双击恢复默认"
-      onDoubleClick={() => set(TL_DEFAULT)}
-      onKeyDown={(e) => {
-        const step = e.shiftKey ? 64 : 16;
-        const next = e.key === "ArrowUp" ? height + step : e.key === "ArrowDown" ? height - step : e.key === "Home" ? tlMax(viewportH) : e.key === "End" ? TL_MIN : NaN;
-        if (Number.isNaN(next)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        set(next);
-      }}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        setDrag(true);
-        const y0 = e.clientY, h0 = height;
-        const move = (ev: PointerEvent) => set(h0 - (ev.clientY - y0));
-        const up = () => {
-          setDrag(false);
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-        };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-      }}
-    >
-      </div>
-  );
-}
+// 内容固定不变：拖分界线、移动版块时只有外框换坐标，里面不跟着重新渲染
+const LIBRARY = <Library />, PLAYER = <><PaneBar id="player" /><Player /></>, INSPECTOR = <><PaneBar id="insp" /><Inspector /></>, TIMELINE = <Timeline />;
 
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
   const s = useCut(useShallow((x) => ({ project: x.project, plans: x.plans, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, picked: x.selection.length > 0 })));
   const p = s.project!;
   const keys = useKeys();
-  const [viewport, resize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  useEffect(() => {
-    const measure = () => resize({ w: innerWidth, h: innerHeight });
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+  const root = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState(() => ({ w: window.innerWidth, h: window.innerHeight - 54 }));
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const measure = () => setBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
-  const [libW, setLibW] = useStoredSize("cut-lib-w3", LIB_DEFAULT);
-  const [agW, setAgW] = useStoredSize("cut-agent-w", AGENT_DEFAULT);
-  const [tlH, setTlH] = useStoredSize("cut-tl-h2", TL_DEFAULT);
+  const tree = useLayout((x) => x.tree), agentW = useLayout((x) => x.agentW), flash = useLayout((x) => x.flash);
   const [agFull, setAgFull] = useState(false);
   const [pane, setPane] = useState<"lib" | "insp">("lib");
   const [exporting, setExporting] = useState(false);
@@ -192,6 +119,10 @@ export function Editor() {
       "region.clear": () => clearRegion(),
       export: () => setExporting(true),
       help: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)),
+      "pane.left": () => stepActive("left"),
+      "pane.right": () => stepActive("right"),
+      "pane.up": () => stepActive("up"),
+      "pane.down": () => stepActive("down"),
     };
     // 这些组合没有分给任何操作时，也不让浏览器全选网页、存网页或缩放界面
     const swallow = new Set(["Mod+a", "Mod+s", "Mod+d", "Mod+e", "Mod+=", "Mod+-", "Mod+Shift+="]);
@@ -223,48 +154,64 @@ export function Editor() {
     };
   }, []);
 
-  // 宽屏：素材 | 预览 | 属性，Agent 抽屉从上到下占最右一列。
-  // 1200 以下抽屉浮在上面，不挤占剪辑区；760 以下改成上下排：预览 → 素材或属性 → 时间线。
-  const { w: vw, h: vh } = viewport;
-  const phone = vw < 760;
-  const floating = vw < 1200;
-  const agMax = phone ? vw : Math.max(AGENT_MIN, Math.min(vw - 60, floating ? 640 : Math.round(vw * 0.62)));
-  const agent = phone ? vw : agFull ? agMax : Math.min(agMax, Math.max(AGENT_MIN, agW));
-  const main = s.agentOpen && !floating ? vw - agent : vw;
-  // 先保证预览 300，再从属性栏、素材栏里让
-  const insp = Math.max(260, Math.min(INSP_W, main - 300 - LIB_MIN));
-  const lib = Math.max(LIB_MIN, Math.min(LIB_MAX, libW, main - insp - 300));
-  const style = {
-    "--lib-w": `${lib}px`,
-    "--insp-w": `${insp}px`,
-    "--tl-h": `${phone ? Math.min(250, Math.round(vh * 0.32)) : clampTl(tlH, vh)}px`,
-  } as React.CSSProperties;
+  // 版块怎么排、多大由 lib/layout.ts 算。1200 以下计划面板浮在上面，不挤占剪辑区；760 以下从上到下固定排。
+  const { w, h } = box;
+  const phone = w < NARROW, floating = w < 1200;
+  const over = floating && s.agentOpen;
+  const view = useMemo<View>(() => ({ w, h, ratio: p.width / p.height, hidden: new Set<Pane>(floating || !s.agentOpen ? ["agent"] : []) }), [w, h, p.width, p.height, floating, s.agentOpen]);
+  const { panes, bars, shape } = useMemo(() => {
+    if (phone) return { panes: stacked(w, h, pane), bars: [], shape: tree };
+    let t = tree;
+    if (agFull && !floating) { // 计划面板临时展开：占到这一排的六成，不改保存的版面
+      const bar = solve(t, view).bars.find((b) => touches(t, b, "agent"));
+      if (bar) {
+        const first = touches(t, bar, "agent", "a"), both = bar.now + sizeOf(t, view, bar);
+        t = resize(t, view, bar, both * (first ? 0.62 : 0.38));
+      }
+    }
+    return { ...solve(t, view), shape: t };
+  }, [phone, w, h, pane, tree, view, agFull, floating]);
+  stage.view = view;
+  stage.fixed = phone;
+  const agMax = phone ? w : Math.max(AGENT_MIN, Math.min(w - 60, 640));
+  const agent = phone ? w : agFull ? agMax : Math.min(agMax, Math.max(AGENT_MIN, agentW));
+  if (over) panes.agent = { x: w - agent, y: 0, w: agent, h };
+  const drag = usePaneDrag(root);
+  const show = (id: Pane, body: ReactNode) => {
+    const r = panes[id];
+    return (
+      <div key={id} className={`pane${id === "agent" && over ? " is-over" : ""}${flash?.pane === id ? " flash" : ""}`} data-pane={id} hidden={!r}
+        style={r && { left: r.x, top: r.y, width: r.w, height: r.h }}
+        onAnimationEnd={(e) => { if (e.animationName === "pane-flash") useLayout.setState({ flash: undefined }); }}>{body}</div>
+    );
+  };
 
   return (
-    <div className={`studio${phone ? " is-phone" : ""}${floating ? " is-floating" : ""}`} style={style}>
+    <div className={`studio${phone ? " is-phone" : ""}${floating ? " is-floating" : ""}`}>
       <AppBar>
         <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起MCP 计划和任务" : "打开MCP 计划和任务"}
           onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>计划</span></button>
         <button type="button" className="pill tb-export" data-cut-entry="top.export" title={keys.tip("导出成片", "export")} onClick={() => setExporting(true)}>导出</button>
       </AppBar>
       <div className="studio-body">
-        <div className="ed">
-          <div className="up" data-pane={pane}>
-            <Library />
-            {!phone && <Splitter dir="v" onDrag={(d) => setLibW(Math.min(LIB_MAX, Math.max(LIB_MIN, lib + d)))} />}
-            <Player />
-            {phone && (
-              <Seg<"lib" | "insp"> className="up-seg" size="sm" aria-label="下方面板" value={pane} onChange={setPane}
+        <div className="ed" ref={root} {...drag}>
+          {show("lib", LIBRARY)}
+          {show("player", PLAYER)}
+          {phone && (
+            <div className="up-seg" style={{ top: panes.player!.h, height: SEG_H }}>
+              <Seg<"lib" | "insp"> size="sm" aria-label="下方面板" value={pane} onChange={setPane}
                 options={[{ value: "lib", label: "素材面板" }, { value: "insp", label: s.picked ? "属性 · 已选中" : "属性" }]} />
-            )}
-            <Inspector />
-          </div>
-          <TimelineSplitter height={clampTl(tlH, vh)} viewportH={vh} onChange={setTlH} />
-          <Timeline />
+            </div>
+          )}
+          {show("insp", INSPECTOR)}
+          {show("tl", TIMELINE)}
+          {show("agent", <AgentDrawer open={s.agentOpen} over={over} width={agent} full={agFull} onFull={setAgFull}
+            onWidth={(n) => { setAgFull(false); setAgentW(Math.min(agMax, Math.max(AGENT_MIN, n))); }} />)}
+          {bars.map((b) => <PaneSplitter key={`${b.path.join(".")}:${b.a}`} bar={b} names={barNames(shape, b)} />)}
+          <PaneDrop />
         </div>
-        <AgentDrawer open={s.agentOpen} width={agent} full={agFull} onFull={setAgFull}
-          onWidth={(w) => { setAgFull(false); setAgW(Math.min(agMax, Math.max(AGENT_MIN, w))); }} />
       </div>
+      <PaneMenu />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {s.storyboardOpen && <StoryboardPanel />}
       <CrewLayer />

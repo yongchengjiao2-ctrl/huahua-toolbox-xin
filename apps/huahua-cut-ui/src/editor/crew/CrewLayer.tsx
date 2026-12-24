@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, Captions, Film, LocateFixed, type LucideIcon, Palette, Scissors, Type, Upload } from "lucide-react";
+import { AudioLines, Captions, Film, LocateFixed, type LucideIcon, Palette, Scissors, Type } from "lucide-react";
+import { ExportIcon } from "@/fx/icons";
 import { thumbUrl } from "@/lib/api";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import { US } from "@/lib/util";
@@ -101,7 +102,7 @@ function reveal(targets: CrewTarget[]) {
   if (row && !rows.some(inY)) el.scrollTop = Math.max(0, row.y - tl.ruler - 8);
 }
 
-const ROLE_ICONS: Record<string, LucideIcon> = { media: Film, edit: Scissors, sound: AudioLines, color: Palette, title: Type, caption: Captions, deliver: Upload };
+const ROLE_ICONS: Record<string, LucideIcon> = { media: Film, edit: Scissors, sound: AudioLines, color: Palette, title: Type, caption: Captions, deliver: ExportIcon };
 
 // 圆角箭头：工种色为主体，白色细边在深色、浅色画面上都看得清；左上的高光给一点厚度
 const SHAPES: Record<CursorStyle, React.ReactNode> = {
@@ -177,10 +178,23 @@ function FollowPill() {
     const t = setTimeout(resumeFollow, 4000);
     return () => clearTimeout(t);
   }, [held, busy]);
-  const view = timeline.current?.canvas.getBoundingClientRect();
-  if (!held || off || !view) return null;
+  const pill = useRef<HTMLButtonElement>(null);
+  const shown = held && !off && !!timeline.current;
+  // 移动版块、拖分界线时跟着时间线走
+  useLayoutEffect(() => {
+    if (!shown) return;
+    let raf = 0;
+    const put = () => {
+      raf = requestAnimationFrame(put);
+      const view = timeline.current?.canvas.getBoundingClientRect();
+      if (view && pill.current) Object.assign(pill.current.style, { left: `${view.left + view.width / 2}px`, top: `${view.bottom - 44}px` });
+    };
+    put();
+    return () => cancelAnimationFrame(raf);
+  }, [shown]);
+  if (!shown) return null;
   return createPortal(
-    <button type="button" className="crew-follow" style={{ left: view.left + view.width / 2, top: view.bottom - 44 }}
+    <button type="button" ref={pill} className="crew-follow"
       onClick={() => { resumeFollow(); if (lastTarget) reveal([...crew.values()].flatMap((c) => (c.target && c.landed === undefined ? [c.target] : [])).concat(lastTarget).slice(0, 1)); }}>
       <LocateFixed />恢复跟随，回到正在剪的位置
     </button>, document.body);
@@ -204,7 +218,7 @@ export function CrewLayer() {
   // 执行中按 Esc 停止。对话框或弹出菜单开着时让 Esc 先关它们；拼音选字时不算
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || document.querySelector(".modal-mask, .hh-layer, .player.big, .hh-pop, .hh-menu, .menu, .skill-pop, .cadd-pop, .avm-pop")) return;
+      if (e.key !== "Escape" || e.isComposing || document.querySelector(".modal-mask, .hh-layer, .pane-drag, .player.big, .hh-pop, .hh-menu, .menu, .skill-pop, .cadd-pop, .avm-pop")) return;
       const st = useCut.getState();
       const plan = livePlan(st);
       if (!plan) return;

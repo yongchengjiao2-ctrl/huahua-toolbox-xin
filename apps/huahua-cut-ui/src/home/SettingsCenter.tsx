@@ -1,6 +1,7 @@
 import { FORCE_MOTION, systemStill } from "@/editor/crew/state";
 import { ask } from "@/fx/confirm";
-import { CircleDollarSign, Download, HardDrive, Info, Monitor, Plug, Scissors, Sparkle, X } from "lucide-react";
+import { ExportIcon } from "@/fx/icons";
+import { CircleDollarSign, HardDrive, Info, LayoutDashboard, ListChecks, Monitor, Plug, Scissors, X } from "lucide-react";
 import { Button, IconButton, Logo, Seg, Switch, useEscape, useFocusTrap, Portal } from "@hh/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkillsCard, soundSources } from "@/editor/AgentPanel";
@@ -10,6 +11,7 @@ import { agentPlans, skillName } from "@/lib/agentSkill";
 import { api } from "@/lib/api";
 import { isHost, native } from "@/lib/native";
 import { useCut } from "@/lib/store";
+import { resetLayout, setRestoreTabs, useLayout } from "@/lib/workspace";
 import type { StorageInfo } from "@/lib/types";
 import { US } from "@/lib/util";
 import { CreditsPage } from "./CreditsPage";
@@ -19,8 +21,8 @@ import { SpeechPrefs } from "./SpeechPrefs";
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "general", name: "通用", icon: <Monitor /> },
   { id: "edit", name: "剪辑与素材", icon: <Scissors /> },
-  { id: "export", name: "导出", icon: <Download /> },
-  { id: "agent", name: "执行设置", icon: <Sparkle /> },
+  { id: "export", name: "导出", icon: <ExportIcon /> },
+  { id: "agent", name: "执行设置", icon: <ListChecks /> },
   { id: "credits", name: "账号", icon: <CircleDollarSign /> },
   { id: "mcp", name: "MCP 连接", icon: <Plug /> },
   { id: "storage", name: "存储", icon: <HardDrive /> },
@@ -105,8 +107,16 @@ function General() {
   const [fx, setFx] = useState(localStorage.getItem("cut-fx") || "full");
   const [zoom, setZoom] = useState(Number(localStorage.getItem("cut-zoom")) || 1);
   const [ic, setIc] = useState(localStorage.getItem("cut-icons") || "m");
+  const restoreTabs = useLayout((s) => s.restoreTabs);
   return (
     <>
+      <Row name="重新打开软件时" desc="顶部的草稿标签。没恢复的草稿都还在项目列表里">
+        <Seg size="sm" aria-label="重新打开软件时" value={restoreTabs ? "all" : "last"} onChange={(v) => setRestoreTabs(v === "all")}
+          options={[{ value: "last", label: "只恢复上次在剪的" }, { value: "all", label: "恢复全部标签" }]} />
+      </Row>
+      <Row name="版块布局" desc="剪辑台里按住版块的标题栏可以拖到别处，拖分界线改大小，都会自动保存">
+        <Button icon={<LayoutDashboard />} onClick={() => { resetLayout(); useCut.getState().toast("已恢复默认布局", "ok"); }}>恢复默认布局</Button>
+      </Row>
       <Row name="图标大小" desc="按钮、侧栏和菜单里图标的大小，只改图标不改文字">
         <Seg size="sm" aria-label="图标大小" value={ic} onChange={(k) => { setIc(k); setIconSize(k); }} options={[{ value: "s", label: "小" }, { value: "m", label: "标准" }, { value: "l", label: "大" }]} />
       </Row>

@@ -1,4 +1,5 @@
-import { AtSign, Check, FileText, Plus, Upload } from "lucide-react";
+import { AtSign, Check, FileText, Plus } from "lucide-react";
+import { ImportIcon } from "@/fx/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { thumbUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -45,7 +46,7 @@ export function ComposerAdd({ open, setOpen, insert, disabled }: { open: boolean
           <label className="srch"><AtSign /><input autoFocus placeholder="找片段或素材" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           {!q && project && <div className="cadd-script">
             <button type="button" onClick={() => { setOpen(false); openScript(); }}><FileText />{project.script?.trim() ? "查看和修改剧本" : "粘贴剧本"}</button>
-            <button type="button" onClick={() => file.current?.click()}><Upload />上传剧本</button>
+            <button type="button" onClick={() => file.current?.click()}><ImportIcon />上传剧本</button>
             <input ref={file} type="file" hidden accept={SCRIPT_TYPES} aria-label="选择剧本文件" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setOpen(false); void uploadScript(f); } }} />
           </div>}
           <div className="cadd-list">

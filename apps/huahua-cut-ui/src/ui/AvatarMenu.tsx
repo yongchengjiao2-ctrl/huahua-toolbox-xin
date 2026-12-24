@@ -1,4 +1,4 @@
-import { CircleDollarSign, Info, Keyboard, Plug, RefreshCw, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
+import { CircleDollarSign, Info, Keyboard, ListChecks, Plug, RefreshCw, Settings, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { accountHint, fmtPts, useCut } from "@/lib/store";
 import { Avatar } from "@hh/ui";
@@ -39,10 +39,10 @@ export function AvatarMenu() {
           </div>
           <div className="avm-list">
             <button onClick={() => go("credits")}><CircleDollarSign /> 账号设置</button>
-            <button onClick={() => go("agent")}><Sparkles /> 执行设置</button>
+            <button onClick={() => go("agent")}><ListChecks /> 执行设置</button>
             <button onClick={() => go("mcp")}><Plug /> MCP 连接</button>
             <button onClick={() => go("edit")}><Keyboard /> 快捷键与剪辑偏好</button>
-            <button onClick={() => go("general")}><SlidersHorizontal /> 设置</button>
+            <button onClick={() => go("general")}><Settings /> 设置</button>
             <button onClick={() => go("about")}><Info /> 关于花花剪辑</button>
           </div>
         </div>

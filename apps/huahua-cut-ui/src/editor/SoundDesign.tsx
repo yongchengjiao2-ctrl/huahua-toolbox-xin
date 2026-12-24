@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Play, Square, Trash2, RotateCw, AudioLines, Sparkles, Mic, Wind, Music, Footprints, Undo2, Volume2, VolumeX, Zap, Check, Plus, LogIn } from "lucide-react";
+import { Play, Square, Trash2, RefreshCw, AudioLines, Sparkles, Mic, Wind, Music, Footprints, Undo2, Volume2, VolumeX, Zap, Check, Plus, LogIn } from "lucide-react";
 import { Button, CostBar, EmptyState, IconButton } from "@hh/ui";
 import { NextSteps } from "./nextSteps";
 import { requestRecharge } from "./TopBar";
@@ -329,7 +329,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
     </fieldset>
     {!signedOut&&!closed&&<CostBar className="sd-checkout"
       head={<div className="sd-checkout__head"><span>费用 · {seconds(durationUs)} 秒{!video&&" × "+copies}</span>
-        <IconButton size="sm" label="刷新余额与方案" icon={<RotateCw/>} disabled={!!busy} onClick={()=>run("同步中",async()=>{
+        <IconButton size="sm" label="刷新余额与方案" icon={<RefreshCw/>} disabled={!!busy} onClick={()=>run("同步中",async()=>{
           await refreshAccountBalance();await useCut.getState().refreshCatalog(true);
         })}/></div>}
       lines={priced?items.map(({label,price},i)=>({label:video?label:kind==="music"?"独立音乐":"独立音效",
@@ -359,7 +359,7 @@ export function SoundDesign({p,catalog,account,orders,storageError,hash,current,
           <IconButton size="sm" label="试听" title="独立试听" icon={playing===slot?<Square/>:<Play/>} onClick={()=>run("载入试听",()=>listen([o],slot))}/>
           <IconButton size="sm" label="静音" active={mute} icon={mute?<VolumeX/>:<Volume2/>} onClick={()=>setMix({...mix,[slot]:{volume,mute:!mute}})}/>
           <input aria-label="音量" type="range" min="0" max="1" step=".01" value={volume} onChange={e=>setMix({...mix,[slot]:{volume:+e.target.value,mute}})}/>
-          <IconButton size="sm" label="重新生成" title="按当前要求重生，成功后替换候选" icon={<RotateCw/>} disabled={o.design!.kind!==kind||(!video&&!prompt.trim())||rows.some(x=>x.eventId===slot&&x.settled==null)}
+          <IconButton size="sm" label="重新生成" title="按当前要求重生，成功后替换候选" icon={<RefreshCw/>} disabled={o.design!.kind!==kind||(!video&&!prompt.trim())||rows.some(x=>x.eventId===slot&&x.settled==null)}
             onClick={e=>{setRedo(o);e.currentTarget.closest(".sound-design")?.querySelector(".sd-checkout")?.scrollIntoView({block:"nearest"})}}/>
           <Button size="sm" title="仅替换这条音轨" disabled={!placed} onClick={()=>run("替换",()=>apply([o]))}>替换</Button>
           <IconButton size="sm" label="删除" title={placed?"删除时间线中的音轨":"移除候选，保留素材"} icon={<Trash2/>} onClick={()=>run("移除",()=>apply([o],true))}/>

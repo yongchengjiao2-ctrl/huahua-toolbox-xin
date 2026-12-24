@@ -1,5 +1,6 @@
 
-import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Upload, Wand2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, FileText, Film, Folder, Wand2, X } from "lucide-react";
+import { ImportFolderIcon, ImportIcon } from "@/fx/icons";
 import { Button, CatFace, Chip, Dialog, Field, IconButton, Input, Seg } from "@hh/ui";
 import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
@@ -216,18 +217,18 @@ export function NewWizard() {
                   takeDrop(e.dataTransfer);
                 }}
               >
-                <Upload size={30} />
+                <ImportIcon size={30} />
                 <b>把文件或文件夹拖到这里</b>
                 <div className="wz-drop-btns">
-                  <Button icon={<ImagePlus />} onClick={async () => addPaths(await native.pickFiles("media"))}>选择文件</Button>
-                  <Button icon={<FolderInput />} onClick={async () => addPaths(await native.pickFolders())}>选择文件夹</Button>
+                  <Button icon={<ImportIcon />} onClick={async () => addPaths(await native.pickFiles("media"))}>选择文件</Button>
+                  <Button icon={<ImportFolderIcon />} onClick={async () => addPaths(await native.pickFolders())}>选择文件夹</Button>
                 </div>
               </div>
               {paths.length > 0 && (
                 <div className="wz-files">
                   {paths.map((p) => (
                     <div key={p} className="wz-file" title={p}>
-                      {/\.[a-z0-9]{2,4}$/i.test(p) ? <Film size={14} /> : <FolderInput size={14} />}
+                      {/\.[a-z0-9]{2,4}$/i.test(p) ? <Film size={14} /> : <Folder size={14} />}
                       <span>{baseName(p)}</span>
                       {!isStaged(p) && <em>{p}</em>}
                       <IconButton size="sm" label="移除" icon={<X />} onClick={() => { discardStaged([p]); setPaths(paths.filter((x) => x !== p)); }} />
