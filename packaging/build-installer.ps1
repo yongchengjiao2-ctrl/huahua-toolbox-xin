@@ -168,6 +168,11 @@ try {
  go build -trimpath -ldflags "-s -w -X main.version=$AppVersion" -o "$stageApp/cut-engine.exe" ./cmd/cut-engine
  if ($LASTEXITCODE) { throw "cut-engine build failed" }
 } finally { Pop-Location }
+Push-Location "$root/packages/huahua-ui"
+try {
+    npm.cmd ci --no-fund --no-audit
+    if ($LASTEXITCODE) { throw "Shared UI dependencies failed" }
+} finally { Pop-Location }
 Push-Location "$root/apps/huahua-cut-ui"
 try {
  npm.cmd ci --no-fund --no-audit
@@ -416,6 +421,9 @@ $managedFiles = Get-ChildItem -Path $stageApp -File -Recurse |
 
 $manifestLines = New-Object System.Collections.Generic.List[string]
 foreach ($item in $managedFiles) {
+    if ($item.RelPath -match '(^|/)(proxy-clients|\.local-data|\.git|node_modules|mcp-token|secrets\.env|\.env|clash[^/]*\.exe)(/|$)') {
+        throw "Unexpected private or external file in installer: $($item.RelPath)"
+    }
     $sha = (Get-FileHash -Path $item.FullPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $manifestLines.Add("$sha  $($item.RelPath)")
 }

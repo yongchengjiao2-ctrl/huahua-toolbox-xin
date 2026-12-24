@@ -44,6 +44,7 @@ dotnet build "$ROOT/apps/desktop-shell/HuahuaToolboxV6.csproj" -c Release -p:Tre
 cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP/HuahuaToolbox.exe"
 
 # Standalone HuahuaCut and renderer
+(cd "$ROOT/packages/huahua-ui" && npm ci --no-fund --no-audit)
 (cd "$ROOT/apps/huahua-cut-ui" && npm ci --no-fund --no-audit && npm run build)
 cp -a "$ROOT/apps/huahua-cut-ui/dist" "$STAGE_APP/cut-ui"
 dotnet build "$ROOT/apps/huahua-cut/HuahuaCut.csproj" -c Release -p:Version="$APP_VERSION" -p:TreatWarningsAsErrors=true --nologo
