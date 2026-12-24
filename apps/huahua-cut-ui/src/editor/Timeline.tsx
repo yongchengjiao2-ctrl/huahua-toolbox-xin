@@ -14,7 +14,8 @@ import { api, thumbUrl, waveUrl } from "@/lib/api";
 import { fitZoom, livePlan, MAX_ZOOM, minZoom, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
-import { ShortcutsButton } from "./Shortcuts";
+import { wheelHeld, wheelMod, wheelText } from "@/lib/keys";
+import { Key, keyAction, ShortcutsButton, useKeys } from "./Shortcuts";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, shotCuts, snap, snapPoints } from "./ops";
@@ -334,7 +335,9 @@ export function Timeline() {
   useEffect(() => {
     const el=scrollRef.current!;
     const wheel=(e:WheelEvent)=>{
-      if(e.ctrlKey || e.metaKey || dragRef.current) return;
+      // 缩放在 onWheel 里做；这里只拦住整页缩放和上下滚动
+      if(wheelHeld(e,st().settings.shortcuts) || e.ctrlKey || e.metaKey) return e.preventDefault();
+      if(dragRef.current) return;
       const dx=e.deltaX || (e.shiftKey || el.scrollHeight<=el.clientHeight ? e.deltaY : 0);
       if(!dx)return;
       e.preventDefault();
@@ -767,11 +770,12 @@ export function Timeline() {
   };
 
   const onWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
+    if (wheelHeld(e, st().settings.shortcuts)) {
       const { x } = local(e);
+      const dy = e.deltaY || e.deltaX; // 按住 Shift 时浏览器把滚动算成横向
+      if (!dy) return;
       const at = usOf(x);
-      const next = Math.min(MAX_ZOOM, Math.max(least, pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      const next = Math.min(MAX_ZOOM, Math.max(least, pxPerSec * (dy < 0 ? 1.15 : 1 / 1.15)));
       st().setZoom(next);
       requestAnimationFrame(() => {
         const el = scrollRef.current!;
@@ -856,6 +860,8 @@ export function Timeline() {
 
   const sel = selection.length ? selection : [];
   const history = useCut((x) => x.history);
+  const keys = useKeys();
+  const shortcuts = useCut((x) => x.settings.shortcuts);
   const clipboard = useCut((x) => x.clipboard);
   const tasks = useCut((x) => x.tasks);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -969,22 +975,22 @@ export function Timeline() {
           <button type="button" className={tool === "select" ? "on" : ""} aria-pressed={tool === "select"} title="选择：拖动、修剪、框选" aria-label="选择" onClick={() => setTool("select")}><MousePointer2 /></button>
           <button type="button" className={tool === "blade" ? "on" : ""} aria-pressed={tool === "blade"} title="切割：点片段的哪里就在哪里切开" aria-label="切割" onClick={() => setTool("blade")}><Scissors /></button>
         </div>
-        <button type="button" className="tl-i" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} aria-label="撤销" onClick={() => st().undo()}><Undo2 /></button>
-        <button type="button" className="tl-i" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} aria-label="重做" onClick={() => st().redo()}><Redo2 /></button>
-        <button type="button" data-cut-entry="timeline.split" title="在播放头处切开  Ctrl+B" onClick={() => run(keyOps.split(project, sel, st().playheadUs), "分割")}>分割</button>
-        <button type="button" disabled={!sel.length} title="删除选中片段  Delete" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}>删除</button>
+        <button type="button" className="tl-i" disabled={!history.canUndo} title={keys.tip(`撤销 ${history.undoLabel || ""}`, "undo")} aria-label="撤销" onClick={() => st().undo()}><Undo2 /></button>
+        <button type="button" className="tl-i" disabled={!history.canRedo} title={keys.tip(`重做 ${history.redoLabel || ""}`, "redo")} aria-label="重做" onClick={() => st().redo()}><Redo2 /></button>
+        <button type="button" data-cut-entry="timeline.split" title={keys.tip("在播放头处切开", "split")} onClick={() => run(keyOps.split(project, sel, st().playheadUs), "分割")}>分割</button>
+        <button type="button" disabled={!sel.length} title={keys.tip("删除选中片段", "delete")} onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}>删除</button>
         <button type="button" data-cut-entry="timeline.scenes" title={scenesReady?"在镜头变化的那一帧切开（选中的视频，没选就是主轨全部），未锁定的对白和原声一起切":"本机镜头分割暂不可用"} disabled={!scenesReady||!!shotBusy} onClick={() => void smartSplit()}>{shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
         <VoiceSplit />
         <div className="tl-more">
           <button type="button" ref={moreRef} className="tl-i" title="更多" aria-label="更多时间线操作" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Ellipsis /></button>
           <Popover open={moreOpen} onClose={() => setMoreOpen(false)} anchor={moreRef} placement="top" className="menu tl-menu">
             <MenuKeys label="更多时间线操作" onPick={() => setMoreOpen(false)}>
-              <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}><i className="tl-br">[</i> 裁掉播放头左边<kbd>Q</kbd></button>
-              <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}><i className="tl-br">]</i> 裁掉播放头右边<kbd>W</kbd></button>
+              <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}><i className="tl-br">[</i> 裁掉播放头左边<Key id="trim.left" /></button>
+              <button role="menuitem" onClick={() => run(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}><i className="tl-br">]</i> 裁掉播放头右边<Key id="trim.right" /></button>
               <hr />
-              <button role="menuitem" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><CopyPlus /> 复制一份放在后面<kbd>Ctrl+D</kbd></button>
-              <button role="menuitem" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
-              <button role="menuitem" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
+              <button role="menuitem" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><CopyPlus /> 复制一份放在后面<Key id="duplicate" /></button>
+              <button role="menuitem" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /> 复制<Key id="copy" /></button>
+              <button role="menuitem" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /> 粘贴到播放头<Key id="paste" /></button>
               <button role="menuitem" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "freeze_frame", args: { clipId: sel[0], atUs: st().playheadUs } }], "定格")}><Snowflake /> 定格</button>
               <button role="menuitem" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /> 倒放</button>
               <hr />
@@ -1027,7 +1033,7 @@ export function Timeline() {
           <div style={{ width: contentW, height: contentH, position: "absolute", left: 0, top: 0, pointerEvents: "none" }} />
           <canvas
             ref={canvasRef}
-            title="拖动播放线或中键定位，靠边自动滚动。横滑或 Shift＋滚轮跟随，空白处拖动框选。"
+            title={`拖动播放线或中键定位，靠边自动滚动。${wheelText(shortcuts)}缩放，横滑${wheelMod(shortcuts) === "Shift" ? "" : "或 Shift+滚轮"}跟随，空白处拖动框选。`}
             style={{ width: view.w, height: view.h }}
             onPointerDown={onDown}
             onPointerMove={onMove}
@@ -1073,25 +1079,25 @@ export function Timeline() {
           </div>
         )}
         <div className="tl-zoom" role="group" aria-label="缩放">
-          <button type="button" title="缩小  Ctrl+−" aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
+          <button type="button" title={keys.tip("缩小", "zoom.out")} aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
           <input type="range" aria-label="时间线缩放" min={Math.log(least)} max={Math.log(MAX_ZOOM)} step="any" value={Math.log(pxPerSec)}
             style={{ "--v": `${((Math.log(Math.max(least, pxPerSec)) - Math.log(least)) / (Math.log(MAX_ZOOM) - Math.log(least))) * 100}%` } as React.CSSProperties} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
-          <button type="button" title="放大  Ctrl+=" aria-label="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><Plus /></button>
+          <button type="button" title={keys.tip("放大", "zoom.in")} aria-label="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><Plus /></button>
         </div>
       </div>
       {menu && (
         <ContextMenu key={`${menu.x},${menu.y},${menu.clip.id}`} x={menu.x} y={menu.y} label="片段操作" onClose={() => setMenu(null)}>
-          <button role="menuitem" data-cut-entry="timeline.menu.split" onClick={() => { run(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
-          <button role="menuitem" onClick={() => { st().copyClips(st().selection); }}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
-          <button role="menuitem" disabled={!clipboard.length} onClick={() => { st().pasteClips(); }}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
-          <button role="menuitem" onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); }}><CopyPlus /> 复制一份<kbd>Ctrl+D</kbd></button>
+          <button role="menuitem" data-cut-entry="timeline.menu.split" onClick={() => { run(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); }}><Scissors /> 分割<Key id="split" /></button>
+          <button role="menuitem" onClick={() => { st().copyClips(st().selection); }}><Copy /> 复制<Key id="copy" /></button>
+          <button role="menuitem" disabled={!clipboard.length} onClick={() => { st().pasteClips(); }}><ClipboardPaste /> 粘贴到播放头<Key id="paste" /></button>
+          <button role="menuitem" onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); }}><CopyPlus /> 复制一份<Key id="duplicate" /></button>
           {menu.clip.kind !== "audio" && (
             <button role="menuitem" onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true, removeEmptyTrack: true } }], "移到画中画轨"); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
           {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button role="menuitem" onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声")}}><VolumeX/> 分离原声</button>}
           {menu.clip.kind === "video" && <button role="menuitem" disabled={!scenesReady||!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button role="menuitem" onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); }}><Snowflake /> 定格</button>}
-          <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<kbd>Del</kbd></button>
+          <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>
         </ContextMenu>
       )}
       {headMenu && headTrack && (
@@ -1099,7 +1105,7 @@ export function Timeline() {
           {(["up", "down"] as const).map((dir) => (
             <button role="menuitem" key={dir} disabled={headTrack.locked || !neighbour(project, headTrack, dir)}
               title={headTrack.main ? "主轨固定在画面轨道的最下面" : headTrack.locked ? "解锁后才能换位" : undefined} onClick={() => stepTrack(headTrack.id, dir)}>
-              {dir === "up" ? <ArrowUp /> : <ArrowDown />} {dir === "up" ? "上移" : "下移"}<kbd>{dir === "up" ? "Alt+↑" : "Alt+↓"}</kbd>
+              {dir === "up" ? <ArrowUp /> : <ArrowDown />} {dir === "up" ? "上移" : "下移"}<Key id={dir === "up" ? "track.up" : "track.down"} />
             </button>
           ))}
           <hr />
@@ -1155,10 +1161,11 @@ function TrackHead({ row, top, label, lifted, onLift, onStep, onMenu }: HeadProp
         onMenu(key ? b.left + 20 : e.clientX, key ? b.top + b.height / 2 : e.clientY);
       }}
       onKeyDown={(e) => {
-        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        const act = keyAction(e.nativeEvent);
+        if (act !== "track.up" && act !== "track.down") return;
         e.preventDefault();
         e.stopPropagation();
-        onStep(e.key === "ArrowUp" ? "up" : "down");
+        onStep(act === "track.up" ? "up" : "down");
       }}>
       <b title={t.main ? `${t.name}（固定在画面轨道的最下面）` : t.locked ? `${t.name}（已锁定）` : `${t.name}：按住上下拖动换位，右键有更多操作`}>{label || t.name}</b>
       {audio
