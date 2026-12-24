@@ -11,7 +11,7 @@
  */
 export interface KeyDef { id: string; name: string; group: string; key: string; /** 按住时连续触发 */ repeat?: boolean; scope?: string }
 
-const PLAY = "播放与定位", STAGE = "画面", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
+const PLAY = "播放与定位", STAGE = "画面", TOOL = "时间线工具", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
 export const KEYS = [
   { id: "play", name: "播放 / 暂停", group: PLAY, key: "Space" },
   { id: "frame.prev", name: "上一帧", group: PLAY, key: "ArrowLeft", repeat: true },
@@ -31,6 +31,13 @@ export const KEYS = [
   { id: "stage.up.far", name: "点选画面后，向上移 10 像素", group: STAGE, key: "Shift+ArrowUp", repeat: true, scope: "stage" },
   { id: "stage.down.far", name: "点选画面后，向下移 10 像素", group: STAGE, key: "Shift+ArrowDown", repeat: true, scope: "stage" },
 
+  { id: "tool.select", name: "选择工具", group: TOOL, key: "a" },
+  { id: "tool.blade", name: "切割工具", group: TOOL, key: "b" },
+  { id: "tool.left", name: "向左全选工具", group: TOOL, key: "[" },
+  { id: "tool.right", name: "向右全选工具", group: TOOL, key: "]" },
+  { id: "select.left", name: "选中播放头左侧全部", group: TOOL, key: "Shift+[" },
+  { id: "select.right", name: "选中播放头右侧全部", group: TOOL, key: "Shift+]" },
+
   { id: "split", name: "在播放头分割", group: EDIT, key: "Mod+b" },
   { id: "trim.left", name: "裁掉播放头左边", group: EDIT, key: "q" },
   { id: "trim.right", name: "裁掉播放头右边", group: EDIT, key: "w" },
@@ -38,6 +45,7 @@ export const KEYS = [
   { id: "delete.alt", name: "删除选中片段（备用键）", group: EDIT, key: "Backspace" },
   { id: "media.delete", name: "移除选中的素材", group: EDIT, key: "Delete", scope: "media" },
   { id: "media.delete.alt", name: "移除选中的素材（备用键）", group: EDIT, key: "Backspace", scope: "media" },
+  { id: "media.all", name: "全选当前文件夹（鼠标或焦点在素材栏）", group: EDIT, key: "Mod+a", scope: "media" },
   { id: "ripple", name: "删除并让后面的片段前移", group: EDIT, key: "Shift+Delete" },
   { id: "ripple.alt", name: "删除并让后面的片段前移（备用键）", group: EDIT, key: "Shift+Backspace" },
   { id: "duplicate", name: "复制一份放在后面", group: EDIT, key: "Mod+d" },
@@ -48,9 +56,11 @@ export const KEYS = [
   { id: "track.up", name: "选中轨道头后上移轨道", group: EDIT, key: "Alt+ArrowUp", repeat: true },
   { id: "track.down", name: "选中轨道头后下移轨道", group: EDIT, key: "Alt+ArrowDown", repeat: true },
 
-  { id: "region.in", name: "播放头处设为入点", group: RANGE, key: "i" },
-  { id: "region.out", name: "播放头处设为出点", group: RANGE, key: "o" },
-  { id: "region.clear", name: "清除选定区域", group: RANGE, key: "Alt+x" },
+  { id: "region.in", name: "播放头处设为入点，再按一次取消", group: RANGE, key: "i" },
+  { id: "region.out", name: "播放头处设为出点，再按一次取消", group: RANGE, key: "o" },
+  { id: "region.clip", name: "把选中的片段设为区域", group: RANGE, key: "x" },
+  { id: "region.clip.alt", name: "把选中的片段设为区域（备用键）", group: RANGE, key: "Shift+x" },
+  { id: "region.clear", name: "取消选定区域", group: RANGE, key: "Alt+x" },
 
   { id: "undo", name: "撤销", group: VIEW, key: "Mod+z", repeat: true },
   { id: "redo", name: "重做", group: VIEW, key: "Mod+Shift+z", repeat: true },
@@ -226,18 +236,21 @@ export function assign(o: Overrides, id: KeyId, combo: string): Overrides {
 }
 
 // ---------- 预设 ----------
-/** 只写查到出处的键（见 docs/agent-edit/reports/AE-12.md），没写的保持花花默认 */
+/** 只写查到出处的键（见 docs/agent-edit/reports/AE-12.md、AE-14.md），没写的保持花花默认 */
 export const PRESETS: { id: string; name: string; note: string; keys: Overrides }[] = [
   { id: "huahua", name: "花花默认", note: "", keys: {} },
-  { id: "jianying", name: "剪映习惯", note: "常用键和花花默认相同，删除改用 Backspace 为主。", keys: { delete: "Backspace", "delete.alt": "Delete" } },
+  { id: "jianying", name: "剪映习惯", note: "常用键、工具键和选定区域的键与花花默认相同，删除改用 Backspace 为主。", keys: { delete: "Backspace", "delete.alt": "Delete" } },
   {
-    id: "premiere", name: "Premiere 习惯", note: "分割 Ctrl+K、缩放 = 和 -、导出 Ctrl+M、取消选择 Ctrl+Shift+A、复制一份 Ctrl+Shift+/、Alt+滚轮缩放。",
-    keys: { split: "Mod+k", "zoom.in": "=", "zoom.out": "-", export: "Mod+m", "select.none": "Mod+Shift+a", duplicate: "Mod+Shift+/", [WHEEL]: "Alt" },
+    id: "premiere", name: "Premiere 习惯", note: "工具 V / C / A / Shift+A、分割 Ctrl+K、缩放 = 和 -、导出 Ctrl+M、取消选择 Ctrl+Shift+A、复制一份 Ctrl+Shift+/、Alt+滚轮缩放。",
+    keys: { "tool.select": "v", "tool.blade": "c", "tool.right": "a", "tool.left": "Shift+a", split: "Mod+k", "zoom.in": "=", "zoom.out": "-", export: "Mod+m", "select.none": "Mod+Shift+a", duplicate: "Mod+Shift+/", [WHEEL]: "Alt" },
   },
 ];
 const print = (o?: Overrides) => [...resolve(o)].map(([id, b]) => `${id}=${b.combo}`).sort().join() + wheelMod(o);
+/** 预设后来补的键：以前就选了这个预设、没有这几项的，仍然认得出来 */
+const ADDED = ["tool.select", "tool.blade", "tool.right", "tool.left"];
+const older = (keys: Overrides) => Object.fromEntries(Object.entries(keys).filter(([k]) => !ADDED.includes(k)));
 /** 现在正好是哪个预设；改过就是空 */
-export const presetOf = (o?: Overrides) => PRESETS.find((p) => print(p.keys) === print(o))?.id;
+export const presetOf = (o?: Overrides) => PRESETS.find((p) => print(p.keys) === print(o) || print(older(p.keys)) === print(o))?.id;
 
 /** 某个操作的按键文字，主键没设时用备用键；都没有就是空字符串 */
 export function keyText(o: Overrides | undefined, id: KeyId, mac = isMac): string {

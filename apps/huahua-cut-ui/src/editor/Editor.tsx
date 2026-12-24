@@ -9,15 +9,18 @@ import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
 import { Library } from "./Library";
 import { comboOf, type EditorKeyId, keyDef } from "@/lib/keys";
-import { keyAction, SHORTCUTS_EVENT, useKeys } from "./Shortcuts";
+import { keyAction, keyFree, SHORTCUTS_EVENT, useKeys } from "./Shortcuts";
 import { AppBar } from "./TopBar";
 import { Player } from "./Player";
 import { PREVIEW_BIG } from "./stage/StageLayer";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
-import { clipsAt, keyOps } from "./ops";
-import { clearRegion, duplicateOps, markIn, markOut } from "./region";
-import { deleteMedia } from "./mediaActions";
+import { clipsAt, keyOps, sideClips } from "./ops";
+import { clearRegion, duplicateOps, escapeStep, markIn, markOut, regionFrom } from "./region";
+import { deletePicked } from "./mediaActions";
+
+/** 开着的菜单和弹出面板：Esc 先关它们 */
+const POPUPS = ".player.big, .hh-pop, .hh-menu, .menu, .skill-pop, .cadd-pop, .avm-pop";
 
 function useStoredSize(key: string, def: number) {
   const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
@@ -156,6 +159,11 @@ export function Editor() {
       st().apply([{ type: "delete_clips", args: { clipIds: st().selection, ripple } }], "删除");
       st().select([]);
     };
+    const selectSide = (side: "left" | "right") => {
+      const ids = sideClips(st().project!, st().playheadUs, side);
+      if (!ids.length) return st().toast(`播放头${side === "left" ? "左" : "右"}侧没有可以选的片段`, "info");
+      st().select(ids);
+    };
     const run: Record<EditorKeyId, () => unknown> = {
       play: () => st().setPlaying(!st().playing),
       "frame.prev": () => step(-frame()),
@@ -181,7 +189,13 @@ export function Editor() {
       copy: () => { if (!st().selection.length) return false; st().copyClips(st().selection); },
       paste: () => { if (!st().clipboard.length) return false; st().pasteClips(); },
       "select.all": () => st().select(clipsAt(st().project!).map((c) => c.id)),
-      "select.none": () => st().select([]),
+      "select.none": () => escapeStep(),
+      "select.left": () => selectSide("left"),
+      "select.right": () => selectSide("right"),
+      "tool.select": () => st().setTool("select"),
+      "tool.blade": () => st().setTool("blade"),
+      "tool.left": () => st().setTool("left"),
+      "tool.right": () => st().setTool("right"),
       "track.up": () => false, // 焦点在轨道头上时由 TrackHead 处理
       "track.down": () => false,
       undo: () => st().undo(),
@@ -191,6 +205,8 @@ export function Editor() {
       "zoom.out": () => st().setZoom(st().pxPerSec / 1.25),
       "region.in": () => markIn(),
       "region.out": () => markOut(),
+      "region.clip": () => void regionFrom(st().selection),
+      "region.clip.alt": () => void regionFrom(st().selection),
       "region.clear": () => clearRegion(),
       export: () => setExporting(true),
       help: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)),
@@ -199,12 +215,20 @@ export function Editor() {
     const swallow = new Set(["Mod+a", "Mod+s", "Mod+d", "Mod+e", "Mod+=", "Mod+-", "Mod+Shift+="]);
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".modal-mask, .hh-layer") || !st().project) return;
-      if (st().mediaSel.length && keyAction(e, "media")) { // 选着素材时，素材的键优先；和片段的选中互斥
+      if ((st().mediaSel.length || st().folderSel.length) && keyAction(e, "media")?.startsWith("media.delete")) { // 选着素材时，素材的键优先；和片段的选中互斥
         e.preventDefault();
-        if (!e.repeat) void deleteMedia(st().mediaSel);
+        if (!e.repeat) void deletePicked();
         return;
       }
       const id = keyAction(e);
+      if (comboOf(e) === "Escape") { // 菜单、面板先关；再放下选中的素材；然后一次退一步。「取消选择」改成别的键以后，Esc 仍能取消区域
+        if (!keyFree(e) || document.querySelector(POPUPS)) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        if (st().mediaSel.length || st().folderSel.length) st().selectMedia([]);
+        else escapeStep(id === "select.none");
+        return;
+      }
       if (!id) {
         const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
         if (!typing && swallow.has(comboOf(e))) e.preventDefault();
@@ -215,7 +239,7 @@ export function Editor() {
     };
     // 点到素材栏以外的地方，素材就不再是选中状态：在时间线上按 Del 不会删到素材
     const onDown = (e: PointerEvent) => {
-      if (useCut.getState().mediaSel.length && !(e.target as Element).closest?.(".lib, .menu, .modal-mask, .hh-layer")) useCut.getState().selectMedia([]);
+      if ((useCut.getState().mediaSel.length || useCut.getState().folderSel.length) && !(e.target as Element).closest?.(".lib, .menu, .modal-mask, .hh-layer")) useCut.getState().selectMedia([]);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown, true);

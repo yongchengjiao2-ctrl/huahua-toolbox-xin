@@ -1,11 +1,11 @@
 import { ContextMenu, MenuKeys } from "./ContextMenu";
-import { Key } from "./Shortcuts";
+import { Key, keyAction } from "./Shortcuts";
 import { ImportStatus } from "./ImportStatus";
 import { useImports } from "@/lib/imports";
-import { deleteFolder, deleteMedia } from "./mediaActions";
+import { deleteFolder, deletePicked, movePicked, pickedMedia } from "./mediaActions";
 import { PublishedPlans } from "./PublishedPlans";
 import {
-  AudioLines, Bot, ChevronRight, Copy, Download, FileUp, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, Upload, Wand2,
+  AudioLines, Bot, ChevronRight, Copy, Download, FileUp, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, Upload, Wand2, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CapIcon } from "@/fx/icons";
@@ -104,8 +104,32 @@ function useTargetClip() {
   return main?.clips.find((c) => playheadUs >= c.startUs && playheadUs < c.startUs + c.durationUs);
 }
 
-/** 拖动已选中的素材 = 一起移动；拖没选中的只动它自己 */
-const movedWith = (id: string) => { const sel = useCut.getState().mediaSel; return sel.includes(id) ? sel : [id]; };
+interface Picked { ids: string[]; folders: string[] }
+/** 对选中的一个做什么，就对选中的全部一起做；没选中的只动它自己 */
+const withMedia = (id: string): Picked => { const s = useCut.getState(); return s.mediaSel.includes(id) ? { ids: s.mediaSel, folders: s.folderSel } : { ids: [id], folders: [] }; };
+const withFolder = (path: string): Picked => { const s = useCut.getState(); return s.folderSel.includes(path) ? { ids: s.mediaSel, folders: s.folderSel } : { ids: [], folders: [path] }; };
+const MEDIA_DRAG = "application/x-cut-media", FOLDER_DRAG = "application/x-cut-folder";
+const carries = (dt: DataTransfer) => dt.types.includes(MEDIA_DRAG) || dt.types.includes(FOLDER_DRAG);
+const dropped = (dt: DataTransfer): Picked | undefined => {
+  const id = dt.getData(MEDIA_DRAG), path = dt.getData(FOLDER_DRAG);
+  return id ? withMedia(id) : path ? withFolder(path) : undefined;
+};
+const countText = (n: Picked) => [n.folders.length && `${n.folders.length} 个文件夹`, n.ids.length && `${n.ids.length} 个素材`].filter(Boolean).join("、");
+/** 一起拖几个时，跟着鼠标的是「5 个素材」，不是单独一张卡片 */
+function dragBadge(e: React.DragEvent, n: Picked) {
+  if (n.ids.length + n.folders.length < 2) return;
+  const el = document.createElement("div");
+  el.className = "drag-badge";
+  el.textContent = countText(n);
+  document.body.appendChild(el);
+  e.dataTransfer.setDragImage(el, -10, -6);
+  setTimeout(() => el.remove());
+}
+const addPicked = (n: Picked) => {
+  const s = useCut.getState(), list = pickedMedia(s.project!, n.ids, n.folders);
+  if (list.length) void addClips(list.map((m) => m.id));
+  else s.toast("选中的文件夹里没有素材", "info");
+};
 const addClips = (ids: string[]) => useCut.getState().apply(ids.map((mediaId) => ({ type: "add_clip", args: { mediaId } })), "添加素材");
 
 function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
@@ -122,7 +146,8 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
       title={`${m.name}（双击或点「＋」放进时间线）`}
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.setData("application/x-cut-media", m.id);
+        e.dataTransfer.setData(MEDIA_DRAG, m.id);
+        dragBadge(e, withMedia(m.id));
         e.dataTransfer.effectAllowed = "copy";
       }}
       onMouseEnter={() => setHover(true)}
@@ -140,7 +165,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
         <button type="button" className="as__add" aria-label={`把 ${m.name} 放进时间线`} title="放进时间线"
           onClick={(e) => { e.stopPropagation(); addClips([m.id]); }} onDoubleClick={(e) => e.stopPropagation()}><Plus /></button>
         <button type="button" className="as__del" aria-label={`删除 ${m.name}`} title="从草稿删除（不动原文件）"
-          onClick={(e) => { e.stopPropagation(); void deleteMedia(movedWith(m.id)); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
+          onClick={(e) => { e.stopPropagation(); const n = withMedia(m.id); void deletePicked(n.ids, n.folders); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
       </div>
       <p>{m.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</p>
     </div>
@@ -148,14 +173,14 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
 }
 
 /** 素材右键菜单：放进时间线、移到文件夹、删除。选了几个就对几个一起做 */
-function MediaMenu({ x, y, ids, onClose }: { x: number; y: number; ids: string[]; onClose: () => void }) {
+function MediaMenu({ x, y, ids, folders: dirs, moving, onClose }: Picked & { x: number; y: number; moving?: boolean; onClose: () => void }) {
   const folders = useCut((s) => s.project!.folders) || [];
   const media = useCut((s) => s.project!.media);
-  const [move, setMove] = useState(false);
-  const n = ids.length > 1 ? ` ${ids.length} 个` : "";
-  const at = new Set(media.filter((m) => ids.includes(m.id)).map((m) => m.folder || ""));
-  const to = (folder: string) => useCut.getState().apply([{ type: "move_media", args: { mediaIds: ids, folder } }], "移到文件夹");
-  const here = (f: string) => at.size === 1 && at.has(f);
+  const [move, setMove] = useState(!!moving);
+  const total = ids.length + dirs.length, n = total > 1 ? ` ${total} 个` : "";
+  const at = new Set([...media.filter((m) => ids.includes(m.id)).map((m) => m.folder || ""), ...dirs.map((f) => f.split("/").slice(0, -1).join("/"))]);
+  const to = (folder: string) => movePicked(ids, dirs, folder);
+  const here = (f: string) => (at.size === 1 && at.has(f)) || dirs.some((d) => f === d || f.startsWith(d + "/")); // 已经在那里，或者是它自己里面
   if (move) return (
     <ContextMenu key="move" x={x} y={y} label="移到文件夹" onClose={onClose}>
       <button role="menuitem" disabled={here("")} onClick={() => to("")}><Folder /> 最外层</button>
@@ -164,11 +189,11 @@ function MediaMenu({ x, y, ids, onClose }: { x: number; y: number; ids: string[]
   );
   return (
     <ContextMenu key="main" x={x} y={y} label="素材操作" onClose={onClose}>
-      <button role="menuitem" onClick={() => addClips(ids)}><Plus /> 放进时间线{n}</button>
+      <button role="menuitem" onClick={() => addPicked({ ids, folders: dirs })}><Plus /> 放进时间线{n}</button>
       {/* 换成文件夹列表，不走「选完就关」 */}
       <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderInput /> 移到文件夹<ChevronRight className="menu-more" /></button>
       <hr />
-      <button role="menuitem" className="danger" onClick={() => void deleteMedia(ids)}><Trash2 /> 删除{n}<Key id="media.delete" /></button>
+      <button role="menuitem" className="danger" onClick={() => void deletePicked(ids, dirs)}><Trash2 /> 删除{n}<Key id="media.delete" /></button>
     </ContextMenu>
   );
 }
@@ -176,7 +201,7 @@ function MediaMenu({ x, y, ids, onClose }: { x: number; y: number; ids: string[]
 const FORMATS = "视频：mp4 mov m4v mkv webm avi ts mts m2ts flv wmv 3gp mpg\n图片：jpg png webp bmp\n音频：mp3 wav m4a aac flac ogg opus wma";
 
 /** 文件夹卡片：点一下进入；把素材拖到上面就移进去；悬停出现重命名 / 删除 */
-function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { path: string; count: number; renaming: boolean; onOpen: () => void; onRename: () => void; onRenamed: () => void }) {
+function FolderCard({ path, count, on, renaming, onOpen, onPick, onMenu, onRename, onRenamed }: { path: string; count: number; on: boolean; renaming: boolean; onOpen: () => void; onPick: () => void; onMenu: (e: React.MouseEvent) => void; onRename: () => void; onRenamed: () => void }) {
   const apply = useCut((s) => s.apply);
   const [over, setOver] = useState(false);
   const name = path.split("/").pop()!;
@@ -190,18 +215,23 @@ function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { pa
   return (
     <div
       draggable={!renaming}
-      onDragStart={e=>{e.dataTransfer.setData("application/x-cut-folder",path); e.dataTransfer.effectAllowed="copy";}}
-      className={`mfolder ${over ? "over" : ""}`}
-      onClick={() => !renaming && onOpen()}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-cut-media")) { e.preventDefault(); setOver(true); } }}
+      onDragStart={e=>{e.dataTransfer.setData(FOLDER_DRAG,path); e.dataTransfer.effectAllowed="copy"; dragBadge(e, withFolder(path));}}
+      className={`mfolder${over ? " over" : ""}${on ? " on" : ""}`}
+      data-folder={path}
+      role="option"
+      aria-selected={on}
+      aria-label={`文件夹 ${name}`}
+      onClick={(e) => { e.stopPropagation(); if (renaming) return; if (e.ctrlKey || e.metaKey || e.shiftKey) onPick(); else onOpen(); }}
+      onContextMenu={onMenu}
+      onDragOver={(e) => { if (carries(e.dataTransfer)) { e.preventDefault(); setOver(true); } }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
         setOver(false);
-        const id = e.dataTransfer.getData("application/x-cut-media");
-        if (!id) return;
+        const n = dropped(e.dataTransfer);
+        if (!n) return;
         e.preventDefault();
         e.stopPropagation();
-        apply([{ type: "move_media", args: { mediaIds: movedWith(id), folder: path } }], "移到文件夹");
+        movePicked(n.ids, n.folders, path);
       }}
     >
       <div className="fic"><Folder /></div>
@@ -253,9 +283,10 @@ function MediaTab() {
     return () => { clearTimeout(show); clearTimeout(end); };
   }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const picked = useCut((s) => s.mediaSel);
+  const dirs = useCut((s) => s.folderSel);
   const selectMedia = useCut((s) => s.selectMedia);
   const from = useRef(""); // Shift 连选的起点
-  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const [menu, setMenu] = useState<(Picked & { x: number; y: number; moving?: boolean }) | null>(null);
   // 换了文件夹、搜索或离开素材页，看不见的素材不能还选着
   useEffect(() => () => { mediaDir.current = ""; }, []);
   useEffect(() => () => selectMedia([]), [dir, q, sub, selectMedia]);
@@ -270,7 +301,111 @@ function MediaTab() {
     const ids = list.map((m) => m.id), a = ids.indexOf(from.current), b = ids.indexOf(id);
     if (e.shiftKey && a >= 0) return selectMedia(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
     from.current = id;
-    selectMedia(e.ctrlKey || e.metaKey ? (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]) : [id]);
+    if (e.ctrlKey || e.metaKey) selectMedia(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id], dirs);
+    else selectMedia([id]);
+  };
+  const pickFolder = (f: string) => selectMedia(picked, dirs.includes(f) ? dirs.filter((x) => x !== f) : [...dirs, f]);
+
+  // ---------- 框选：从空白处按下拖动 ----------
+  const root = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null);
+  const [boxing, setBoxing] = useState(false);
+  const everything = useRef<Picked>({ ids: [], folders: [] });
+  everything.current = { ids: list.map((m) => m.id), folders: children };
+  useEffect(() => {
+    const tab = root.current!, body = tab.closest<HTMLElement>(".lib-body")!;
+    let stop: (() => void) | undefined;
+    const down = (e: PointerEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.button !== 0 || el.closest(".as, .mfolder, .srch, .mcrumbs, .media-empty, .msel, button, input, select")) return;
+      const rect = body.getBoundingClientRect();
+      if (e.clientX >= rect.left + body.clientLeft + body.clientWidth) return; // 滚动条
+      e.preventDefault(); // 不选中文字
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      stop?.();
+      const st = useCut.getState, add = e.ctrlKey || e.metaKey || e.shiftKey;
+      const before = { ids: st().mediaSel, folders: st().folderSel }, base = add ? before : { ids: [], folders: [] };
+      // 起点记在内容上，滚动以后框跟着变长
+      const at = (x: number, y: number) => { const r = tab.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; };
+      const p0 = at(e.clientX, e.clientY);
+      let x = e.clientX, y = e.clientY, raf = 0, moving = false;
+      const draw = () => {
+        const r = body.getBoundingClientRect(), p = at(Math.min(r.left + body.clientWidth - 2, Math.max(r.left + 1, x)), Math.min(r.bottom - 2, Math.max(r.top + 1, y)));
+        const l = Math.min(p0.x, p.x), t = Math.min(p0.y, p.y), w = Math.abs(p.x - p0.x), h = Math.abs(p.y - p0.y);
+        Object.assign(frame.current!.style, { display: "block", left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
+        const o = tab.getBoundingClientRect();
+        const hit = (sel: string, key: "mediaId" | "folder") => [...tab.querySelectorAll<HTMLElement>(sel)].filter((c) => {
+          const b = c.getBoundingClientRect();
+          return b.right - o.left >= l && b.left - o.left <= l + w && b.bottom - o.top >= t && b.top - o.top <= t + h;
+        }).map((c) => c.dataset[key]!);
+        const ids = [...new Set([...base.ids, ...hit(".as", "mediaId")])], folders = [...new Set([...base.folders, ...hit(".mfolder", "folder")])];
+        const s = st();
+        if (ids.join() !== s.mediaSel.join() || folders.join("|") !== s.folderSel.join("|")) s.selectMedia(ids, folders);
+      };
+      const tick = () => {
+        raf = requestAnimationFrame(tick);
+        const r = body.getBoundingClientRect(), over = y < r.top + 24 ? y - r.top - 24 : y > r.bottom - 24 ? y - r.bottom + 24 : 0, old = body.scrollTop;
+        if (over) body.scrollTop += Math.sign(over) * Math.min(16, Math.ceil(Math.abs(over) / 3));
+        if (body.scrollTop !== old) draw();
+      };
+      const move = (ev: PointerEvent) => {
+        x = ev.clientX; y = ev.clientY;
+        if (!moving) {
+          if (Math.abs(x - e.clientX) + Math.abs(y - e.clientY) < 4) return;
+          moving = true;
+          setBoxing(true);
+          tick();
+        }
+        draw();
+      };
+      const end = () => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        window.removeEventListener("blur", cancel);
+        window.removeEventListener("keydown", esc, true);
+        if (frame.current) frame.current.style.display = "none";
+        setBoxing(false);
+        stop = undefined;
+      };
+      const up = () => { if (!moving && !add) st().selectMedia([]); from.current = st().mediaSel[0] || ""; end(); };
+      const cancel = () => { if (moving) st().selectMedia(before.ids, before.folders); end(); };
+      const esc = (ev: KeyboardEvent) => {
+        if (ev.key !== "Escape" || !moving) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        cancel();
+      };
+      stop = end;
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+      window.addEventListener("blur", cancel);
+      window.addEventListener("keydown", esc, true);
+    };
+    body.addEventListener("pointerdown", down);
+    // 鼠标或焦点在素材栏时，全选的是当前文件夹；其他时候照旧全选时间线
+    const all = (e: KeyboardEvent) => {
+      const lib = tab.closest(".lib")!;
+      if (!(lib.matches(":hover") || lib.contains(document.activeElement)) || document.querySelector(".modal-mask, .hh-layer") || keyAction(e, "media") !== "media.all") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      useCut.getState().selectMedia(everything.current.ids, everything.current.folders);
+    };
+    window.addEventListener("keydown", all);
+    return () => { stop?.(); body.removeEventListener("pointerdown", down); window.removeEventListener("keydown", all); };
+  }, []);
+  // 移走、撤销、改名以后，看不见的不再算选中
+  useEffect(() => {
+    const now = useCut.getState(), { ids, folders: shown } = everything.current;
+    const a = now.mediaSel.filter((x) => ids.includes(x)), b = now.folderSel.filter((x) => shown.includes(x));
+    if (a.length !== now.mediaSel.length || b.length !== now.folderSel.length) now.selectMedia(a, b);
+  }, [p.media, p.folders]);
+  const total = picked.length + dirs.length;
+  const menuFor = (e: React.MouseEvent, n: Picked) => {
+    e.preventDefault();
+    if (n.ids !== picked || n.folders !== dirs) { from.current = n.ids[0] || ""; selectMedia(n.ids, n.folders); }
+    setMenu({ x: e.clientX, y: e.clientY, ...n });
   };
   const crumbs = dir ? dir.split("/") : [];
   const newFolder = () => {
@@ -286,15 +421,16 @@ function MediaTab() {
     return () => window.removeEventListener(NEW_FOLDER, on);
   }, []);
   const dropOnCrumb = (e: React.DragEvent, target: string) => {
-    const id = e.dataTransfer.getData("application/x-cut-media");
-    if (!id) return;
+    const n = dropped(e.dataTransfer);
+    if (!n) return;
     e.preventDefault();
     e.stopPropagation();
-    apply([{ type: "move_media", args: { mediaIds: movedWith(id), folder: target } }], "移到文件夹");
+    movePicked(n.ids, n.folders, target);
   };
-  const allowMedia = (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-cut-media")) e.preventDefault(); };
+  const allowMedia = (e: React.DragEvent) => { if (carries(e.dataTransfer)) e.preventDefault(); };
   return (
     <div
+      ref={root}
       className={`media-tab ${over ? "over" : ""}`}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
@@ -338,21 +474,26 @@ function MediaTab() {
           <span title={FORMATS}>视频、图片、音频都可以</span>
         </div>
       ) : (
-        <div className="gd" role="listbox" aria-label="素材" aria-multiselectable onClick={() => selectMedia([])}>
+        <div className="gd" role="listbox" aria-label="素材" aria-multiselectable>
           {children.map((f) => (
-            <FolderCard key={f} path={f} count={itemsIn(f)} renaming={renaming === f} onOpen={() => setDir(f)} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
+            <FolderCard key={f} path={f} count={itemsIn(f)} on={dirs.includes(f)} renaming={renaming === f} onOpen={() => setDir(f)} onPick={() => pickFolder(f)} onMenu={(e) => menuFor(e, withFolder(f))} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
           ))}
           {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} flash={flash.includes(m.id)} onPick={(e) => pick(m.id, e)}
-            onMenu={(e) => {
-              e.preventDefault();
-              const ids = picked.includes(m.id) ? picked : [m.id];
-              if (ids !== picked) { from.current = m.id; selectMedia(ids); }
-              setMenu({ x: e.clientX, y: e.clientY, ids });
-            }} />)}
+            onMenu={(e) => menuFor(e, withMedia(m.id))} />)}
           {!children.length && !list.length && <div className="mfolder-empty">{find ? `没有名字里带「${q}」的素材` : sub !== "all" ? "这里没有这一类素材" : "这个文件夹是空的，把素材拖到上面的路径上就能移进来"}</div>}
         </div>
       )}
-      {menu && <MediaMenu {...menu} onClose={() => setMenu(null)} />}
+      <div ref={frame} className="media-box" aria-hidden />
+      {(total > 1 || dirs.length > 0) && (
+        <div className={`msel${boxing ? " boxing" : ""}`} role="status">
+          <span title={`已选 ${countText({ ids: picked, folders: dirs })}`}>已选 {total} 个</span>
+          <button type="button" className="ic" title="放进时间线" aria-label="把选中的放进时间线" onClick={() => addPicked({ ids: picked, folders: dirs })}><Plus /></button>
+          <button type="button" className="ic" title="移到文件夹" aria-label="把选中的移到文件夹" disabled={!folders.length} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4, ids: picked, folders: dirs, moving: true }); }}><FolderInput /></button>
+          <button type="button" className="ic" title="从草稿删除（不动原文件）" aria-label="删除选中的" onClick={() => void deletePicked()}><Trash2 /></button>
+          <button type="button" className="ic" title="取消选择" aria-label="取消选择素材" onClick={() => selectMedia([])}><X /></button>
+        </div>
+      )}
+      {menu && <MediaMenu key={`${menu.x},${menu.y},${total}`} {...menu} onClose={() => setMenu(null)} />}
       {over && <div className="media-drop"><Upload /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
     </div>
   );

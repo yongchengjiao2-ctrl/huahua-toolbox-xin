@@ -61,7 +61,10 @@ function applyLocalPrefs(s: Settings) {
   localStorage.setItem("cut-splash-off", s.splashOff ? "1" : "");
 }
 
-/** 选定区域的入点、出点（时间线微秒）；少一个时按片头、片尾算 */
+/** 选择、切割、向左全选、向右全选 */
+export type Tool = "select" | "blade" | "left" | "right";
+
+/** 选定区域的入点、出点（时间线微秒）；两个都有才是区域 */
 export interface Region { inUs?: number; outUs?: number }
 
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
@@ -91,7 +94,12 @@ interface State {
   selection: string[];
   /** 素材栏里选中的素材。和时间线选中互斥，Del 删哪边不会弄错 */
   mediaSel: string[];
-  selectMedia(ids: string[]): void;
+  /** 素材栏里选中的文件夹 */
+  folderSel: string[];
+  selectMedia(ids: string[], folders?: string[]): void;
+  /** 时间线鼠标工具 */
+  tool: Tool;
+  setTool(t: Tool): void;
   playheadUs: number;
   playing: boolean;
   pxPerSec: number;
@@ -288,6 +296,9 @@ export const useCut = create<State>((set, get) => ({
   history: { canUndo: false, canRedo: false },
   selection: [],
   mediaSel: [],
+  folderSel: [],
+  tool: "select",
+  setTool: (tool) => set({ tool }),
   playheadUs: 0,
   playing: false,
   pxPerSec: 80,
@@ -453,7 +464,7 @@ export const useCut = create<State>((set, get) => ({
   goHome() {
     const cur = get().project;
     if (cur) views.set(cur.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
-    set({ storyboardOpen: false, view: "home", playing: false, selection: [], mediaSel: [] });
+    set({ storyboardOpen: false, view: "home", playing: false, selection: [], mediaSel: [], folderSel: [] });
     void settleEdits().then(() => get().refreshProjects());
   },
 
@@ -504,7 +515,7 @@ export const useCut = create<State>((set, get) => ({
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : timelineEnd(r.project) ? {} : { pxPerSec: 80 }) }); // 空草稿不沿用上一份的缩放
     if (get().aiElsewhere?.id === id) set({ aiElsewhere: undefined });
     crewFollow.to = undefined;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], mediaSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], mediaSel: [], folderSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
@@ -591,8 +602,8 @@ export const useCut = create<State>((set, get) => ({
     if (id && paths.length) await queueImport({ projectId: id, paths, folder });
   },
 
-  select: (ids) => set({ selection: ids, mediaSel: [] }),
-  selectMedia: (ids) => set(ids.length ? { mediaSel: ids, selection: [] } : { mediaSel: [] }),
+  select: (ids) => set({ selection: ids, mediaSel: [], folderSel: [] }),
+  selectMedia: (ids, folders = []) => set({ mediaSel: ids, folderSel: folders, ...(ids.length || folders.length ? { selection: [] } : {}) }),
   // 执行中用户自己拖了播放头或开始播放：不再抢，点「恢复跟随」才继续
   seek: (us) => {
     if (!get().playing && working(get())) userScrolled(true);
