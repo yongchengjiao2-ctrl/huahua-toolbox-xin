@@ -22,7 +22,8 @@ for i, name in enumerate(json.load(open(f"{O}/cases.json"))):
         if not ((a & ~grow(b, r)) | (b & ~grow(a, r)) | (~a & ~grow(~b, r)) | (~b & ~grow(~a, r))).any():
             edge = r; break
     soft = np.abs(p - e)[~(grow(b, 3) & grow(~b, 3))] if "羽化" not in name else np.abs(p - e)
-    ok = edge * K <= 2 and np.percentile(soft, 99.9) <= 8 and 5 < b.mean() * 100 < 98 and e.min() > 40
+    feather = "羽化" in name  # 羽化没有硬边，1/255 的亮度差在宽过渡里就是好几个像素，所以只比亮度
+    ok = (np.percentile(soft, 99.9) <= 4 if feather else edge * K <= 2 and np.percentile(soft, 99.9) <= 8) and 5 < b.mean() * 100 < 98 and e.min() > 40
     bad += not ok
     print("✓" if ok else "✗", f"{name}：边界最多差 {edge * K:.1f} 成片像素；{'过渡' if '羽化' in name else '其余'}亮度差 99.9% 在 {np.percentile(soft, 99.9):.0f}/255 内；最暗 {e.min()}（灰底 64，黑是 16 以下）")
 print("全部通过" if not bad else f"{bad} 项不过"); sys.exit(bad > 0)

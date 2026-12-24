@@ -14,7 +14,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     ['线性 转 20 度', { shape: 'linear', y: 0.2, rotation: 20 }], ['镜面', { shape: 'mirror', h: 0.4, rotation: -30 }], ['圆形', { shape: 'circle', h: 0.7, x: 0.3 }],
     ['矩形圆角 片段旋转缩放', { shape: 'rect', w: 0.5, h: 0.6, round: 0.5, rotation: 15 }, tr(0.2, -0.1, 0.8, 25)], ['爱心 反转', { shape: 'heart', h: 0.8, invert: true }], ['星形 片段镜像', { shape: 'star', h: 0.9, x: 0.2, rotation: 10 }, tr(0, 0, 1, 0, { flipX: true })],
     ['圆形羽化 30%', { shape: 'circle', h: 0.5, feather: 0.3 }], ['矩形羽化 8% 裁剪', { shape: 'rect', w: 0.6, h: 0.5, feather: 0.08 }, { crop: { l: 0.2, t: 0, r: 0.1, b: 0.1 } }],
-    ['倒放 变速', { shape: 'star', h: 0.6 }, { reversed: true, speed: 2 }], ['半透明', { shape: 'heart', h: 0.6 }, tr(0, 0, 1, 0, { opacity: 0.5 })], ['混合 变暗', { shape: 'circle', h: 0.6, invert: true }, { blend: 'darken' }],
+    ['倒放 变速', { shape: 'star', h: 0.6 }, { reversed: true, speed: 2 }], ['半透明', { shape: 'heart', h: 0.6 }, tr(0, 0, 1, 0, { opacity: 0.5 })], ['混合 线性减淡', { shape: 'circle', h: 0.6, invert: true }, { blend: 'add' }],
     ['转场中', { shape: 'circle', h: 0.8 }, { transitionIn: { kind: 'dissolve', durationUs: US } }], ['擦除转场中', { shape: 'rect', w: 0.8, h: 0.8 }, { transitionIn: { kind: 'wipe_right', durationUs: US } }],
     ['关键帧：移动 转动 放大', { shape: 'star', h: 0.4 }, {}, 1], ['蒙版和片段都有关键帧', { shape: 'rect', w: 0.3, h: 0.5 }, {}, 2], ['特效轨 心跳', { shape: 'circle', h: 0.6 }, {}, 0, 'pulse'], ['纯色', { shape: 'heart', h: 0.7 }, null],
   ];
