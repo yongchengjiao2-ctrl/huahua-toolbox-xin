@@ -21,6 +21,8 @@ export interface Transform { x: number; y: number; scale: number; rotation: numb
 /** 裁剪：四边各裁掉的比例 0..0.9 */
 export interface Crop { l: number; t: number; r: number; b: number }
 export interface Background { kind: "blur" | "color"; color?: string; blur?: number }
+/** 蒙版：x、y 是中心（相对画面半宽、半高，y 向上），w、h 是占画面宽高的比例，羽化和圆角 0..1；镜面的 w 为 0 或不填 = 两端不限 */
+export interface Mask { shape: string; x: number; y: number; w?: number; h?: number; rotation?: number; feather?: number; round?: number; invert?: boolean }
 /** 片段动画：入场 / 出场，或整段组合动画（互斥） */
 export interface ClipAnim { in?: string; inUs?: number; out?: string; outUs?: number; combo?: string }
 /** 色轮位置：x 向右、y 向下，半径不超过 1；红 0°、绿 120°、蓝 240° */
@@ -51,7 +53,7 @@ export interface Clip {
   /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
   duckDb?: number; duckUnder?: string[]; sfxMeta?: unknown;
   ramp?: SpeedRamp; keyframes?: Keyframe[];
-  crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
+  crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null; mask?: Mask | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
 }
 export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
