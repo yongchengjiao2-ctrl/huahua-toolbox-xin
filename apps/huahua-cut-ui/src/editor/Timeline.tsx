@@ -44,7 +44,7 @@ const TOOLS: { id: Tool; name: string; hint: string; key: KeyId; icon: React.Rea
 const rowH = (t: Track) => (t.kind === "transition" ? 26 : t.kind === "video" ? 56 : 46);
 
 /** 轨道头上的短名：V1 起自下而上，A1 起自上而下，文字类写用途。完整轨道名放在提示里 */
-function trackLabels(p: Project): Map<string, string> {
+export function trackLabels(p: Project): Map<string, string> {
   const out = new Map<string, string>();
   const number = (list: Track[], prefix: string) => list.forEach((t, i) => out.set(t.id, prefix + (i + 1)));
   number(p.tracks.filter((t) => t.kind === "video").reverse(), "V");

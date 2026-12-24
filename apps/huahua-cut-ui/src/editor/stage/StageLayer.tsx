@@ -68,13 +68,13 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
         el.classList.toggle("is-still", s.playing || !!hit.track.locked);
         // 手柄：四角各一个，旋转柄放下面，看不到就放上面。框比看得见的地方大时，沿原方向往中间收，总能拖到
         const box = root.current!.parentElement!, a = (b.rot * Math.PI) / 180, L = root.current!.offsetLeft, T = root.current!.offsetTop;
-        const fits = (u: number, v: number) => { const x = b.cx + u * Math.cos(a) - v * Math.sin(a) + L, y = b.cy + u * Math.sin(a) + v * Math.cos(a) + T; return x > 8 && y > 8 && x < box.clientWidth - 8 && y < box.clientHeight - 8; };
+        const fits = (u: number, v: number) => { const x = b.cx + u * Math.cos(a) - v * Math.sin(a) + L, y = b.cy + u * Math.sin(a) + v * Math.cos(a) + T; return x >= 6 && y >= 6 && x <= box.clientWidth - 6 && y <= box.clientHeight - 6; };
         const hw = Math.max(b.w, 22) / 2, hh = Math.max(b.h, 22) / 2; // 框太小时往外挪，不叠在一起
         for (const h of el.children as HTMLCollectionOf<HTMLElement>) {
           const k = h.dataset.handle!, spin = k === "rotate";
           let u = spin ? 0 : k.endsWith("w") ? -hw : hw, v = spin ? hh + 21 : k.startsWith("n") ? -hh : hh;
           if (spin && !fits(u, v + 10)) v = fits(0, -v - 10) ? -v : hh - 24;
-          for (let i = 0; i < 40 && !fits(u, spin ? v + 10 : v); i++) { u *= 0.92; v *= 0.92; }
+          for (let i = 0; i < 200 && !fits(u, spin ? v + 10 : v); i++) { u *= 0.985; v *= 0.985; }
           h.style.left = `${b.w / 2 + u}px`;
           h.style.top = `${b.h / 2 + v}px`;
         }

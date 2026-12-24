@@ -52,3 +52,21 @@
 /* 十二个色块排成一行 */
 .ins .swatches { gap: 4px; }
 .ins .swatches i, .ins .swatches .pick { width: 20px; height: 20px; }
+
+/* 属性栏拖窄以后：数值框、关键帧按钮收紧，把地方让给滑条 */
+.ins { container-type: inline-size; }
+@container (max-width: 320px) {
+  .ins .prow { grid-template-columns: 50px minmax(0, 1fr) 68px; gap: 0 6px; font-size: var(--hh-fs-12); }
+  .ins .prow.has-tail { grid-template-columns: 50px minmax(0, 1fr) 68px 32px; }
+  .ins .keyed .prow:not(.has-tail) { padding-right: 38px; }
+  .ins .numbox { width: 68px; padding-left: 2px; }
+  .ins .numbox__s { width: 14px; margin-left: 2px; }
+  .ins .kfs { width: 32px; }
+  .ins .kfs__go { width: 9px; }
+  .ins .kfs__go svg { width: 9px; height: 9px; }
+  .ins .prow .kfs .kf-btn { width: 14px; }
+  .ins .pic-acts { gap: 2px; }
+  .ins .pic-acts button { font-size: 10px; letter-spacing: -0.02em; }
+  .ins .pic-align { grid-template-columns: 50px auto 1fr; gap: 6px; }
+  .ins .scope__copy { height: auto; padding: 5px 8px; white-space: normal; text-wrap: balance; line-height: 1.4; }
+}

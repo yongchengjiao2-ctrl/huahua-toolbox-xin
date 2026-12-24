@@ -3,6 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from "lucide-react";
 import { useCut } from "@/lib/store";
 import type { Clip, TextStyle } from "@/lib/types";
 import { TEXT_PRESETS } from "../looks";
+import { trackLabels } from "../Timeline";
 import { BASE_STYLE, commitEdit, copyLook, editStyle, presetPatch, sameTrack, showStyle, type StylePatch, useTextScope } from "../stage/edit";
 import { MIXED, MixedNote, pct, Section, signed, Slider, Swatches } from "./controls";
 
@@ -106,7 +107,7 @@ export function ScopeBar({ clip }: { clip: Clip }) {
           <button type="button" className={scope === "track" ? "on" : ""} aria-pressed={scope === "track"} onClick={() => setScope("track")}>同轨道全部</button>
         </div>
       </div>
-      <p className="hint">{scope === "track" ? <>样式和位置会同时改「{track?.name}」轨道的 <b>{n}</b> 条，文字内容不变</> : "现在只改这 1 条"}</p>
+      <p className="hint">{scope === "track" ? <>样式和位置会同时改「{track && p && trackLabels(p).get(track.id)}」轨道的 <b>{n}</b> 条，文字内容不变</> : "现在只改这 1 条"}</p>
       <button type="button" className="btn scope__copy" title="把字号、字体、颜色、位置等一次套给同轨道的其他文字，文字内容不变" onClick={() => void commitEdit(copyLook(clip, all), "套用到同轨道全部")}>把这条的样式应用到同轨道全部（{n} 条）</button>
     </div>
   );
