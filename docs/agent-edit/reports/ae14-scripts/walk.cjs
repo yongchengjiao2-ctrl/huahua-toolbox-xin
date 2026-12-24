@@ -27,7 +27,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
 
   await part('box', async () => {
     const many = fs.readdirSync(M + '/多').sort().map((n) => `${M}/多/${n}`);
-    await make('框选', [[['甲.mp4', '乙.mp4', '丙.mp4', '音乐.wav'].map((n) => `${M}/${n}`), ''], [[M + '/夹一', M + '/夹二'], ''], [many, '多图']]); await open(); if (VH < 900) { for (let i = 0; i < 5; i++) await c.locator('.tl-splitter').press('ArrowDown'); await c.locator('.tl-splitter').evaluate((e) => e.blur()); }
+    await make('框选', [[['甲.mp4', '乙.mp4', '丙.mp4', '音乐.wav'].map((n) => `${M}/${n}`), ''], [[M + '/夹一', M + '/夹二'], ''], [many, '多图']]); await open(); if (VH < 900) { for (let i = 0; i < 5; i++) await c.locator('.splitter.h').first().press('ArrowDown'); await c.locator('.splitter.h').first().evaluate((e) => e.blur()); }
     const on = () => c.locator('.as.on').count(), fon = () => c.locator('.mfolder.on').count(), body = await c.locator('.lib-body').boundingBox(); const names = () => c.locator('.as.on').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')[0]).join(''));
     const low = body.y + body.height - 6, right = body.x + body.width - 9, left = body.x + 4;
     const card = (n) => c.locator(`.as[aria-label^="${n}"]`), bb = (l) => l.boundingBox();
