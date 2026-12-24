@@ -17,6 +17,8 @@ import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
 import { drawText } from "./textdraw";
+import { drawMasked } from "./mask/draw";
+import { MaskOverlay } from "./mask/MaskOverlay";
 
 type El = HTMLVideoElement | HTMLAudioElement;
 
@@ -161,6 +163,7 @@ function cropRect(src: CanvasImageSource | null, sw0: number, sh0: number, c: Cl
 }
 
 function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
+  if (c0.mask) return drawMasked(ctx, c0, t, W, H, cropRect(src, sw0, sh0, c0), (g, plain) => drawVisual(g, src, sw0, sh0, plain, t, W, H, color));
   const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
   const local = t - c.startUs;
   const kv = (p: string) => animClamped(c, p, local); // 关键帧
@@ -480,6 +483,7 @@ export function Player() {
     <div className={`panel player${big ? " big" : ""}`}>
       <div className="stagebox" ref={boxRef}>
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} onDoubleClick={() => setBig(!big)} />
+        <MaskOverlay w={size.w} h={size.h} />
       </div>
       <div className="pbar">
         <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>

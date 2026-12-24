@@ -141,7 +141,7 @@ func detachClip(video *Clip) *Clip {
 	audio.Kind = "audio"
 	audio.Name = "原声 · " + video.Name
 	audio.Grade, audio.Effects, audio.Transition, audio.Anim = nil, nil, nil, nil
-	audio.Crop, audio.Background, audio.Blend = nil, nil, ""
+	audio.Crop, audio.Background, audio.Blend, audio.Mask = nil, nil, "", nil
 	audio.Transform = defaultTransform()
 	var visual, volume []Keyframe
 	for _, k := range video.Keyframes {

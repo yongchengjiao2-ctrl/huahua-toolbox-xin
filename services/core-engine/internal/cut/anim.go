@@ -12,6 +12,9 @@ import (
 var KeyframeProps = []string{"x", "y", "scale", "rotation", "opacity", "volume"}
 
 func isKeyframeProp(p string) bool {
+	if isMaskProp(p) {
+		return true
+	}
 	for _, k := range KeyframeProps {
 		if k == p {
 			return true
@@ -64,7 +67,7 @@ func clampProp(prop string, v float64) float64 {
 	case "rotation":
 		return math.Max(-3600, math.Min(3600, v))
 	}
-	return v
+	return clampMaskProp(prop, v)
 }
 
 // propKeys 返回某个属性按时间排序的关键帧。
@@ -105,7 +108,7 @@ func baseValue(c *Clip, prop string) float64 {
 	case "volume":
 		return c.Volume
 	}
-	return 0
+	return maskBase(c.Mask, prop)
 }
 
 func keysValue(keys []Keyframe, local int64) float64 {
