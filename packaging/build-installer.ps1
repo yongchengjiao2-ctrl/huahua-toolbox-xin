@@ -232,6 +232,12 @@ $uninstallExe = Join-Path $stageApp "Uninstall.exe"
 if ($LASTEXITCODE -ne 0) { throw "Uninstall.exe 编译失败" }
 
 Write-Host "=== [4/5] 归档官方暖焦前端 (apps/workspace-web)/金渐层官网/原版轻量工具插件/100+ 影策插件并生成 managed-files.sha256 ===" -ForegroundColor Cyan
+# Both destinations are created under the fresh stage. Avoid serializing thousands of asset copies.
+function Copy-WorkspaceAssets([string]$source, [string]$destination) {
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Missing assets: $source" }
+    & robocopy.exe $source $destination /E /MT:8 /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw "Failed to copy workspace assets: $source ($LASTEXITCODE)" }
+}
 $workspaceWebSrc = Join-Path $root "apps\workspace-web"
 if (-not (Test-Path (Join-Path $workspaceWebSrc "index.html"))) {
     throw "官方暖焦生产前端目录缺失: $workspaceWebSrc，请先在 apps\workspace-ui 执行 npm run build"
@@ -242,7 +248,8 @@ if (!(Select-String -LiteralPath (Join-Path $workspaceWebSrc 'app.js') -SimpleMa
     $workspaceProject = Join-Path $stageRoot 'workspace-ui'
     $workspaceWebSrc = Join-Path $stageRoot 'workspace-web'
     New-Item -ItemType Directory -Force -Path $workspaceProject | Out-Null
-    foreach ($item in 'src','public','package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html') {
+    Copy-WorkspaceAssets (Join-Path $root 'apps\workspace-ui\public') (Join-Path $workspaceProject 'public')
+    foreach ($item in 'src','package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html') {
         Copy-Item -LiteralPath (Join-Path $root "apps\workspace-ui\$item") -Destination $workspaceProject -Recurse -Force
     }
     Push-Location $workspaceProject
@@ -253,7 +260,7 @@ if (!(Select-String -LiteralPath (Join-Path $workspaceWebSrc 'app.js') -SimpleMa
         if ($LASTEXITCODE) { throw "工作台编译失败" }
     } finally { Pop-Location }
 }
-Copy-Item $workspaceWebSrc (Join-Path $stageApp "ui") -Recurse -Force
+Copy-WorkspaceAssets $workspaceWebSrc (Join-Path $stageApp "ui")
 # 剥离未引用的历史试验资源（保留 brand/ 与 chunks/ 供暖焦官方前端完整运行）
 foreach ($unusedUiItem in @("m12_boot_cat.js", "m12_studio_ui.css", "splash-preview.html")) {
     $unusedPath = Join-Path (Join-Path $stageApp "ui") $unusedUiItem
