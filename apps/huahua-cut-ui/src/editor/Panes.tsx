@@ -116,7 +116,7 @@ export function usePaneDrag(root: RefObject<HTMLDivElement | null>) {
         }
         const r = el.getBoundingClientRect(), { tree } = useLayout.getState();
         const drop = dropAt(pane, ev.clientX - r.left, ev.clientY - r.top);
-        const next = drop && move(tree, stage.view, pane, drop), moved = next && !same(next, tree);
+        const next = drop && move(tree, stage.view, pane, drop), moved = next && !same(next, tree, stage.view);
         useLayout.setState({ drag: { pane, x: ev.clientX, y: ev.clientY, ...(moved ? { drop, next, full: !fits(next, stage.view) } : {}) } });
       };
       const stop = (keep: boolean) => {

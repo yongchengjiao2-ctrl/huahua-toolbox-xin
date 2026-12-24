@@ -49,7 +49,7 @@ for (let k = 0; k < 4000; k++) {
 const beside = (a, b, side) => { const r = solve(move(D, open, a, { to: b, side }), open).panes, [x, y] = [r[a], r[b]]; return side === "left" ? x.x + x.w + GAP === y.x : side === "right" ? y.x + y.w + GAP === x.x : side === "up" ? x.y + x.h + GAP === y.y : y.y + y.h + GAP === x.y; };
 for (const a of PANES) for (const b of PANES) if (a !== b) {
   for (const side of ["left", "right", "up", "down"]) assert.ok(beside(a, b, side), `${a} 放到 ${b} 的 ${side}`);
-  assert.ok(same(move(move(D, open, a, { to: b, side: "swap" }), open, a, { to: b, side: "swap" }), D), "对调两次回到原样");
+  assert.ok(same(move(move(D, open, a, { to: b, side: "swap" }), open, a, { to: b, side: "swap" }), D, open), "对调两次回到原样");
 }
 // 跨排对调：两块换位置，格子大小不变
 { const a = solve(D, open).panes, z = solve(move(D, open, "player", { to: "tl", side: "swap" }), open).panes; assert.deepEqual([z.player, z.tl], [a.tl, a.player]); }
@@ -57,6 +57,7 @@ for (const a of PANES) for (const b of PANES) if (a !== b) {
 t = step(D, open, "lib", "right"); assert.equal(JSON.stringify(panesIn(t)), '["player","lib","insp","tl","agent"]');
 t = step(step(t, open, "lib", "right"), open, "lib", "right"); assert.equal(JSON.stringify(panesIn(t)), '["player","insp","tl","lib","agent"]');
 assert.equal(step(D, open, "agent", "right"), undefined, "已经在最右边");
+assert.equal(step(D, shut(open), "tl", "down"), undefined, "计划收起时，时间线已经在最下面"); assert.ok(step(D, open, "tl", "down"));
 assert.ok(step(step(D, open, "tl", "down"), open, "tl", "up"));
 // 放不下的不让放
 assert.ok(!fits(PANES.slice(1).reduce((x, p) => move(x, small, p, { to: "lib", side: "right" }), D), small));

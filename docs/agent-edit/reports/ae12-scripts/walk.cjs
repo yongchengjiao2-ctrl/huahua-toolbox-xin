@@ -50,6 +50,7 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   const base = async () => { await seek(3); await pick(); };
   const spots = () => c.locator('.pane').evaluateAll((l) => l.map((x) => x.getAttribute('style')).join());
   const unmove = async () => { await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '恢复默认布局' }).click(); await sleep(200); };
+  const alone = async () => { if (await c.locator('.tb-agent').getAttribute('aria-pressed') === 'true') { await c.locator('.tb-agent').click(); await sleep(200); } await base(); }; // 收起计划面板，左右才放得下
   const edit = { prep: base, see: main, back: undo };
   const OPS = {
     play: ['Space', { prep: base, see: playing, back: () => c.locator('.playbtn').click() }],
@@ -72,8 +73,8 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     export: ['Control+e', { prep: base, see: modal, back: () => press('Escape') }],
     help: ['Shift+?', { prep: base, see: help, back: () => press('Escape') }],
     // AE-13 加的：移动刚点过的版块（这里是时间线）
-    'pane.left': ['Alt+Shift+ArrowLeft', { prep: base, see: spots, back: unmove }], 'pane.right': ['Alt+Shift+ArrowRight', { prep: base, see: spots, back: unmove }],
-    'pane.up': ['Alt+Shift+ArrowUp', { prep: base, see: spots, back: unmove }], 'pane.down': ['Alt+Shift+ArrowDown', { prep: base, see: spots, back: unmove }],
+    'pane.left': ['Alt+Shift+ArrowLeft', { prep: alone, see: spots, back: unmove }], 'pane.right': ['Alt+Shift+ArrowRight', { prep: alone, see: spots, back: unmove }],
+    'pane.up': ['Alt+Shift+ArrowUp', { prep: alone, see: spots, back: unmove }], 'pane.down': ['Alt+Shift+ArrowDown', { prep: async () => { await alone(); await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '向上移' }).click(); await base(); }, see: spots, back: unmove, clean: unmove }],
   };
   // 新键：都没有和默认键重复
   const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'x', 'Shift+x', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'b', 'Shift+b', 'y', 't', 'r'];

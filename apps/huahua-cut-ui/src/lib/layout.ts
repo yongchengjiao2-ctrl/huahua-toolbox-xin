@@ -203,7 +203,7 @@ export function move(tree: Split, v: View, pane: Pane, drop: Drop): Split {
 }
 
 /** 键盘移动：同一排里越过旁边那块；已经到头就出去一层，放到外面那一排。没有地方可去时返回空 */
-export function step(tree: Split, v: View, pane: Pane, side: Side): Split | undefined {
+function walk(tree: Split, v: View, pane: Pane, side: Side): Split {
   const t = clone(tree), dir = axisOf(side), d = after(side) ? 1 : -1, path = find(t, pane)!;
   for (let depth = path.length - 1; depth >= 0; depth--) {
     const s = at(t, path.slice(0, depth)), i = path[depth];
@@ -221,13 +221,20 @@ export function step(tree: Split, v: View, pane: Pane, side: Side): Split | unde
     s.kids.splice(d > 0 ? i + 1 : i, 0, { node: pane });
     return tidy(t);
   }
-  const root = move(tree, v, pane, { to: "edge", side });
-  return same(root, tree) ? undefined : root;
+  return move(tree, v, pane, { to: "edge", side });
+}
+export function step(tree: Split, v: View, pane: Pane, side: Side): Split | undefined {
+  const next = walk(tree, v, pane, side);
+  return same(next, tree, v) ? undefined : next;
 }
 
-const shape = (n: Pane | Split): unknown => (isSplit(n) ? [n.dir, ...n.kids.map((k) => shape(k.node))] : n);
-/** 排法一样（不看尺寸） */
-export const same = (a: Split, b: Split) => JSON.stringify(shape(a)) === JSON.stringify(shape(b));
+const shape = (n: Pane | Split, v: View): unknown => {
+  if (!isSplit(n)) return n;
+  const kids = visible(n, v).map((i) => shape(n.kids[i].node, v));
+  return kids.length === 1 ? kids[0] : [n.dir, ...kids.flatMap((k) => (Array.isArray(k) && k[0] === n.dir ? k.slice(1) : [k]))];
+};
+/** 看起来一样：不看尺寸，也不管收起的版块在哪 */
+export const same = (a: Split, b: Split, v: View) => JSON.stringify(shape(a, v)) === JSON.stringify(shape(b, v));
 
 /** 读回保存的版面。写坏了、少了或多了版块，都当没有保存过 */
 export function restore(v: unknown): Split | undefined {
