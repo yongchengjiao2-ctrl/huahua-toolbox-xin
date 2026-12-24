@@ -1,9 +1,10 @@
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
-import { api, eventsUrl } from "./api";
+import { api, eventsUrl, noteEditions } from "./api";
 import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
+import { onImportProgress, queueImport } from "./imports";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep } from "@/editor/crew/state";
 
 /** 没有同步到账号时的统一提示 */
@@ -72,6 +73,9 @@ interface State {
   /** 这个草稿的 Agent 任务 */
   agentRuns: AgentRun[];
   selection: string[];
+  /** 素材栏里选中的素材。和时间线选中互斥，Del 删哪边不会弄错 */
+  mediaSel: string[];
+  selectMedia(ids: string[]): void;
   playheadUs: number;
   playing: boolean;
   pxPerSec: number;
@@ -136,8 +140,8 @@ interface State {
   apply(ops: Op[], label?: string, onDone?: (results: OpResult[]) => void): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
-  /** folder：导入到素材面板的哪个文件夹 */
-  importPaths(paths: string[], folder?: string): Promise<void>;
+  /** folder：导入到素材面板的哪个文件夹；projectId 不给就是当前草稿 */
+  importPaths(paths: string[], folder?: string, projectId?: string): Promise<void>;
   select(ids: string[]): void;
   seek(us: number): void;
   setPlaying(v: boolean): void;
@@ -244,6 +248,7 @@ export const useCut = create<State>((set, get) => ({
   projects: [],
   history: { canUndo: false, canRedo: false },
   selection: [],
+  mediaSel: [],
   playheadUs: 0,
   playing: false,
   pxPerSec: 80,
@@ -395,7 +400,7 @@ export const useCut = create<State>((set, get) => ({
   goHome() {
     const cur = get().project;
     if (cur) views.set(cur.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
-    set({ storyboardOpen: false, view: "home", playing: false, selection: [] });
+    set({ storyboardOpen: false, view: "home", playing: false, selection: [], mediaSel: [] });
     void settleEdits().then(() => get().refreshProjects());
   },
 
@@ -444,7 +449,7 @@ export const useCut = create<State>((set, get) => ({
     const at = views.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : {}) });
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], mediaSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
@@ -455,7 +460,7 @@ export const useCut = create<State>((set, get) => ({
   async createProject(o, paths) {
     const p = await api.createProject(o);
     await get().openProject(p.id);
-    if (paths?.length) await get().importPaths(paths);
+    if (paths?.length) void get().importPaths(paths, "", p.id); // 进度和失败原因在素材栏里看
   },
 
   async deleteProject(id) {
@@ -523,22 +528,13 @@ export const useCut = create<State>((set, get) => ({
     }
   },
 
-  async importPaths(paths, folder) {
-    const p = get().project;
-    if (!p || paths.length === 0) return;
-    set({ busy: true });
-    try {
-      const r = await api.importMedia(p.id, paths, folder);
-      if (get().project?.id === p.id) set({ project: r.project });
-      get().toast(`导入 ${r.imported.length} 个素材${r.failed.length ? `，${r.failed.length} 个失败` : ""}`, r.failed.length ? "err" : "ok");
-    } catch (e: any) {
-      get().toast(e.message, "err");
-    } finally {
-      set({ busy: false });
-    }
+  async importPaths(paths, folder, projectId) {
+    const id = projectId || get().project?.id;
+    if (id && paths.length) await queueImport({ projectId: id, paths, folder });
   },
 
-  select: (ids) => set({ selection: ids }),
+  select: (ids) => set({ selection: ids, mediaSel: [] }),
+  selectMedia: (ids) => set(ids.length ? { mediaSel: ids, selection: [] } : { mediaSel: [] }),
   seek: (us) => set({ playheadUs: Math.max(0, us) }),
   setPlaying: (v) => set({ playing: v }),
   setRegion: (id, r) => set((s) => ({ regions: { ...s.regions, [id]: r || {} } })),
@@ -766,6 +762,9 @@ export const useCut = create<State>((set, get) => ({
         }
         return;
       }
+      case "import.progress":
+        onImportProgress(ev.data);
+        return;
       case "cloud.balance":
         void st.loadCloud().catch(() => undefined);
         return;
@@ -874,6 +873,9 @@ export const useCut = create<State>((set, get) => ({
     }
   },
 }));
+
+// 比界面先知道文件换过，重画时地址已经是新的
+useCut.subscribe((s, old) => { if (s.project && s.project.media !== old.project?.media) noteEditions(s.project.media); });
 
 export const MAX_ZOOM = 800;
 /** 时间线可见宽度（像素），由时间线组件更新 */

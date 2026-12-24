@@ -1,12 +1,16 @@
-import { MenuKeys } from "./ContextMenu";
+import { ContextMenu, MenuKeys } from "./ContextMenu";
+import { Key } from "./Shortcuts";
+import { ImportStatus } from "./ImportStatus";
+import { useImports } from "@/lib/imports";
+import { deleteFolder, deleteMedia } from "./mediaActions";
 import { PublishedPlans } from "./PublishedPlans";
 import {
   AudioLines, Bot, ChevronRight, Copy, Download, FileUp, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, Upload, Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ask } from "@/fx/confirm";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
+import { mediaDir } from "@/lib/mediaDir";
 import { native, takeDrop } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
 import type { AIInput, Clip, Media, Op } from "@/lib/types";
@@ -63,19 +67,16 @@ function FxTabs() {
   );
 }
 
-/** 素材面板当前所在的文件夹：导入按钮在标题栏里，要导到正在看的那个文件夹 */
-const mediaDir = { current: "" };
 const NEW_FOLDER = "cut:new-folder";
 
 function ImportMenu() {
-  const busy = useCut((s) => s.busy);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const { importPaths, setLeftTab } = useCut.getState();
   const run = (f: () => void | Promise<void>) => { setOpen(false); setLeftTab("media"); void f(); };
   return (
     <>
-      <button type="button" ref={anchor} className="ic lt-in" title={busy ? "导入中" : "导入"} aria-label="导入" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}><Download /></button>
+      <button type="button" ref={anchor} className="ic lt-in" title="导入" aria-label="导入" aria-expanded={open} onClick={() => setOpen(!open)}><Download /></button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="menu-pop">
         <MenuKeys label="导入">
         <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFiles("media"), mediaDir.current))}><FileUp /> 导入文件</button>
@@ -103,15 +104,21 @@ function useTargetClip() {
   return main?.clips.find((c) => playheadUs >= c.startUs && playheadUs < c.startUs + c.durationUs);
 }
 
-function MediaCard({ m }: { m: Media }) {
-  const project = useCut((s) => s.project);
-  const apply = useCut((s) => s.apply);
+/** 拖动已选中的素材 = 一起移动；拖没选中的只动它自己 */
+const movedWith = (id: string) => { const sel = useCut.getState().mediaSel; return sel.includes(id) ? sel : [id]; };
+const addClips = (ids: string[]) => useCut.getState().apply(ids.map((mediaId) => ({ type: "add_clip", args: { mediaId } })), "添加素材");
+
+function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
+  const pid = useCut((s) => s.project!.id);
   const [hover, setHover] = useState(false);
-  const pid = project!.id;
   return (
     <div
-      className="as"
+      className={`as${on ? " on" : ""}${flash ? " flash" : ""}`}
       data-media-id={m.id}
+      role="option"
+      aria-selected={on}
+      aria-label={m.name}
+      tabIndex={0}
       title={`${m.name}（双击或点「＋」放进时间线）`}
       draggable
       onDragStart={(e) => {
@@ -120,32 +127,53 @@ function MediaCard({ m }: { m: Media }) {
       }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      onDoubleClick={() => apply([{ type: "add_clip", args: { mediaId: m.id } }], "添加素材")}
+      onClick={(e) => { e.stopPropagation(); onPick(e); }}
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onPick(e); }}
+      onContextMenu={onMenu}
+      onDoubleClick={() => addClips([m.id])}
     >
       <div className="as__pic">
         {m.kind === "audio"
           ? <AudioLines className="as__wave" />
           : <img src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 200)} alt="" loading="lazy" draggable={false} />}
         {m.kind !== "image" && <em>{shortDur(m.durationUs)}</em>}
-        <button
-          type="button"
-          className="as__add"
-          aria-label={`把 ${m.name} 放进时间线`}
-          title="放进时间线"
-          onClick={(e) => {
-            e.stopPropagation();
-            apply([{ type: "add_clip", args: { mediaId: m.id } }], "添加素材");
-          }}
-        >
-          <Plus />
-        </button>
+        <button type="button" className="as__add" aria-label={`把 ${m.name} 放进时间线`} title="放进时间线"
+          onClick={(e) => { e.stopPropagation(); addClips([m.id]); }} onDoubleClick={(e) => e.stopPropagation()}><Plus /></button>
+        <button type="button" className="as__del" aria-label={`删除 ${m.name}`} title="从草稿删除（不动原文件）"
+          onClick={(e) => { e.stopPropagation(); void deleteMedia(movedWith(m.id)); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
       </div>
       <p>{m.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</p>
     </div>
   );
 }
 
-const FORMATS = "视频：mp4 mov m4v mkv webm avi ts\n图片：jpg png webp bmp gif\n音频：mp3 wav m4a aac flac ogg";
+/** 素材右键菜单：放进时间线、移到文件夹、删除。选了几个就对几个一起做 */
+function MediaMenu({ x, y, ids, onClose }: { x: number; y: number; ids: string[]; onClose: () => void }) {
+  const folders = useCut((s) => s.project!.folders) || [];
+  const media = useCut((s) => s.project!.media);
+  const [move, setMove] = useState(false);
+  const n = ids.length > 1 ? ` ${ids.length} 个` : "";
+  const at = new Set(media.filter((m) => ids.includes(m.id)).map((m) => m.folder || ""));
+  const to = (folder: string) => useCut.getState().apply([{ type: "move_media", args: { mediaIds: ids, folder } }], "移到文件夹");
+  const here = (f: string) => at.size === 1 && at.has(f);
+  if (move) return (
+    <ContextMenu key="move" x={x} y={y} label="移到文件夹" onClose={onClose}>
+      <button role="menuitem" disabled={here("")} onClick={() => to("")}><Folder /> 最外层</button>
+      {folders.map((f) => <button key={f} role="menuitem" title={f} disabled={here(f)} onClick={() => to(f)}><Folder /> <span className="menu-cut">{f.split("/").join(" / ")}</span></button>)}
+    </ContextMenu>
+  );
+  return (
+    <ContextMenu key="main" x={x} y={y} label="素材操作" onClose={onClose}>
+      <button role="menuitem" onClick={() => addClips(ids)}><Plus /> 放进时间线{n}</button>
+      {/* 换成文件夹列表，不走「选完就关」 */}
+      <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderInput /> 移到文件夹<ChevronRight className="menu-more" /></button>
+      <hr />
+      <button role="menuitem" className="danger" onClick={() => void deleteMedia(ids)}><Trash2 /> 删除{n}<Key id="delete" /></button>
+    </ContextMenu>
+  );
+}
+
+const FORMATS = "视频：mp4 mov m4v mkv webm avi ts mts m2ts flv wmv 3gp mpg\n图片：jpg png webp bmp\n音频：mp3 wav m4a aac flac ogg opus wma";
 
 /** 文件夹卡片：点一下进入；把素材拖到上面就移进去；悬停出现重命名 / 删除 */
 function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { path: string; count: number; renaming: boolean; onOpen: () => void; onRename: () => void; onRenamed: () => void }) {
@@ -173,7 +201,7 @@ function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { pa
         if (!id) return;
         e.preventDefault();
         e.stopPropagation();
-        apply([{ type: "move_media", args: { mediaIds: [id], folder: path } }], "移到文件夹");
+        apply([{ type: "move_media", args: { mediaIds: movedWith(id), folder: path } }], "移到文件夹");
       }}
     >
       <div className="fic"><Folder /></div>
@@ -184,14 +212,11 @@ function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { pa
       ) : (
         <div className="fname" title={path}>{name}</div>
       )}
-      <span className="fcount">{count} 项</span>
+      <span className="fcount">{count ? `${count} 个` : "空"}</span>
       {!renaming && (
         <div className="facts" onClick={(e) => e.stopPropagation()}>
           <button title="重命名" onClick={onRename}><Pencil /></button>
-          <button title="删除文件夹（里面的素材移到上一级）" onClick={async () => {
-            if (await ask({ title: `删除文件夹「${name}」？`, body: "只删除这个分组，里面的素材会移到上一级，电脑上的文件不受影响。", ok: "删除", danger: true }))
-              apply([{ type: "delete_folder", args: { path } }], "删除文件夹");
-          }}><Trash2 /></button>
+          <button title="删除文件夹" aria-label={`删除文件夹 ${name}`} onClick={() => void deleteFolder(path)}><Trash2 /></button>
         </div>
       )}
     </div>
@@ -208,28 +233,45 @@ function MediaTab() {
   const [over, setOver] = useState(false);
   const [dir, setDir] = useState("");
   const [renaming, setRenaming] = useState("");
-  const dirRef = useRef(dir);
-  dirRef.current = dir;
   mediaDir.current = dir;
   const folders = p.folders || [];
   // 当前文件夹被删 / 改名后回到最外层
   useEffect(() => { if (dir && !folders.includes(dir)) setDir(""); }, [folders.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 再次导入已有的素材：翻到它所在的文件夹，闪几下指给用户看
+  const reveal = useImports((s) => s.reveal);
+  const [flash, setFlash] = useState<string[]>([]);
   useEffect(() => {
-    const onFiles = (e: Event) => {
-      if (useCut.getState().wizard) return; // 新建向导打开时文件归向导
-      e.preventDefault();
-      importPaths((e as CustomEvent).detail as string[], dirRef.current);
-    };
-    window.addEventListener("cut-files", onFiles);
-    return () => window.removeEventListener("cut-files", onFiles);
-  }, [importPaths]);
+    if (!reveal || reveal.projectId !== p.id || Date.now() - reveal.at > 3000) return;
+    const all = p.media.filter((m) => reveal.ids.includes(m.id));
+    if (!all.length) return;
+    if (!all.some((m) => (m.folder || "") === dir)) setDir(all[0].folder || "");
+    setQ("");
+    setSub("all");
+    setFlash(reveal.ids);
+    const show = window.setTimeout(() => document.querySelector(".as.flash")?.scrollIntoView({ block: "nearest" }), 60);
+    const end = window.setTimeout(() => setFlash([]), 2600);
+    return () => { clearTimeout(show); clearTimeout(end); };
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const picked = useCut((s) => s.mediaSel);
+  const selectMedia = useCut((s) => s.selectMedia);
+  const from = useRef(""); // Shift 连选的起点
+  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  // 换了文件夹、搜索或离开素材页，看不见的素材不能还选着
+  useEffect(() => () => { mediaDir.current = ""; }, []);
+  useEffect(() => () => selectMedia([]), [dir, q, sub, selectMedia]);
   const find = q.trim().toLowerCase();
   // 搜索时跨文件夹找
   const here = p.media.filter((m) => (find ? m.name.toLowerCase().includes(find) : (m.folder || "") === dir));
   const count = (k: string) => here.filter((m) => m.kind === k).length;
   const list = here.filter((m) => sub === "all" || m.kind === sub);
   const children = find ? [] : folders.filter((f) => f.startsWith(dir ? dir + "/" : "") && !f.slice(dir ? dir.length + 1 : 0).includes("/") && f !== dir);
-  const itemsIn = (f: string) => p.media.filter((m) => (m.folder || "") === f).length + folders.filter((x) => x.startsWith(f + "/") && !x.slice(f.length + 1).includes("/")).length;
+  const itemsIn = (f: string) => p.media.filter((m) => m.folder === f || m.folder?.startsWith(f + "/")).length; // 含所有子文件夹
+  const pick = (id: string, e: React.MouseEvent | React.KeyboardEvent) => {
+    const ids = list.map((m) => m.id), a = ids.indexOf(from.current), b = ids.indexOf(id);
+    if (e.shiftKey && a >= 0) return selectMedia(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+    from.current = id;
+    selectMedia(e.ctrlKey || e.metaKey ? (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]) : [id]);
+  };
   const crumbs = dir ? dir.split("/") : [];
   const newFolder = () => {
     let name = "新建文件夹";
@@ -248,7 +290,7 @@ function MediaTab() {
     if (!id) return;
     e.preventDefault();
     e.stopPropagation();
-    apply([{ type: "move_media", args: { mediaIds: [id], folder: target } }], "移到文件夹");
+    apply([{ type: "move_media", args: { mediaIds: movedWith(id), folder: target } }], "移到文件夹");
   };
   const allowMedia = (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-cut-media")) e.preventDefault(); };
   return (
@@ -296,14 +338,21 @@ function MediaTab() {
           <span title={FORMATS}>视频、图片、音频都可以</span>
         </div>
       ) : (
-        <div className="gd">
+        <div className="gd" role="listbox" aria-label="素材" aria-multiselectable onClick={() => selectMedia([])}>
           {children.map((f) => (
             <FolderCard key={f} path={f} count={itemsIn(f)} renaming={renaming === f} onOpen={() => setDir(f)} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
           ))}
-          {list.map((m) => <MediaCard key={m.id} m={m} />)}
+          {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} flash={flash.includes(m.id)} onPick={(e) => pick(m.id, e)}
+            onMenu={(e) => {
+              e.preventDefault();
+              const ids = picked.includes(m.id) ? picked : [m.id];
+              if (ids !== picked) { from.current = m.id; selectMedia(ids); }
+              setMenu({ x: e.clientX, y: e.clientY, ids });
+            }} />)}
           {!children.length && !list.length && <div className="mfolder-empty">{find ? `没有名字里带「${q}」的素材` : sub !== "all" ? "这里没有这一类素材" : "这个文件夹是空的，把素材拖到上面的路径上就能移进来"}</div>}
         </div>
       )}
+      {menu && <MediaMenu {...menu} onClose={() => setMenu(null)} />}
       {over && <div className="media-drop"><Upload /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
     </div>
   );
@@ -542,6 +591,7 @@ export function Library() {
     <section className="lib" data-crew-library aria-label="素材与效果" style={sample}>
       <LibTabs />
       {FX_NAMES[leftTab] && <FxTabs />}
+      <ImportStatus />
       <div className="panel-body lib-body" data-tab={leftTab}>
         {leftTab === "media" && <MediaTab />}
         {leftTab === "music" && <MusicTab />}

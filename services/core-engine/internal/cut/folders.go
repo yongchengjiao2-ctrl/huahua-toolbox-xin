@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -130,10 +129,12 @@ func opRenameFolder(p *Project, raw json.RawMessage) (*OpResult, error) {
 	return &OpResult{Info: nw}, nil
 }
 
-// delete_folder：删掉文件夹（含子文件夹），里面的素材移到上一级，不删素材、不碰磁盘文件。
+// delete_folder：删掉文件夹（含子文件夹），里面的素材移到上一级；withMedia 则连同素材一起从草稿移除。都不碰磁盘文件。
 func opDeleteFolder(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		Path string `json:"path"`
+		Path        string `json:"path"`
+		WithMedia   bool   `json:"withMedia"`
+		RemoveClips bool   `json:"removeClips"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -141,6 +142,18 @@ func opDeleteFolder(p *Project, raw json.RawMessage) (*OpResult, error) {
 	f := cleanFolder(a.Path)
 	if f == "" || !contains(p.Folders, f) {
 		return nil, errors.New("文件夹不存在")
+	}
+	res := &OpResult{}
+	var inside []string
+	for _, m := range p.Media {
+		if a.WithMedia && inFolder(m.Folder, f) {
+			inside = append(inside, m.ID)
+		}
+	}
+	if len(inside) > 0 {
+		if res, err = removeMedia(p, inside, a.RemoveClips); err != nil {
+			return nil, err
+		}
 	}
 	par := parentFolder(f)
 	keep := p.Folders[:0]
@@ -157,7 +170,10 @@ func opDeleteFolder(p *Project, raw json.RawMessage) (*OpResult, error) {
 			n++
 		}
 	}
-	return &OpResult{Info: fmt.Sprintf("%d 个素材移到上一级", n)}, nil
+	if res.Info == "" {
+		res.Info = fmt.Sprintf("%d 个素材移到上一级", n)
+	}
+	return res, nil
 }
 
 func opMoveMedia(p *Project, raw json.RawMessage) (*OpResult, error) {
@@ -241,10 +257,3 @@ func copyInto(src, dir, rel string) (string, error) {
 	}
 	return dst, os.Rename(tmp, dst)
 }
-
-// importItem：要导入的一个文件，以及它在素材面板里的文件夹和（复制模式下）相对路径。
-type importItem struct {
-	path, folder, rel string
-}
-
-func joinFolder(a, b string) string { return cleanFolder(path.Join(a, b)) }

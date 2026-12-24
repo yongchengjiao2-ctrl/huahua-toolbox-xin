@@ -35,7 +35,7 @@ var OpTypes = []string{
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
-	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
+	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -159,6 +159,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opDeleteFolder(p, op.Args)
 	case "move_media":
 		return opMoveMedia(p, op.Args)
+	case "delete_media":
+		return opDeleteMedia(p, op.Args)
 	case "freeze_frame":
 		return opFreezeFrame(p, op.Args)
 	case "set_clip":

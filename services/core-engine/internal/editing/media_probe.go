@@ -151,15 +151,18 @@ func (p ProbedMedia) ToTimelineMeta() timeline.MediaAssetMeta {
 var (
 	videoExts = map[string]bool{".mp4": true, ".mov": true, ".m4v": true, ".mkv": true, ".webm": true, ".avi": true, ".ts": true}
 	audioExts = map[string]bool{".wav": true, ".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".flac": true}
-	imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".bmp": true}
+	// 只用于识别单个文件；批量工具扫描文件夹时仍按上面两张表
+	moreVideoExts = map[string]bool{".mts": true, ".m2ts": true, ".flv": true, ".wmv": true, ".3gp": true, ".mpg": true, ".mpeg": true}
+	moreAudioExts = map[string]bool{".opus": true, ".wma": true}
+	imageExts     = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".bmp": true}
 )
 
 func classifyExt(path string) string {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch {
-	case videoExts[ext]:
+	case videoExts[ext], moreVideoExts[ext]:
 		return "video"
-	case audioExts[ext]:
+	case audioExts[ext], moreAudioExts[ext]:
 		return "audio"
 	case imageExts[ext]:
 		return "image"

@@ -9,7 +9,7 @@
 | `get_editor_info` | 连接信息、操作清单 `ops`、`ffmpegPath` / `ffprobePath` |
 | `list_projects` / `open_project` / `create_project` | 草稿 |
 | `get_project` | 素材（含本机 `path`）、轨道、片段、标记点 |
-| `import_media {paths:[...]}` | 按绝对路径导入文件，只进素材库，返回素材 ID |
+| `import_media {paths:[...]}` | 按绝对路径导入文件或文件夹，只进素材库，返回素材 ID；没导进来的在 `failed` 里写明原因 |
 | `get_frame {mediaId, atUs}` | 取素材某一时刻画面（JPEG），`atUs` 是素材内时间 |
 | `extract_audio {mediaId?, startUs?, endUs?, sampleRate?}` | 导出单声道 WAV；不传 mediaId 为整条时间线混音；返回 `path`、`startUs` |
 | `batch_edit {label, ops:[{type, args}]}` | 立即执行多个操作，一个撤销步骤 |
@@ -39,6 +39,8 @@
 | `trim_clip` | `{clipId, side: "left"\|"right", toUs}`（`toUs` 是时间线上的新边界） |
 | `split_clip` | `{clipId, atUs}`（时间线时间，返回两段的 ID；只给 `trackId` 切整条轨，两个都不给会切开所有轨道） |
 | `delete_clips` | `{clipIds, ripple}` |
+| `delete_media` | `{mediaIds, removeClips?}`（从草稿移除素材，可撤销，不动电脑上的原文件；时间线上在用时要 `removeClips: true` 才连片段一起删，锁定轨道上在用的删不了） |
+| `delete_folder` | `{path, withMedia?, removeClips?}`（默认只删分组，素材移到上一级；`withMedia: true` 连同素材一起移除） |
 | `duplicate_clip` | `{clipId}` |
 | `freeze_frame` | `{clipId, atUs, durationUs}` |
 | `set_clip` | `{clipId, patch}`，patch 可含 `speed`、`reversed`、`volume`（1 = 原声）、`fadeInUs`、`fadeOutUs`、`transform{x,y,scale,rotation,opacity,flipX}`、`grade`、`effects`、`transitionIn{kind,durationUs}`、`text`、`style`、`ramp`、`keyframes` |
