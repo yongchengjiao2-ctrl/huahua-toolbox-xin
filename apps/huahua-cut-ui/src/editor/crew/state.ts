@@ -11,6 +11,8 @@ export interface Cursor extends CrewStep {
   born: number;
   travelMs: number;
   landed?: number;
+  /** 什么时候撤走，撤走前淡出 */
+  leaves?: number;
   /** 起点，第一帧时按素材卡片或落点附近算出 */
   origin?: { x: number; y: number };
 }
@@ -50,6 +52,7 @@ function add(key: string, s: CrewStep, travelMs: number) {
 }
 
 function leaveAfter(c: Cursor, ms: number) {
+  c.leaves = performance.now() + ms;
   setTimeout(() => {
     if (crew.get(c.key) !== c) return; // 这个光标已经去做下一步
     crew.delete(c.key);

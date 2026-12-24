@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, LocateFixed } from "lucide-react";
+import { AudioLines, Captions, Film, LocateFixed, type LucideIcon, Palette, Scissors, Type, Upload } from "lucide-react";
 import { thumbUrl } from "@/lib/api";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import { US } from "@/lib/util";
-import { BOX_MS, CURSOR_SIZE, ease, fadeIn, placeLabels, RING_MS, roleColor, type Box, type CursorStyle } from "./motion";
+import { arc, BOX_MS, CURSOR_SIZE, ease, fadeIn, LEAVE_MS, placeLabels, RING_MS, roleColor, TRAIL_MS, TRAIL_POINTS, type Box, type CursorStyle } from "./motion";
 import { clearCrew, crew, follow, lastTarget, resumeFollow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
 import "./crew.css";
 
@@ -101,11 +101,68 @@ function reveal(targets: CrewTarget[]) {
   if (row && !rows.some(inY)) el.scrollTop = Math.max(0, row.y - tl.ruler - 8);
 }
 
+const ROLE_ICONS: Record<string, LucideIcon> = { media: Film, edit: Scissors, sound: AudioLines, color: Palette, title: Type, caption: Captions, deliver: Upload };
+
+// 圆角箭头：工种色为主体，白色细边在深色、浅色画面上都看得清；左上的高光给一点厚度
 const SHAPES: Record<CursorStyle, React.ReactNode> = {
-  arrow: <path d="M1 1l16 14-7 .8 3.8 6.5-3.3 1.5-3.6-6.8L1 22z" fill="currentColor" stroke="#fff" strokeWidth="1" strokeLinejoin="round" />,
-  compact: <path d="M1 1l10 9-4.6.5 2.4 4.2-1.8.8-2.3-4.3L1 14z" fill="currentColor" stroke="#fff" strokeWidth=".8" strokeLinejoin="round" />,
-  crosshair: <path d="M9.5 1v6M9.5 12v6M1 9.5h6M12 9.5h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />,
+  arrow: <>
+    <path d="M2.9 1.5 16.8 11.6c1.2.9.7 2.8-.8 2.9l-5.2.5a2 2 0 0 0-1.4.8l-3.2 4.3c-.9 1.2-2.8.7-3-.8L1 3C.8 1.6 1.9.8 2.9 1.5Z" fill="currentColor" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+    <path d="M3.4 4 11.8 10.2" fill="none" stroke="#fff" strokeOpacity=".45" strokeWidth="1.3" strokeLinecap="round" />
+  </>,
+  compact: <path d="M2 1.3 10.4 7.4c.8.6.5 1.8-.5 1.9l-3 .3a1.4 1.4 0 0 0-1 .6l-1.7 2.4c-.6.8-1.8.5-2-.5L.9 2.2C.8 1.2 1.4.9 2 1.3Z" fill="currentColor" stroke="#fff" strokeWidth="1.1" strokeLinejoin="round" />,
+  crosshair: <>
+    <circle cx="9.5" cy="9.5" r="6" fill="none" stroke="#fff" strokeOpacity=".9" strokeWidth="3" />
+    <circle cx="9.5" cy="9.5" r="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M9.5.8v3M9.5 15.2v3M.8 9.5h3M15.2 9.5h3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <circle cx="9.5" cy="9.5" r="1.7" fill="currentColor" />
+  </>,
 };
+
+/**
+ * 拖尾：光标刚走过的路，画成头粗尾细、渐渐透明的一缕光。按时间算位置，不靠逐帧累积，掉帧时也是顺的；
+ * 光标慢下来尾巴自然收短，停下就没有了。
+ */
+function drawTrails(canvas: HTMLCanvasElement | null, items: { c: Cursor; at: (t: number) => { x: number; y: number } }[], now: number, style: CursorStyle) {
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+  const [ox, oy] = style === "crosshair" ? [0, 0] : style === "compact" ? [3, 4] : [5, 6];
+  const dpr = window.devicePixelRatio || 1, w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  for (const { c, at } of items) {
+    if (c.travelMs <= 0) continue; // 减少动态效果
+    const pts = Array.from({ length: TRAIL_POINTS }, (_, i) => at(now - (TRAIL_MS * i) / (TRAIL_POINTS - 1)));
+    const head = pts[0], tail = pts[pts.length - 1], reach = Math.hypot(head.x - tail.x, head.y - tail.y);
+    if (reach < 3) continue;
+    const color = roleColor(c.role), tint = (a: number) => color.replace(")", ` / ${Math.round(a)}%)`);
+    const strength = Math.min(1, reach / 90);
+    // 两层柔光加一道亮芯；箭尖往里收一点，尾巴从箭身里长出来
+    for (const [width, alpha] of [[22, 14], [11, 34], [4.5, 95]] as const) {
+      const left: { x: number; y: number }[] = [], right: typeof left = [];
+      pts.forEach((p, i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+        if (len < 0.01) return;
+        const r = (width / 2) * (1 - i / (pts.length - 1)) ** 1.25 * Math.min(1, 0.2 + i * 0.27) * (0.35 + 0.65 * strength);
+        left.push({ x: p.x + ox - (dy / len) * r, y: p.y + oy + (dx / len) * r });
+        right.push({ x: p.x + ox + (dy / len) * r, y: p.y + oy - (dx / len) * r });
+      });
+      if (left.length < 2) continue;
+      const g = ctx.createLinearGradient(head.x + ox, head.y + oy, tail.x + ox, tail.y + oy);
+      g.addColorStop(0, tint(alpha * strength));
+      g.addColorStop(0.5, tint(alpha * strength * 0.55));
+      g.addColorStop(1, tint(0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      left.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.arc(tail.x + ox, tail.y + oy, 0.01, 0, 6.3);
+      right.reverse().forEach((p) => ctx.lineTo(p.x, p.y));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
 
 /** 执行中自己滚动了时间线：停止跟随，点一下回到正在剪的位置 */
 function FollowPill() {
@@ -135,6 +192,7 @@ export function CrewLayer() {
   const project = useCut((s) => s.project);
   const style = useCut((s) => s.settings.cursorStyle) || "arrow";
   const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const cursors = [...crew.values()];
   const count: Record<string, number> = {};
   for (const c of cursors) count[c.role] = (count[c.role] || 0) + 1;
@@ -173,17 +231,22 @@ export function CrewLayer() {
         c.origin ??= originOf(c, to);
         // 已经写入就直接到位，不管动画走到哪
         const k = c.travelMs <= 0 || (c.landed !== undefined && now >= c.landed) ? 1 : Math.min(1, (now - c.born) / c.travelMs);
-        const e = ease(k);
+        const side = c.ordinal % 2 ? 1 : -1, origin = c.origin;
+        const at = (t: number) => arc(origin, to, c.landed !== undefined && t >= c.landed ? 1 : ease(Math.min(1, Math.max(0, (t - c.born) / c.travelMs))), side);
+        const pos = arc(origin, to, ease(k), side);
         const node = el.querySelector<HTMLElement>(`[data-crew="${CSS.escape(c.key)}"]`);
         const label = node?.querySelector<HTMLElement>(".crew-label");
-        return { c, node, label, k, to, x: c.origin.x + (to.x - c.origin.x) * e, y: c.origin.y + (to.y - c.origin.y) * e, w: label?.offsetWidth ?? 0, h: label?.offsetHeight ?? 0, dx: w * 0.7, dy: h * 0.9 };
+        return { c, node, label, k, to, at, x: pos.x, y: pos.y, w: label?.offsetWidth ?? 0, h: label?.offsetHeight ?? 0, dx: w * 0.7, dy: h * 0.9 };
       });
       // 先读完尺寸再统一写入，避免反复触发布局
       const labels = placeLabels(items, window.innerWidth, window.innerHeight);
+      drawTrails(canvas.current, items, now, style);
       items.forEach((it, i) => {
         if (!it.node) return;
         it.node.style.transform = `translate(${it.x}px, ${it.y}px)`;
-        it.node.style.opacity = String(it.c.travelMs ? fadeIn(it.k) : 1);
+        it.node.style.opacity = String((it.c.travelMs ? fadeIn(it.k) : 1) * (it.c.leaves ? Math.min(1, Math.max(0, (it.c.leaves - now) / LEAVE_MS)) : 1));
+        const carry = el.querySelector<HTMLElement>(`[data-crew-carry="${CSS.escape(it.c.key)}"]`);
+        if (carry) Object.assign(carry.style, { transform: it.node.style.transform, opacity: it.node.style.opacity });
         if (it.label) it.label.style.transform = `translate(${labels[i].x - it.x}px, ${labels[i].y - it.y}px)`;
         const since = it.c.landed === undefined ? -1 : now - it.c.landed;
         const box = el.querySelector<HTMLElement>(`[data-crew-box="${CSS.escape(it.c.key)}"]`);
@@ -207,22 +270,24 @@ export function CrewLayer() {
   if (!cursors.length) return <FollowPill />;
   return <><FollowPill />{createPortal(
     <div className="crew" ref={root} aria-hidden data-cursor-style={style}>
+      <canvas ref={canvas} className="crew-trail" />
       {cursors.map((c) => {
         const media = c.from ? project.media.find((m) => m.id === c.from) : undefined;
         const color = { "--c": roleColor(c.role) } as React.CSSProperties;
         const landed = c.landed !== undefined;
+        const Icon = ROLE_ICONS[c.role] ?? Scissors;
         return (
           <div key={c.key} style={color}>
             {landed && <i className="crew-box" data-crew-box={c.key} style={{ display: "none" }} />}
             {landed && <i className="crew-ring" data-crew-ring={c.key} style={{ display: "none" }} />}
+            {media && !landed && ( // 单独一层，垫在所有光标下面，不挡别人
+              <span className="crew-carry" data-crew-carry={c.key} style={{ opacity: 0 }}>
+                <span className="crew-thumb">{media.kind === "audio" ? <AudioLines /> : <img src={thumbUrl(project.id, media.id, 0, 160)} alt="" />}</span>
+              </span>
+            )}
             <div className="crew-cursor" data-crew={c.key} data-role={c.role} data-phase={landed ? "land" : "travel"} style={{ opacity: 0 }}>
-              {media && !landed && (
-                <span className="crew-thumb">
-                  {media.kind === "audio" ? <AudioLines /> : <img src={thumbUrl(project.id, media.id, 0, 160)} alt="" />}
-                </span>
-              )}
               <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={cross ? { left: -w / 2, top: -h / 2 } : undefined}>{SHAPES[style]}</svg>
-              <span className="crew-label">{c.roleName}{count[c.role] > 1 ? c.ordinal : ""} · {c.verb}</span>
+              <span className="crew-label"><Icon aria-hidden /><b>{c.roleName}{count[c.role] > 1 ? c.ordinal : ""}</b> {c.verb}</span>
             </div>
           </div>
         );

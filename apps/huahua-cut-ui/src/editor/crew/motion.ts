@@ -40,6 +40,20 @@ export function ease(x: number): number {
   return bezierAt(0.82, 1, (lo + hi) / 2);
 }
 
+type Point = { x: number; y: number };
+/** 走一道浅弧而不是直线；side 决定往哪边弯，几个光标不会挤在同一条线上 */
+export function arc(from: Point, to: Point, e: number, side: number): Point {
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1;
+  const bend = Math.min(70, len * 0.13) * Math.sin(Math.PI * e) * side;
+  return { x: from.x + dx * e - (dy / len) * bend, y: from.y + dy * e + (dx / len) * bend };
+}
+
+/** 拖尾：光标在过去这段时间里走过的路，头粗尾细 */
+export const TRAIL_MS = 280;
+export const TRAIL_POINTS = 26;
+/** 撤走前淡出 */
+export const LEAVE_MS = 90;
+
 /** 前 12% 从透明度 .35 到 1 */
 export const fadeIn = (x: number) => (x >= 0.12 ? 1 : 0.35 + (0.65 * Math.max(0, x)) / 0.12);
 

@@ -1,22 +1,29 @@
 /* 多光标层：在剪辑台之上，在菜单、对话框之下 */
 .crew { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; contain: strict; }
-.crew-cursor { position: absolute; left: 0; top: 0; will-change: transform; color: var(--c); }
-.crew-cursor svg { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%)); }
+.crew-carry { position: absolute; left: 0; top: 0; z-index: 1; will-change: transform; }
+.crew-cursor { position: absolute; left: 0; top: 0; z-index: 2; will-change: transform; color: var(--c); }
+.crew-trail { position: absolute; inset: 0; width: 100%; height: 100%; }
+.crew-cursor > svg { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 45%)); }
+/* 深色小签：颜色只留给图标和名字，几个光标挤在一起也不花 */
 .crew-label {
-  position: absolute; left: 0; top: 0; max-width: 145px; box-sizing: border-box; padding: 3px 7px; border-radius: 5px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background: var(--c); color: #0a0a0a; font-size: 10px; line-height: 14px; font-weight: 650;
+  position: absolute; left: 0; top: 0; max-width: 145px; box-sizing: border-box; height: 22px; padding: 0 9px 0 7px; border-radius: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 20px; color: rgb(255 255 255 / 82%);
+  background: rgb(20 20 23 / 88%); border: 1px solid color-mix(in srgb, var(--c) 42%, transparent); box-shadow: 0 3px 10px rgb(0 0 0 / 32%);
 }
+.crew-label b { font-weight: 650; color: color-mix(in srgb, var(--c) 72%, #fff); }
+.crew-label svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1.5px; color: var(--c); }
+/* 拿着的素材：箭头右上方的一张小卡片，左上留给拖尾 */
 .crew-thumb {
-  position: absolute; right: -10px; bottom: -4px; width: 104px; height: 58px; display: grid; place-items: center;
-  border: 1px solid var(--c); border-radius: 5px; overflow: hidden; background: #1a1a1a; box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+  position: absolute; left: 15px; top: -42px; width: 66px; height: 44px; display: grid; place-items: center; transform: rotate(4deg);
+  border: 1.5px solid rgb(255 255 255 / 88%); border-radius: 7px; overflow: hidden; background: color-mix(in srgb, var(--c) 26%, #17171a);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 42%);
 }
 .crew-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.crew-thumb svg { position: static; width: 22px; height: 22px; filter: none; }
-.crew-box { position: absolute; border-radius: 6px; box-sizing: border-box; border: 2px solid var(--c); box-shadow: 0 0 12px -2px var(--c); animation: crew-box 280ms ease-out both; }
-.crew-ring { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--c); animation: crew-ring 280ms ease-out both; }
-@keyframes crew-box { from { opacity: 0; transform: scale(1.04); } 40% { opacity: 1; } to { opacity: 0.85; transform: none; } }
-@keyframes crew-ring { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.35); } }
+.crew-thumb svg { width: 20px; height: 20px; color: color-mix(in srgb, var(--c) 70%, #fff); }
+.crew-box { position: absolute; border-radius: 6px; box-sizing: border-box; border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); animation: crew-box 280ms ease-out both; }
+.crew-ring { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: radial-gradient(closest-side, transparent 45%, var(--c)); animation: crew-ring 280ms ease-out both; }
+@keyframes crew-box { from { opacity: 0; } 35% { opacity: 1; } to { opacity: 0.25; } }
+@keyframes crew-ring { from { opacity: 0.75; transform: scale(0.2); } to { opacity: 0; transform: scale(1.25); } }
 @media (prefers-reduced-motion: reduce) {
   .crew-box { animation: none; }
   .crew-ring { display: none !important; }
