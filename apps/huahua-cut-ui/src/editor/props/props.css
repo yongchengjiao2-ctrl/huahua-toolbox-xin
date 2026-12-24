@@ -48,3 +48,7 @@
 .scope .hint b { color: var(--hh-text); }
 .insp .scope__copy { width: 100%; margin-top: 8px; justify-content: center; }
 .scope-note { margin: 0 0 4px; }
+
+/* 十二个色块排成一行 */
+.ins .swatches { gap: 4px; }
+.ins .swatches i, .ins .swatches .pick { width: 20px; height: 20px; }
