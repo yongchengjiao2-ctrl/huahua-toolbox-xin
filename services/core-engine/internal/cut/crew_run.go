@@ -627,9 +627,10 @@ func (e *Engine) runPlan(parent context.Context, plan *EditPlan, before []byte, 
 
 func applyStep(_ int, work *Project, op Op) (*OpResult, error) { return Apply(work, op) }
 
-// stepCause 去掉「第 N 步（…）」的前缀，计划里另有步骤序号。
+// stepCause 去掉「第 N 步（…）操作名 失败：」的前缀，计划里另有步骤序号，操作名用户看不懂。
 func stepCause(err error, steps []*PlanStep, at int) error {
-	return errors.New(strings.TrimPrefix(err.Error(), fmt.Sprintf("第 %d 步（%s）", at+1, steps[at].Label)))
+	why := strings.TrimPrefix(err.Error(), fmt.Sprintf("第 %d 步（%s）", at+1, steps[at].Label))
+	return errors.New(strings.TrimPrefix(why, steps[at].Op.Type+" 失败："))
 }
 
 // publishPatchLocked 只改了轨道时把改动直接发给界面，不用等它整份重读。

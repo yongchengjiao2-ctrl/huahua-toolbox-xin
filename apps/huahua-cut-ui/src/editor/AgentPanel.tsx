@@ -407,7 +407,7 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
         const p = g[g.length - 1], steps = g.flatMap((x) => x.steps);
         return (
           <div className="trow" key={g[0].streamId || p.id}>
-            <div className="trow__h"><b>{g.length > 1 ? `${g[0].title} 等 ${g.length} 批` : p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{g.every((x) => x.undone) ? "已撤销" : planStatus(p)}</span></div>
+            <div className="trow__h"><b>{g.length > 1 ? `${g[0].title} 等 ${g.length} 批` : p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{g.every((x) => x.undone) ? "已撤销" : p.status === "failed" && g.some((x) => x.status === "done") ? "有一批没有应用" : planStatus(p)}</span></div>
             <p>{[when(p.createdAt), p.source, `${steps.filter((s) => s.status === "done").length} / ${steps.length} 步`].filter(Boolean).join(" · ")}</p>
             {p.error && <p className="is-bad">{p.error}</p>}
             <details className="pc__s"><summary>查看步骤</summary><ol>{steps.map((s, i) => <li key={i} className={s.status}><span>{s.label}</span></li>)}</ol></details>

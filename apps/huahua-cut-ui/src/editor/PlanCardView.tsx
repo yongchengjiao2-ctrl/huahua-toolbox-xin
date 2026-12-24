@@ -14,6 +14,19 @@ export interface PlanStepView { label: string; status?: "waiting" | "running" | 
 /** 正在干活的光标：工种 + 在做什么 */
 export interface PlanWorker { key: string; role: string; text: string }
 
+export function PlanSteps({ steps }: { steps: PlanStepView[] }) {
+  return (
+    <ol>
+      {steps.map((s, i) => (
+        <li key={i} className={s.status || ""} title={s.error || undefined}>
+          <RoleDot role={s.role} size={7} /><span>{s.label}</span>{s.status === "done" && <Check aria-label="已完成" />}{s.status === "failed" && <X aria-label="失败" />}
+          {s.error && <small>{s.error}</small>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
  * 计划卡的外观，只管显示。
  * - planning：looking = 正在看什么，steps.length = 排到第几步
@@ -58,14 +71,7 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
       {steps.length > 0 && (
         <details className="pc__s">
           <summary>查看计划步骤</summary>
-          <ol>
-            {steps.map((s, i) => (
-              <li key={i} className={s.status || ""} title={s.error || undefined}>
-                <RoleDot role={s.role} size={7} /><span>{s.label}</span>{s.status === "done" && <Check aria-label="已完成" />}{s.status === "failed" && <X aria-label="失败" />}
-                {s.error && <small>{s.error}</small>}
-              </li>
-            ))}
-          </ol>
+          <PlanSteps steps={steps} />
           {more}
         </details>
       )}

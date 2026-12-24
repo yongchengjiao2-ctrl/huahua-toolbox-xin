@@ -190,6 +190,9 @@ try {
   assert.deepEqual([a.status, b.status], ["pending", "pending"]);
   await sleep(500);
   assert.equal(canonical(await project(other.id)), held, "没有确认就动了时间线");
+  await ui.page.getByText("查看每一批").first().click();
+  await ui.page.locator(".pc__bl details", { hasText: "声音" }).locator("summary").click();
+  assert.match(await ui.page.locator(".pc__bl details[open]").innerText(), /铺配乐/, "确认前看得到每一步");
   await shot("AE-11-6-等待确认.jpg");
   await ui.page.locator("[data-stream] .plan-apply").first().click();
   assert.equal((await ended(other.id, b.planId)).status, "done");

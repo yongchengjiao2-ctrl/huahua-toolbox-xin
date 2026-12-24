@@ -4,7 +4,7 @@ import { Seg } from "@hh/ui";
 import { api } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import type { EditPlan } from "@/lib/types";
-import { PlanCardView, type PlanState } from "./PlanCardView";
+import { PlanCardView, PlanSteps, type PlanState } from "./PlanCardView";
 import { crew, snapshot as crewVersion, subscribe as onCrew } from "./crew/state";
 
 const PACES = [1, 1.5, 2, 5];
@@ -95,25 +95,38 @@ export function StreamCard({ plans }: { plans: EditPlan[] }) {
     setError("");
     try { await api.stream(id, "approve", { cursors, pace }); } catch (e: any) { setError(e.message); setSending(false); }
   };
+  // 光标数默认取「设置 → Agent 与执行」，这一次想改就在步骤里改
+  const more = state === "confirm" && (
+    <div className="pc__o"><label>光标 <select className="sel" value={cursors} onChange={(e) => setOwn({ ...own, cursors: Number(e.target.value) })}>
+      {[...new Set([1, 2, 4, 6, 8, 12, 16, cursors])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+    </select></label></div>
+  );
   const why = bad ? [...plans].reverse().find((p) => (p.status === "failed" || p.status === "stopped") && p.error && !p.error.startsWith("前一批"))?.error ?? last.error : undefined;
   const finished = kept.filter((p) => p.status === "done" && !p.undone).length;
 
   return (
     <div className={`plan ${state === "confirm" ? "pending" : ""}`} data-stream={id}>
       <PlanCardView state={state} total={total} done={done} paused={paused} counter="第几步"
-        title={state === "stopped" ? (last.status === "failed" ? "剪辑未应用" : last.status === "discarded" ? "已取消" : undefined) : undefined}
+        title={state === "stopped" ? (last.status === "failed" ? (finished ? "有一批没有应用" : "剪辑未应用") : last.status === "discarded" ? "已取消" : undefined) : undefined}
         text={[batchName(doing), plans.length > 1 ? `${last.source} 这次一共提交了 ${plans.length} 批` : doing.summary].filter(Boolean).join("。")}
         workers={workers}
         reason={state === "stopped" ? why + (finished ? `。前面已完成的 ${finished} 批保留着` : "") : undefined}
         alert={(state === "confirm" && error) || undefined}
-        steps={plans.length === 1 ? plans[0].steps : undefined}
+        steps={plans.length === 1 ? plans[0].steps : undefined} more={more}
         extra={plans.length > 1 && (
           <details className="pc__b">
             <summary>查看每一批</summary>
-            <ol>{plans.map((p) => (
-              <li key={p.id} className={isLive(p) && p.status !== "queued" ? "is-now" : p.status === "failed" ? "is-bad" : ""} title={p.steps.map((s) => s.label).join("、")}>
-                <b>{batchName(p)}</b><span className="num">{p.steps.length > 1 ? `${p.steps.filter((s) => s.status === "done").length} / ${p.steps.length}` : ""}</span><span>{batchState(p)}</span>
-              </li>))}</ol>
+            <div className="pc__bl">{plans.map((p) => {
+              const line = <><b>{batchName(p)}</b><span className="num">{p.steps.length > 1 ? `${p.steps.filter((s) => s.status === "done").length} / ${p.steps.length}` : ""}</span><span>{batchState(p)}</span></>;
+              const tone = isLive(p) && p.status !== "queued" ? "is-now" : p.status === "failed" ? "is-bad" : "";
+              return p.steps.length < 2 ? <div key={p.id} className={`pc__bi ${tone}`} title={p.error || undefined}>{line}</div> : (
+                <details key={p.id} className={tone}>
+                  <summary className="pc__bi">{line}</summary>
+                  <PlanSteps steps={p.steps} />
+                </details>
+              );
+            })}</div>
+            {more}
           </details>
         )}
         hint={state === "confirm" ? (pending.length > 1 ? `${pending.length} 批一起确认` : undefined) : undefined}

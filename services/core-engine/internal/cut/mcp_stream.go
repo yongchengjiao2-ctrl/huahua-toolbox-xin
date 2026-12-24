@@ -722,7 +722,8 @@ func (e *Engine) runBatch(ctx context.Context, j *mcpJob) (_ *Project, _ []*OpRe
 		layout, at, bad := layoutPlan(restore(before), plan.Steps, nil)
 		if bad != nil {
 			// 有一步做不了，整组都不写入。前面几步直接亮出来，看得到停在哪里，再撤回
-			e.setStep(plan.ID, at, func(s *PlanStep) { s.Status, s.Error = "failed", stepCause(bad, plan.Steps, at).Error() })
+			cause := stepCause(bad, plan.Steps, at)
+			e.setStep(plan.ID, at, func(s *PlanStep) { s.Status, s.Error = "failed", cause.Error() })
 			e.mu.Lock()
 			for i := 0; i < at && err == nil; i++ {
 				var r *OpResult
@@ -735,7 +736,7 @@ func (e *Engine) runBatch(ctx context.Context, j *mcpJob) (_ *Project, _ []*OpRe
 			if at > 0 && run.visible() {
 				run.wait(failHold)
 			}
-			return nil, nil, bad
+			return nil, nil, fmt.Errorf("第 %d 步「%s」没有完成：%w", at+1, plan.Steps[at].Label, cause)
 		}
 		run.layout = layout
 	}

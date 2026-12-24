@@ -245,11 +245,19 @@
 .pc__run > i { flex: 1; }
 .pc__b { margin: 0 0 12px; }
 .pc__b summary { cursor: pointer; }
-.pc__b ol { max-height: 260px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
-.pc__b li { display: flex; gap: 10px; line-height: 24px; color: var(--hh-text-2); }
-.pc__b li > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--hh-text); }
-.pc__b li > span { flex: none; }
-.pc__b li.is-now > span { color: var(--hh-go-text); }
-.pc__b li.is-bad > span { color: var(--hh-danger-text); }
+.pc__bl { max-height: 260px; margin: 6px 0 0; padding-right: 4px; overflow-y: auto; }
+.pc__bi { display: flex; gap: 10px; line-height: 26px; color: var(--hh-text-2); list-style: none; }
+.pc__bi::-webkit-details-marker { display: none; }
+.pc__bi > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--hh-text); }
+summary.pc__bi > b::before { content: "›"; display: inline-block; width: 14px; color: var(--hh-text-2); }
+details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX(2px); }
+.pc__bi > span { flex: none; }
+.is-now > span, .is-now > .pc__bi > span { color: var(--hh-go-text); }
+.is-bad > span, .is-bad > .pc__bi > span { color: var(--hh-danger-text); }
+.pc__bl ol { margin: 0; padding: 0 0 6px 14px; list-style: none; color: var(--hh-text-2); }
+.pc__bl li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pc__bl li svg { width: 13px; height: 13px; color: var(--hh-success-text); }
+.pc__bl li.failed, .pc__bl li.failed svg { color: var(--hh-danger-text); }
+.pc__bl li small { flex-basis: 100%; }
 [data-stream] { margin-top: 10px; }
 .pc__n + .pc__b, .pc__n + .pc__s { margin-top: 10px; }
