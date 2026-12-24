@@ -55,7 +55,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.21"
+var buildVersion = "6.9.22"
 
 type ctxKey int
 
