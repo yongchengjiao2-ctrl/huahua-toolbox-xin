@@ -16,6 +16,37 @@ import (
 // Use the same entry points as the desktop: an explicit first read, then
 // non-refreshing reads after the hub signals a change.
 func TestHH47DesktopRelease(t *testing.T) {
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
+	defer upstream.Close()
+	e, err := NewEngine(t.TempDir(), cutClientVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := e.AI
+	h.CloudURL, h.CloudTok, h.cloudUser = upstream.URL, "fixture", &CloudUser{ID: "one"}
+	for _, refresh := range []bool{false, true} {
+		c := h.Catalog(refresh)
+		if !c.BillingLocked || c.RuntimeMode != "off" || c.TestAccess || c.AgentTurns || c.Release != nil && len(c.Release.Plans) > 0 {
+			t.Fatal("release must remain locked")
+		}
+		for _, cap := range c.Capabilities {
+			for _, svc := range cap.Services {
+				if svc.Cloud || !svc.Local {
+					t.Fatal("nonlocal service exposed")
+				}
+			}
+		}
+	}
+	if _, err = h.cloudCall(t.Context(), "POST", "/test", "", nil); err != errMCPOnly {
+		t.Fatal("gateway not blocked")
+	}
+	if requests.Load() != 0 {
+		t.Fatal("unexpected upstream")
+	}
+}
+
+func TestHH47LegacyLoopback(t *testing.T) {
 	v, fs := ClientProfile()
 	if v != "6.9.22" || !slices.Contains(fs, "cut.copywrite") || !slices.Contains(fs, "cut.agent") || !slices.Contains(fs, "cut.sfx.video") {
 		t.Fatal(v, fs)
@@ -55,18 +86,20 @@ func TestHH47DesktopRelease(t *testing.T) {
 	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: "6.9.22"}
 	h := NewAIHub(e)
 	e.AI = h
+	h.client = server.Client()
+	registerCloudRunners(h)
 	h.CloudURL, h.CloudTok, h.cloudUser = server.URL, "first", &CloudUser{ID: "one"}
 	events, stop := e.Hub.Subscribe()
 	defer stop()
 	wait := func(n int32, done func(*AICatalog) bool) {
 		t.Helper()
 		state.Store(n)
-		h.Catalog(true)
+		h.syncedCatalog(true)
 		timeout := time.After(3 * time.Second)
 		for {
 			select {
 			case <-events:
-				cat := h.Catalog(false)
+				cat := h.syncedCatalog(false)
 				if cat.Release != nil && done(cat) {
 					return
 				}
@@ -86,7 +119,7 @@ func TestHH47DesktopRelease(t *testing.T) {
 		return false
 	}
 	state.Store(-1)
-	if initial := h.Catalog(false); initial.Release == nil || !initial.BillingLocked || visible(initial) {
+	if initial := h.syncedCatalog(false); initial.Release == nil || !initial.BillingLocked || visible(initial) {
 		t.Fatal("cloud access before subscription")
 	}
 	wait(-1, func(c *AICatalog) bool { return c.Offline && c.BillingLocked && !visible(c) })
@@ -110,7 +143,7 @@ func TestHH47DesktopRelease(t *testing.T) {
 	h.mu.Lock()
 	h.CloudTok, h.cloudUser = "other", &CloudUser{ID: "two"}
 	h.mu.Unlock()
-	if c := h.Catalog(false); c.ConfigOwner != "two" || len(c.Release.Plans) != 0 || visible(c) || !c.BillingLocked {
+	if c := h.syncedCatalog(false); c.ConfigOwner != "two" || len(c.Release.Plans) != 0 || visible(c) || !c.BillingLocked {
 		t.Fatal("cross-account leak")
 	}
 	wait(1, func(c *AICatalog) bool { return c.Release.Restricted && !visible(c) && c.BillingLocked })

@@ -18,7 +18,9 @@ func TestMCPMethodConfirmation(t *testing.T) {
 	check("", true)
 	e.UpdateSettings(e.GetSettings())
 	check("", true)
-	for _, mode := range []string{"cloud", "local", "lx"} {
+	e.UpdateSettings(Settings{EditingSkill: "manju-single", SoundMode: "cloud", ConfirmMethod: true})
+	check("", true)
+	for _, mode := range []string{"local", "lx"} {
 		got := e.UpdateSettings(Settings{EditingSkill: "manju-single", SoundMode: mode, ConfirmMethod: true})
 		if got.ConfirmMethod {
 			t.Fatal("transient confirmation leaked")

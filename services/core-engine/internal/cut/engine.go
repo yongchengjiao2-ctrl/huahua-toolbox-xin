@@ -186,7 +186,7 @@ func (e *Engine) loadSettings() {
 func (e *Engine) normalizeSettings() {
 	e.Settings.ConfirmMethod = false
 	switch e.Settings.SoundMode {
-	case "local", "lx", "cloud":
+	case "local", "lx":
 	default:
 		e.Settings.SoundMode = ""
 	}

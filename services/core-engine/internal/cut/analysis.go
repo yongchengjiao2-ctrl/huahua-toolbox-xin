@@ -311,6 +311,9 @@ func wantsSpeech(p *Project, m *Media) bool {
 }
 
 func (h *AIHub) verifyCloudEdit() error {
+	if mcpOnlyRelease {
+		return errMCPOnly
+	}
 	if !h.loggedIn() {
 		return ErrNeedLogin
 	}

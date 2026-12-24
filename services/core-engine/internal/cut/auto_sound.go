@@ -86,6 +86,9 @@ func (e *Engine) planAutoSound(ctx context.Context, p *Project, a autoSoundReque
 	switch a.Mode {
 	case "local":
 	case "vision":
+		if mcpOnlyRelease {
+			return nil, errMCPOnly
+		}
 		if strings.TrimSpace(a.QuoteID) == "" {
 			return nil, errors.New("请先确认视觉分析报价")
 		}

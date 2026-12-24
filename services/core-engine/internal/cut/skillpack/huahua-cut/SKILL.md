@@ -20,7 +20,7 @@ description: 花花剪辑（HuahuaCut）整体剪辑 Skill。通过花花剪辑 
 模块原文里的脚本都还能用，但**它们输出新文件；在花花剪辑里，结果要落回草稿时间线**。下文「落地方式」说明每个模块怎么换成 MCP 操作。只有用户明确要「直接出文件、不进草稿」时才照原文生成文件。
 
 ## 连续镜头保护
-仅在镜头转换处切画面。不得为提速在同一镜头内抽掉几帧再拼接，不能根据声音停顿删除同步画面。已确认的声音与字幕偏好跨连接复用，只有用户要求更换或偏好缺失时再选择。上传和扣费单独确认。
+仅在镜头转换处切画面。不得为提速在同一镜头内抽掉几帧再拼接，不能根据声音停顿删除同步画面。已确认的声音与字幕偏好跨连接复用，只有用户要求更换或偏好缺失时再选择。仅使用本机工具，不上传或扣费。
 
 ## 开始之前（每次都做）
 
@@ -87,7 +87,7 @@ python huahua/align.py --words words.json --script script.txt --offset-us <start
 
 ## 模块二·补充：配音
 
-1. 文案按句拆开，每句生成一个音频文件：优先用用户指定的配音服务；否则用本机可用的 TTS（如 `edge-tts`）。
+1. 仅使用用户提供的本机配音文件，缺少时请用户提供。
 2. `python huahua/voiceover_timeline.py --lines lines.json --gap 0.15 --out plan.json` 得到每句的起点和配套字幕。
 3. `import_media {paths}` 导入全部音频（拿到素材 ID 和时长），再用 `submit_edit_plan`：`add_track {kind:"audio", name:"配音"}`（ref `vo`）→ 每句 `add_clip {mediaId, trackId:"$vo.track", startUs, durationUs, asAudio:true}` → `set_captions {cues, replace:true}`。
 

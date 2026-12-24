@@ -19,7 +19,7 @@
 | `export_video {format, resolution, fps, quality, codec, hw, name, dir, copyMedia}` | 加入导出队列；`format: "jianying"` 生成剪映草稿文件夹 |
 | `get_export_status {exportId, waitMs}` | 等导出完成，`output` 为成片路径 |
 | `list_exports` / `cancel_export` | 导出队列 |
-| `list_ai_services` / `run_ai_task` / `get_ai_task` | 花花剪辑内置 AI 服务（去静音、镜头分割等） |
+| `list_local_services` / `run_local_task` / `get_local_task` | 花花剪辑内置 AI 服务（去静音、镜头分割等） |
 
 ## 操作（`batch_edit` / `submit_edit_plan` 的 `op.type`）
 

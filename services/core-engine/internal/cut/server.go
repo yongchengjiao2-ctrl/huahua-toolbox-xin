@@ -70,6 +70,9 @@ func (s *Server) Handler() http.Handler {
 				writeJSON(w, 401, map[string]string{"error": "未授权"})
 				return
 			}
+			if mcpOnlyRelease && s.localReleaseRoute(pattern, w) {
+				return
+			}
 			h(w, r)
 		})
 	}
@@ -509,6 +512,10 @@ func (s *Server) Handler() http.Handler {
 			Input      json.RawMessage `json:"input"`
 		}
 		if !readJSON(w, r, &a) {
+			return
+		}
+		if mcpOnlyRelease && !localSceneRequest(a.Capability, a.ServiceID, a.Input) {
+			denyCutRequest(w)
 			return
 		}
 		t, err := s.E.AI.StartTask(a.ProjectID, a.Capability, a.ServiceID, a.Input)

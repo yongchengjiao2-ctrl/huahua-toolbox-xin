@@ -135,6 +135,12 @@ func NewAIHub(e *Engine) *AIHub {
 		cloudRun: map[string]CloudRunner{}, client: &http.Client{Timeout: 6 * time.Second}, cloudClient: &http.Client{Timeout: 15 * time.Minute}}
 	// The packaged desktop can receive MCP reads before the WebView subscribes.
 	h.requireRelease = e.Version == cutClientVersion
+	if mcpOnlyRelease {
+		h.toolboxIdentity()
+		h.client.Transport = disabledCutTransport{}
+		h.cloudClient.Transport = disabledCutTransport{}
+		return h
+	}
 	h.loadSession()
 	registerCloudRunners(h)
 	return h
@@ -151,6 +157,14 @@ func (h *AIHub) cachePath() string { return filepath.Join(h.e.DataDir, "ai-catal
 // Catalog：内置目录 + 云端开通的服务（云端目录在后台刷新并缓存，不阻塞界面）。
 // 本机服务按是否已实现标注可用；云端服务未登录时置灰。
 func (h *AIHub) Catalog(refresh bool) *AICatalog {
+	if mcpOnlyRelease {
+		return h.localCatalog()
+	}
+	return h.syncedCatalog(refresh)
+}
+
+// The legacy release protocol is still exercised against a loopback fixture.
+func (h *AIHub) syncedCatalog(refresh bool) *AICatalog {
 	h.mu.Lock()
 	h.requireRelease = h.requireRelease || refresh
 	cur, managed := h.catalog, h.requireRelease
@@ -183,6 +197,9 @@ func (h *AIHub) Catalog(refresh bool) *AICatalog {
 }
 
 func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
+	if mcpOnlyRelease {
+		return
+	}
 	if h == nil {
 		return
 	}
@@ -453,6 +470,9 @@ func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage)
 		return nil, errors.New("请通过音效面板确认报价后生成")
 	}
 	svc, err := h.findService(capID, svcID)
+	if mcpOnlyRelease && (err != nil || !svc.Local || svc.Cloud || svc.Skill != "") {
+		return nil, errMCPOnly
+	}
 	if err != nil {
 		return nil, err
 	}

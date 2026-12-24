@@ -376,15 +376,11 @@ func mcpTools() []mcpTool {
 				_, label, err := e.Redo(a.ProjectID, Actor{Kind: "mcp", Name: client})
 				return map[string]any{"redone": label}, err
 			}},
-		{Name: "list_ai_services", Title: "AI 能力", Description: "列出花花剪辑可用的 AI 能力与服务（配音、识别字幕、文稿匹配、剪口播、镜头分割、调色…）。",
-			InputSchema: obj(map[string]any{}),
+		{Name: "list_local_services", Title: "本机能力", Description: "列出本机免费剪辑服务。", InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				return e.AI.Catalog(false), nil
 			}},
-		{Name: "run_ai_task", Title: "运行 AI", Description: "运行 AI 能力。serviceId 不传用默认服务。剪辑类能力（autocut / scenes）会生成剪辑计划。" +
-			"云端能力按次扣用户的花花积分（失败自动退回），结果直接放进时间线：copywrite {prompt, insert?} / title {prompt?} / tts {text, voice?, speed?, atUs?} / asr {clipIds?, lang?} / translate {lang, clipIds?} / cover {prompt, atUs?}。" +
-			"返回任务 ID，用 get_ai_task 查询（cost 是本次扣的积分，applied 是放进时间线的片段）。未登录时提示用户在花花剪辑里登录花花账号。",
-			InputSchema: obj(map[string]any{"capability": str("能力 ID"), "serviceId": str("服务 ID"), "input": anyObj("输入，如 {clipIds:[...]}"), "projectId": projectIDProp}, "capability"),
+		{Name: "run_local_task", Title: "本机剪辑任务", Description: "仅运行本机服务。返回任务 ID，用 get_local_task 查询。", InputSchema: obj(map[string]any{"capability": str("能力 ID"), "serviceId": str("服务 ID"), "input": anyObj("输入，如 {clipIds:[...]}"), "projectId": projectIDProp}, "capability"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
 					Capability string          `json:"capability"`
@@ -394,7 +390,7 @@ func mcpTools() []mcpTool {
 				}](args)
 				return e.AI.StartTask(a.ProjectID, a.Capability, a.ServiceID, a.Input)
 			}},
-		{Name: "get_ai_task", Title: "AI 进度", Description: "查询 AI 任务。", InputSchema: obj(map[string]any{"taskId": str("任务 ID")}, "taskId"),
+		{Name: "get_local_task", Title: "本机进度", Description: "查询本机任务。", InputSchema: obj(map[string]any{"taskId": str("任务 ID")}, "taskId"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
 					TaskID string `json:"taskId"`
@@ -403,9 +399,9 @@ func mcpTools() []mcpTool {
 			}},
 
 		// ---------- 素材分析 / AI 粗剪 ----------
-		{Name: "analyze_media", Title: "分析素材", Description: "分析素材：镜头分割、节拍（本机，免费）；装了本机语音识别时也在本机识别人声，免费；cloud=true 时再做镜头画面描述（按张）扣花花积分，本机不能识别人声时才用云端识别（按分钟）。" +
+		{Name: "analyze_media", Title: "分析素材", Description: "分析素材：镜头分割、节拍（本机，免费）；装了本机语音识别时也在本机识别人声，免费。" +
 			"已完成的步骤不重复做。waitMs 可等待到结束。结果用 get_media_analysis 读。",
-			InputSchema: obj(map[string]any{"mediaIds": arr(str("素材 ID"), "不传 = 全部素材"), "cloud": boo("包含云端识别（扣积分）"), "waitMs": intg("最多等待毫秒数，0 = 立即返回"), "projectId": projectIDProp}),
+			InputSchema: obj(map[string]any{"mediaIds": arr(str("素材 ID"), "不传 = 全部素材"), "waitMs": intg("最多等待毫秒数，0 = 立即返回"), "projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
 					MediaIDs  []string `json:"mediaIds"`
@@ -441,8 +437,8 @@ func mcpTools() []mcpTool {
 				return nil, errors.New("素材不存在")
 			}},
 		{Name: "build_storyboard", Title: "生成分镜表", Description: "把剧本拆成分镜段落并为每段匹配素材（口播按台词对齐人声，空镜按画面描述），覆盖原分镜表。" +
-			"script / template 不传用草稿里的；useAI=true 用云端模型分段和匹配（扣积分）。之后可用 update_storyboard 修改，generate_rough_cut 落到时间线。",
-			InputSchema: obj(map[string]any{"script": str("剧本：一行一个镜头，可在【】里写画面提示"), "template": str("talk | sell | vlog | mix | drama | free"), "useAI": boo("用云端模型"), "projectId": projectIDProp}),
+			"script / template 不传用草稿里的；仅使用本机规则。之后可用 update_storyboard 修改，generate_local_cut 落到时间线。",
+			InputSchema: obj(map[string]any{"script": str("剧本：一行一个镜头，可在【】里写画面提示"), "template": str("talk | sell | vlog | mix | drama | free"), "projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
 					BuildOptions
@@ -467,7 +463,7 @@ func mcpTools() []mcpTool {
 				}](args)
 				return e.SaveStoryboard(a.ProjectID, &a.Storyboard)
 			}},
-		{Name: "generate_rough_cut", Title: "生成粗剪", Description: "按分镜表生成粗剪：需要时先合成空镜旁白配音（扣积分），然后多光标把镜头、配音、配乐、字幕落到时间线（整组一次撤销）。返回剪辑计划，用 get_edit_plan_status 看进度。",
+		{Name: "generate_local_cut", Title: "生成粗剪", Description: "按分镜表生成粗剪：仅支持本地素材，请先关闭云端声音与 AI 配音。多光标把镜头、配音、配乐、字幕落到时间线（整组一次撤销）。返回剪辑计划，用 get_edit_plan_status 看进度。",
 			InputSchema: obj(map[string]any{"cursors": intg("光标数 1-16，不传用设置"), "projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
@@ -578,6 +574,9 @@ func (e *Engine) mcpMethod() (string, string, bool) {
 	e.mu.Lock()
 	mode, skill := e.Settings.SoundMode, e.Settings.EditingSkill
 	e.mu.Unlock()
+	if mode == "cloud" {
+		mode = ""
+	}
 	if skill != e.EditingMethod() {
 		skill = ""
 	}
@@ -644,7 +643,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 cloud 画面分析（收费）、local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。选择 cloud 不代表同意上传或扣费，必须另行报价并确认。免费模式禁止自动切换到收费服务。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。pending 时请用户到对话页点击执行，不要改用单步或批处理绕过审批。用 get_edit_plan_status 核对完成状态。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。pending 时请用户到对话页点击执行，不要改用单步或批处理绕过审批。用 get_edit_plan_status 核对完成状态。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil
