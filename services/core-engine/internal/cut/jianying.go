@@ -701,6 +701,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		}
 	}
 	seg["common_keyframes"] = kfs
+	w.mask(seg, c, mat["width"].(int), mat["height"].(int))
 	if bg := c.Background; bg != nil && (bg.Kind == "blur" || bg.Kind == "color") {
 		id := jyHexID()
 		canvas := map[string]any{"id": id, "type": "canvas_blur", "blur": jyBlurLevel(bg.Blur), "color": "", "image": "", "album_image": "",
@@ -1053,7 +1054,7 @@ func (w *jyWriter) build() error {
 func (w *jyWriter) content(draftID string) map[string]any {
 	materials := map[string]any{}
 	for _, k := range []string{"ai_translates", "audio_balances", "audio_effects", "audio_fades", "audio_track_indexes", "audios",
-		"beats", "canvases", "chromas", "color_curves", "digital_humans", "drafts", "effects", "flowers", "green_screens",
+		"beats", "canvases", "chromas", "color_curves", "common_mask", "digital_humans", "drafts", "effects", "flowers", "green_screens",
 		"handwrites", "hsl", "images", "log_color_wheels", "loudnesses", "manual_deformations", "masks", "material_animations",
 		"material_colors", "multi_language_refs", "placeholders", "plugin_effects", "primary_color_wheels", "realtime_denoises",
 		"shapes", "smart_crops", "smart_relights", "sound_channel_mappings", "speeds", "stickers", "tail_leaders", "text_templates",

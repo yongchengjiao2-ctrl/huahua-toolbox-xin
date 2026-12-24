@@ -17,6 +17,8 @@ import { drawText } from "./textdraw";
 import { drawnSize, shownAt } from "./stage/geometry";
 import { useLive, withLive } from "./stage/live";
 import { PREVIEW_BIG, stageBusy, StageLayer } from "./stage/StageLayer";
+import { drawMasked } from "./mask/draw";
+import { MaskOverlay } from "./mask/MaskOverlay";
 
 type El = HTMLVideoElement | HTMLAudioElement;
 
@@ -161,6 +163,7 @@ function cropRect(src: CanvasImageSource | null, sw0: number, sh0: number, c: Cl
 }
 
 function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
+  if (c0.mask) return drawMasked(ctx, c0, t, W, H, cropRect(src, sw0, sh0, c0), (g, plain) => drawVisual(g, src, sw0, sh0, plain, t, W, H, color));
   const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
   const local = t - c.startUs;
   const kv = (p: string) => animClamped(c, p, local); // 关键帧
@@ -489,7 +492,7 @@ export function Player() {
     <div className={`panel player${big ? " big" : ""}`}>
       <div className="stagebox" ref={boxRef}>
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
-        <StageLayer w={size.w} h={size.h} onBig={toggleBig}>{/* 蒙版等画面工具放在这里 */}</StageLayer>
+        <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
       </div>
       <div className="pbar">
         <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>

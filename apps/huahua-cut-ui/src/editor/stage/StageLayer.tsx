@@ -7,6 +7,7 @@ import type { KeyId } from "@/lib/keys";
 import { findClip, livePlan, shownProject, useCut } from "@/lib/store";
 import type { Clip } from "@/lib/types";
 import { keyAction } from "../Shortcuts";
+import { useMaskEdit } from "../mask/edit";
 import { tidyAngle } from "../props/Picture";
 import { commitEdit, editPicture, type PicValues, targetsOf, valueAt } from "./edit";
 import { bounds, type Box, clipBox, type Hit, hitsAt, inside, isText, onStage, shownAt } from "./geometry";
@@ -42,6 +43,8 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
   const size = useRef({ w, h });
   size.current = { w, h };
   const selection = useCut((s) => s.selection), idle = useCut((s) => !locked(s)), editing = useLive((s) => s.editing);
+  // 正在画面上调蒙版：四角和旋转柄让给蒙版的，只留选框
+  const masked = useCut((s) => selection.length === 1 && !!findClip(s.project, selection[0])?.clip.mask), masking = useMaskEdit((s) => s.handles && s.clipId === selection[0]) && masked;
   const shown = selection.slice(0, 200);
   const cycle = useRef(0), last = useRef({ at: 0, x: 0, y: 0 });
 
@@ -239,7 +242,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
 
   /** 鼠标样子：文字可点、选中的能拖 */
   const hover = (e: React.PointerEvent) => {
-    if (e.buttons || !idle || !useCut.getState().project || (e.target as HTMLElement).closest(".sbox")) return;
+    if (e.buttons || !idle || !useCut.getState().project || (e.target as HTMLElement).closest(".sbox, .mask-overlay")) return;
     const { s, p, t } = now(), { x, y } = at(e), hits = hitsAt(p, t, x, y, size.current.w, size.current.h), top = hits[0];
     root.current!.style.cursor = !top ? "" : s.selection.length === 1 && hits.some((q) => q.clip.id === s.selection[0]) && !(isText(top.clip) && top.clip.id !== s.selection[0]) ? "move" : "pointer";
   };
@@ -283,7 +286,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
           const start = (f: (e: React.PointerEvent, c: Clip) => void) => (e: React.PointerEvent) => { const c = findClip(useCut.getState().project, id)?.clip; if (c) { root.current!.focus({ preventScroll: true }); f(e, liveClip(c)); } };
           return (
             <div key={id} className={`sbox${selection.length > 1 ? " is-many" : ""}`} data-clip={id} hidden>
-              {selection.length === 1 && <>
+              {selection.length === 1 && !masking && <>
                 {(["nw", "ne", "se", "sw"] as const).map((k) => <i key={k} className={`sbox__c ${k}`} data-handle={k} onPointerDown={start(scale)} />)}
                 <span className="sbox__r" data-handle="rotate" title="拖动旋转，按住 Shift 每次 15°" onPointerDown={start(rotate)}><RotateCw /></span>
               </>}

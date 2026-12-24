@@ -103,6 +103,7 @@ type srcInfo struct {
 	Rotate   int     // 需要顺时针旋转的角度 0/90/180/270
 	Start    float64 // 容器起始时间（秒），trim 需要加上
 	HasVideo bool
+	Alpha    bool // 画面自带透明度
 	HasAudio bool
 	Dur      float64
 }
@@ -121,6 +122,7 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 	var r struct {
 		Streams []struct {
 			CodecType   string         `json:"codec_type"`
+			PixFmt      string         `json:"pix_fmt"`
 			Width       int            `json:"width"`
 			Height      int            `json:"height"`
 			Disposition map[string]int `json:"disposition"`
@@ -143,7 +145,7 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 			if info.HasVideo || s.Disposition["attached_pic"] == 1 {
 				continue
 			}
-			info.HasVideo = true
+			info.HasVideo, info.Alpha = true, alphaFmt(s.PixFmt)
 			info.Rotate = s.Turn()
 			info.W, info.H = editing.DisplaySize(s.Width, s.Height, info.Rotate)
 		case "audio":
@@ -350,6 +352,7 @@ type RenderSpec struct {
 	FromUs, ToUs int64
 	// TextSprites：文本轨分组 key → 时间表（覆盖整条时间线）。由界面渲染上传。
 	TextSprites map[string]*SpriteTrack
+	ctx         context.Context // prepareRender 填上，取消导出时不再画蒙版
 }
 
 // SpriteTrack 是一组文本轨的逐帧画面表：Frames 依次首尾相接覆盖 [0, 总时长)。
@@ -862,6 +865,10 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if fx["vignette"] {
 			chain = append(chain, "vignette=angle=PI/4")
 		}
+		if c.Mask != nil {
+			chain = maskFilters(g, spec, v, chain, cw, ch, fa-f0, fb-fa, fx["glow"])
+			fx["glow"] = false
+		}
 		// 片段内时间（秒）：fps 之后帧号连续，perspective 的 in 从 1 开始
 		localT := fmt.Sprintf("((in-1)/%d+%s)", fps, ff(localFrom))
 		if geoKF {
@@ -1199,6 +1206,7 @@ type prepared struct {
 
 func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress func(string, float64)) (*prepared, error) {
 	p := spec.Project
+	spec.ctx = ctx
 	out := &prepared{vis: map[string]*visClip{}}
 	infos := map[string]*srcInfo{}
 	get := func(path string) (*srcInfo, error) {

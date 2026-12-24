@@ -1,0 +1,28 @@
+/* 蒙版：属性栏的形状选择，播放器画面上的手柄。颜色取 @hh/ui 令牌 */
+.mask-shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+.mask-shapes button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 54px; padding: 0; border: 1px solid transparent; border-radius: 9px;
+  background: var(--hh-field); color: var(--hh-text-2); font-size: var(--hh-fs-12); cursor: pointer;
+}
+.mask-shapes button:hover { background: var(--hh-surface-3); color: var(--hh-text); }
+.mask-shapes button.on { border-color: var(--hh-text); background: var(--hh-surface-3); color: var(--hh-text); }
+.mask-shapes svg { width: 22px; height: 22px; stroke-width: 1.5; }
+.mask-ico { fill: currentColor; }
+.mask-ico .ln { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.mask-ico path:first-child:not(:only-child) { opacity: 0.45; }
+.insp .mask-acts { margin: 10px 0 4px; flex-wrap: nowrap; }
+.insp .mask-acts .btn { flex: 1; min-width: 0; padding: 0 6px; }
+
+.mask-overlay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: visible; pointer-events: none; touch-action: none; }
+.mask-overlay path { fill: none; }
+.mask-overlay .halo { stroke: rgb(0 0 0 / 0.45); stroke-width: 3.5; }
+.mask-overlay .edge { stroke: var(--hh-accent); stroke-width: 1.5; }
+.mask-overlay .stem { stroke: var(--hh-accent); stroke-width: 1; opacity: 0.7; }
+.mask-overlay .body { pointer-events: all; stroke: transparent; cursor: move; }
+.mask-overlay .hit { fill: transparent; pointer-events: all; }
+.mask-overlay .dot, .mask-overlay .knob, .mask-overlay .bar { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; }
+.mask-dot { cursor: move; }
+.mask-round { cursor: grab; }
+.mask-round:active { cursor: grabbing; }
+.mask-round .sign { stroke: #1b1b1f; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mask-grip:hover .knob, .mask-grip:hover .bar, .mask-round:hover .knob { fill: var(--hh-accent); }

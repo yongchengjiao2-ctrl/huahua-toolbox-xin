@@ -7,7 +7,7 @@ import { US } from "@/lib/util";
 import { EASES, normEase, propKeys } from "../anim";
 import { commitEdit, editPicture, keyAt, type PicProp, targetsOf, useTextScope, valueAt } from "../stage/edit";
 import { alignTo } from "../stage/geometry";
-import { commitLive, setLive } from "../stage/live";
+import { type ClipPatch, commitLive, setLive } from "../stage/live";
 import { deg, pct, signed, Slider } from "./controls";
 
 export const VIS_PROPS: PicProp[] = ["x", "y", "scale", "rotation", "opacity"];
@@ -47,6 +47,23 @@ export function KeyEase({ clip, prop, label }: { clip: Clip; prop: string; label
       {EASES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
     </select>
   ) : null;
+}
+
+/**
+ * 一条片段上可以打关键帧的参数（蒙版等）：已有关键帧时改播放头处的那个，否则交给 onStatic 改固定值（用 commitLive 提交）。
+ * live 给出拖动时临时显示的改动；有关键帧时不用管，这里自己算。
+ */
+export function KeyedSlider({ clip, prop, label, min = 0, max = 1, step, fmt, reset, log, onStatic, live }: {
+  clip: Clip; prop: string; label: string; min?: number; max?: number; step?: number; fmt?: (v: number) => string; reset?: number; log?: boolean; onStatic: (v: number) => unknown; live?: (v: number) => ClipPatch;
+}) {
+  const t = useCut((s) => s.playheadUs), fps = useCut((s) => s.project?.fps || 30), { keys, at, local, inRange } = keyAt(clip, prop, t, fps), value = valueAt(clip, prop, t);
+  const key = (v: number) => ({ atUs: at?.atUs ?? local, property: prop, value: v, ease: at?.ease ?? "" });
+  return (
+    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} reset={reset} log={log} disabled={keys.length && !inRange ? OUT_OF_CLIP : undefined}
+      onLive={(v) => { const k = key(v); setLive({ [clip.id]: keys.length ? { keyframes: [...(clip.keyframes || []).filter((x) => x.property !== prop || x.atUs !== k.atUs), k] } : live?.(v) || {} }); }}
+      onCommit={(v) => (keys.length ? commitLive([{ type: "add_keyframe", args: { clipId: clip.id, ...key(v) } }], `${label}关键帧`) : onStatic(v))}
+      tail={<KeyButtons clip={clip} prop={prop} label={label} value={value} />} below={<KeyEase clip={clip} prop={prop} label={label} />} />
+  );
 }
 
 /** clips 多于一条时是批量：数值不同显示「多个值」 */

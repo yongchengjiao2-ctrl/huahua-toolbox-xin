@@ -10,6 +10,7 @@ import { useSample } from "./Library";
 import { EASES, normEase, normRampPoints, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { useKeys } from "./Shortcuts";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
+import { MaskFields } from "./mask/MaskFields";
 import { DEFAULT_GRADE, EFFECTS, LOOKS } from "./looks";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
 import { KeyButtons, KeyEase, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
@@ -23,7 +24,7 @@ function useSetClip(clip: Clip) {
   return (patch: Record<string, unknown>, label: string) => apply([{ type: "set_clip", args: { clipId: clip.id, patch } }], label);
 }
 
-function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
+export function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <div className="field toggle-row">
       <label>{label}{hint && <small>{hint}</small>}</label>
@@ -308,8 +309,9 @@ function AnimFields({ clip }: { clip: Clip }) {
 
 /* ───────────── 关键帧 ───────────── */
 
-const PROP_NAMES: Record<string, string> = { x: "位置 X", y: "位置 Y", scale: "缩放", rotation: "旋转", opacity: "不透明度", volume: "音量" };
-const fmtProp = (p: string, v: number) => (p === "rotation" ? `${Math.round(v)}°` : p === "x" || p === "y" ? signed(v) : pct(v));
+const PROP_NAMES: Record<string, string> = { x: "位置 X", y: "位置 Y", scale: "缩放", rotation: "旋转", opacity: "不透明度", volume: "音量",
+  maskX: "蒙版 X", maskY: "蒙版 Y", maskW: "蒙版宽", maskH: "蒙版大小", maskRotation: "蒙版旋转", maskFeather: "蒙版羽化" };
+const fmtProp = (p: string, v: number) => (p === "rotation" || p === "maskRotation" ? `${Math.round(v)}°` : p === "x" || p === "y" || p === "maskX" || p === "maskY" ? signed(v) : pct(v));
 
 function KeyframeFields({ clip }: { clip: Clip }) {
   const apply = useCut((s) => s.apply);
@@ -452,10 +454,10 @@ function TextFields({ clip }: { clip: Clip }) {
 /* ───────────── 外框 ───────────── */
 
 const TAB_SETS: Record<string, string[]> = {
-  video: ["画面", "调色", "音频", "变速", "动画", "关键帧", "素材"],
-  image: ["画面", "调色", "动画", "关键帧", "素材"],
-  freeze: ["画面", "调色", "动画", "关键帧", "素材"],
-  solid: ["画面", "调色", "动画", "关键帧"],
+  video: ["画面", "蒙版", "调色", "音频", "变速", "动画", "关键帧", "素材"],
+  image: ["画面", "蒙版", "调色", "动画", "关键帧", "素材"],
+  freeze: ["画面", "蒙版", "调色", "动画", "关键帧", "素材"],
+  solid: ["画面", "蒙版", "调色", "动画", "关键帧"],
   audio: ["音频", "变速", "关键帧", "素材"],
   text: ["文字", "画面", "动画", "关键帧"],
   caption: ["文字", "画面", "动画", "关键帧"],
@@ -558,9 +560,9 @@ export function Inspector() {
   const media = c?.mediaId ? project?.media.find((m) => m.id === c.mediaId) : undefined;
   const has = c ? TAB_SETS[c.kind] || ["画面"] : [];
   // 顺序照样板：文字 → 画面 → 声音 → 调色 → 其余。没有声音的视频不显示「声音」
-  const groups = ["文字", "特效", "画面", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
+  const groups = ["文字", "特效", "画面", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
   const mark = (t: string) =>
-    !!c && ((t === "动画" && !!c.anim) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
+    !!c && ((t === "动画" && !!c.anim) || (t === "蒙版" && !!c.mask) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
       (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
   return (
     <section className="ins insp" aria-label="属性" style={sample}>
@@ -571,6 +573,7 @@ export function Inspector() {
             {groups.map((t) => (
               <Group key={t} title={GROUP_NAMES[t] || t} mark={mark(t)} open={OPEN_BY_DEFAULT.includes(t)}>
                 {t === "画面" && <PictureFields clip={c} />}
+                {t === "蒙版" && <MaskFields clip={c} />}
                 {t === "调色" && <AdjustFields clip={c} />}
                 {t === "音频" && <AudioFields clip={c} />}
                 {t === "变速" && <SpeedFields clip={c} />}
