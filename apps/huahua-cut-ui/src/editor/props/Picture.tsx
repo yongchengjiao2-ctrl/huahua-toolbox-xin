@@ -14,8 +14,8 @@ export const VIS_PROPS: PicProp[] = ["x", "y", "scale", "rotation", "opacity"];
 export const OUT_OF_CLIP = "播放头不在片段内，移进来才能改关键帧";
 const ROWS: { prop: PicProp; label: string; min: number; max: number; step?: number; reset?: number; log?: boolean; fmt: (v: number) => string }[] = [
   { prop: "scale", label: "缩放", min: 0.05, max: 4, reset: 1, log: true, fmt: pct },
-  { prop: "x", label: "位置 X", min: -1, max: 1, fmt: signed },
-  { prop: "y", label: "位置 Y", min: -1, max: 1, fmt: signed },
+  { prop: "x", label: "位置 X", min: -2, max: 2, fmt: signed },
+  { prop: "y", label: "位置 Y", min: -2, max: 2, fmt: signed },
   { prop: "rotation", label: "旋转", min: -180, max: 180, step: 1, fmt: deg },
   { prop: "opacity", label: "不透明度", min: 0, max: 1, reset: 1, fmt: pct },
 ];
@@ -77,10 +77,10 @@ export function PictureRows({ clips, only }: { clips: Clip[]; only?: PicProp[] }
         const value = valueAt(main, prop, t);
         const make = (v: number) => editPicture(main, onto, { [prop]: v }, t, fps);
         const k = keyAt(main, prop, t, fps);
-        // 有关键帧的旋转可以转过一整圈，滑条范围跟着放宽
-        const wide = prop === "rotation" ? Math.max(180, ...k.keys.map((x) => Math.abs(x.value)), Math.abs(value)) : 0;
+        // 旋转可以转过一整圈，位置可以拖得更远：滑条范围跟着放宽，按箭头不会跳回来
+        const wide = r.min < 0 ? Math.max(r.max, ...k.keys.map((x) => Math.abs(x.value)), Math.abs(value)) : 0;
         return (
-          <Slider key={prop} label={label} {...r} {...(wide > 180 && { min: -wide, max: wide })} value={value} mixed={many && clips.some((c) => valueAt(c, prop, t) !== valueAt(main, prop, t))}
+          <Slider key={prop} label={label} {...r} {...(wide > r.max && { min: -wide, max: wide })} value={value} mixed={many && clips.some((c) => valueAt(c, prop, t) !== valueAt(main, prop, t))}
             disabled={k.keys.length && !k.inRange ? OUT_OF_CLIP : undefined}
             onLive={(v) => setLive(make(v).patches)} onCommit={(v) => commitEdit(make(v), label)}
             tail={many ? undefined : <KeyButtons clip={main} prop={prop} label={label} value={value} />} below={many ? undefined : <KeyEase clip={main} prop={prop} label={label} />} />
