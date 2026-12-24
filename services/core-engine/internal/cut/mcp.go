@@ -270,16 +270,19 @@ func mcpTools() []mcpTool {
 			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
 			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
 			"combo: zoom_slow|zoom_slow_out|pan_left|pan_right|swing|float（组合动画占满整段，与入场出场互斥）}、denoise、enhance（人声增强）、voice: chipmunk|deep|robot|echo（变声）、"+
+			"mask 蒙版，只露出画面的一部分，其余透出下层（视频、图片、纯色片段）：{shape: linear 线性，露出线的上面|mirror 镜面，露出两线之间|circle 圆形|rect 矩形|heart 爱心|star 星形, "+
+			"x、y 中心 -2..2（0 = 画面正中，±1 = 画面边缘，y 向上）, h 高 0.01..5（占画面高的比例，圆形、爱心、星形的大小就是它，默认 0.5）, w 宽 0.01..5（占画面宽的比例，只有矩形和镜面有；镜面不给 = 两端不限）, "+
+			"rotation 顺时针角度, feather 羽化 0..1, round 矩形圆角 0..1, invert 反转}。先给 shape，之后只写要改的字段；mask:null 清除。蒙版跟着片段的位置、缩放、旋转走、"+
 			"style 另含 italic、shadow、shadowBlur、lineHeight、letterSpacing、"+
 			"effects[]、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、text、style、color、name。"+
 			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
 			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+
 			"keyframes 整体替换关键帧列表；逐个增删请用 add_keyframe / delete_keyframes。",
 			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段")}, "clipId", "patch"),
-		opTool("add_keyframe", "关键帧", "在片段内某时刻添加关键帧（同属性同时刻则覆盖）。property: x|y|scale|rotation|opacity|volume，"+
+		opTool("add_keyframe", "关键帧", "在片段内某时刻添加关键帧（同属性同时刻则覆盖）。property: x|y|scale|rotation|opacity|volume，有蒙版时还可以用 maskX|maskY|maskW|maskH|maskRotation|maskFeather（取值同 mask 的 x、y、w、h、rotation、feather），"+
 			"x/y 为画面中心偏移（-1..1 = 半个画布，y 向上），scale 1=适配，rotation 角度，opacity 0..1，volume 1=原声。"+
 			"有关键帧的属性按关键帧插值、忽略静态值；ease 作用于本帧到下一帧：linear|in|out|inout|hold。不给 value 则记录当前值。预览与导出一致。",
-			map[string]any{"clipId": str("片段 ID"), "property": str("x | y | scale | rotation | opacity | volume"), "atUs": us("相对片段起点的时间（0..片段时长）"),
+			map[string]any{"clipId": str("片段 ID"), "property": str("x | y | scale | rotation | opacity | volume | maskX | maskY | maskW | maskH | maskRotation | maskFeather"), "atUs": us("相对片段起点的时间（0..片段时长）"),
 				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
 		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),

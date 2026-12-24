@@ -1226,6 +1226,11 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 		a.AtUs = c.StartUs + c.DurationUs/2
 	}
 	frameAt := int64(math.Round(srcAt(c, float64(a.AtUs-c.StartUs))))
+	var mask *Mask
+	if c.Mask != nil { // 定格画面没有关键帧，蒙版停在这一刻的样子
+		m := maskAt(c, a.AtUs-c.StartUs)
+		mask = &m
+	}
 	rest := splitAt(t, idx, c, a.AtUs)
 	fr := cloneClip(c)
 	fr.Kind = "freeze"
@@ -1234,6 +1239,7 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 	fr.Ramp = nil
 	fr.Reversed = false
 	fr.Keyframes = nil
+	fr.Mask = mask
 	fr.StartUs = a.AtUs
 	fr.DurationUs = a.DurationUs
 	fr.Speed = 0
@@ -1286,6 +1292,14 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	_, hasSpeed := probe["speed"]
 	if hasRamp {
 		c.Ramp = nil // 整体替换，不与旧曲线合并
+	}
+	for k, v := range probe {
+		if strings.EqualFold(k, "mask") {
+			delete(probe, k)
+			if err := patchMask(c, v); err != nil {
+				return nil, err
+			}
+		}
 	}
 	cleaned, _ := json.Marshal(probe)
 	if err := json.Unmarshal(cleaned, c); err != nil {
@@ -1482,7 +1496,10 @@ func opAddKeyframe(p *Project, raw json.RawMessage) (*OpResult, error) {
 		return nil, errors.New("轨道已锁定")
 	}
 	if !isKeyframeProp(a.Property) {
-		return nil, fmt.Errorf("不支持的关键帧属性：%s（可用 %s）", a.Property, strings.Join(KeyframeProps, " / "))
+		return nil, fmt.Errorf("不支持的关键帧属性：%s（可用 %s）", a.Property, strings.Join(append(append([]string{}, KeyframeProps...), MaskProps...), " / "))
+	}
+	if err := maskKeyable(c, a.Property); err != nil {
+		return nil, err
 	}
 	if a.Property == "volume" && (c.Kind == "image" || c.Kind == "solid" || c.Kind == "text" || c.Kind == "caption" || c.Kind == "freeze") {
 		return nil, errors.New("这个片段没有声音")

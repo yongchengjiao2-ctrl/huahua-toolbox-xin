@@ -209,6 +209,8 @@ func crewAction(p *Project, op Op) CrewStep {
 			return do("sound", "调整淡入淡出")
 		case has("denoise", "enhance", "voice"):
 			return do("sound", "处理人声")
+		case has("mask"):
+			return do("edit", "调整蒙版")
 		case has("anim"):
 			return do("edit", "添加动画")
 		}

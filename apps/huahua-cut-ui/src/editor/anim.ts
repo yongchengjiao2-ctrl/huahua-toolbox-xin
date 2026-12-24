@@ -1,6 +1,7 @@
 // 关键帧与曲线变速的求值：与引擎 internal/cut/anim.go 同一套算法（testdata/anim_vectors.json 逐项对照），
 // 保证预览与导出一致。时间单位均为微秒；local 为相对片段起点的时间线时间。
 import type { Clip, Keyframe, KeyProp, RampPoint, SpeedRamp } from "@/lib/types";
+import { clampMaskProp, maskBase } from "./mask/shape.ts";
 
 export const KEY_PROPS: KeyProp[] = ["x", "y", "scale", "rotation", "opacity", "volume"];
 
@@ -40,7 +41,7 @@ export function clampProp(prop: string, v: number): number {
     case "x": case "y": return Math.max(-10, Math.min(10, v));
     case "rotation": return Math.max(-3600, Math.min(3600, v));
   }
-  return v;
+  return clampMaskProp(prop, v);
 }
 
 export function propKeys(c: Clip, prop: string): Keyframe[] {
@@ -62,7 +63,7 @@ export function baseValue(c: Clip, prop: string): number {
     case "opacity": return t?.opacity ?? 1;
     case "volume": return c.volume ?? 1;
   }
-  return 0;
+  return maskBase(c.mask, prop);
 }
 
 function keysValue(keys: Keyframe[], local: number): number {
