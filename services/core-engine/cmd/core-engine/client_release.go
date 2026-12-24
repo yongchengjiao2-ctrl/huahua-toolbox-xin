@@ -1,6 +1,7 @@
 package main
 
 import (
+	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/configdraft"
 	"huahua-toolbox/core-engine/internal/pricing"
 	"net/http"
@@ -9,7 +10,9 @@ import (
 
 func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 	svc := configdraft.Service{Prices: prices}
-	registerDeviceSync(mux, svc)
+	if !prices.Gateway.MCPOnly() {
+		registerDeviceSync(mux, svc)
+	}
 	mux.HandleFunc("/api/v1/cut/client-config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if r.Method != "GET" {
@@ -25,6 +28,13 @@ func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 		schema, _ := strconv.Atoi(q.Get("schema"))
 		if q.Get("appId") != "cut" {
 			writeErr(w, 400, "应用不匹配")
+			return
+		}
+		if prices.Gateway.MCPOnly() {
+			v := catalog.ClientRelease{Schema: configdraft.Schema, AppID: "cut", Restricted: true, Plans: []catalog.ClientPlan{}}
+			v.Version = v.Digest()
+			w.Header().Set("X-HH-Config-Sync", "1")
+			writeJSON(w, 200, v)
 			return
 		}
 		v, err := svc.ForUser("cut", u.ID, configdraft.Client{Schema: schema, Version: q.Get("version"), Features: q["feature"]})

@@ -48,7 +48,14 @@ func TestCustomerReceiptScope(t *testing.T) {
 		t.Fatal("admin should see only own receipts")
 	}
 	rows := e.gw.allUsage()
-	if len(rows) != 3 || !strings.Contains(string(rows[1]), `"attempted":false`) {
+	// Timestamps may tie. Identify the denied call by receipt, not sort order.
+	denied := 0
+	for _, row := range rows {
+		if strings.Contains(string(row), `"receiptId":"`+poor+`"`) && strings.Contains(string(row), `"attempted":false`) {
+			denied++
+		}
+	}
+	if len(rows) != 3 || denied != 1 {
 		t.Fatal("missing denied calls")
 	}
 }

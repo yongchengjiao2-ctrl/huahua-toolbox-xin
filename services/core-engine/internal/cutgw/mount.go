@@ -2,7 +2,6 @@ package cutgw
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 
@@ -25,16 +24,13 @@ func MountDevelopment(mux *http.ServeMux, dataDir string, authSvc *auth.Service,
 	return mountGateway(mux, dataDir, authSvc, mem, true)
 }
 func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem *membership.Engine, mock bool) (*Gateway, error) {
-	locked := !mock && os.Getenv("HUAHUA_CUT_BILLING") != "1"
-	if !locked && !mock && os.Getenv("HUAHUA_MASTER_KEY") == "" {
-		return nil, fmt.Errorf("正式收费需配置稳定的 HUAHUA_MASTER_KEY")
-	}
+	// Server builds cannot opt into provider billing via legacy environment flags.
 	st, err := NewStore(dataDir, os.Getenv("HUAHUA_MASTER_KEY"))
 	if err != nil {
 		return nil, err
 	}
 	g := New(st, RouteOptions{
-		Locked: locked, AllowMockSFX: mock, Billing: MembershipBilling{E: mem},
+		Locked: !mock, AllowMockSFX: mock, Billing: MembershipBilling{E: mem},
 		ResolveUser: func(r *http.Request) (string, bool, bool) {
 			tok := auth.ExtractTokenFromRequest(r)
 			if tok == "" {
@@ -47,7 +43,8 @@ func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem
 			return u.ID, u.Role == auth.RoleAdmin || adminaccess.Granted(r, u.ID), true
 		},
 	})
-	if err := g.initRuntime(dataDir, authSvc, !mock && os.Getenv("HUAHUA_CUT_RUNTIME_MANAGED") == "1"); err != nil {
+	g.mcpOnly = !mock
+	if err := g.initRuntime(dataDir, authSvc, false); err != nil {
 		return nil, err
 	}
 	if g.legacyLocked() {

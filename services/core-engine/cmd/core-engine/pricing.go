@@ -7,21 +7,32 @@ import (
 
 	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/configdraft"
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
 func registerPricing(mux *http.ServeMux, prices pricing.Service) {
-	registerDraftCompiler(mux, prices)
-	registerConfigRelease(mux, prices)
-	registerClientRelease(mux, prices)
-	svc := registerTaskQuotes(mux, prices)
-	if prices.Gateway != nil && prices.Members != nil && prices.Registry != nil {
+	if prices.Gateway.MCPOnly() {
+		// Do not register execution endpoints or replay pending settlements on startup.
+		svc := configdraft.Service{Prices: prices}
+		registerClientRelease(mux, prices)
 		registerBusinessReport(mux, prices)
-		registerCutBilling(mux, svc.Service)
-		registerCutOrders(mux, svc.Service)
-		registerAgentSkills(mux, svc.Service)
-		prices.Gateway.UserTasks = func(uid string) []json.RawMessage { return userTaskReceipts(svc.Service, uid) }
-		svc.StartCutRecovery()
+		registerCutBilling(mux, svc)
+		registerCutOrders(mux, svc)
+		prices.Gateway.UserTasks = func(uid string) []json.RawMessage { return userTaskReceipts(svc, uid) }
+	} else {
+		registerDraftCompiler(mux, prices)
+		registerConfigRelease(mux, prices)
+		registerClientRelease(mux, prices)
+		svc := registerTaskQuotes(mux, prices)
+		if prices.Gateway != nil && prices.Members != nil && prices.Registry != nil {
+			registerBusinessReport(mux, prices)
+			registerCutBilling(mux, svc.Service)
+			registerCutOrders(mux, svc.Service)
+			registerAgentSkills(mux, svc.Service)
+			prices.Gateway.UserTasks = func(uid string) []json.RawMessage { return userTaskReceipts(svc.Service, uid) }
+			svc.StartCutRecovery()
+		}
 	}
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {

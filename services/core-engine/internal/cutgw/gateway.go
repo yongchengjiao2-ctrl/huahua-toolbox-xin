@@ -57,7 +57,10 @@ type RouteOptions struct {
 	Client      *http.Client
 }
 
+func (g *Gateway) MCPOnly() bool { return g != nil && g.mcpOnly }
+
 type Gateway struct {
+	mcpOnly    bool
 	runtime    *runtimeGate
 	releases   *catalog.Registry
 	skillUsage func(context.Context) ([]skillUsageItem, error)
@@ -164,6 +167,26 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux) { mux.Handle(Prefix+"/", g)
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, Prefix)
+	// Deny by default, including admin probes that can incur supplier costs.
+	if g.MCPOnly() {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Huahua-Billing", "uncharged")
+		if r.Method == "GET" {
+			switch p {
+			case "/ai/catalog":
+				writeJSON(w, 200, map[string]any{"version": "mcp-only", "source": "cloud", "agentTurns": false, "billingLocked": true, "runtimeMode": "off", "testAccess": false, "capabilities": []any{}, "groups": []any{}})
+				return
+			case "/v1/balance", "/v1/models", "/v1/receipts", "/admin/operations", "/admin/runtime-mode":
+			// Continue through the original authorization checks.
+			default:
+				apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，云端服务已关闭")
+				return
+			}
+		} else {
+			apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，本次未扣费")
+			return
+		}
+	}
 	if p == "/admin-ui/" && r.Method == "GET" {
 		Console(w, r)
 		return

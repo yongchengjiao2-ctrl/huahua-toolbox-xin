@@ -344,6 +344,10 @@ func watchStdinForParentExit(r io.Reader, onParentGone func()) {
 }
 
 func BuildApp(cfg AppConfig) (*AppComponents, error) {
+	return buildAppWithGateway(cfg, cutgw.Mount)
+}
+
+func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth.Service, *membership.Engine) (*cutgw.Gateway, error)) (*AppComponents, error) {
 	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
 	if mode != "server" {
 		mode = "local"
@@ -1674,10 +1678,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		yingceTasks.SetPricingStore(yingcePricing)
 	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
-	// 花花剪辑 AI 网关：OpenAI 兼容、第三方按次付费 API、每次调用扣积分（/api/v1/cut/*）
+	// 剪辑云端仅供查账，MCP 在本机执行。
 	var cutGateway *cutgw.Gateway
 	if mode == "server" {
-		cutGateway, err = cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine)
+		cutGateway, err = mount(mux, cfg.DataDir, authSvc, memberEngine)
 		if err == nil {
 			cutGateway.CanvasRows = yingceTasks.OperationsRows
 		}

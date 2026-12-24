@@ -42,6 +42,10 @@ func registerCutBilling(mux *http.ServeMux, s configdraft.Service) {
 			}
 			writeJSON(w, 200, map[string]any{"rows": rows})
 		case "POST":
+			if s.Prices.Gateway.MCPOnly() {
+				writeErr(w, 403, "历史剪辑账单只读")
+				return
+			}
 			var in struct{ UserID, TaskID, Action, Reason, Note string }
 			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 			d.DisallowUnknownFields()

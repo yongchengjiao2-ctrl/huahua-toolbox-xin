@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/membership"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -15,13 +18,33 @@ import (
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
+// Exercise the historical publication contract only in a locked fixture.
+// Production BuildApp always mounts the MCP-only gateway.
+func buildLegacyReleaseFixture(cfg AppConfig) (*AppComponents, error) {
+	return buildAppWithGateway(cfg, func(mux *http.ServeMux, dir string, users *auth.Service, mem *membership.Engine) (*cutgw.Gateway, error) {
+		store, err := cutgw.NewStore(dir, "")
+		if err != nil {
+			return nil, err
+		}
+		gw := cutgw.New(store, cutgw.RouteOptions{Locked: true, Billing: cutgw.MembershipBilling{E: mem}, ResolveUser: func(r *http.Request) (string, bool, bool) {
+			_, u, e := users.AuthenticateToken(auth.ExtractTokenFromRequest(r))
+			if e != nil || u == nil {
+				return "", false, false
+			}
+			return u.ID, u.Role == auth.RoleAdmin || adminaccess.Granted(r, u.ID), true
+		}})
+		gw.RegisterRoutes(mux)
+		return gw, nil
+	})
+}
+
 func TestHH31Release(t *testing.T) {
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	t.Setenv("HUAHUA_MASTER_KEY", "")
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	web := resolveCanonicalWebDir()
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildLegacyReleaseFixture(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
