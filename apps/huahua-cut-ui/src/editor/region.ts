@@ -9,13 +9,14 @@ import { openExport } from "./ExportModal";
 const frameOf = (us: number, fps: number) => Math.round((us * fps) / US);
 export const snapFrame = (us: number, fps: number) => Math.round((frameOf(us, fps) * US) / fps);
 
-/** 实际生效的区域：只设了一个点时，另一头是片头或片尾；不到一帧算没有 */
+/** 实际生效的区域：入点、出点都有才算；不到一帧算没有 */
 export function regionOf(p: Project | undefined, r: Region | undefined): { startUs: number; endUs: number } | undefined {
-  if (!p || !r || (r.inUs === undefined && r.outUs === undefined)) return undefined;
-  const end = timelineEnd(p), fps = p.fps || 30;
-  const startUs = Math.max(0, r.inUs ?? 0), endUs = Math.min(end, r.outUs ?? end);
+  if (!p || r?.inUs === undefined || r.outUs === undefined) return undefined;
+  const fps = p.fps || 30, startUs = Math.max(0, r.inUs), endUs = Math.min(timelineEnd(p), r.outUs);
   return frameOf(endUs, fps) > frameOf(startUs, fps) ? { startUs, endUs } : undefined;
 }
+/** 设过点没有：只有一个点，或者片子剪短后区域落空了，也要能看见、能取消 */
+export const hasMarks = (r: Region | undefined) => r?.inUs !== undefined || r?.outUs !== undefined;
 
 /** 0:03.5 */
 export const stamp = (us: number) => {
@@ -28,10 +29,11 @@ const here = () => {
   return { s, p, r: s.regions[p.id] || {}, set: (r?: Region) => s.setRegion(p.id, r) };
 };
 
-/** 设入点；落在原来的出点之后时，出点作废，改到片尾 */
+/** 设入点；落在原来的出点之后时，出点作废。在同一位置再按一次就取消（右键指定位置时只设不取消） */
 export function markIn(atUs?: number) {
   const { s, p, r, set } = here();
   const at = snapFrame(atUs ?? s.playheadUs, p.fps || 30);
+  if (atUs === undefined && r.inUs === at) return set({ outUs: r.outUs });
   if (at >= timelineEnd(p)) return s.toast("已经在片尾，入点要往前放", "info");
   set({ inUs: at, outUs: r.outUs !== undefined && r.outUs > at ? r.outUs : undefined });
 }
@@ -39,18 +41,38 @@ export function markIn(atUs?: number) {
 export function markOut(atUs?: number) {
   const { s, p, r, set } = here();
   const at = Math.min(timelineEnd(p), snapFrame(atUs ?? s.playheadUs, p.fps || 30));
+  if (atUs === undefined && r.outUs === at) return set({ inUs: r.inUs });
   if (at <= 0) return s.toast("已经在片头，出点要往后放", "info");
   set({ inUs: r.inUs !== undefined && r.inUs < at ? r.inUs : undefined, outUs: at });
 }
 
 export const clearRegion = () => here().set(undefined);
 
-export function exportRegionOf(ids: string[]) {
-  const { p, set } = here();
+/** 把这些片段从头到尾设为区域 */
+export function regionFrom(ids: string[]) {
+  const { s, p, set } = here();
   const list = clipsAt(p).filter((c) => ids.includes(c.id));
-  if (!list.length) return;
+  if (!list.length) { s.toast("先选中片段，再设为区域", "info"); return false; }
   set({ inUs: Math.min(...list.map((c) => c.startUs)), outUs: Math.max(...list.map((c) => c.startUs + c.durationUs)) });
-  openExport();
+  return true;
+}
+
+// 区域和选中的片段，哪个是后来弄的：Esc 先取消后来的那个
+let regionLast = false;
+useCut.subscribe((s, old) => {
+  if (s.regions !== old.regions) regionLast = true;
+  else if (s.selection !== old.selection && s.selection.length) regionLast = false;
+});
+/** Esc 一次退一步：选定区域或选中的片段（后弄的先取消），都没有时回到选择工具。deselect 为假时不动选中的片段 */
+export function escapeStep(deselect = true) {
+  const { s, r } = here(), marks = hasMarks(r), picked = deselect && s.selection.length > 0;
+  if (marks && (regionLast || !picked)) clearRegion();
+  else if (picked) s.select([]);
+  else if (s.tool !== "select") s.setTool("select");
+}
+
+export function exportRegionOf(ids: string[]) {
+  if (regionFrom(ids)) openExport();
 }
 
 // ---------- 对选中的多段一起做 ----------

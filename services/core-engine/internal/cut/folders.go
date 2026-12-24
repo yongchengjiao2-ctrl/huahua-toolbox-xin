@@ -176,19 +176,38 @@ func opDeleteFolder(p *Project, raw json.RawMessage) (*OpResult, error) {
 	return res, nil
 }
 
+// move_media：把素材（和文件夹）移到 folder 里，空 = 最外层。文件夹连同子文件夹一起搬，重名时加序号。
 func opMoveMedia(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
 		MediaIDs []string `json:"mediaIds"`
+		Folders  []string `json:"folders"`
 		Folder   string   `json:"folder"`
 	}](raw)
 	if err != nil {
 		return nil, err
 	}
 	f := cleanFolder(a.Folder)
+	n := 0
+	var trees []string
+	for _, x := range a.Folders {
+		old := cleanFolder(x)
+		if old == "" || !contains(p.Folders, old) {
+			return nil, errors.New("文件夹不存在")
+		}
+		if f == old || inFolder(f, old) {
+			return nil, errors.New("不能把文件夹移到它自己里面")
+		}
+		trees = append(trees, old)
+	}
 	if f != "" {
 		ensureFolder(p, f)
 	}
-	n := 0
+	for _, old := range trees {
+		if parentFolder(old) != f {
+			moveFolder(p, old, f)
+		}
+		n++
+	}
 	for _, id := range a.MediaIDs {
 		if m := p.FindMedia(id); m != nil {
 			m.Folder = f
@@ -199,6 +218,28 @@ func opMoveMedia(p *Project, raw json.RawMessage) (*OpResult, error) {
 		return nil, errors.New("没有要移动的素材")
 	}
 	return &OpResult{Info: f}, nil
+}
+
+func moveFolder(p *Project, old, parent string) {
+	base := strings.TrimPrefix(old, parentFolder(old)+"/")
+	if parent != "" {
+		base = parent + "/" + base
+	}
+	nw := base
+	for i := 2; contains(p.Folders, nw); i++ {
+		nw = fmt.Sprintf("%s %d", base, i)
+	}
+	for i, x := range p.Folders {
+		if inFolder(x, old) {
+			p.Folders[i] = nw + strings.TrimPrefix(x, old)
+		}
+	}
+	for _, m := range p.Media {
+		if inFolder(m.Folder, old) {
+			m.Folder = nw + strings.TrimPrefix(m.Folder, old)
+		}
+	}
+	sort.Strings(p.Folders)
 }
 
 // ---------- 素材保存位置 ----------

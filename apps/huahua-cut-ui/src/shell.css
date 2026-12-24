@@ -190,6 +190,17 @@
 .mfolder:hover { background: var(--hh-surface-3); }
 .mfolder .fic { color: var(--hh-text-2); }
 .mfolder .fic svg { fill: none; stroke-width: 1.4; width: 24px; height: 24px; }
+.mfolder.on, .mfolder.on:hover { box-shadow: 0 0 0 2px var(--hh-accent); background: var(--hh-surface-3); }
+.media-tab { display: flex; flex-direction: column; }
+.media-box { display: none; position: absolute; z-index: 5; pointer-events: none; border: 1px solid color-mix(in srgb, var(--hh-text) 85%, transparent); background: color-mix(in srgb, var(--hh-text) 9%, transparent); border-radius: 2px; }
+.msel { position: sticky; bottom: 0; z-index: 6; margin-top: auto; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px 0 11px; border-radius: 9px; background: var(--hh-surface-2); border: 1px solid var(--hh-border-strong); box-shadow: var(--hh-shadow-3); font-size: var(--hh-fs-12); }
+.msel.boxing { pointer-events: none; }
+.msel span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+@container (max-width: 206px) { .msel { padding-left: 9px; gap: 0; } .msel .ic.ic { width: 24px; } }
+.msel .ic { flex: none; width: 26px; height: 26px; }
+.msel .ic svg { width: 14px; height: 14px; }
+.media-tab:has(.msel) .gd { padding-bottom: 12px; }
+.drag-badge { position: fixed; left: 0; top: -100px; padding: 6px 11px; border-radius: 8px; background: #f2f2f0; color: #0a0a0a; font: 600 12px/1.4 var(--hh-font-sans); }
 .mfolder-empty { grid-column: 1 / -1; color: var(--hh-text-3); font-size: var(--hh-fs-12); line-height: 1.6; padding: 6px 0; }
 .mcrumbs { display: flex; flex-wrap: wrap; align-items: center; margin: -4px 0 10px; }
 .mcrumbs button { color: var(--hh-text-3); }
@@ -363,6 +374,10 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-tools .tl-i svg, .tl-sel svg { width: 16px; height: 16px; stroke-width: 1.7; }
 .tl-sel { display: flex; gap: 4px; margin-right: 4px; flex: none; }
 .tl-sel button { width: 30px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--hh-text-2); display: grid; place-items: center; cursor: pointer; }
+.tl-sel button[aria-haspopup] { display: flex; align-items: center; justify-content: center; gap: 3px; width: 42px; }
+.tl-sel .tl-caret { width: 11px; height: 11px; opacity: 0.7; }
+.tl-toolmenu.menu { width: 184px; animation: none; }
+.menu .tl-now { width: 13px; height: 13px; }
 .tl-sel button:hover { background: var(--hh-hover); color: var(--hh-text); }
 .tl-sel button.on { background: color-mix(in srgb, var(--hh-text) 11%, var(--hh-surface)); color: var(--hh-text); }
 .tl-gap { flex: 1; min-width: 4px; }
@@ -370,7 +385,14 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-tools .tl-t.on { color: var(--hh-text); }
 .tl-tools .tl-t:not(.on) { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--hh-text-3) 70%, transparent); }
 .tl-tools .tl-selinfo { font-size: var(--hh-fs-12); color: var(--hh-text-3); margin-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tl-tools .tl-zone { height: 22px; padding: 0 8px; margin-right: 8px; border-radius: 6px; font-size: var(--hh-fs-12); background: var(--hh-info-soft); color: var(--hh-info-text); font-variant-numeric: tabular-nums; }
+.tl-tools .tl-zone { display: inline-flex; align-items: center; flex: none; height: 24px; padding-left: 9px; margin-right: 8px; border-radius: 6px; font-size: var(--hh-fs-12); background: var(--hh-info-soft); color: var(--hh-info-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.tl-zone.lone { background: none; box-shadow: inset 0 0 0 1px var(--hh-info-soft); }
+.tl-zone button { height: 100%; border: 0; background: none; color: inherit; font-size: inherit; cursor: pointer; }
+.tl-zone button:hover { background: var(--hh-info-soft); }
+.tl-zone button[data-cut-entry] { margin-left: 8px; padding: 0 8px; border-left: 1px solid var(--hh-info-soft); }
+.tl-zone .tl-zone-x { display: grid; place-items: center; width: 26px; padding: 0; border-left: 1px solid var(--hh-info-soft); }
+.tl-zone.lone .tl-zone-x { margin-left: 8px; }
+.tl-zone-x svg { width: 14px; height: 14px; stroke-width: 2; }
 .tl-tools > .hh-iconbtn { width: 30px; color: var(--hh-text-2); }
 .tl-tools > .hh-iconbtn svg { width: 16px; height: 16px; stroke-width: 1.7; }
 .tl-more { position: relative; flex: none; }
