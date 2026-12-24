@@ -183,7 +183,7 @@ type TextStyle struct {
 }
 
 // Keyframe 关键帧：AtUs 相对片段起点（时间线时间）。Ease 作用于从本帧到下一帧的这一段：
-// linear | in | out | inout | hold。Property：x | y | scale | rotation | opacity | volume。
+// linear | in | out | inout | hold。Property：x | y | scale | rotation | opacity | volume，蒙版的见 MaskProps。
 type Keyframe struct {
 	AtUs     int64   `json:"atUs"`
 	Property string  `json:"property"`
@@ -222,6 +222,7 @@ type Clip struct {
 	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
 	Background *Background `json:"background,omitempty"`
 	Anim       *ClipAnim   `json:"anim,omitempty"`
+	Mask       *Mask       `json:"mask,omitempty"`    // 蒙版，见 mask.go
 	Denoise    bool        `json:"denoise,omitempty"` // 音频降噪
 	Enhance    bool        `json:"enhance,omitempty"` // 人声增强
 	Voice      string      `json:"voice,omitempty"`   // 变声：chipmunk | deep | robot | echo

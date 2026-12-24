@@ -43,7 +43,7 @@
 | `delete_folder` | `{path, withMedia?, removeClips?}`（默认只删分组，素材移到上一级；`withMedia: true` 连同素材一起移除） |
 | `duplicate_clip` | `{clipId}` |
 | `freeze_frame` | `{clipId, atUs, durationUs}` |
-| `set_clip` | `{clipId, patch}`，patch 可含 `speed`、`reversed`、`volume`（1 = 原声）、`fadeInUs`、`fadeOutUs`、`transform{x,y,scale,rotation,opacity,flipX}`、`grade`、`effects`、`transitionIn{kind,durationUs}`、`text`、`style`、`ramp`、`keyframes` |
+| `set_clip` | `{clipId, patch}`，patch 可含 `speed`、`reversed`、`volume`（1 = 原声）、`fadeInUs`、`fadeOutUs`、`transform{x,y,scale,rotation,opacity,flipX}`、`grade`、`effects`、`transitionIn{kind,durationUs}`、`text`、`style`、`ramp`、`keyframes`、`mask{shape,x,y,w,h,rotation,feather,round,invert}`（蒙版：`linear` / `mirror` / `circle` / `rect` / `heart` / `star`，`null` 清除） |
 | `add_keyframe` | `{clipId, property, atUs, value?, ease?}`（`atUs` 相对片段起点；不给 `value` 记录当前值） |
 | `delete_keyframes` | `{clipId, property?, atUs?}` |
 | `set_project` | `{name?, ratio?, fps?}` |
