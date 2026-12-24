@@ -20,8 +20,9 @@ func TestDesktopRanges(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			m := r17manager(t)
 			path := filepath.Join(t.TempDir(), "setup.part")
-			const seed = 567
-			if err := os.WriteFile(path, data[:seed], 0600); err != nil {
+			const prefixBytes = 567
+			const seed = prefixBytes + sampleBytes
+			if err := os.WriteFile(path, data[:prefixBytes], 0600); err != nil {
 				t.Fatal(err)
 			}
 			var active, peak, serial atomic.Int32
@@ -33,6 +34,20 @@ func TestDesktopRanges(t *testing.T) {
 					t.Error("missing auth")
 				}
 				if h == "" || strings.HasSuffix(h, "-") {
+					if h == fmt.Sprintf("bytes=%d-", prefixBytes) {
+						w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", prefixBytes, len(data)-1, len(data)))
+						w.WriteHeader(206)
+						w.Write(data[prefixBytes : prefixBytes+32768])
+						w.(http.Flusher).Flush()
+						time.Sleep(400 * time.Millisecond)
+						w.Write(data[prefixBytes+32768 : seed])
+						w.(http.Flusher).Flush()
+						select {
+						case <-r.Context().Done():
+						case <-time.After(3 * time.Second):
+						}
+						return
+					}
 					serial.Add(1)
 					if mode == "wrong-range" && h != fmt.Sprintf("bytes=%d-", seed+rangeBlock) {
 						t.Error(h)
@@ -116,5 +131,18 @@ func TestDesktopRanges(t *testing.T) {
 			}
 			t.Log("peak", peak.Load(), "serial", serial.Load())
 		})
+	}
+}
+
+func TestDesktopLinkSelection(t *testing.T) {
+	for _, test := range []struct {
+		bps      int64
+		parallel bool
+	}{
+		{64 << 10, false}, {255 << 10, false}, {256 << 10, true}, {1 << 20, true}, {2 << 20, false}, {5 << 20, false},
+	} {
+		if useParallel(test.bps, time.Second) != test.parallel {
+			t.Fatal(test)
+		}
 	}
 }

@@ -91,3 +91,12 @@ func downloadRanges(ctx context.Context, c *http.Client, src line, start, total 
 	}
 	return nil
 }
+
+const sampleBytes = 512 << 10
+
+// Keep the existing connection for fast links and very weak links where
+// competing streams risk timeouts. Only try ranges on the middle band.
+func useParallel(n int64, elapsed time.Duration) bool {
+	rate := float64(n) / elapsed.Seconds()
+	return rate >= 256<<10 && rate < 2<<20
+}

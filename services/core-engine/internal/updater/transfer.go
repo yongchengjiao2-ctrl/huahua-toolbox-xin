@@ -135,6 +135,7 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 	}
 	buf := make([]byte, 256<<10)
 	var last string
+	measured, accelerate := false, false
 	for attempt := 0; attempt < maxDownloadAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -154,7 +155,8 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		stats.Attempts++
 		publish(0)
 		reason, fatal := func() (string, error) {
-			if attempt == 0 && pinned && total-offset >= 4*rangeBlock {
+			if accelerate {
+				accelerate = false
 				start, base := time.Now(), offset
 				err := downloadRanges(ctx, c, src, offset, total, sha, version, func(data []byte) error {
 					n, err := f.Write(data)
@@ -226,9 +228,16 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 			}
 			tick, window := time.Now(), time.Now()
 			prev, base := offset, offset
+			// Measure useful payload, excluding DNS, TLS and time to first byte.
+			sample := attempt == 0 && !measured && pinned && total-offset >= 4*rangeBlock+sampleBytes && (r.StatusCode == 206 || strings.EqualFold(r.Header.Get("Accept-Ranges"), "bytes"))
+			firstByte := time.Time{}
+			origin := offset
 			for {
 				n, err := r.Body.Read(buf)
 				if n > 0 {
+					if firstByte.IsZero() {
+						firstByte = time.Now()
+					}
 					timer.Reset(12 * time.Second)
 					if total > 0 && offset+int64(n) > total {
 						if e := reset(); e != nil {
@@ -240,6 +249,13 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 						return "disk", e
 					}
 					offset += int64(n)
+					if sample && offset-origin >= sampleBytes {
+						sample = false
+						measured = true
+						if useParallel(offset-origin, time.Since(firstByte)) {
+							return "accelerate", nil
+						}
+					}
 					if elapsed := time.Since(tick); elapsed >= 200*time.Millisecond {
 						publish(float64(offset-prev) / elapsed.Seconds())
 						tick = time.Now()
@@ -266,6 +282,12 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		}()
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if reason == "accelerate" {
+			accelerate = true
+			stats.Attempts--
+			attempt--
+			continue
 		}
 		if reason == "" {
 			actual, e := verifyPEAndHashFile(path)
