@@ -913,7 +913,7 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 .ratio-menu button.on b { color: var(--hh-accent-text); }
 .player.big { position: fixed; inset: 0; z-index: 800; background: var(--hh-bg); margin: 0; border-radius: 0; border: 0; width: auto; height: auto; }
 .player.big .stagebox { background: #000; }
-.player.big .pbar { height: 52px; background: color-mix(in srgb, var(--hh-bg-2) 96%, transparent); }
+.player.big .pbar { height: 40px; background: color-mix(in srgb, var(--hh-bg-2) 96%, transparent); }
 .export-btn { height: 28px; padding: 0 12px; font-size: 12.5px; gap: 5px; }
 .export-btn svg { width: 14px; height: 14px; }
 

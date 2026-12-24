@@ -18,14 +18,21 @@ export interface Solved { panes: Partial<Record<Pane, Rect>>; bars: Bar[]; sizes
 
 export const PANES: Pane[] = ["lib", "player", "insp", "tl", "agent"];
 export const PANE_NAMES: Record<Pane, string> = { lib: "素材", player: "播放器", insp: "属性", tl: "时间线", agent: "计划" };
-/** 默认尺寸和最小尺寸 [宽, 高]；素材 252、属性 320、时间线 360、计划 462 照附录 2 的 4.8 */
-const DEFAULT: Record<Pane, [number, number]> = { lib: [252, 260], player: [640, 360], insp: [320, 260], tl: [640, 360], agent: [462, 320] };
-export const MIN: Record<Pane, [number, number]> = { lib: [190, 150], player: [300, 200], insp: [260, 150], tl: [420, 170], agent: [320, 200] };
+const clamp = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, n)));
+/**
+ * 没拖过时的尺寸 [宽, 高]，按窗口大小取，省下来的都给画面：1920 宽时素材 250、属性 317、计划 384；1280 宽时 228、264、300。
+ * 228 是素材栏刚好放下两列。时间线占高度的四成，和计划面板开没开无关，开关计划时上下不动。
+ */
+const defaults = (v: View): Record<Pane, [number, number]> => ({
+  lib: [clamp(v.w * 0.13, 228, 252), 260], player: [640, 360], insp: [clamp(v.w * 0.165, 264, 320), 260],
+  tl: [640, clamp(v.h * 0.4, 250, 400)], agent: [clamp(v.w * 0.2, 300, 400), 320],
+});
+export const MIN: Record<Pane, [number, number]> = { lib: [190, 150], player: [300, 200], insp: [260, 150], tl: [420, 170], agent: [300, 200] };
 /** 自动加宽的上限：横屏 / 竖屏。竖屏画面窄，两边不跟着撑得太宽 */
 const ROOM: Partial<Record<Pane, [number, number]>> = { lib: [500, 320], insp: [480, 360] };
-/** 标题 28、播放控制 44、画面四周留白 8 */
+/** 播放控制 36、画面四周留白 8 */
 export const STAGE_PAD = 8;
-const CHROME_H = 28 + 44 + STAGE_PAD * 2;
+const CHROME_H = 36 + STAGE_PAD * 2;
 /** 谁来吃剩下的地方，越靠前越优先 */
 const GREEDY: Pane[] = ["player", "tl", "lib", "insp", "agent"];
 export const GAP = 1;
@@ -57,6 +64,7 @@ export const fits = (t: Split, v: View) => measure(t, "row", v, MIN) <= v.w && m
 
 /** 每个版块、每条分界线在哪里 */
 export function solve(t: Split, v: View): Solved {
+  const DEFAULT = defaults(v);
   const out: Solved = { panes: {}, bars: [], sizes: new Map() };
   const walk = (n: Pane | Split, r: Rect, path: number[]) => {
     if (!isSplit(n)) { out.panes[n] = r; return; }

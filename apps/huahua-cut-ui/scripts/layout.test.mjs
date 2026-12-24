@@ -17,11 +17,14 @@ function whole(t, v) {
 
 // 默认排法，自动分宽度
 let s = whole(D, shut(wide)).panes;
-const stage = (r, v) => { const bw = r.w - 16, bh = r.h - 28 - 44 - 16, w = Math.min(bw, bh * v.ratio); return (r.w - w) / 2; };
+const stage = (r, v) => { const bw = r.w - 16, bh = r.h - 36 - 16, w = Math.min(bw, bh * v.ratio); return (r.w - w) / 2; };
 assert.ok(stage(s.player, wide) <= 8.5, `横屏左右留白 ${stage(s.player, wide)}`);
-assert.ok(s.lib.w > 252 && s.lib.w <= 500 && s.insp.w > 320 && s.insp.w <= 480);
+assert.ok(s.lib.w > 250 && s.lib.w <= 500 && s.insp.w > 317 && s.insp.w <= 480);
 s = whole(D, shut(tall)).panes;
 assert.ok(s.lib.w <= 320 && s.insp.w <= 360, "竖屏两边不撑得过宽");
+// 计划面板开着时画面多宽（总控定的目标）；开关计划，时间线高度不变
+for (const [v, want] of [[wide, 940], [small, 420]]) { const p = whole(D, v).panes; assert.ok(p.player.w - 16 >= want && (p.player.h - 52) * v.ratio >= want, `${v.w}：${p.player.w}×${p.player.h}`); }
+for (const v of [wide, open, small]) assert.equal(solve(D, v).panes.tl.h, solve(D, shut(v)).panes.tl.h);
 whole(D, open); whole(D, small); whole(D, shut(small));
 
 // 拖分界线：只动两边；到最小就停；窗口变小再变大，拖出来的尺寸还在

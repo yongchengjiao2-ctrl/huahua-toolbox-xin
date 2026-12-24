@@ -7,6 +7,8 @@
  * 只在某个区域里有效的键（例如素材卡上的 Delete）写上 scope，它可以和剪辑台的键相同；
  * 由那个区域自己用 keyAction(e, "区域名") 判断，处理后 stopPropagation，不要写进 run 表。
  *
+ * key 写空字符串 = 默认不设，用户可以自己加。
+ *
  * 保存格式：只存和默认不同的，{ 编号: 按键 }，空字符串 = 不设快捷键。按键写成 Mod+Alt+Shift+键，Mod 在 Windows 是 Ctrl，在 Mac 是 Cmd。
  */
 export interface KeyDef { id: string; name: string; group: string; key: string; /** 按住时连续触发 */ repeat?: boolean; scope?: string }
@@ -50,10 +52,10 @@ export const KEYS = [
   { id: "export", name: "导出", group: VIEW, key: "Mod+e" },
   { id: "help", name: "打开 / 关闭快捷键列表", group: VIEW, key: "Shift+/" },
 
-  { id: "pane.left", name: "把刚点过的版块向左移", group: PANE, key: "Alt+Shift+ArrowLeft" },
-  { id: "pane.right", name: "把刚点过的版块向右移", group: PANE, key: "Alt+Shift+ArrowRight" },
-  { id: "pane.up", name: "把刚点过的版块向上移", group: PANE, key: "Alt+Shift+ArrowUp" },
-  { id: "pane.down", name: "把刚点过的版块向下移", group: PANE, key: "Alt+Shift+ArrowDown" },
+  { id: "pane.left", name: "把刚点过的版块向左移", group: PANE, key: "" },
+  { id: "pane.right", name: "把刚点过的版块向右移", group: PANE, key: "" },
+  { id: "pane.up", name: "把刚点过的版块向上移", group: PANE, key: "" },
+  { id: "pane.down", name: "把刚点过的版块向下移", group: PANE, key: "" },
 ] as const satisfies readonly KeyDef[];
 
 type Def = (typeof KEYS)[number];

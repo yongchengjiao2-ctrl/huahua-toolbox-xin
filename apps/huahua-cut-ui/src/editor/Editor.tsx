@@ -6,7 +6,7 @@ import { US } from "@/lib/util";
 import { barNames, type Pane, type Rect, resize, sizeOf, solve, touches, type View } from "@/lib/layout";
 import { AGENT_MIN, setAgentW, stage, useLayout } from "@/lib/workspace";
 import { AgentDrawer } from "./AgentDrawer";
-import { PaneBar, PaneDrop, PaneMenu, PaneSplitter, stepActive, usePaneDrag } from "./Panes";
+import { PaneDrop, PaneGrip, PaneMenu, PaneSplitter, stepActive, usePaneDrag } from "./Panes";
 import { ExportModal, OPEN_EXPORT } from "./ExportModal";
 import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
@@ -30,7 +30,7 @@ function stacked(w: number, h: number, pane: "lib" | "insp"): Partial<Record<Pan
 }
 
 // 内容固定不变：拖分界线、移动版块时只有外框换坐标，里面不跟着重新渲染
-const LIBRARY = <Library />, PLAYER = <><PaneBar id="player" /><Player /></>, INSPECTOR = <><PaneBar id="insp" /><Inspector /></>, TIMELINE = <Timeline />;
+const LIBRARY = <Library />, PLAYER = <Player />, INSPECTOR = <><PaneGrip id="insp" /><Inspector /></>, TIMELINE = <Timeline />;
 
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染

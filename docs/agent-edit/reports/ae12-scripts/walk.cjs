@@ -72,9 +72,9 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     'zoom.in': ['Control+=', { prep: base, see: zoom }], 'zoom.out': ['Control+-', { prep: base, see: zoom }],
     export: ['Control+e', { prep: base, see: modal, back: () => press('Escape') }],
     help: ['Shift+?', { prep: base, see: help, back: () => press('Escape') }],
-    // AE-13 加的：移动刚点过的版块（这里是时间线）
-    'pane.left': ['Alt+Shift+ArrowLeft', { prep: alone, see: spots, back: unmove }], 'pane.right': ['Alt+Shift+ArrowRight', { prep: alone, see: spots, back: unmove }],
-    'pane.up': ['Alt+Shift+ArrowUp', { prep: alone, see: spots, back: unmove }], 'pane.down': ['Alt+Shift+ArrowDown', { prep: async () => { await alone(); await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '向上移' }).click(); await base(); }, see: spots, back: unmove, clean: unmove }],
+    // AE-13 加的：移动刚点过的版块（这里是时间线），默认不设键，只验证改键后有效
+    'pane.left': [null, { prep: alone, see: spots, back: unmove }], 'pane.right': [null, { prep: alone, see: spots, back: unmove }],
+    'pane.up': [null, { prep: alone, see: spots, back: unmove }], 'pane.down': [null, { prep: async () => { await alone(); await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '向上移' }).click(); await base(); }, see: spots, back: unmove, clean: unmove }],
   };
   // 新键：都没有和默认键重复
   const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'x', 'Shift+x', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'b', 'Shift+b', 'y', 't', 'r'];
@@ -83,7 +83,7 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   await open();
   if ((await c.locator('.tl-head').count()) < 3) throw Error('轨道没准备好');
   await step('准备：再分割一次，让撤销重做有得做', async () => { await seek(14); await press('Control+b'); return (await count()) === 4 || (await count()); });
-  const olds = []; for (const k in OPS) if (!(await works(k, OPS[k][0]))) olds.push(k);
+  const olds = []; for (const k in OPS) if (OPS[k][0] && !(await works(k, OPS[k][0]))) olds.push(k);
   await step(`${Object.keys(OPS).length} 个操作的默认键都有效`, async () => !olds.length || olds.join());
 
   await step('按住空格只算一次，按住方向键连续走', async () => {
@@ -122,7 +122,7 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   await step(`${names.length} 个操作逐个录入新键`, async () => { for (let i = 0; i < names.length; i++) { await record(names[i], NEW[i]); if (await row(names[i]).getByRole('alertdialog').count()) return names[i] + ' 冲突'; show[names[i]] = await cap(names[i]); } await c.locator('.sk').evaluate((e) => { e.scrollIntoView({ block: 'start' }); }); await sleep(200); await shot('6-全部改过'); return new Set(Object.values(show)).size === names.length && Object.keys(saved()).length === names.length || JSON.stringify(show); });
   await close();
   const every = async (label) => {
-    const dead = [], alive = []; for (let i = 0; i < names.length; i++) { const k = names[i]; if (await works(k, OPS[k][0])) alive.push(k); if (!(await works(k, NEW[i]))) dead.push(k); }
+    const dead = [], alive = []; for (let i = 0; i < names.length; i++) { const k = names[i]; if (OPS[k][0] && await works(k, OPS[k][0])) alive.push(k); if (!(await works(k, NEW[i]))) dead.push(k); }
     await step(`${label}：新键全部有效，旧键全部无效`, async () => !dead.length && !alive.length || `新键没反应 ${dead}；旧键还有效 ${alive}`); };
   await every('改键后');
   const hints = async () => {

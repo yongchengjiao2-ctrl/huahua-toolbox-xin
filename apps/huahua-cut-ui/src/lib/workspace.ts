@@ -14,8 +14,8 @@ export interface Workspace {
   restoreTabs?: boolean;
 }
 
-export const AGENT_DEFAULT = 462;
-export const AGENT_MIN = 320;
+export const AGENT_DEFAULT = 380;
+export const AGENT_MIN = 300;
 
 let saved: Workspace = {};
 let ready = false, timer = 0, dirty = false, warned = false;

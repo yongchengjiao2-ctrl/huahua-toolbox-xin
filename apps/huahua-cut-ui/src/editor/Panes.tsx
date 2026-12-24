@@ -7,8 +7,8 @@ import { ContextMenu } from "./ContextMenu";
 import { Key } from "./Shortcuts";
 import "./panes.css";
 
-/** 版块的标题栏：播放器、属性是单独一条，素材、时间线、计划用自己最上面那一行 */
-const BAR = ".pane-h, .lt, .tl-tools, .ag-tabs .hh-tabs__bar";
+/** 按住就能拖的那一行：播放器是播放控制条，属性是片段名那一行，其余是自己最上面那一行 */
+const BAR = ".pbar, .ins-h, .lt, .tl-tools, .ag-tabs .hh-tabs__bar";
 const CONTROLS = "button:not(.pane-grip), input, select, textarea, a, [role=tab]";
 
 const barOf = (target: EventTarget | null): Pane | undefined => {
@@ -17,19 +17,25 @@ const barOf = (target: EventTarget | null): Pane | undefined => {
   return pane && !stage.fixed && !(pane === "agent" && stage.view.hidden?.has("agent")) ? pane : undefined;
 };
 
-/** 标题栏左边的把手：按住拖动，点一下打开菜单 */
+/** 每块左边的把手：按住拖动，点一下打开菜单，选中后按方向键移动 */
 export function PaneGrip({ id }: { id: Pane }) {
   return (
-    <button type="button" className="pane-grip" aria-label={`移动${PANE_NAMES[id]}版块`} aria-haspopup="menu" title="按住拖到别处可以移动这一块，点一下打开菜单"
+    <button type="button" className="pane-grip" aria-label={`移动${PANE_NAMES[id]}版块`} aria-haspopup="menu" title={`${PANE_NAMES[id]}：按住拖到别处可以移动这一块。点一下打开菜单，选中后也可以按方向键`}
+      onKeyDown={(e) => {
+        const side = ARROWS[e.key];
+        if (!side || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        stage.active = id;
+        stepActive(side);
+      }}
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); useLayout.setState({ menu: { pane: id, x: r.left, y: r.bottom + 4 } }); }}>
       <GripVertical />
     </button>
   );
 }
 
-export function PaneBar({ id }: { id: Pane }) {
-  return <header className="pane-h"><PaneGrip id={id} /><span>{PANE_NAMES[id]}</span></header>;
-}
+const ARROWS: Record<string, Side | undefined> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 const SIDES: { side: Side; name: string; icon: React.ReactNode }[] = [
   { side: "left", name: "左", icon: <ArrowLeft /> }, { side: "right", name: "右", icon: <ArrowRight /> },
@@ -61,7 +67,7 @@ export function PaneMenu() {
 }
 const FULL = "窗口太小放不下，把窗口拉大些再试";
 
-/** 快捷键：移动刚点过的那一块 */
+/** 键盘：移动刚点过的那一块 */
 export function stepActive(side: Side) {
   const pane = stage.active, { toast } = useCut.getState();
   if (stage.fixed) return toast("窗口太窄，版块位置固定", "info");

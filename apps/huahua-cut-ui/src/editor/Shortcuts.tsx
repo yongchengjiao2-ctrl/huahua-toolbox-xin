@@ -66,6 +66,7 @@ export function ShortcutsButton() {
           <div className="cut-keys__row"><span>框选多个片段</span><kbd>空白处拖动</kbd></div>
           <div className="cut-keys__row"><span>选出一段区域</span><kbd>Shift+拖标尺</kbd></div>
           <div className="cut-keys__row"><span>多选素材</span><kbd>Ctrl / Shift+点击</kbd></div>
+          <div className="cut-keys__row"><span>移动版块</span><kbd>拖版块左边的把手</kbd></div>
         </div>
       </Popover>
     </>

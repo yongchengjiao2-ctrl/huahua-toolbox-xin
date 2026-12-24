@@ -9,6 +9,7 @@ import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { Popover } from "@hh/ui";
 import { MenuKeys } from "./ContextMenu";
+import { PaneGrip } from "./Panes";
 import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
@@ -486,10 +487,10 @@ export function Player() {
         <MaskOverlay w={size.w} h={size.h} />
       </div>
       <div className="pbar">
-        <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>
+        <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div></div>
         <div className="mid">
           <button className="ic" title={keys.tip("上一帧", "frame.prev")} aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><StepBack /></button>
-          <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
+          <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play />}</button>
           <button className="ic" title={keys.tip("下一帧", "frame.next")} aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><StepForward /></button>
         </div>
         <div className="right">
