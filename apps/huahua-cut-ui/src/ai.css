@@ -2,10 +2,6 @@
    只用 --hh-* 令牌（含 color-mix），不写 hex / rgba。在 shell.css 之后加载。 */
 
 /* ---------- 预览 / 时间线分隔条 ---------- */
-.tl-splitter { display: grid; place-items: center; outline: none; }
-.tl-splitter__grip { position: relative; z-index: 1; width: 44px; height: 4px; border-radius: var(--hh-r-full); background: var(--hh-border-strong); transition: background var(--hh-dur-fast) var(--hh-ease), width var(--hh-dur-fast) var(--hh-ease); }
-.tl-splitter:hover .tl-splitter__grip, .tl-splitter.drag .tl-splitter__grip, .tl-splitter:focus-visible .tl-splitter__grip { width: 72px; background: var(--hh-accent); }
-.tl-splitter:focus-visible::after { background: var(--hh-accent); opacity: .35; }
 
 /* ---------- 通用 ---------- */
 .link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--hh-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
