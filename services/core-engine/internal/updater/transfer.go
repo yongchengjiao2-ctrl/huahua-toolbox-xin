@@ -99,7 +99,7 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		}
 		return f.Truncate(0)
 	}
-	if !pinned || size <= 0 || offset >= size {
+	if !pinned || size <= 0 || offset > size {
 		if e = reset(); e != nil {
 			return "", e
 		}
@@ -154,6 +154,20 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		stats.Attempts++
 		publish(0)
 		reason, fatal := func() (string, error) {
+			if attempt == 0 && pinned && total-offset >= 4*rangeBlock {
+				start, base := time.Now(), offset
+				err := downloadRanges(ctx, c, src, offset, total, sha, version, func(data []byte) error {
+					n, err := f.Write(data)
+					offset += int64(n)
+					publish(float64(offset-base) / time.Since(start).Seconds())
+					return err
+				})
+				if err != nil {
+					return "range", err
+				}
+				// On an unsupported or interrupted range, continue via the
+				// original single stream without consuming a retry.
+			}
 			if total > 0 && offset == total {
 				return "", nil
 			}
