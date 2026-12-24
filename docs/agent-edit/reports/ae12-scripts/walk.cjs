@@ -46,8 +46,13 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   const heads = () => c.locator('.tl-head:not(.lane)');
   const seek = async (s) => { const { X, g } = await geo(); await c.mouse.click(X(s), g.y + 12); await sleep(80); };
   const pick = async () => { const p = await P(), i = p.tracks.findIndex((t) => t.main), h = await heads().nth(i).boundingBox(), { X } = await geo(); await c.mouse.click(X(1), h.y + h.height / 2); await sleep(80); };
+  /** 1280×720 的时间线放不下全部轨道，先滚到最上面再点轨道头 */
+  const top = () => c.locator('.tl-scroll').evaluate((x) => { x.scrollTop = 0; });
   const undo = async () => { await c.getByRole('button', { name: '撤销', exact: true }).click(); await sleep(170); };
   const base = async () => { await seek(3); await pick(); };
+  const spots = () => c.locator('.pane').evaluateAll((l) => l.map((x) => x.getAttribute('style')).join());
+  const unmove = async () => { await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '恢复默认布局' }).click(); await sleep(200); };
+  const alone = async () => { if (await c.locator('.tb-agent').getAttribute('aria-pressed') === 'true') { await c.locator('.tb-agent').click(); await sleep(200); } await base(); }; // 收起计划面板，左右才放得下
   const edit = { prep: base, see: main, back: undo };
   const tool = () => c.locator('.tl-sel > button').first().getAttribute('data-tool'), useTool = async (n) => { await c.locator('.tl-sel > button').first().click(); await c.locator('.tl-toolmenu').getByRole('menuitemradio', { name: n }).first().click(); await sleep(120); };
   const unzone = () => c.locator('.tl-zone-x').click();
@@ -65,27 +70,30 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     'select.all': ['Control+a', { prep: base, see: picked }], 'select.none': ['Escape', { prep: base, see: picked }],
     'region.in': ['i', { prep: base, see: () => text('.tl-zone'), back: async () => { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '取消选定区域' }).click(); } }], 'region.out': ['o', { prep: base, see: () => text('.tl-zone'), back: async () => { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '取消选定区域' }).click(); } }],
     'region.clear': ['Alt+x', { prep: async () => { await base(); if (!(await c.locator('.tl-zone').count())) { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '设为入点' }).click(); } await sleep(150); }, see: () => c.locator('.tl-zone').count() }],
-    'track.up': ['Alt+ArrowUp', { prep: async () => { await heads().nth(1).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
-    'track.down': ['Alt+ArrowDown', { prep: async () => { await heads().nth(0).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
+    'track.up': ['Alt+ArrowUp', { prep: async () => { await top(); await sleep(60); await heads().nth(1).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
+    'track.down': ['Alt+ArrowDown', { prep: async () => { await top(); await sleep(60); await heads().nth(0).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
     undo: ['Control+z', { prep: base, see: all, back: async () => { await c.getByRole('button', { name: '重做', exact: true }).click(); await sleep(170); } }],
     redo: ['Control+Shift+z', { prep: async () => { await base(); await undo(); }, see: all, clean: async () => { await c.getByRole('button', { name: '重做', exact: true }).click().catch(() => {}); } }],
     'redo.alt': ['Control+y', { prep: async () => { await base(); await undo(); }, see: all, clean: async () => { await c.getByRole('button', { name: '重做', exact: true }).click().catch(() => {}); } }],
     'zoom.in': ['Control+=', { prep: base, see: zoom }], 'zoom.out': ['Control+-', { prep: base, see: zoom }],
     export: ['Control+e', { prep: base, see: modal, back: () => press('Escape') }],
     help: ['Shift+?', { prep: base, see: help, back: () => press('Escape') }],
+    // AE-13 加的：移动刚点过的版块（这里是时间线），默认不设键，只验证改键后有效
+    'pane.left': [null, { prep: alone, see: spots, back: unmove }], 'pane.right': [null, { prep: alone, see: spots, back: unmove }],
+    'pane.up': [null, { prep: alone, see: spots, back: unmove }], 'pane.down': [null, { prep: async () => { await alone(); await c.locator('.pane[data-pane="tl"] .pane-grip').click(); await c.getByRole('menuitem', { name: '向上移' }).click(); await base(); }, see: spots, back: unmove, clean: unmove }],
     'tool.select': ['a', { prep: () => useTool('切割'), see: tool }], 'tool.blade': ['b', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }],
     'tool.left': ['[', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }], 'tool.right': [']', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }],
     'select.left': ['Shift+BracketLeft', { prep: async () => { await seek(9); await pick(); }, see: picked }], 'select.right': ['Shift+BracketRight', { prep: async () => { await seek(9); await pick(); }, see: picked }],
     'region.clip': ['x', { prep: base, see: () => text('.tl-zone'), back: unzone }], 'region.clip.alt': ['Shift+x', { prep: base, see: () => text('.tl-zone'), back: unzone }],
   };
   // 新键：都没有和默认键重复
-  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'F6', 'F8', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'F9', 'Shift+b', 'Alt+b', 'Alt+n', 'Alt+m', 'Alt+g', 'Alt+h', 'Alt+j', 'Alt+k', 'Alt+l', 'Shift+g', 'Shift+h', 'Shift+n', 'Shift+m', 'Shift+j', 'Shift+k', 'Shift+l', 'Alt+y', 'Alt+r', 'Alt+t'];
+  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'F6', 'F8', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'F9', 'Shift+b', 'Alt+b', 'Alt+n', 'Alt+m', 'Alt+g', 'Alt+h', 'Alt+j', 'Alt+k', 'Alt+l', 'Shift+g', 'Shift+h', 'Shift+n', 'Shift+m', 'Shift+j', 'Shift+k', 'Shift+l', 'Alt+y', 'Alt+r', 'Alt+t', 'Alt+1', 'Alt+2', 'Alt+3', 'Alt+4'];
   const works = async (k, key) => { const o = OPS[k][1]; await o.prep(); const a = await o.see(); await press(key); const z = await o.see(); if (a !== z) await o.back?.(); await o.clean?.(); return a !== z; };
 
   await open();
   if ((await c.locator('.tl-head').count()) < 3) throw Error('轨道没准备好');
   await step('准备：再分割一次，让撤销重做有得做', async () => { await seek(14); await press('Control+b'); return (await count()) === 4 || (await count()); });
-  const olds = []; for (const k in OPS) if (!(await works(k, OPS[k][0]))) olds.push(k);
+  const olds = []; for (const k in OPS) if (OPS[k][0] && !(await works(k, OPS[k][0]))) olds.push(k);
   await step(`${Object.keys(OPS).length} 个操作的默认键都有效`, async () => !olds.length || olds.join());
 
   await step('按住空格只算一次，按住方向键连续走', async () => {
@@ -124,13 +132,13 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   await step(`${names.length} 个操作逐个录入新键`, async () => { for (let i = 0; i < names.length; i++) { await record(names[i], NEW[i]); if (await row(names[i]).getByRole('alertdialog').count()) return names[i] + ' 冲突'; show[names[i]] = await cap(names[i]); } await c.locator('.sk').evaluate((e) => { e.scrollIntoView({ block: 'start' }); }); await sleep(200); await shot('6-全部改过'); return new Set(Object.values(show)).size === names.length && Object.keys(saved()).length === names.length || JSON.stringify(show); });
   await close();
   const every = async (label) => {
-    const dead = [], alive = []; for (let i = 0; i < names.length; i++) { const k = names[i]; if (await works(k, OPS[k][0])) alive.push(k); if (!(await works(k, NEW[i]))) dead.push(k); }
+    const dead = [], alive = []; for (let i = 0; i < names.length; i++) { const k = names[i]; if (OPS[k][0] && await works(k, OPS[k][0])) alive.push(k); if (!(await works(k, NEW[i]))) dead.push(k); }
     await step(`${label}：新键全部有效，旧键全部无效`, async () => !dead.length && !alive.length || `新键没反应 ${dead}；旧键还有效 ${alive}`); };
   await every('改键后');
   const hints = async () => {
     await base(); const L = {}; const title = (n) => c.getByRole('button', { name: n, exact: true }).first().getAttribute('title');
     L.undo = await title('撤销'); L.redo = await title('重做'); L.split = await c.locator('[data-cut-entry="timeline.split"]').getAttribute('title'); L.delete = await c.locator('.tl-tools').getByText('删除', { exact: true }).getAttribute('title'); L['zoom.in'] = await title('放大'); L['zoom.out'] = await title('缩小'); L.export = await c.locator('.tb-export').getAttribute('title'); L.play = await c.locator('.playbtn').getAttribute('title'); L['frame.prev'] = await title('上一帧');
-    const p = await P(), i = p.tracks.findIndex((t) => t.main), h = await heads().nth(i).boundingBox(), { X } = await geo(); await c.mouse.click(X(1), h.y + h.height / 2, { button: 'right' }); await sleep(150); const m = await c.locator('.menu').innerText(); await press('Escape'); await heads().nth(0).click({ button: 'right', position: { x: 5, y: 20 } }); await sleep(150); const t = await c.locator('.menu').innerText(); await press('Escape'); await c.getByRole('button', { name: '更多时间线操作' }).click(); await sleep(250); const o = await c.locator('.tl-menu').innerText(); await press('Escape'); return { L, m, t, o }; };
+    const p = await P(), i = p.tracks.findIndex((t) => t.main), h = await heads().nth(i).boundingBox(), { X } = await geo(); await c.mouse.click(X(1), h.y + h.height / 2, { button: 'right' }); await sleep(150); const m = await c.locator('.menu').innerText(); await press('Escape'); await top(); await sleep(60); await heads().nth(0).click({ button: 'right', position: { x: 5, y: 20 } }); await sleep(150); const t = await c.locator('.menu').innerText(); await press('Escape'); await c.getByRole('button', { name: '更多时间线操作' }).click(); await sleep(250); const o = await c.locator('.tl-menu').innerText(); await press('Escape'); return { L, m, t, o }; };
   await step('按钮提示、三个菜单、「?」列表都跟着变', async () => {
     const { L, m, t, o } = await hints(); const bad = Object.keys(L).filter((k) => !L[k].endsWith('  ' + show[k])); for (const [s, ks] of [[m, ['split', 'copy', 'paste', 'duplicate', 'delete']], [t, ['track.up', 'track.down']], [o, ['trim.left', 'trim.right', 'duplicate', 'copy', 'paste']]]) for (const k of ks) if (!s.split(/\s*\n\s*/).includes(show[k])) bad.push(k + '@' + s.replace(/\n/g, ' '));
     await c.locator('.kbd-q').click(); await sleep(200); const q = await c.locator('.cut-keys').innerText(); await shot('7-问号列表'); for (const k of names) if (!q.includes(show[k])) bad.push('列表 ' + k); await c.locator('.cut-keys').getByRole('button', { name: '修改' }).click(); await sleep(300); const there = await row('play').isVisible(); await close(); return !bad.length && there || bad.join('；') + there; });

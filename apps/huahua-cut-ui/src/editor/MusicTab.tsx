@@ -1,6 +1,7 @@
 import "./MusicLibrary.css";
 import { native } from "@/lib/native";
 import { FolderOpen } from "lucide-react";
+import { ImportIcon } from "@/fx/icons";
 import { Button, IconButton, Seg } from "@hh/ui";
 
 import { SfxStudio } from "./SfxStudio";
@@ -193,7 +194,7 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
       {kind==="lx" && <button className="btn" onClick={async()=>{
         const paths=await native.pickFiles("audio");
         if(paths.length)await useCut.getState().importPaths(paths);
-      }}><FolderOpen size={14}/>导入其他音频</button>}
+      }}><ImportIcon size={14}/>导入其他音频</button>}
       {meta.error && <small>{meta.error}</small>}
       {kind==="lx" && !loading && !meta.lxDetected && <small>未找到洛雪客户端，可使用已有下载。</small>}
       {!!items.length && <small>选中画面按选区添加，未选时音乐最多 12 秒，音效最多 3 秒。</small>}

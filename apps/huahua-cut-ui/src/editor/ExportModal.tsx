@@ -1,4 +1,5 @@
-import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2 } from "lucide-react";
+import { ExportIcon } from "@/fx/icons";
+import { Clapperboard, Cpu, Film, FolderOpen, Music2 } from "lucide-react";
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useKeys } from "./Shortcuts";
@@ -114,13 +115,13 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
       width={760}
       className="export-dialog"
       onClose={onClose}
-      title={<><Download className="ex-title-ic" /> 导出</>}
+      title={<><ExportIcon className="ex-title-ic" /> 导出</>}
       description={picked ? `${p.name} · 选定区域 ${stamp(picked.startUs)}–${stamp(picked.endUs)}` : `${p.name} · ${shortDur(dur)}`}
       footer={<>
         {keys.of("export") ? <Chip size="sm" mono style={{ marginRight: "auto" }}>{keys.of("export")}</Chip> : <span style={{ marginRight: "auto" }} />}
         <Button onClick={onClose}>取消</Button>
         {/* 这里是当前窗口唯一的提交操作，用白色主按钮 */}
-        <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0 || rootBad} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
+        <Button variant="primary" icon={<ExportIcon />} loading={sending} disabled={dur <= 0 || rootBad} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
       </>}
     >
       <div className="ex-body">

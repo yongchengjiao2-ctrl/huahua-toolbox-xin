@@ -1,11 +1,12 @@
-import { CircleDollarSign, Folder, Plus, SlidersHorizontal, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CircleDollarSign, LayoutGrid, Plus, Settings } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { IconButton, Logo } from "@hh/ui";
 import { WinButtons } from "@/fx/fx";
 import { useAccountBalance } from "@/lib/balance";
 import { native } from "@/lib/native";
 import { accountHint, fmtPts, useCut } from "@/lib/store";
 import { AvatarMenu } from "@/ui/AvatarMenu";
+import { DraftTabs } from "./DraftTabs";
 import { ExportQueue } from "./ExportQueue";
 
 /** 「充值」只发事件，由 App 里的 RechargeDrawer 接住并 preventDefault()。没人接时跳回花花工具箱。 */
@@ -67,49 +68,6 @@ export function McpButton() {
   );
 }
 
-/** 打开着的草稿：点一下切换，双击改名，× 关闭。切换和关闭前都会等修改写完 */
-function DraftTabs() {
-  const tabs = useCut((s) => s.openTabs);
-  const project = useCut((s) => s.project);
-  const view = useCut((s) => s.view);
-  const saving = useCut((s) => s.busy);
-  const running = useCut((s) => s.running);
-  const [edit, setEdit] = useState<string | null>(null);
-  const { openProject, closeTab, apply, toast } = useCut.getState();
-  const list = useRef<HTMLDivElement>(null);
-  const active = view === "editor" ? project?.id : undefined;
-  useEffect(() => {
-    list.current?.querySelector(".tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, tabs.length]);
-  if (!tabs.length) return null;
-  return (
-    <div className="tabs" role="tablist" aria-label="打开的草稿" ref={list}>
-      {tabs.map((t) => {
-        const on = t.id === active;
-        const name = on ? project!.name : t.name;
-        return (
-          <div key={t.id} className={on ? "tab on" : "tab"} data-draft-tab={t.id}
-            title={on && project ? `${name} · ${project.ratio === "original" ? "原始比例" : project.ratio} · ${project.width}×${project.height} · ${project.fps}fps · ${saving ? "正在保存" : "已自动保存"}（双击改名）` : name}
-            onAuxClick={(e) => { if (e.button === 1) void closeTab(t.id); }}>
-            {on && edit !== null ? (
-              <input className="namebox" aria-label="草稿名称" autoFocus value={edit} onFocus={(e) => e.target.select()} onChange={(e) => setEdit(e.target.value)}
-                onBlur={() => { const v = edit.trim(); setEdit(null); if (v && v !== name) void apply([{ type: "set_project", args: { name: v } }], "重命名"); }}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEdit(null); }} />
-            ) : (
-              <button type="button" role="tab" aria-selected={on} className="tab__name" onDoubleClick={() => on && setEdit(name)}
-                onClick={() => { if (!on) openProject(t.id).catch((e) => toast(e.message || "草稿打不开", "err")); }}>
-                {running[t.id] && <i className="tab__run" title="正在执行" />}
-                <span>{name || "未命名"}</span>
-              </button>
-            )}
-            <button type="button" className="tab__x" aria-label={`关闭 ${name}`} onClick={() => void closeTab(t.id)}><X /></button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** 顶栏：首页和剪辑台共用一条 */
 export function AppBar({ children }: { children?: ReactNode }) {
   const view = useCut((s) => s.view);
@@ -124,7 +82,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
         <Logo size={30} />
         <b>花花剪辑</b>
       </button>
-      <IconButton className="ic" label="项目列表" icon={<Folder />} active={false} onClick={goHome} aria-current={view === "home" ? "page" : undefined} />
+      <IconButton className="ic" label="项目列表" icon={<LayoutGrid />} active={false} onClick={goHome} aria-current={view === "home" ? "page" : undefined} />
       <span className="vl" />
       <DraftTabs />
       <IconButton className="ic" label="新建项目" icon={<Plus />} onClick={() => setWizard("create")} />
@@ -132,7 +90,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
 
       <McpButton />
       <ExportQueue />
-      <IconButton className="ic" label="设置" icon={<SlidersHorizontal />} onClick={() => openSettings("general")} />
+      <IconButton className="ic" label="设置" icon={<Settings />} onClick={() => openSettings("general")} />
       <AvatarMenu />
       {children}
       <WinButtons />

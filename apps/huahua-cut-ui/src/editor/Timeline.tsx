@@ -5,12 +5,13 @@ import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
-  ArrowDown, ArrowLeftRight, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Download, X, ArrowRightToLine, ArrowLeftToLine, ArrowLeftFromLine, ArrowRightFromLine, Check, ChevronDown, SquareDashed,
+  ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Rewind, AudioLines, X, ArrowRightToLine, ArrowLeftToLine, ArrowLeftFromLine, ArrowRightFromLine, Check, ChevronDown, SquareDashed,
 } from "lucide-react";
 import { Popover } from "@hh/ui";
 import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
+import { ExportIcon } from "@/fx/icons";
 import { api, mediaKey, thumbUrl, waveUrl } from "@/lib/api";
 import { fitZoom, livePlan, MAX_ZOOM, minZoom, shownProject, syncPlans, timelineEnd, timelineView, useCut, type Region, type Tool } from "@/lib/store";
 import type { Clip, Op, Project, Track, Media } from "@/lib/types";
@@ -22,6 +23,7 @@ import { srcAt } from "./anim";
 import { keyOps, shotCuts, sideClips, snap, snapPoints } from "./ops";
 import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, hasMarks, markIn, markOut, regionFrom, regionOf, reverseOps, snapFrame, stamp } from "./region";
 import { openExport } from "./ExportModal";
+import { PaneGrip } from "./Panes";
 import { pickedMedia } from "./mediaActions";
 import { takeDrop } from "@/lib/native";
 import { queueImport } from "@/lib/imports";
@@ -1206,6 +1208,7 @@ export function Timeline() {
   return (
     <div className="timeline">
       <div className="tl-tools" role="toolbar" aria-label="时间线工具">
+        <PaneGrip id="tl" />
         <div className="tl-sel">
           <button type="button" ref={toolsRef} className="on" data-tool={tool} title={keys.tip(`${now.name}：${now.hint}`, now.key)} aria-label={`鼠标工具：${now.name}`} aria-haspopup="menu" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>{now.icon}<ChevronDown className="tl-caret" /></button>
           <Popover open={toolsOpen} onClose={() => setToolsOpen(false)} anchor={toolsRef} placement="bottom-start" className="menu tl-toolmenu">
@@ -1233,15 +1236,15 @@ export function Timeline() {
               <button role="menuitem" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /> 复制<Key id="copy" /></button>
               <button role="menuitem" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /> 粘贴到播放头<Key id="paste" /></button>
               <button role="menuitem" disabled={!sel.length} onClick={() => freeze(sel)}><Snowflake /> 定格</button>
-              <button role="menuitem" disabled={!sel.length} onClick={() => run(reverseOps(project, sel), "倒放")}><ArrowLeftRight /> 倒放</button>
+              <button role="menuitem" disabled={!sel.length} onClick={() => run(reverseOps(project, sel), "倒放")}><Rewind /> 倒放</button>
               <hr />
-              <button role="menuitem" data-cut-entry="timeline.detach" disabled={!sel.length} onClick={() => detach({ clipIds: sel })}><VolumeX /> 分离选中片段的原声</button>
-              <button role="menuitem" data-cut-entry="timeline.detach-all" disabled={!mainTrack?.clips.length} onClick={() => mainTrack && detach({ trackId: mainTrack.id })}><VolumeX /> 分离全部原声（主轨）</button>
+              <button role="menuitem" data-cut-entry="timeline.detach" disabled={!sel.length} onClick={() => detach({ clipIds: sel })}><AudioLines /> 分离选中片段的原声</button>
+              <button role="menuitem" data-cut-entry="timeline.detach-all" disabled={!mainTrack?.clips.length} onClick={() => mainTrack && detach({ trackId: mainTrack.id })}><AudioLines /> 分离全部原声（主轨）</button>
               <hr />
               <button role="menuitem" onClick={() => markIn()}><ArrowRightToLine /> 播放头处设为入点<Key id="region.in" /></button>
               <button role="menuitem" onClick={() => markOut()}><ArrowLeftToLine /> 播放头处设为出点<Key id="region.out" /></button>
               <button role="menuitem" disabled={!sel.length} onClick={() => regionFrom(sel)}><SquareDashed /> 选中的片段设为区域<Key id="region.clip" /></button>
-              <button role="menuitem" disabled={!zone} onClick={openExport}><Download /> 导出选定区域</button>
+              <button role="menuitem" disabled={!zone} onClick={openExport}><ExportIcon /> 导出选定区域</button>
               <button role="menuitem" disabled={!marked} onClick={clearRegion}><X /> 取消选定区域<Key id="region.clear" /></button>
               <hr />
               {([["video", "画中画轨"], ["text", "文字轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
@@ -1361,12 +1364,12 @@ export function Timeline() {
           {menu.clip.kind !== "audio" && (
             <button role="menuitem" onClick={() => { st().apply([{ type: "move_clip", args: { clipIds: picked.filter((id) => project.tracks.some((t) => t.kind !== "audio" && t.clips.some((c) => c.id === id))), newTrack: true, removeEmptyTrack: true } }], "移到画中画轨"); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
-          {menu.clip.kind === "video" && (picked.length > 1 || project.media.some((m) => m.id === menu.clip.mediaId && m.hasAudio)) && <button role="menuitem" data-cut-entry="timeline.menu.detach" onClick={() => detach({ clipIds: picked })}><VolumeX /> 分离原声{picked.length > 1 ? `（选中的 ${picked.length} 段）` : ""}</button>}
-          {menu.clip.kind === "video" && <button role="menuitem" data-cut-entry="timeline.menu.detach-all" onClick={() => { const t = project.tracks.find((t) => t.clips.some((c) => c.id === menu.clip.id)); if (t) detach({ trackId: t.id }); }}><VolumeX /> 分离全部原声（整条轨道）</button>}
+          {menu.clip.kind === "video" && (picked.length > 1 || project.media.some((m) => m.id === menu.clip.mediaId && m.hasAudio)) && <button role="menuitem" data-cut-entry="timeline.menu.detach" onClick={() => detach({ clipIds: picked })}><AudioLines /> 分离原声{picked.length > 1 ? `（选中的 ${picked.length} 段）` : ""}</button>}
+          {menu.clip.kind === "video" && <button role="menuitem" data-cut-entry="timeline.menu.detach-all" onClick={() => { const t = project.tracks.find((t) => t.clips.some((c) => c.id === menu.clip.id)); if (t) detach({ trackId: t.id }); }}><AudioLines /> 分离全部原声（整条轨道）</button>}
           {menu.clip.kind === "video" && <button role="menuitem" disabled={!scenesReady||!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(picked); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button role="menuitem" onClick={() => freeze(picked, menu.clip.id)}><Snowflake /> 定格</button>}
           <button role="menuitem" onClick={() => regionFrom(picked)}><SquareDashed /> 设为选定区域<Key id="region.clip" /></button>
-          <button role="menuitem" data-cut-entry="timeline.menu.region" onClick={() => exportRegionOf(picked)}><Download /> 导出所选片段的范围</button>
+          <button role="menuitem" data-cut-entry="timeline.menu.region" onClick={() => exportRegionOf(picked)}><ExportIcon /> 导出所选片段的范围</button>
           <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>
         </ContextMenu>
       )}
@@ -1375,7 +1378,7 @@ export function Timeline() {
           <button role="menuitem" onClick={() => markIn(rulerMenu.at)}><ArrowRightToLine /> 入点设在这里</button>
           <button role="menuitem" onClick={() => markOut(rulerMenu.at)}><ArrowLeftToLine /> 出点设在这里</button>
           <hr />
-          <button role="menuitem" disabled={!zone} onClick={openExport}><Download /> 导出选定区域</button>
+          <button role="menuitem" disabled={!zone} onClick={openExport}><ExportIcon /> 导出选定区域</button>
           <button role="menuitem" disabled={!marked} onClick={clearRegion}><X /> 取消选定区域<Key id="region.clear" /></button>
         </ContextMenu>
       )}

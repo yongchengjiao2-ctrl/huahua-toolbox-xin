@@ -5,8 +5,11 @@ const win = (...a) => comboOf(ev(...a), false), mac = (...a) => comboOf(ev(...a)
 
 // 注册表：编号不重复、默认键不打架
 assert.equal(new Set(KEYS.map((k) => k.id)).size, KEYS.length);
-assert.equal(new Set(KEYS.map((k) => `${k.scope || ""}|${k.key}`)).size, KEYS.length);
-for (const [id, b] of resolve()) assert.ok(b.combo && !b.changed, id);
+const bare = (id) => id.startsWith("pane."); // 默认不设，由用户自己加
+const keyed = KEYS.filter((k) => !bare(k.id));
+assert.equal(new Set(keyed.map((k) => `${k.scope || ""}|${k.key}`)).size, keyed.length);
+for (const [id, b] of resolve()) assert.ok(!!b.combo !== bare(id) && !b.changed, id);
+assert.deepEqual(assign({ "pane.up": "Mod+ArrowUp" }, "pane.up", ""), {}); assert.equal(resolve({ "pane.up": "Mod+ArrowUp" }).get("pane.up").combo, "Mod+ArrowUp");
 
 // 认键：大小写锁定、小键盘、键盘布局、输入法、Mac
 assert.equal(win("B", "KeyB", "c"), "Mod+b"); // 大小写锁定
@@ -51,7 +54,7 @@ assert.equal(presetOf(undefined), "huahua"); assert.equal(presetOf({ split: "k" 
 for (const p of PRESETS) {
   assert.equal(presetOf(p.keys), p.id);
   for (const [id, v] of Object.entries(p.keys)) if (id !== WHEEL) assert.equal(resolve(p.keys).get(id).combo, v, `${p.name} ${id}`);
-  for (const [id, b] of resolve(p.keys)) assert.ok(b.combo, `${p.name} 少了 ${id}`);
+  for (const [id, b] of resolve(p.keys)) assert.ok(b.combo || bare(id), `${p.name} 少了 ${id}`);
 }
 assert.equal(keyText({ redo: "" }, "redo", false), "Ctrl+Y"); assert.equal(keyText({ redo: "", "redo.alt": "" }, "redo", false), "");
 assert.equal(wheelMod({ [WHEEL]: "x" }), "Mod"); assert.equal(wheelText({ [WHEEL]: "Alt" }, false), "Alt+滚轮");

@@ -5,6 +5,7 @@ import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { flushLater, hasLater } from "./later";
+import { loadWorkspace, saveWorkspace, useLayout } from "./workspace";
 import { onImportProgress, queueImport } from "./imports";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep, userScrolled } from "@/editor/crew/state";
 
@@ -23,15 +24,23 @@ const storedDockTab = (): DockTab => {
 
 /** 顶栏的草稿标签 */
 export interface OpenTab { id: string; name: string }
+/** 这次打开期间的标签：刷新界面后照旧。重新打开软件时按 workspace.json 恢复 */
 const OPEN_TABS = "cut-open-tabs";
-const storedTabs = (): OpenTab[] => {
+const sessionTabs = (): string[] | undefined => {
   try {
-    const v = JSON.parse(localStorage.getItem(OPEN_TABS) || "[]");
-    return Array.isArray(v) ? v.filter((t) => t && typeof t.id === "string").map((t) => ({ id: t.id, name: String(t.name || "") })) : [];
+    const v = JSON.parse(sessionStorage.getItem(OPEN_TABS) || "null");
+    return Array.isArray(v) ? v.filter((id) => typeof id === "string") : undefined;
   } catch {
-    return [];
+    return undefined;
   }
 };
+function keepTabs(tabs: OpenTab[], last?: string) {
+  const ids = tabs.map((t) => t.id);
+  sessionStorage.setItem(OPEN_TABS, JSON.stringify(ids));
+  saveWorkspace(last ? { tabs: ids, last } : { tabs: ids });
+}
+/** 打开软件时自动带上来、用户还没点开过的那一份。外接工具打开别的草稿时把它收走 */
+let brought = "";
 /** 每个草稿离开时的播放头和缩放，切回来时还原（只在本次打开内有效） */
 const views = new Map<string, { playheadUs: number; pxPerSec: number }>();
 
@@ -121,6 +130,10 @@ interface State {
   dismissElsewhere(): void;
   goElsewhere(): Promise<void>;
   closeTab(id: string): Promise<void>;
+  /** 一起关几个标签，只关标签不删草稿。stay：正在剪的也关掉时，接着看哪一份 */
+  closeTabs(ids: string[], stay?: string): Promise<void>;
+  /** 拖动排序：把标签挪到第几个 */
+  moveTab(id: string, to: number): void;
   setAgentTab(t: DockTab): void;
   /** 复制的片段（Ctrl+C），粘贴时按播放头位置放一份 */
   clipboard: string[];
@@ -306,7 +319,7 @@ export const useCut = create<State>((set, get) => ({
   leftTab: "media",
   agentOpen: false,
   agentTab: storedDockTab(),
-  openTabs: storedTabs(),
+  openTabs: [],
   running: {},
   agentRuns: [],
   dismissElsewhere: () => {
@@ -421,6 +434,15 @@ export const useCut = create<State>((set, get) => ({
     set({ info, settings: info.settings });
     void get().refreshCatalog(true);
     applyLocalPrefs(info.settings);
+    const ws = loadWorkspace(info.workspace, (text) => get().toast(text, "err"));
+    localStorage.removeItem(OPEN_TABS); // 旧版存在这里
+    const active = info.activeProjectId, last = ws.last && ws.tabs?.includes(ws.last) ? ws.last : "";
+    let ids = sessionTabs();
+    if (!ids) {
+      ids = ws.restoreTabs ? ws.tabs || [] : [active || last].filter(Boolean);
+      if (!ws.restoreTabs && !active) brought = last;
+    }
+    set({ openTabs: ids.map((id) => ({ id, name: "" })) });
     await get().refreshProjects();
     get().loadExports().catch(() => undefined);
     get().loadCloud().catch(() => undefined);
@@ -473,23 +495,33 @@ export const useCut = create<State>((set, get) => ({
     // 标签跟着草稿走：改名同步，已删除的关掉
     const names = new Map(r.projects.map((p) => [p.id, p.name]));
     const openTabs = get().openTabs.filter((t) => names.has(t.id)).map((t) => ({ id: t.id, name: names.get(t.id)! }));
-    localStorage.setItem(OPEN_TABS, JSON.stringify(openTabs));
+    keepTabs(openTabs);
     set({ projects: r.projects, openTabs });
   },
 
-  async closeTab(id) {
-    const { openTabs, project, view } = get();
-    const at = openTabs.findIndex((t) => t.id === id);
-    if (at < 0) return;
+  closeTab: (id) => get().closeTabs([id]),
+
+  async closeTabs(ids, stay) {
+    const { project } = get();
     // 草稿本来就随改随存；这里等最后一次修改写完再关
     await settleEdits();
-    const rest = get().openTabs.filter((t) => t.id !== id);
-    localStorage.setItem(OPEN_TABS, JSON.stringify(rest));
+    const tabs = get().openTabs, at = tabs.findIndex((t) => t.id === project?.id);
+    const rest = tabs.filter((t) => !ids.includes(t.id));
+    if (rest.length === tabs.length) return;
+    keepTabs(rest);
     set({ openTabs: rest });
-    if (view !== "editor" || project?.id !== id) return;
-    const next = rest[Math.min(at, rest.length - 1)];
+    if (get().view !== "editor" || !project || get().project?.id !== project.id || !ids.includes(project.id)) return;
+    const next = rest.find((t) => t.id === stay) ?? rest[Math.min(Math.max(0, at), rest.length - 1)];
     if (next) await get().openProject(next.id);
     else get().goHome();
+  },
+
+  moveTab(id, to) {
+    const tabs = [...get().openTabs], from = tabs.findIndex((t) => t.id === id);
+    if (from < 0 || from === to || to < 0 || to >= tabs.length) return;
+    tabs.splice(to, 0, ...tabs.splice(from, 1));
+    keepTabs(tabs);
+    set({ openTabs: tabs });
   },
 
   async openProject(id) {
@@ -509,7 +541,8 @@ export const useCut = create<State>((set, get) => ({
     if (seq !== openSeq) return; // 连点了别的标签，以最后一次为准
     const known = get().openTabs;
     const openTabs = known.some((t) => t.id === id) ? known.map((t) => (t.id === id ? { id, name: r.project.name } : t)) : [...known, { id, name: r.project.name }];
-    localStorage.setItem(OPEN_TABS, JSON.stringify(openTabs));
+    keepTabs(openTabs, id);
+    if (brought === id) brought = "";
     const at = views.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : timelineEnd(r.project) ? {} : { pxPerSec: 80 }) }); // 空草稿不沿用上一份的缩放
@@ -792,6 +825,9 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "open":
         if (!ev.projectId || (ev.projectId === cur?.id && st.view === "editor")) return;
+        // 上次那份只是自动带上来的，用户没点开过：不跟工具打开的草稿摆在一起
+        if (brought && brought !== ev.projectId && !useLayout.getState().restoreTabs) void st.closeTabs([brought]);
+        brought = "";
         // 首页、或者手上没在动：直接切过去。正在改别的草稿时只提示，不抢走
         if (!handsBusy(st)) {
           st.openProject(ev.projectId).catch(() => undefined);

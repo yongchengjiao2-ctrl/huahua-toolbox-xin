@@ -1,13 +1,13 @@
 import "./CompactHome.css";
 import { ask } from "@/fx/confirm";
-import { Folder, MoreHorizontal, Pencil, Plus, Search, Sparkle, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Plug, Plus, Search, Trash2 } from "lucide-react";
 import { Button, CatFace, Dialog, Field, Input } from "@hh/ui";
 import { useState } from "react";
 import { ContextMenu } from "@/editor/ContextMenu";
 import { AppBar } from "@/editor/TopBar";
 import { planPrice } from "@/editor/releasePrice";
 import { priceText } from "@/editor/AIGen";
-import { CapIcon } from "@/fx/icons";
+import { CapIcon, ImportFolderIcon } from "@/fx/icons";
 import { agentPlans, skillName } from "@/lib/agentSkill";
 import { api, coverUrl } from "@/lib/api";
 import { native } from "@/lib/native";
@@ -43,9 +43,9 @@ export function Home() {
           <span className="hm-gap" />
           {projects.length > 5 && <label className="srch hm-search"><Search /><input aria-label="搜索项目" placeholder="搜索项目" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
           <div className="hm-acts">
-            <button type="button" className="pill" onClick={importFolder}><Folder />导入素材文件夹</button>
+            <button type="button" className="pill" onClick={importFolder}><ImportFolderIcon />导入素材文件夹</button>
             <button type="button" className="pill" onClick={fromScript}>从剧本开始</button>
-            <button type="button" className="pill" onClick={() => useCut.getState().openSettings("mcp")}><Sparkle />MCP 连接</button>
+            <button type="button" className="pill" onClick={() => useCut.getState().openSettings("mcp")}><Plug />MCP 连接</button>
             <button type="button" className="pill w" onClick={() => setWizard("create")}><Plus />新建项目</button>
           </div>
         </div>

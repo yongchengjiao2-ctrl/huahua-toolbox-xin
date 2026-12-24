@@ -151,6 +151,14 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, s.E.UpdateSettings(st))
 	})
 
+	api("PUT /api/cut/workspace", func(w http.ResponseWriter, r *http.Request) {
+		var b json.RawMessage
+		if !readJSON(w, r, &b) {
+			return
+		}
+		reply(w, map[string]bool{"ok": true}, s.E.SaveWorkspace(b))
+	})
+
 	api("GET /api/cut/projects", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"projects": s.E.ListProjects(), "activeProjectId": s.E.Active()})
 	})
@@ -742,7 +750,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
-		"defaultMediaDir": DefaultMediaDir(),
+		"defaultMediaDir": DefaultMediaDir(), "workspace": s.E.Workspace(),
 	})
 }
 

@@ -44,7 +44,7 @@ export function keyAction(e: KeyboardEvent, scope?: string): KeyId | undefined {
   return actionFor(e, useCut.getState().settings.shortcuts, scope);
 }
 
-/** 「?」按钮和快捷键弹层。按快捷键也能打开（Editor 发 SHORTCUTS_EVENT）。 */
+/** 键盘按钮和快捷键弹层。按快捷键也能打开（Editor 发 SHORTCUTS_EVENT）。 */
 export function ShortcutsButton() {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -63,7 +63,7 @@ export function ShortcutsButton() {
   const bound = KEYS.filter((k) => map.get(k.id)?.combo);
   return (
     <>
-      <IconButton ref={anchor} size="sm" label={help ? `快捷键（${help}）` : "快捷键"} icon={<span className="kbd-q">?</span>} active={open} onClick={() => setOpen(!open)} />
+      <IconButton ref={anchor} size="sm" label={help ? `快捷键列表（${help}）` : "快捷键列表"} icon={<Keyboard className="kbd-q" />} active={open} onClick={() => setOpen(!open)} />
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="cut-keys" role="dialog">
         <div className="cut-keys__head"><Keyboard size={15} /> 快捷键 <Button size="sm" onClick={edit}>修改</Button></div>
         <small className="cut-keys__note">在输入框里打字时不生效</small>
@@ -87,6 +87,7 @@ export function ShortcutsButton() {
           <div className="cut-keys__row"><span>取消选定区域</span><kbd>Esc / 单击标尺或空白</kbd></div>
           <div className="cut-keys__row"><span>只全选所点的轨道</span><kbd>全选工具 Shift+点击</kbd></div>
           <div className="cut-keys__row"><span>多选素材</span><kbd>空白处拖动，Ctrl / Shift+点击</kbd></div>
+          <div className="cut-keys__row"><span>移动版块</span><kbd>拖版块左边的把手</kbd></div>
         </div>
       </Popover>
     </>

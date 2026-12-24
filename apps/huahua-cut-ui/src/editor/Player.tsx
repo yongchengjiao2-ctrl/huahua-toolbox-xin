@@ -1,5 +1,5 @@
 import { useKeys } from "./Shortcuts";
-import { ChevronDown, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
@@ -7,6 +7,10 @@ import { shownProject, timelineEnd, useCut } from "@/lib/store";
 import { follow } from "./crew/state";
 import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
+import { Popover } from "@hh/ui";
+import { MenuKeys } from "./ContextMenu";
+import { PaneGrip } from "./Panes";
+import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
@@ -374,6 +378,7 @@ export function Player() {
   // 放大：在窗口内铺满（不用浏览器全屏，WebView2 里全屏后播放会卡住），Esc 退出
   const [big, setBig] = useState(false);
   const [ratioOpen, setRatioOpen] = useState(false);
+  const ratioRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!big) return;
     const onKey = (e: KeyboardEvent) => {
@@ -387,19 +392,13 @@ export function Player() {
     window.addEventListener(PREVIEW_BIG, toggleBig);
     return () => window.removeEventListener(PREVIEW_BIG, toggleBig);
   }, [toggleBig]);
-  useEffect(() => {
-    if (!ratioOpen) return;
-    const close = () => setRatioOpen(false);
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [ratioOpen]);
   const end = timelineEnd(project);
 
   // 画布按画幅适配容器
   useEffect(() => {
     const box = boxRef.current!;
     const ro = new ResizeObserver(() => {
-      const bw = box.clientWidth - 32, bh = box.clientHeight - 32;
+      const bw = box.clientWidth - STAGE_PAD * 2, bh = box.clientHeight - STAGE_PAD * 2;
       const r = project.width / project.height;
       const w = Math.max(40, Math.min(bw, bh * r));
       setSize({ w: Math.round(w), h: Math.round(w / r) });
@@ -495,24 +494,24 @@ export function Player() {
         <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
       </div>
       <div className="pbar">
-        <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>
+        <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div></div>
         <div className="mid">
-          <button className="ic" title={keys.tip("上一帧", "frame.prev")} aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
-          <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
-          <button className="ic" title={keys.tip("下一帧", "frame.next")} aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
+          <button className="ic" title={keys.tip("上一帧", "frame.prev")} aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><StepBack /></button>
+          <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play />}</button>
+          <button className="ic" title={keys.tip("下一帧", "frame.next")} aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><StepForward /></button>
         </div>
         <div className="right">
-          <div className="ratio-pop" onPointerDown={(e) => e.stopPropagation()}>
-            <button className="pill" title="画幅" aria-label={`画幅 ${ratioLabel(project.ratio)}`} aria-expanded={ratioOpen} onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}<ChevronDown /></button>
-            {ratioOpen && (
-              <div className="ratio-menu">
+          <div className="ratio-pop">
+            <button ref={ratioRef} className="pill" title="画幅" aria-label={`画幅 ${ratioLabel(project.ratio)}`} aria-expanded={ratioOpen} onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}<ChevronDown /></button>
+            <Popover open={ratioOpen} onClose={() => setRatioOpen(false)} anchor={ratioRef} placement="top" className="ratio-menu">
+              <MenuKeys label="画幅">
                 {RATIOS.map((r) => (
-                  <button key={r.r} className={project.ratio === r.r ? "on" : ""} onClick={() => { setRatioOpen(false); useCut.getState().apply([{ type: "set_project", args: { ratio: r.r } }], "画幅"); }}>
+                  <button key={r.r} role="menuitem" className={project.ratio === r.r ? "on" : ""} onClick={() => { setRatioOpen(false); useCut.getState().apply([{ type: "set_project", args: { ratio: r.r } }], "画幅"); }}>
                     <b>{r.r === "original" ? "原始" : r.r}</b><span>{r.r === "original" ? "跟随素材" : r.name}</span>
                   </button>
                 ))}
-              </div>
-            )}
+              </MenuKeys>
+            </Popover>
           </div>
           <button className="ic" aria-label={big ? "退出放大" : "放大预览"} title={keys.tip(big ? "退出放大（Esc）" : "放大预览", "preview.big")} onClick={toggleBig}>{big ? <Minimize2 /> : <Maximize2 />}</button>
         </div>

@@ -1,0 +1,37 @@
+/* 版块：五块都按坐标摆，移动时只换坐标，不重新加载 */
+.ed { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.pane { position: absolute; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--hh-surface); }
+.pane[hidden] { display: none; }
+.pane > :not(.pane-grip) { flex: 1; min-width: 0; min-height: 0; }
+.pane.is-over { z-index: 15; overflow: visible; box-shadow: var(--hh-shadow-drawer); border-left: 1px solid var(--hh-border); }
+.ed > .splitter { position: absolute; z-index: 5; touch-action: none; }
+
+/* 把手 */
+.pbar, .ins-h, .lt, .tl-tools, .ag-tabs .hh-tabs__bar { user-select: none; touch-action: none; }
+.pane-grip { flex: none; width: 16px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--hh-text-faint); display: grid; place-items: center; cursor: grab; touch-action: none; }
+.pane-grip svg { width: 14px; height: 14px; stroke-width: 2; }
+.pane-grip:hover, .pane-grip:focus-visible { background: var(--hh-hover); color: var(--hh-text); }
+/* 属性栏：把手落在左边的空白里，和片段名、草稿名同一行 */
+.pane[data-pane="insp"] > .pane-grip { position: absolute; left: 0; top: 7px; width: 13px; z-index: 1; }
+.pbar .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.player.big .pane-grip { display: none; }
+.tl-tools > .pane-grip { width: 16px; height: 22px; padding: 0; margin: 0 2px 0 -10px; color: var(--hh-text-faint); display: grid; border-radius: 5px; }
+.tl-tools > .pane-grip:hover { color: var(--hh-text); }
+.ag > .pane-grip { position: absolute; left: 6px; top: 12px; z-index: 1; }
+.is-floating .ag > .pane-grip, .is-phone .pane-grip { display: none; }
+
+/* 时间线放在窄的地方：工具栏自己横向滚动，按钮不会被切掉 */
+.pane[data-pane="tl"] { container: tl / inline-size; }
+@container tl (max-width: 760px) {
+  .tl-tools { overflow-x: auto; scrollbar-width: none; padding: 0 12px; gap: 0; }
+  .tl-tools .tl-selinfo { display: none; }
+}
+
+/* 拖动时的落点 */
+.pane-drag { position: absolute; inset: 0; z-index: 60; cursor: grabbing; background: rgb(0 0 0 / 22%); }
+.pane-spot { position: absolute; box-sizing: border-box; border: 2px solid var(--hh-info); border-radius: 6px; background: color-mix(in srgb, var(--hh-info) 20%, transparent); }
+.pane-spot.bad { border: 2px dashed var(--hh-danger); background: color-mix(in srgb, var(--hh-danger) 12%, transparent); }
+.pane-tag { position: fixed; display: flex; gap: 8px; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--hh-surface-3); border: 1px solid var(--hh-border-strong); color: var(--hh-text-2); font-size: var(--hh-fs-12); white-space: nowrap; box-shadow: var(--hh-shadow-3); }
+.pane-tag b { color: var(--hh-text); }
+.pane.flash::after { content: ""; position: absolute; inset: 0; z-index: 30; pointer-events: none; box-shadow: inset 0 0 0 2px var(--hh-info); animation: pane-flash 0.9s ease-out both; }
+@keyframes pane-flash { from { opacity: 1; } to { opacity: 0; } }

@@ -241,7 +241,7 @@ export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signed
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
-export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string }
+export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string; workspace?: import("./workspace").Workspace }
 
 /* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
 export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }

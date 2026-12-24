@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AudioLines, Download, FileUp, X } from "lucide-react";
+import { AudioLines, Download, X } from "lucide-react";
+import { ImportIcon } from "@/fx/icons";
 import { Button, Progress } from "@hh/ui";
 import { loadSpeech, mb, speech, type SpeechStatus, useSpeech } from "@/lib/speech";
 import { useCut } from "@/lib/store";
@@ -9,7 +10,7 @@ export function ImportPack({ label = "导入离线包" }: { label?: string }) {
   const importing = useSpeech((s) => s.importing);
   return (
     <label className={`btn ${importing ? "is-busy" : ""}`} aria-disabled={importing}>
-      <FileUp /> {importing ? "正在导入" : label}
+      <ImportIcon /> {importing ? "正在导入" : label}
       <input type="file" hidden disabled={importing} accept=".zip,.bz2,.onnx" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void speech.import(f); }} />
     </label>
   );

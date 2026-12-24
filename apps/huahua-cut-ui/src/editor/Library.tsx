@@ -1,14 +1,15 @@
 import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { Key, keyAction } from "./Shortcuts";
+import { PaneGrip } from "./Panes";
 import { ImportStatus } from "./ImportStatus";
 import { useImports } from "@/lib/imports";
 import { deleteFolder, deletePicked, movePicked, pickedMedia } from "./mediaActions";
 import { PublishedPlans } from "./PublishedPlans";
 import {
-  AudioLines, Bot, ChevronRight, Copy, Download, FileUp, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, Upload, Wand2, X,
+  AudioLines, Bot, Captions, ChevronRight, Copy, Folder, FolderPlus, FolderSymlink, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CapIcon } from "@/fx/icons";
+import { CapIcon, ImportFolderIcon, ImportIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
 import { mediaDir } from "@/lib/mediaDir";
 import { native, takeDrop } from "@/lib/native";
@@ -41,6 +42,7 @@ function LibTabs() {
   if (FX_NAMES[leftTab]) lastFx.current = leftTab;
   return (
     <div className="lt" role="tablist" aria-label="素材面板">
+      <PaneGrip id="lib" />
       {GROUPS.map((g) => {
         const on = g.tabs.includes(leftTab);
         return (
@@ -76,11 +78,11 @@ function ImportMenu() {
   const run = (f: () => void | Promise<void>) => { setOpen(false); setLeftTab("media"); void f(); };
   return (
     <>
-      <button type="button" ref={anchor} className="ic lt-in" title="导入" aria-label="导入" aria-expanded={open} onClick={() => setOpen(!open)}><Download /></button>
+      <button type="button" ref={anchor} className="ic lt-in" title="导入素材：视频、图片、音频或整个文件夹" aria-label="导入" aria-expanded={open} onClick={() => setOpen(!open)}><ImportIcon /></button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="menu-pop">
         <MenuKeys label="导入">
-        <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFiles("media"), mediaDir.current))}><FileUp /> 导入文件</button>
-        <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFolders(), mediaDir.current))}><FolderInput /> 导入文件夹</button>
+        <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFiles("media"), mediaDir.current))}><ImportIcon /> 导入文件</button>
+        <button type="button" role="menuitem" onClick={() => run(async () => importPaths(await native.pickFolders(), mediaDir.current))}><ImportFolderIcon /> 导入文件夹</button>
         <button type="button" role="menuitem" onClick={() => run(() => { requestAnimationFrame(() => window.dispatchEvent(new Event(NEW_FOLDER))); })}><FolderPlus /> 新建文件夹</button>
         </MenuKeys>
       </Popover>
@@ -191,7 +193,7 @@ function MediaMenu({ x, y, ids, folders: dirs, moving, onClose }: Picked & { x: 
     <ContextMenu key="main" x={x} y={y} label="素材操作" onClose={onClose}>
       <button role="menuitem" onClick={() => addPicked({ ids, folders: dirs })}><Plus /> 放进时间线{n}</button>
       {/* 换成文件夹列表，不走「选完就关」 */}
-      <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderInput /> 移到文件夹<ChevronRight className="menu-more" /></button>
+      <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderSymlink /> 移到文件夹<ChevronRight className="menu-more" /></button>
       <hr />
       <button role="menuitem" className="danger" onClick={() => void deletePicked(ids, dirs)}><Trash2 /> 删除{n}<Key id="media.delete" /></button>
     </ContextMenu>
@@ -468,7 +470,7 @@ function MediaTab() {
       )}
       {p.media.length === 0 && folders.length === 0 ? (
         <div className="media-empty">
-          <Upload />
+          <ImportIcon />
           <b>把文件或文件夹拖到这里</b>
           <div className="btn-row"><button className="btn" onClick={async () => importPaths(await native.pickFiles("media"), dir)}>导入文件</button><button className="btn" onClick={async () => importPaths(await native.pickFolders(), dir)}>导入文件夹</button></div>
           <span title={FORMATS}>视频、图片、音频都可以</span>
@@ -488,13 +490,13 @@ function MediaTab() {
         <div className={`msel${boxing ? " boxing" : ""}`} role="status">
           <span title={`已选 ${countText({ ids: picked, folders: dirs })}`}>已选 {total} 个</span>
           <button type="button" className="ic" title="放进时间线" aria-label="把选中的放进时间线" onClick={() => addPicked({ ids: picked, folders: dirs })}><Plus /></button>
-          <button type="button" className="ic" title="移到文件夹" aria-label="把选中的移到文件夹" disabled={!folders.length} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4, ids: picked, folders: dirs, moving: true }); }}><FolderInput /></button>
+          <button type="button" className="ic" title="移到文件夹" aria-label="把选中的移到文件夹" disabled={!folders.length} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4, ids: picked, folders: dirs, moving: true }); }}><FolderSymlink /></button>
           <button type="button" className="ic" title="从草稿删除（不动原文件）" aria-label="删除选中的" onClick={() => void deletePicked()}><Trash2 /></button>
           <button type="button" className="ic" title="取消选择" aria-label="取消选择素材" onClick={() => selectMedia([])}><X /></button>
         </div>
       )}
       {menu && <MediaMenu key={`${menu.x},${menu.y},${total}`} {...menu} onClose={() => setMenu(null)} />}
-      {over && <div className="media-drop"><Upload /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
+      {over && <div className="media-drop"><ImportIcon /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
     </div>
   );
 }
@@ -514,7 +516,7 @@ function TextTab() {
         ))}
       </div>
       <div className="subhead">字幕</div>
-      <button className="btn" style={{ width: "100%", justifyContent: "center" }} data-cut-entry="left.text.asr" onClick={() => useCut.getState().setLeftTab("ai")}><Wand2 /> 识别字幕 / 文稿匹配</button>
+      <button className="btn" style={{ width: "100%", justifyContent: "center" }} data-cut-entry="left.text.asr" onClick={() => useCut.getState().setLeftTab("ai")}><Captions /> 识别字幕 / 文稿匹配</button>
     </>
   );
 }

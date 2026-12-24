@@ -2,10 +2,10 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { IconButton, Tabs } from "@hh/ui";
 import { useCut, type DockTab } from "@/lib/store";
+import { AGENT_DEFAULT, AGENT_MIN } from "@/lib/workspace";
+import { PaneGrip } from "./Panes";
 import { AGENT_TAB_LABELS, AgentPanel } from "./AgentPanel";
 
-export const AGENT_DEFAULT = 462;
-export const AGENT_MIN = 320;
 
 /** 本机状态：只在有事情在做时出现（对话处理中 / N 项执行中） */
 function LocalStatus() {
@@ -18,10 +18,10 @@ function LocalStatus() {
 }
 
 /**
- * 最右侧的 Agent 抽屉：对话 / 粗剪向导 / 任务。拖左边缘调宽，右上角展开到半屏，顶栏按钮收起。
+ * 计划版块：对话 / 粗剪向导 / 任务。右上角展开到半屏，顶栏按钮收起。over：窗口较窄时浮在最右侧，拖左边缘调宽。
  * 收起时只隐藏不卸载，输入框里没发出的内容不会丢。
  */
-export function AgentDrawer({ open, width, full, onWidth, onFull }: { open: boolean; width: number; full: boolean; onWidth: (w: number) => void; onFull: (v: boolean) => void }) {
+export function AgentDrawer({ open, over, width, full, onWidth, onFull }: { open: boolean; over: boolean; width: number; full: boolean; onWidth: (w: number) => void; onFull: (v: boolean) => void }) {
   const tab = useCut((s) => s.agentTab);
   const pending = useCut((s) => s.plans.filter((p) => p.projectId === s.project?.id && p.status === "pending").length);
   const { setAgentTab } = useCut.getState();
@@ -29,8 +29,9 @@ export function AgentDrawer({ open, width, full, onWidth, onFull }: { open: bool
   const cb = useRef(onWidth);
   cb.current = onWidth;
   return (
-    <aside className="ag" hidden={!open} aria-label="Agent" style={{ width }}>
-      <div
+    <aside className="ag" hidden={!open} aria-label="Agent">
+      <PaneGrip id="agent" />
+      {over && <div
         className={drag ? "ag-grip drag" : "ag-grip"}
         role="separator" aria-orientation="vertical" aria-label="拖动调整 Agent 宽度" aria-valuemin={AGENT_MIN} aria-valuenow={width} tabIndex={0}
         title="拖动调宽 · 双击恢复默认"
@@ -56,7 +57,7 @@ export function AgentDrawer({ open, width, full, onWidth, onFull }: { open: bool
           window.addEventListener("pointermove", move);
           window.addEventListener("pointerup", up);
         }}
-      />
+      />}
       <Tabs<DockTab>
         className="dock-tabs ag-tabs"
         aria-label="Agent 标签"

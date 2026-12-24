@@ -178,6 +178,7 @@ export const api = {
   chatStop: (pid: string) => req("POST", `/api/cut/projects/${pid}/chat/stop`),
   chatReset: (pid: string) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat/reset`),
   settings: () => req<Settings>("GET", "/api/cut/settings"),
+  saveWorkspace: (w: unknown) => req<{ ok: boolean }>("PUT", "/api/cut/workspace", w),
   saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
   catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
   runAI: (projectId: string, capability: string, serviceId: string, input?: unknown) => req<AITask>("POST", "/api/cut/ai/tasks", { projectId, capability, serviceId, input }),
