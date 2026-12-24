@@ -116,6 +116,8 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("media", "放入色块")
 	case "create_folder", "rename_folder", "delete_folder", "move_media", "note_media":
 		return do("media", "整理素材")
+	case "delete_media":
+		return do("media", "移除素材")
 	case "add_text":
 		if a.Sticker {
 			return do("title", "添加贴纸")

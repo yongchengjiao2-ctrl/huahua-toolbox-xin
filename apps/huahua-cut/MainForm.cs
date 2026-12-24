@@ -72,7 +72,16 @@ internal sealed class MainForm : Form
         Show();
         Activate();
         var t = new Timer { Interval = 15 };
-        t.Tick += (_, _) => { Opacity = Math.Min(1, Opacity + 0.08); if (Opacity >= 1) { t.Stop(); t.Dispose(); } };
+        t.Tick += (_, _) =>
+        {
+            Opacity = Math.Min(1, Opacity + 0.08);
+            if (Opacity < 1) return;
+            t.Stop();
+            t.Dispose();
+            // 淡入结束就不再是分层窗口：WebView2 放在分层窗口里，改变大小后可能不重绘
+            AllowTransparency = false;
+            Invalidate(true);
+        };
         t.Start();
     }
 
@@ -99,7 +108,8 @@ internal sealed class MainForm : Form
                     return;
                 }
             }
-            if (paths.Length > 0) view.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new { type = "files-dropped", payload = paths }));
+            // 一个路径都没拿到也要告诉界面，不能没有反应
+            view.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new { type = "files-dropped", payload = paths }));
             return;
         }
         try
@@ -164,9 +174,9 @@ internal sealed class MainForm : Form
             Multiselect = true,
             Title = "导入素材",
             Filter = kind == "audio"
-                ? "音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg|全部文件|*.*"
-                : "全部素材（视频 / 图片 / 音频）|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg"
-                  + "|视频|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts|图片|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg|全部文件|*.*",
+                ? "音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma|全部文件|*.*"
+                : "全部素材（视频 / 图片 / 音频）|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.mts;*.m2ts;*.flv;*.wmv;*.3gp;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma"
+                  + "|视频|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.mts;*.m2ts;*.flv;*.wmv;*.3gp;*.mpg;*.mpeg|图片|*.png;*.jpg;*.jpeg;*.webp;*.bmp|音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma|全部文件|*.*",
         };
         return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileNames : new string[0];
     }
@@ -206,24 +216,72 @@ internal sealed class MainForm : Form
         base.OnResize(e);
         // 最大化时去掉边距，避免盖住任务栏之外的 1px
         Padding = WindowState == FormWindowState.Maximized ? new Padding(0) : new Padding(GRIP / 3);
-        MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
     }
 
-    // 无边框窗口：边缘可拖动缩放
+    private const int WM_SIZE = 0x5, SIZE_MAXIMIZED = 2, WM_GETMINMAXINFO = 0x24;
+    private const uint MONITOR_DEFAULTTONEAREST = 2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; public Rectangle R => Rectangle.FromLTRB(Left, Top, Right, Bottom); }
+    [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; }
+    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct MINMAXINFO { public POINT Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize; }
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>窗口现在所在的显示器：整块屏幕和去掉任务栏的工作区，都是桌面坐标。</summary>
+    private static bool TryMonitor(IntPtr h, out Rectangle monitor, out Rectangle work)
+    {
+        var mi = new MONITORINFO { Size = Marshal.SizeOf(typeof(MONITORINFO)) };
+        bool ok = GetMonitorInfo(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), ref mi);
+        monitor = mi.Monitor.R;
+        work = mi.Work.R;
+        return ok;
+    }
+
+    /// <summary>系统准备最大化时问位置和大小，每次都按当时所在的显示器回答。</summary>
+    private static void AnswerMinMax(ref Message m)
+    {
+        if (!TryMonitor(m.HWnd, out var monitor, out var work)) return;
+        var mmi = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
+        var max = WindowGeometry.Maximized(monitor, work);
+        var min = WindowGeometry.MinTrack(new Size(mmi.MinTrackSize.X, mmi.MinTrackSize.Y), work);
+        mmi.MaxPosition = new POINT { X = max.X, Y = max.Y };
+        mmi.MaxSize = new POINT { X = max.Width, Y = max.Height };
+        mmi.MinTrackSize = new POINT { X = min.Width, Y = min.Height };
+        mmi.MaxTrackSize = new POINT { X = Math.Max(mmi.MaxTrackSize.X, max.Width), Y = Math.Max(mmi.MaxTrackSize.Y, max.Height) };
+        Marshal.StructureToPtr(mmi, m.LParam, false);
+    }
+
+    private bool fixingMaximized;
+
+    /// <summary>系统会按主屏换算副屏上的最大化大小，两块屏幕尺寸不同时可能有偏差。最大化以后核对一次，不在工作区就摆正。</summary>
+    private void FixMaximized()
+    {
+        if (fixingMaximized || !TryMonitor(Handle, out _, out var work) || !GetWindowRect(Handle, out var now) || now.R == work) return;
+        fixingMaximized = true;
+        try { SetWindowPos(Handle, IntPtr.Zero, work.X, work.Y, work.Width, work.Height, SWP_NOZORDER | SWP_NOACTIVATE); }
+        finally { fixingMaximized = false; }
+    }
+
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
-        if (m.Msg != WM_NCHITTEST || WindowState == FormWindowState.Maximized) return;
-        var p = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, m.LParam.ToInt32() >> 16));
-        bool l = p.X <= GRIP, r = p.X >= ClientSize.Width - GRIP, t = p.Y <= GRIP, b = p.Y >= ClientSize.Height - GRIP;
-        if (t && l) m.Result = (IntPtr)13;
-        else if (t && r) m.Result = (IntPtr)14;
-        else if (b && l) m.Result = (IntPtr)16;
-        else if (b && r) m.Result = (IntPtr)17;
-        else if (l) m.Result = (IntPtr)10;
-        else if (r) m.Result = (IntPtr)11;
-        else if (t) m.Result = (IntPtr)12;
-        else if (b) m.Result = (IntPtr)15;
+        switch (m.Msg)
+        {
+            case WM_GETMINMAXINFO:
+                AnswerMinMax(ref m); // 放在 base 之后：base 写入的最小尺寸要保留
+                break;
+            case WM_SIZE when m.WParam.ToInt64() == SIZE_MAXIMIZED:
+                FixMaximized();
+                break;
+            case WM_NCHITTEST when WindowState != FormWindowState.Maximized:
+                // 无边框窗口：边缘可拖动缩放
+                int hit = WindowGeometry.EdgeHit(PointToClient(WindowGeometry.ScreenPoint(m.LParam.ToInt64())), ClientSize, GRIP);
+                if (hit != 0) m.Result = (IntPtr)hit;
+                break;
+        }
     }
 
     protected override CreateParams CreateParams

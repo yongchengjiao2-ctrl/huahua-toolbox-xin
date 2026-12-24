@@ -1,3 +1,4 @@
+import type { ImportDone } from "./imports";
 import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 import type { SpeechStatus } from "./speech";
 
@@ -33,7 +34,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status, failed: (data as any).failed });
   if(path==="/api/cut/settings"&&data?.soundMode==="cloud")data.soundMode="local";
   if(path.startsWith("/api/cut/ai/catalog")){
     const catalog=data as AICatalog;
@@ -158,7 +159,7 @@ export const api = {
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
   undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
-  importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }).then((r) => ({ ...r, imported: r.imported || [], failed: r.failed || [] })),
+  importMedia: (id: string, body: { paths?: string[]; folder?: string; items?: { path: string; folder: string }[]; batch?: string }) => req<ImportDone>("POST", `/api/cut/projects/${id}/media`, body).then((r) => ({ ...r, imported: r.imported || [], failed: r.failed || [], existing: r.existing || 0 })),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
   approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace, still: matchMedia("(prefers-reduced-motion: reduce)").matches }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),

@@ -35,6 +35,8 @@ type history struct {
 	// 与 labels / redoL 一一对应：这一步来自哪个计划（不是计划则为空），用于「撤销这一轮」
 	ids   []string
 	redoI []string
+	// 导入不进撤销栈，撤销到导入之前的版本时靠它补回素材
+	imports []importMark
 }
 
 func popStr(s []string) (string, []string) {
@@ -63,6 +65,7 @@ type Engine struct {
 	DataDir          string
 	Version          string
 	FFmpeg           editing.FFmpegToolchain
+	probed           atomic.Bool // 本次启动后成功识别过素材
 	Hub              *Hub
 	AI               *AIHub
 	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
@@ -720,6 +723,7 @@ func (e *Engine) commitOperations(p, work *Project, before []byte, actor Actor, 
 		return nil, nil, err
 	}
 	e.projects[projectID] = work
+	e.mediaMoved(p, work)
 	if pushHistory {
 		if label == "" {
 			label = ops[0].Type
@@ -803,12 +807,14 @@ func (e *Engine) stepHistory(projectID string, actor Actor, undo bool, expected 
 		e.markPlanUndone(id, false)
 	}
 	np := restore(target)
+	h.keepImports(np)
 	np.Rev = p.Rev + 1
 	np.UpdatedAt = time.Now()
 	e.projects[projectID] = np
 	if err := e.saveLocked(np); err != nil {
 		return nil, "", err
 	}
+	e.mediaMoved(p, np)
 	kind := "redo"
 	if undo {
 		kind = "undo"
@@ -846,6 +852,7 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 			return nil, fmt.Errorf("保存音乐库素材失败: %w", err)
 		}
 	}
+	mark := importMark{rev: p.Rev + 1, folders: folders}
 	for _, m := range items {
 		dup := false
 		for _, ex := range p.Media {
@@ -856,21 +863,23 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 				if m.Width > 0 && m.Height > 0 {
 					ex.Width, ex.Height = m.Width, m.Height
 				}
+				// 早先单独导入过的文件，随文件夹再导一次就归到文件夹里；已经分好组的不动，也不建空文件夹
+				if ex.Folder == "" {
+					ex.Folder = m.Folder
+				}
+				m.Folder = ex.Folder
 				break
 			}
 		}
 		if !dup {
 			p.Media = append(p.Media, m)
+			cp := *m
+			mark.media = append(mark.media, &cp)
 		}
 		if m.Folder != "" {
 			ensureFolder(p, m.Folder)
 		}
-		// 画幅「原始」：第一个画面素材决定画布大小
-		if p.AutoCanvas {
-			if w, h, ok := canvasFromMedia(m, 0); ok {
-				p.Width, p.Height, p.AutoCanvas = w, h, false
-			}
-		}
+		adoptCanvas(p, m)
 	}
 	for _, f := range folders {
 		ensureFolder(p, f)
@@ -879,6 +888,9 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 	p.UpdatedAt = time.Now()
 	if err := e.saveLocked(p); err != nil {
 		return nil, err
+	}
+	if h := e.histFor(projectID); len(h.undo)+len(h.redo) > 0 {
+		h.imports = append(h.imports, mark)
 	}
 	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: p.Rev, Actor: &actor, Label: "import_media"})
 	return cloneProject(p), nil

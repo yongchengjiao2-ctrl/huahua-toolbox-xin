@@ -18,7 +18,8 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     keys: [
       ["Ctrl + B", "在播放头分割"],
       ["Q / W", "向左 / 向右裁到播放头"],
-      ["Delete", "删除选中片段"],
+      ["Delete", "删除选中的片段；选中素材时移除素材"],
+      ["Ctrl / Shift + 点素材", "多选素材"],
       ["Shift + Delete", "删除并让后面的片段前移"],
       ["Ctrl + D", "复制一份放在后面"],
       ["Ctrl + C / V", "复制 / 粘贴到播放头"],

@@ -19,6 +19,7 @@ import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, shotCuts, snap, snapPoints } from "./ops";
 import { takeDrop } from "@/lib/native";
+import { queueImport } from "@/lib/imports";
 
 const RULER = 27;
 const PAD = 8;
@@ -803,13 +804,11 @@ export function Timeline() {
       if(projectId!==project.id || !paths.length)return;
       ev.preventDefault();
       try {
-        const r=await api.importMedia(projectId, paths);
-        if(st().project?.id!==projectId)return;
-        useCut.setState({project:r.project});
+        const r=await queueImport({projectId, paths});
+        if(!r || st().project?.id!==projectId)return;
         const track=r.project.tracks.find(t=>t.id===trackId);
         if(trackId && !track)return;
-        addVideos(r.imported as Media[],at,track);
-        if(r.failed?.length)st().toast("部分素材导入失败："+r.failed.length,"err");
+        addVideos(r.imported,at,track);
       } catch(err){st().toast((err as Error).message,"err")}
     };
     window.addEventListener("cut-timeline-files",receive);

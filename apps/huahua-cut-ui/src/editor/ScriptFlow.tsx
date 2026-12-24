@@ -132,7 +132,7 @@ async function trial(
       pid = next.id;
       check();
       update("正在引用原素材");
-      await st.importPaths(p.media.map((m) => m.path));
+      await st.importPaths(p.media.map((m) => m.path), "", pid);
       check();
       if (useCut.getState().project?.media.length !== p.media.length)
         throw Error("部分素材未成功引用，请检查路径后重试");

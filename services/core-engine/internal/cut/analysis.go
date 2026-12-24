@@ -448,6 +448,8 @@ func (e *Engine) WaitAnalysis(ctx context.Context, pid string) (*AnalysisState, 
 	}
 }
 
+var errMediaGone = errors.New("素材已删除")
+
 func (e *Engine) runAnalysis(pid string) {
 	a := e.an()
 	for {
@@ -478,8 +480,14 @@ func (e *Engine) runAnalysis(pid string) {
 		pa = e.paLocked(pid)
 		it = pa.items[mid]
 		switch {
+		case errors.Is(err, errMediaGone):
+			it.Status, it.Stage = "paused", "" // 撤销删除以后接着分析
+			pa.queue = removeStr(pa.queue, mid)
 		case errors.Is(err, context.Canceled) || pa.paused:
 			it.Status, it.Stage = "paused", ""
+			if !pa.paused && containsStr(pa.queue, mid) {
+				it.Status = "waiting" // 停下的这一刻又撤销回来了
+			}
 		case err != nil:
 			it.Status, it.Error, it.Stage = "failed", err.Error(), ""
 			pa.queue = removeStr(pa.queue, mid)
@@ -543,7 +551,7 @@ func (e *Engine) analyzeMedia(ctx context.Context, pid, mid string, cloud bool) 
 	}
 	m := p.FindMedia(mid)
 	if m == nil {
-		return errors.New("素材已删除")
+		return errMediaGone
 	}
 	if _, err := os.Stat(m.Path); err != nil {
 		return errors.New("素材文件丢失")

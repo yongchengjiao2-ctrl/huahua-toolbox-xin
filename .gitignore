@@ -68,3 +68,5 @@ tools/yt-dlp/
 
 # 新版站长后台构建产物（apps/webmaster-admin-ui → /admin/next/，打包由 UI-06 统一处理）
 apps/webmaster-admin/next/
+scripts/window-geometry-test/bin/
+scripts/window-geometry-test/obj/

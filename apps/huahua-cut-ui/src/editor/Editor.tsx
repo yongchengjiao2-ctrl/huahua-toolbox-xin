@@ -14,6 +14,7 @@ import { Player } from "./Player";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
+import { deleteMedia } from "./mediaActions";
 
 function useStoredSize(key: string, def: number) {
   const [v, setV] = useState(() => Number(localStorage.getItem(key)) || def);
@@ -168,6 +169,9 @@ export function Editor() {
           e.preventDefault();
           st.apply([{ type: "delete_clips", args: { clipIds: st.selection, ripple: e.shiftKey } }], "删除");
           st.select([]);
+        } else if (st.mediaSel.length) {
+          e.preventDefault();
+          void deleteMedia(st.mediaSel);
         }
       } else if (k === "arrowleft" || k === "arrowright") {
         e.preventDefault();
@@ -207,8 +211,16 @@ export function Editor() {
         st.select(clipsAt(proj).map((c) => c.id));
       }
     };
+    // 点到素材栏以外的地方，素材就不再是选中状态：在时间线上按 Del 不会删到素材
+    const onDown = (e: PointerEvent) => {
+      if (useCut.getState().mediaSel.length && !(e.target as Element).closest?.(".lib, .menu, .modal-mask, .hh-layer")) useCut.getState().selectMedia([]);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
   }, []);
 
   // 宽屏：素材 | 预览 | 属性，Agent 抽屉从上到下占最右一列。
