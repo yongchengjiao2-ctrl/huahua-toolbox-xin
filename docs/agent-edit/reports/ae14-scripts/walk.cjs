@@ -44,6 +44,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
     await step('混着选文件夹和素材，按 Del 一次删除，先问，一步撤销', async () => { const n0 = (await P()).media.length; await card('甲').click(); await c.keyboard.down('Control'); await c.locator('.mfolder[data-folder="夹一"]').click(); await c.keyboard.up('Control'); await key('Delete'); const t = await c.locator('.confirm-box').innerText(); await shot('5-删除'); await c.getByRole('button', { name: '全部移除' }).click(); await wait(500); const p = await P(); await key('Control+z'); await wait(300); return /1 个文件夹和 1 个素材/.test(t) && p.media.length === n0 - 3 && !p.folders.includes('夹一') && (await P()).media.length === n0 || [t, p.media.length].join(); });
     await step('素材卡上按下仍是拖素材，不出选框', async () => { const a = await bb(card('甲')); await c.mouse.move(a.x + 40, a.y + 40); await c.mouse.down(); await c.mouse.move(a.x + 44, a.y + 90, { steps: 4 }); const v = await c.locator('.media-box').evaluate((e) => getComputedStyle(e).display); await c.keyboard.press('Escape'); await c.mouse.up(); await wait(); return v === 'none' || v; });
     await step('拖到下边缘自动滚动，框到看不见的；拖回上边缘滚回去', async () => { await c.locator('.mfolder[data-folder="多图"]').click(); await wait(400); const lib = c.locator('.lib-body'), y0 = (await bb(c.locator('.as').first())).y - 5; await c.mouse.move(left, y0); await c.mouse.down(); await c.mouse.move(right, y0 + 80, { steps: 5 }); const few = await on(); await c.mouse.move(right, body.y + body.height + 30, { steps: 5 }); await wait(2500); const all = await on(), st = await lib.evaluate((e) => e.scrollTop); await shot('6-自动滚动'); await c.mouse.move(right, body.y - 20, { steps: 5 }); await wait(2500); const back = await lib.evaluate((e) => e.scrollTop), n = await on(); await c.mouse.up(); await wait(); return few < 12 && all === 32 && st > 50 && back === 0 && n < 32 || [few, all, st, back, n].join(); });
+    if (VH < 900) for (let i = 0; i < 5; i++) await c.locator('.tl-splitter').press('ArrowUp'); // 高度会记住，恢复给后面几组用
   });
 
   // 时间线：主轨三段 0-4-8-12，画中画 1-3、6-9，声音 0-5、7-11，锁定的字幕轨 2-10
@@ -54,7 +55,8 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
     await ops([['set_track', { trackId: p.tracks.find((t) => t.kind === 'text').id, locked: true }]]); await open(); return { pip: p.tracks.find((t) => t.id === pip).name, au: p.tracks.find((t) => t.id === au).name };
   };
   const ruler = async (s, dy = 6) => { const r = await box(); await c.mouse.click(await X(s), r.y + dy); await wait(120); }, zone = () => text('.tl-zone'), clear = async () => { if (await zone()) await key('Alt+x'); };
-  const blank = async () => { const r = await box(); return r.y + r.height - 14; }, head0 = () => c.locator('.tc').first().innerText();
+  /** 轨道下面的空白处；时间线太矮、那里其实是片段时直接报错 */
+  const blank = async () => { const r = await box(), y = r.y + r.height - 14, low = Math.max(...(await c.locator('.tl-head').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().bottom)))); if (y <= low + 2) throw Error(`时间线下面没有空白：${y} / ${low}`); return y; }, head0 = () => c.locator('.tc').first().innerText();
   /** 两条竖线之间有没有铺色：和区域外同一高度比 */
   const tint = async (s) => { const r = await box(), y = (await blank()) - r.y, x = (await X(s)) - r.x; return cv.evaluate((e, [x, y]) => { const k = e.width / e.clientWidth, d = e.getContext('2d').getImageData(x * k, y * k, 1, 1).data; return d[3] > 8; }, [x, y]); };
 
