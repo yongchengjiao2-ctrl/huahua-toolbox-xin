@@ -151,11 +151,7 @@ export function Editor() {
       if (ops.length) st().apply(ops, side === "left" ? "向左裁剪" : "向右裁剪");
     };
     const remove = (ripple: boolean) => {
-      if (!st().selection.length) {
-        if (ripple || !st().mediaSel.length) return false;
-        void deleteMedia(st().mediaSel); // 素材和片段的选中互斥，只会有一边
-        return;
-      }
+      if (!st().selection.length) return false;
       st().apply([{ type: "delete_clips", args: { clipIds: st().selection, ripple } }], "删除");
       st().select([]);
     };
@@ -201,6 +197,11 @@ export function Editor() {
     const swallow = new Set(["Mod+a", "Mod+s", "Mod+d", "Mod+e", "Mod+=", "Mod+-", "Mod+Shift+="]);
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".modal-mask, .hh-layer") || !st().project) return;
+      if (st().mediaSel.length && keyAction(e, "media")) { // 选着素材时，素材的键优先；和片段的选中互斥
+        e.preventDefault();
+        if (!e.repeat) void deleteMedia(st().mediaSel);
+        return;
+      }
       const id = keyAction(e);
       if (!id) {
         const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
@@ -208,7 +209,7 @@ export function Editor() {
         return;
       }
       if (e.repeat && !keyDef(id).repeat) return e.preventDefault(); // 按住空格不会反复播放暂停
-      if (run[id]() !== false) e.preventDefault();
+      if (run[id as EditorKeyId]() !== false) e.preventDefault();
     };
     // 点到素材栏以外的地方，素材就不再是选中状态：在时间线上按 Del 不会删到素材
     const onDown = (e: PointerEvent) => {
