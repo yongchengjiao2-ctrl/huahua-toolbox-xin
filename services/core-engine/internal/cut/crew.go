@@ -1,7 +1,9 @@
 package cut
 
 import (
+	"bytes"
 	"encoding/json"
+	"sort"
 	"time"
 )
 
@@ -587,15 +589,75 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 // stepLayout 是开始执行前算好的安排。
 type stepLayout struct {
 	deps  [][]int     // 每一步要等哪些步骤完成
+	soft  [][]int     // 只需要排在这些步骤后面写入：都是往时间线上放新东西，可以同时在路上
+	cues  [][]cueSpot // 一次写入很多条字幕：逐条出现的先后和落点
 	crew  []CrewStep  // 工种、动作、预计落点（编号来自预演）
 	preds []*OpResult // 预演结果，用来把预演编号换成真实编号
 }
 
+// cueSpot 同一时刻开始的一条或一组字幕（中英双语是一组）。clips 是在 OpResult.ClipIDs 里的下标。
+type cueSpot struct {
+	clips  []int
+	target *CrewTarget
+}
+
+// maxCueSpots：字幕再多也只分这么多次写入，每次多写几条。
+const maxCueSpots = 80
+
+func cueSpots(p *Project, op Op, r *OpResult) []cueSpot {
+	if !manyCues(op) {
+		return nil
+	}
+	byStart := map[int64][]int{}
+	var starts []int64
+	for i, id := range r.ClipIDs {
+		_, _, c := p.FindClip(id)
+		if c == nil {
+			return nil
+		}
+		if byStart[c.StartUs] == nil {
+			starts = append(starts, c.StartUs)
+		}
+		byStart[c.StartUs] = append(byStart[c.StartUs], i)
+	}
+	if len(starts) < 2 {
+		return nil
+	}
+	sort.Slice(starts, func(i, j int) bool { return starts[i] < starts[j] })
+	size := (len(starts) + maxCueSpots - 1) / maxCueSpots
+	var out []cueSpot
+	for from := 0; from < len(starts); from += size {
+		var s cueSpot
+		for _, at := range starts[from:min(from+size, len(starts))] {
+			s.clips = append(s.clips, byStart[at]...)
+		}
+		s.target = crewTarget(p, &OpResult{ClipIDs: []string{r.ClipIDs[s.clips[0]]}})
+		out = append(out, s)
+	}
+	return out
+}
+
+// manyCues：一步里可能有很多条字幕的操作。
+func manyCues(op Op) bool { return op.Type == "set_captions" || op.Type == "set_bilingual_captions" }
+
+// placesNew：只往时间线上放新东西的步骤。前后两步都是这一类时，后一个光标不用等前一个停留结束就能出发，
+// 只要写入仍按原来的先后，结果就和逐步执行相同。
+func placesNew(op Op) bool {
+	switch op.Type {
+	case "add_clip", "add_overlay", "add_text", "add_solid", "add_effect", "place_music", "add_marker", "set_captions":
+		return true
+	case "place_sfx":
+		return !bytes.Contains(op.Args, []byte(`"replaceClipId"`))
+	}
+	return false
+}
+
 // layoutPlan 在副本上按顺序预演整份计划，得出先后关系。
 // 任何两步只要使用同一对象且不相容，就保持原来的先后；其余可以同时做，结果与逐步执行相同。
-func layoutPlan(work *Project, steps []*PlanStep) (*stepLayout, int, error) {
+// refs 是同一次剪辑里前面几批已经得到的引用。
+func layoutPlan(work *Project, steps []*PlanStep, refs map[string]*OpResult) (*stepLayout, int, error) {
 	n := len(steps)
-	out := &stepLayout{deps: make([][]int, n), crew: make([]CrewStep, n)}
+	out := &stepLayout{deps: make([][]int, n), soft: make([][]int, n), cues: make([][]cueSpot, n), crew: make([]CrewStep, n)}
 	type usage struct {
 		last  []int // 最近一批相容的使用者
 		mode  access
@@ -603,7 +665,7 @@ func layoutPlan(work *Project, steps []*PlanStep) (*stepLayout, int, error) {
 	}
 	seen := map[string]*usage{}
 	lastBarrier := -1
-	preds, at, err := previewPlan(work, steps, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
+	preds, at, err := previewPlanFrom(work, steps, refs, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
 		out.crew[i] = crewAction(work, op)
 		finish := stepFootprint(work, op)
 		r, err := apply()
@@ -611,8 +673,9 @@ func layoutPlan(work *Project, steps []*PlanStep) (*stepLayout, int, error) {
 			return nil, err
 		}
 		out.crew[i].Target = crewTarget(work, r)
+		out.cues[i] = cueSpots(work, op, r)
 		f := finish(work, r)
-		wait := map[int]bool{}
+		wait := map[int]bool{} // true = 等它做完，false = 只排在它后面写入
 		for _, d := range steps[i].DependsOn {
 			wait[d] = true
 		}
@@ -640,12 +703,16 @@ func layoutPlan(work *Project, steps []*PlanStep) (*stepLayout, int, error) {
 					u.last = append(u.last, i)
 				}
 				for _, j := range u.prior {
-					wait[j] = true
+					wait[j] = wait[j] || !placesNew(op) || !placesNew(steps[j].Op)
 				}
 			}
 		}
-		for j := range wait {
-			out.deps[i] = append(out.deps[i], j)
+		for j, whole := range wait {
+			if whole {
+				out.deps[i] = append(out.deps[i], j)
+			} else {
+				out.soft[i] = append(out.soft[i], j)
+			}
 		}
 		return r, nil
 	})

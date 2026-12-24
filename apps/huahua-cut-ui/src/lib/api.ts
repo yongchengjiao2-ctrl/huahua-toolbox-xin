@@ -1,3 +1,4 @@
+import { reducedMotion } from "@/editor/crew/state";
 import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 import type { SpeechStatus } from "./speech";
 
@@ -160,11 +161,15 @@ export const api = {
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
   importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }).then((r) => ({ ...r, imported: r.imported || [], failed: r.failed || [] })),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
-  approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace, still: matchMedia("(prefers-reduced-motion: reduce)").matches }),
+  approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace, still: reducedMotion() }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),
   planPause: (id: string) => req("POST", `/api/cut/plans/${id}/pause`),
   planResume: (id: string) => req("POST", `/api/cut/plans/${id}/resume`),
   planStop: (id: string) => req("POST", `/api/cut/plans/${id}/stop`),
+  planFinish: (id: string) => req("POST", `/api/cut/plans/${id}/finish`),
+  planPace: (id: string, pace: number) => req("POST", `/api/cut/plans/${id}/pace`, { pace }),
+  /** 一次连续剪辑里的全部批次一起 */
+  stream: (id: string, action: "pause" | "resume" | "stop" | "finish" | "pace" | "approve" | "undo", body?: { cursors?: number; pace?: number }) => req("POST", `/api/cut/streams/${id}/${action}`, { ...body, still: action === "approve" && reducedMotion() }),
   planUndo: (id: string) => req("POST", `/api/cut/plans/${id}/undo`),
   chat: (pid: string) => req<ChatState>("GET", `/api/cut/projects/${pid}/chat`),
   chatSend: (pid: string, text: string, selection: string[], playheadUs: number) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat`, { text, selection, playheadUs }),

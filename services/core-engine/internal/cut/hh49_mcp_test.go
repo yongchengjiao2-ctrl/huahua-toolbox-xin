@@ -29,16 +29,21 @@ func TestHH49BatchLifecycle(t *testing.T) {
 			var batch string
 			next := func() Event {
 				t.Helper()
-				select {
-				case raw := <-events:
-					var ev Event
-					if err := json.Unmarshal(raw, &ev); err != nil {
-						t.Fatal(err)
+				for {
+					select {
+					case raw := <-events:
+						var ev Event
+						if err := json.Unmarshal(raw, &ev); err != nil {
+							t.Fatal(err)
+						}
+						if ev.Type == "plan" || ev.Type == "plan.step" {
+							continue // 计划卡进度和光标移动，不代表时间线有变化
+						}
+						return ev
+					case <-time.After(3 * time.Second):
+						t.Fatal("missing event")
+						return Event{}
 					}
-					return ev
-				case <-time.After(3 * time.Second):
-					t.Fatal("missing event")
-					return Event{}
 				}
 			}
 			for i := 1; i <= 2; i++ {

@@ -23,7 +23,7 @@ export interface PlanWorker { key: string; role: string; text: string }
  * - done：撤销整组
  * - stopped：restored 为真才写「时间线已恢复」；reason 写明原因
  */
-export function PlanCardView({ state, title, total, done = 0, text, steps = [], workers = [], looking, reason, restored, paused, queued, hint, extra, more, actions, alert }: {
+export function PlanCardView({ state, title, total, done = 0, text, steps = [], workers = [], looking, reason, restored, paused, queued, hint, extra, more, actions, controls, counter, alert }: {
   state: PlanState; title?: string; total: number; done?: number; text?: ReactNode; steps?: PlanStepView[]; workers?: PlanWorker[];
   looking?: ReactNode; reason?: string; restored?: boolean; paused?: boolean; queued?: boolean; hint?: ReactNode;
   /** 正文下面，如改动统计 */
@@ -31,6 +31,10 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
   /** 「查看计划步骤」展开后，步骤下面的内容 */
   more?: ReactNode;
   actions?: ReactNode; alert?: string;
+  /** 执行中的暂停、调速、立即完成、停止 */
+  controls?: ReactNode;
+  /** 外接工具的步数会越来越多，写「第几步」比「多少个动作」清楚 */
+  counter?: "第几步";
 }) {
   const live = state === "running";
   const head = title || (live ? (queued ? "排队中" : paused ? "已暂停" : TITLE.running) : TITLE[state]);
@@ -43,7 +47,7 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
       {live && !queued && (
         <>
           <div className="pc__bar" role="progressbar" aria-label="执行进度" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><i style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
-          <div className="pc__n num">{done} / {total} 个动作</div>
+          <div className="pc__n num">{counter ? (done < total ? `第 ${done + 1} 步，共 ${total} 步` : `已做 ${total} 步，等下一批`) : `${done} / ${total} 个动作`}</div>
         </>
       )}
       {live && workers.length > 0 && (
@@ -66,6 +70,7 @@ export function PlanCardView({ state, title, total, done = 0, text, steps = [], 
         </details>
       )}
       {alert && <p className="pc__a" role="alert">{alert}</p>}
+      {controls}
       {(hint || actions) && <div className="pc__f">{hint && <span>{hint}</span>}<i />{actions}</div>}
     </div>
   );

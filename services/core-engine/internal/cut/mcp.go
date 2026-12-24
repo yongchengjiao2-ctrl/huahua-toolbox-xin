@@ -83,11 +83,9 @@ func opTool(name, title, desc string, props map[string]any, required ...string) 
 				delete(a, "projectId")
 			}
 			clean, _ := json.Marshal(a)
-			p, res, err := e.doMCPBatch(ctx, pid, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, title, []Op{{Type: name, Args: clean}})
-			if err != nil {
-				return nil, err
-			}
-			return map[string]any{"ok": true, "result": res[0], "rev": p.Rev, "durationUs": p.DurationUs()}, nil
+			return e.answerMCP(ctx, pid, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, title, []Op{{Type: name, Args: clean}}, false, func(j *mcpJob) map[string]any {
+				return map[string]any{"ok": true, "result": j.results[0], "rev": j.project.Rev, "durationUs": j.project.DurationUs()}
+			})
 		}}
 }
 
@@ -105,7 +103,7 @@ func mcpTools() []mcpTool {
 				return map[string]any{
 					"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
-					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，按设置自动执行或等待确认，整组可撤销。独立步骤一次提交，不要逐步发起调用",
+					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 边想边提交：按「镜头 → 字幕 → 声音」分小批，每批 4～12 步，想好一批就提交一批，不用等上一批做完。界面会马上开始做，用户看得到过程。不要等全部想完再一次提交，也不要逐步发起调用",
 					"export":   "仅保留草稿，剪辑完成后由用户手动导出。",
 					"skills":   "剪辑任务（切点、字幕、文稿匹配、配音、音频整理、导出质检等）先 list_skills，再 get_skill 读取方法照做；脚本要用 ffmpeg 时设 FFMPEG_PATH / FFPROBE_PATH 为下面的路径",
 					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
@@ -126,9 +124,7 @@ func mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				_ = e.SetActive(p.ID)
-				e.Hub.Publish(Event{Type: "open", ProjectID: p.ID})
-				return p, nil
+				return p, e.openForUI(client, p.ID)
 			}},
 		{Name: "open_project", Title: "打开草稿", Description: "在花花剪辑界面中打开草稿，之后不传 projectId 的工具都作用于它。",
 			InputSchema: obj(map[string]any{"projectId": str("草稿 ID")}, "projectId"),
@@ -136,10 +132,9 @@ func mcpTools() []mcpTool {
 				a, _ := decode[struct {
 					ProjectID string `json:"projectId"`
 				}](args)
-				if err := e.SetActive(a.ProjectID); err != nil {
+				if err := e.openForUI(client, a.ProjectID); err != nil {
 					return nil, err
 				}
-				e.Hub.Publish(Event{Type: "open", ProjectID: a.ProjectID})
 				return map[string]any{"ok": true}, nil
 			}},
 		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。",
@@ -226,7 +221,7 @@ func mcpTools() []mcpTool {
 			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音")}, "mediaId"),
 		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。",
 			map[string]any{"sticker": boo("贴纸：放进贴纸轨"), "text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
-		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨。",
+		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。",
 			map[string]any{"cues": arr(obj(map[string]any{"startUs": us("起点"), "durationUs": us("时长"), "text": str("字幕")}, "startUs", "durationUs", "text"), "字幕条"), "style": styleSchema, "replace": boo("先清空原字幕")}, "cues"),
 		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
 			map[string]any{"color": str("#RRGGBB"), "startUs": us("起点；不传则主轨末尾"), "durationUs": us("时长"), "trackId": str("轨道 ID")}),
@@ -286,42 +281,47 @@ func mcpTools() []mcpTool {
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
 
-		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（只在必须原子提交时使用，逐步临时预览，整组一次提交和撤销。多步优先用 submit_edit_plan，审批后逐步上轨）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
-			InputSchema: obj(map[string]any{"label": str("撤销记录名"), "ops": arr(obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "操作列表"), "projectId": projectIDProp}, "ops"),
+		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作，要么全部写入、要么都不写入，整组一次撤销。界面上由多个光标逐个演示，做完才返回；预计超过 40 步时设 async=true，马上返回 planId，再用 get_edit_plan_status 查。" +
+			"多步剪辑优先用 submit_edit_plan 分小批提交。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
+			InputSchema: obj(map[string]any{"async": boo("马上返回 planId，不等做完"), "label": str("撤销记录名"), "ops": arr(obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "操作列表"), "projectId": projectIDProp}, "ops"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
+					Async     bool   `json:"async"`
 					Label     string `json:"label"`
 					Ops       []Op   `json:"ops"`
 					ProjectID string `json:"projectId"`
 				}](args)
-				p, res, err := e.doMCPBatch(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, a.Label, a.Ops)
-				if err != nil {
-					return nil, err
-				}
-				return map[string]any{"ok": true, "results": res, "rev": p.Rev}, nil
+				return e.answerMCP(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, a.Label, a.Ops, a.Async, func(j *mcpJob) map[string]any {
+					return map[string]any{"ok": true, "results": j.results, "rev": j.project.Rev}
+				})
 			}},
-		{Name: "submit_edit_plan", Title: "提交剪辑计划", Description: "提交多步剪辑计划。界面弹出计划卡，按设置自动执行或等待确认，独立步骤使用多光标，整组可一次撤销。" +
-			"步骤可设 ref，后续步骤 args 里用 \"$ref\" 引用它产生的第一个片段 ID，\"$ref#1\" 第二个，\"$ref.track\" 轨道 ID；引用会自动成为依赖。dependsOn 为之前步骤的下标（0 起）。" +
-			"提交后用 get_edit_plan_status 轮询结果。",
+		{Name: "submit_edit_plan", Title: "提交剪辑计划", Description: "提交一批剪辑步骤，马上返回，界面立刻开始做。边想边提交：按「镜头 → 字幕 → 声音」分小批，每批 4～12 步，想好一批就提交，不用等上一批做完，会按先后接着执行，界面上算同一次剪辑。" +
+			"按设置自动执行或等待用户点「执行」（等待时也可以继续提交后面的批次）。没有先后关系的步骤由多个光标同时做，每一批可以单独撤销。" +
+			"步骤可设 ref，后续步骤 args 里用 \"$ref\" 引用它产生的第一个片段 ID，\"$ref#1\" 第二个，\"$ref.track\" 轨道 ID；引用会自动成为依赖，也可以引用前面几批里的 ref。dependsOn 为之前步骤的下标（0 起）。" +
+			"全部提交完再用 get_edit_plan_status 核对；某一批没有完成时，排在它后面的批次不会执行。",
 			InputSchema: obj(map[string]any{
-				"title": str("计划标题"), "summary": str("一句话说明"), "projectId": projectIDProp,
+				"title": str("这一批做什么，如「第 1 场 · 镜头」"), "summary": str("一句话说明"), "continueFrom": str("接着哪一批做：上一批返回的 planId。不传时，同一个工具接连提交的自动接上"), "projectId": projectIDProp,
 				"steps": arr(obj(map[string]any{"label": str("步骤名（显示在光标旁）"), "group": str("镜头 | 字幕 | 音频 | 调色 | 包装"), "ref": str("引用名"),
 					"op": obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "dependsOn": arr(intg("下标"), "依赖")}, "label", "op"), "步骤"),
 			}, "title", "steps"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
-					Title     string      `json:"title"`
-					Summary   string      `json:"summary"`
-					ProjectID string      `json:"projectId"`
-					Steps     []*PlanStep `json:"steps"`
+					Title        string      `json:"title"`
+					Summary      string      `json:"summary"`
+					ProjectID    string      `json:"projectId"`
+					ContinueFrom string      `json:"continueFrom"`
+					Steps        []*PlanStep `json:"steps"`
 				}](args)
-				p, err := e.SubmitPlan(a.ProjectID, client, a.Title, a.Summary, a.Steps)
+				p, err := e.SubmitMCPPlan(a.ProjectID, client, a.Title, a.Summary, a.ContinueFrom, a.Steps)
 				if err != nil {
 					return nil, err
 				}
-				hint := "已显示在花花剪辑中，等待用户点「执行」"
+				hint := "已显示在花花剪辑中，等待用户点「执行」。后面的批次可以先继续提交，用户会一起确认"
 				if p.Status != "pending" {
-					hint = "已开始执行"
+					hint = "已开始执行，不用等它做完，现在就可以提交下一批"
+				}
+				if len(a.Steps) > 16 {
+					hint += "。这一批步骤偏多，下次拆小一点先提交，用户能更早看到"
 				}
 				return map[string]any{"planId": p.ID, "status": p.Status, "hint": hint}, nil
 			}},
@@ -340,6 +340,8 @@ func mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
+				admitted(ctx)
+				defer e.toldStopped(a.PlanID)
 				for time.Now().Before(deadline) {
 					p, _ := e.GetPlan(a.PlanID)
 					if p != nil && (p.Status == "done" || p.Status == "failed" || p.Status == "discarded" || p.Status == "stopped" || p.Status != first.Status) {
@@ -643,7 +645,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。pending 时请用户到对话页点击执行，不要改用单步或批处理绕过审批。用 get_edit_plan_status 核对完成状态。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑用 submit_edit_plan 边想边提交：按镜头、字幕、声音分小批，每批 4～12 步，想好一批就提交，不等上一批做完，也不要攒到最后一次提交，用户要看到剪辑过程。pending 时请用户到计划卡点「执行」，后面的批次可以继续提交，不要改用单步或批处理绕过审批。全部提交后用 get_edit_plan_status 核对完成状态。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil
@@ -671,6 +673,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			p.Arguments = json.RawMessage("{}")
 		}
 		s.e.Hub.Publish(Event{Type: "mcp.call", Data: map[string]any{"client": client, "tool": p.Name}})
+		p.Arguments = s.e.pinArguments(t, client, p.Arguments)
 		out, err := t.run(ctx, s.e, client, p.Arguments)
 		if err != nil {
 			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": "错误：" + err.Error()}}, "isError": true})
@@ -706,6 +709,18 @@ func (s *MCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "POST, DELETE")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+	// stdio 桥接：修改一排进队就先把响应头发回去，它好接着送下一个，几个修改才能同时演示
+	ctx, early := r.Context(), false
+	if r.Header.Get(bridgeHeader) != "" {
+		ctx = context.WithValue(ctx, admittedKey{}, func() {
+			if fl, ok := w.(http.Flusher); ok && !early {
+				early = true
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusOK)
+				fl.Flush()
+			}
+		})
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	if err != nil {
@@ -765,7 +780,11 @@ func (s *MCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		name := clientName(rq, client)
 		remember(name)
-		rp := s.handleSession(r.Context(), sid, name, rq)
+		rp := s.handleSession(ctx, sid, name, rq)
+		if early {
+			_ = json.NewEncoder(w).Encode(rp)
+			return
+		}
 		if rp == nil {
 			w.WriteHeader(http.StatusAccepted)
 			return

@@ -8,6 +8,7 @@ import { ChatSend } from "./ChatSend";
 import { Composer } from "./Composer";
 import { LookedAt } from "./LookedAt";
 import { PlanCardView, type PlanState } from "./PlanCardView";
+import { groupPlans, RunControls, StreamCard } from "./StreamCard";
 import { LOCAL_SKILL, SkillPicker } from "./SkillPicker";
 import { skillName, useAgentSkill } from "@/lib/agentSkill";
 import { testPlan } from "./releasePrice";
@@ -311,6 +312,9 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
           </div>
         )}
         hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? (plan.offerExport ? "播放看看，满意就导出" : "播放看看，不满意可以整组撤销") : undefined}
+        controls={state === "running" && plan.status !== "queued" && <RunControls paused={plan.status === "paused"} pace={plan.pace}
+          act={(a, v) => a === "pace" ? void api.planPace(plan.id, v!).catch((e) => useCut.getState().toast(e.message, "info"))
+            : a === "finish" ? void api.planFinish(plan.id).catch((e) => useCut.getState().toast(e.message, "info")) : void planAction(plan.id, a)} />}
         actions={
           state === "confirm" ? <>
             <button type="button" className="btn" disabled={approving} onClick={() => planAction(plan.id, "discard")}>取消</button>
@@ -326,11 +330,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
                 setApproving(false);
               }
             }}>{plan.manual && !plan.taskId ? "应用" : "执行"}</button>
-          </> : state === "running" ? <>
-            {plan.status === "running" && <button type="button" className="btn ghost" onClick={() => planAction(plan.id, "pause")}>暂停</button>}
-            {plan.status === "paused" && <button type="button" className="btn" onClick={() => planAction(plan.id, "resume")}>继续</button>}
-            <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>{plan.status === "queued" ? "取消排队" : "停止执行"}</button>
-          </> : <>
+          </> : state === "running" ? plan.status === "queued" && <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>取消排队</button> : <>
             {onTop && !plan.undone && <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button>}
             {state === "done" && plan.offerExport && <button type="button" className="btn go" onClick={openExport}>导出成片</button>}
           </>
@@ -401,16 +401,19 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
       {!mine.length && !local.length && (
         <div className="tasks-none"><b>还没有任务</b><span>MCP 工具排出的剪辑计划，以及本机镜头分割，做过的都会列在这里。</span></div>
       )}
-      {active.length > 0 && <section><h4>进行中</h4>{active.map((p) => <PlanCard key={p.id} plan={p} />)}</section>}
+      {active.length > 0 && <section><h4>进行中</h4>{groupPlans(active).map((g) => g[0].streamId ? <StreamCard key={g[0].streamId} plans={mine.filter((p) => p.streamId === g[0].streamId).reverse().sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))} /> : <PlanCard key={g[0].id} plan={g[0]} />)}</section>}
       {local.length > 0 && <section><h4>工具</h4>{local.map((t) => <TaskRow key={t.id} t={t} capName={capName} />)}</section>}
-      {past.length > 0 && <section><h4>剪辑计划</h4>{past.map((p) => (
-        <div className="trow" key={p.id}>
-          <div className="trow__h"><b>{p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{p.undone ? "已撤销" : planStatus(p)}</span></div>
-          <p>{[when(p.createdAt), p.source, `${p.steps.filter((s) => s.status === "done").length} / ${p.steps.length} 步`].filter(Boolean).join(" · ")}</p>
-          {p.error && <p className="is-bad">{p.error}</p>}
-          <details className="pc__s"><summary>查看步骤</summary><ol>{p.steps.map((s, i) => <li key={i} className={s.status}><span>{s.label}</span></li>)}</ol></details>
-        </div>
-      ))}</section>}
+      {past.length > 0 && <section><h4>剪辑计划</h4>{groupPlans(past).map((g) => {
+        const p = g[g.length - 1], steps = g.flatMap((x) => x.steps);
+        return (
+          <div className="trow" key={g[0].streamId || p.id}>
+            <div className="trow__h"><b>{g.length > 1 ? `${g[0].title} 等 ${g.length} 批` : p.title}</b><span className={p.status === "failed" ? "is-bad" : ""}>{g.every((x) => x.undone) ? "已撤销" : planStatus(p)}</span></div>
+            <p>{[when(p.createdAt), p.source, `${steps.filter((s) => s.status === "done").length} / ${steps.length} 步`].filter(Boolean).join(" · ")}</p>
+            {p.error && <p className="is-bad">{p.error}</p>}
+            <details className="pc__s"><summary>查看步骤</summary><ol>{steps.map((s, i) => <li key={i} className={s.status}><span>{s.label}</span></li>)}</ol></details>
+          </div>
+        );
+      })}</section>}
     </div>
   );
 }
@@ -432,6 +435,6 @@ export function AgentPanel() {
       <p style={{fontSize:13,lineHeight:1.7,marginBlock:12}}>在已连接的编程工具中输入剪辑要求，在这里查看剪辑计划。花花云端生成与云识别已关闭。</p>
       <button className="btn plan-apply" onClick={()=>openSettings("mcp")}>MCP 连接设置</button>
     </section>
-    {agentTab==="rough"?<SkillsCard/>:mine.map(p=><PlanCard key={p.id} plan={p}/>)}
+    {agentTab==="rough"?<SkillsCard/>:groupPlans(mine).map(g=>g[0].streamId?<StreamCard key={g[0].streamId} plans={g}/>:<PlanCard key={g[0].id} plan={g[0]}/>)}
   </div>;
 }

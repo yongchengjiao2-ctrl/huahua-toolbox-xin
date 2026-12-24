@@ -68,7 +68,6 @@ type Engine struct {
 	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
 	mu               sync.Mutex
 	projects         map[string]*Project
-	mcpNext          map[string]time.Time // next visible single-step commit, guarded by mu
 	hist             map[string]*history
 	uploadHeld       map[string]time.Time // 刚读入、还没导入的批次
 	plans            map[string]*EditPlan
@@ -80,6 +79,7 @@ type Engine struct {
 	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
 	Settings         Settings
+	mcpFlow          // 外接工具连续剪辑的状态，见 mcp_stream.go
 	methodPromptSent bool
 	Export           *Exporter
 	Skills           *Skills
@@ -365,7 +365,7 @@ func (e *Engine) DeleteProject(id string) error {
 	}
 	go e.dropAgents(id) // 还没执行的任务退回积分
 	delete(e.projects, id)
-	delete(e.mcpNext, id)
+	e.dropStreamsLocked(id)
 	delete(e.hist, id)
 	if e.active == id {
 		e.active = ""
@@ -484,77 +484,6 @@ func applyOperations(work *Project, ops []Op, progress func(int, Op, *OpResult) 
 		}
 	}
 	return results, nil
-}
-
-// Separate successive direct MCP edits so the client's coalesced reload
-// can paint each revision. Never sleep under the project lock. Pin the draft
-// before waiting, even if the active project changes during that wait.
-func (e *Engine) doMCPSingle(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
-	ops, err := e.measureAll(ctx, pid, ops)
-	if err != nil {
-		return nil, nil, err
-	}
-	e.mu.Lock()
-	pid = e.resolveID(pid)
-	if e.projects[pid] == nil {
-		e.mu.Unlock()
-		return nil, nil, errors.New("草稿不存在")
-	}
-	for {
-		if err := ctx.Err(); err != nil {
-			e.mu.Unlock()
-			return nil, nil, err
-		}
-		wait := time.Until(e.mcpNext[pid])
-		if wait <= 0 || e.Hub.Count() == 0 {
-			break
-		}
-		e.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
-		case <-time.After(wait):
-		}
-		e.mu.Lock()
-	}
-	defer e.mu.Unlock()
-	if err := e.guardEditLocked(pid, actor); err != nil {
-		return nil, nil, err
-	}
-	prev := e.projects[pid]
-	p, res, err := e.doLocked(pid, actor, label, ops, true)
-	if err == nil && e.Hub.Count() > 0 {
-		crew := crewFor(prev, e.projects[pid], ops[0], res[0])
-		e.Hub.Publish(Event{Type: "mcp.crew", ProjectID: pid, Actor: &actor, Data: crew})
-		// Send track-only changes immediately instead of waiting on the full reload.
-		if patch := trackPatch(prev, e.projects[pid]); patch != nil {
-			e.Hub.Publish(Event{Type: "plan.patch", ProjectID: pid, Rev: p.Rev, Data: patch, Actor: &actor, Label: label, Results: res})
-		}
-		if e.mcpNext == nil {
-			e.mcpNext = make(map[string]time.Time)
-		}
-		e.mcpNext[pid] = time.Now().Add(max(140*time.Millisecond, time.Duration(float64(200*time.Millisecond)/max(1, e.Settings.Pace))))
-	}
-	return p, res, err
-}
-
-// Stream tentative MCP targets without holding the project mutex. Only the final
-// revision is saved, so cancellation or a conflicting edit cannot leave half a batch.
-func (e *Engine) doMCPBatch(ctx context.Context, pid string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
-	if len(ops) == 1 {
-		return e.doMCPSingle(ctx, pid, actor, label, ops)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(ops) == 0 {
-		return e.Do(pid, actor, label, ops)
-	}
-	p, err := e.GetProject(pid)
-	if err != nil {
-		return nil, nil, err
-	}
-	return e.streamEdits(ctx, p, actor, label, ops, "", "")
 }
 
 func (e *Engine) awaitBatch(ctx context.Context, plan *EditPlan) error {

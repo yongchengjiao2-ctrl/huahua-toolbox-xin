@@ -73,14 +73,20 @@ export function placeLabels(items: { x: number; y: number; w: number; h: number;
   });
 }
 
-/** 自动跟随：两次至少隔 280 毫秒；用户自己滚动后停 1700 毫秒 */
+/** 自动跟随：两次至少隔 280 毫秒；用户自己滚动后停 1700 毫秒。执行中滚动的，一直停到点「恢复跟随」或下一次剪辑开始 */
 export class FollowGate {
-  private last = -Infinity;
+  private last: Record<string, number> = {};
   private user = -Infinity;
-  userScrolled(now: number) { this.user = now; }
-  allow(now: number): boolean {
-    if (now - this.user < USER_SCROLL_MS || now - this.last < FOLLOW_GAP_MS) return false;
-    this.last = now;
+  private job = "";
+  held = false;
+  userScrolled(now: number, working = false) { this.user = now; if (working) this.held = true; }
+  resume() { this.held = false; this.user = -Infinity; this.last = {}; }
+  /** 换了一次剪辑：重新跟随 */
+  begin(job: string) { if (job !== this.job) { this.job = job; this.held = false; } }
+  /** 时间线滚动和播放头各算各的间隔，不然播放头一动，时间线就跟不上了 */
+  allow(now: number, who: "view" | "playhead" = "view"): boolean {
+    if (this.held || now - this.user < USER_SCROLL_MS || now - (this.last[who] ?? -Infinity) < FOLLOW_GAP_MS) return false;
+    this.last[who] = now;
     return true;
   }
 }

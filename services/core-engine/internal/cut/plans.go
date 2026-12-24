@@ -22,6 +22,10 @@ type EditPlan struct {
 	ProjectID string `json:"projectId"`
 	Title     string `json:"title"`
 	Summary   string `json:"summary,omitempty"`
+	// Kind：空 = 剪辑计划；batch = 批量操作；single = 单个操作；sound = 声音设计。
+	// StreamID：外接工具连着提交的属于同一次剪辑，界面合成一张卡
+	Kind     string `json:"kind,omitempty"`
+	StreamID string `json:"streamId,omitempty"`
 	// Notes：每场的选条说明、缺的音效等。OfferExport：完成后提示导出成片
 	Notes       []PlanNote  `json:"notes,omitempty"`
 	OfferExport bool        `json:"offerExport,omitempty"`
@@ -48,7 +52,10 @@ type EditPlan struct {
 	audio           *dialogAudioPlan
 	expectedRev     *int64 // Local previews are valid only for this project revision.
 	base            string // 提交时时间线的指纹；执行前对不上就作废。空 = 提交时前面还有计划在执行
-	still           bool   // 系统开启了「减少动态效果」：不等待动画，直接写入
+	stream          *editStream
+	stopWhy         string // 不是用户停止时，写明原因
+	endHash         string // 做完时时间线的指纹：同一次剪辑里早就排好的下一批据此判断还能不能执行
+	hurry           *hurry // 不等待动画，直接写入：系统开启了「减少动态效果」，或者用户点了「立即完成」
 	paused, stopped bool
 	wake            chan struct{}
 	cancel          context.CancelFunc // 停止时立刻打断等待和测量
@@ -144,18 +151,16 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 		if s.Ref != "" {
 			refs[s.Ref] = i
 		}
-		if s.Label == "" {
-			s.Label = s.Op.Type
-		}
 	}
 	if title == "" {
 		title = "剪辑计划"
 	}
-	plan := &EditPlan{ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now(), Manual: manual}
+	plan := &EditPlan{hurry: newHurry(), ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now(), Manual: manual}
 	if e.planRun[projectID] == nil {
 		plan.base = timelineHash(e.projects[projectID])
 	}
 	nameCrew(e.projects[projectID], steps)
+	labelSteps(e.projects[projectID], steps)
 	for _, fn := range bind {
 		fn(plan)
 	}
@@ -250,7 +255,13 @@ func (e *Engine) DiscardPlan(id string) error {
 
 func (e *Engine) publishPlan(id, projectID string) {
 	if p, err := e.GetPlan(id); err == nil {
-		e.Hub.Publish(Event{Type: "plan", ProjectID: projectID, Data: p})
+		e.mu.Lock()
+		name := ""
+		if proj := e.projects[projectID]; proj != nil {
+			name = proj.Name // 界面正在看别的草稿时，提示要写得出是哪一份
+		}
+		e.mu.Unlock()
+		e.Hub.Publish(Event{Type: "plan", ProjectID: projectID, Label: name, Data: p})
 		if p.TaskID != "" {
 			e.agentPlanChanged(p)
 		}
@@ -307,7 +318,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		if e.planRun[p.ProjectID] != nil {
 			current = e.planFrom[p.ProjectID]
 		}
-		if current != p.base {
+		if current != p.base && !e.followsStreamLocked(p, current) {
 			e.voidPlanLocked(p)
 			e.mu.Unlock()
 			e.publishPlan(id, p.ProjectID)
@@ -321,9 +332,12 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		cursors = 16
 	}
 	if pace <= 0 {
-		pace = e.Settings.Pace
+		pace = e.paceLocked(p.stream)
 	}
-	p.NeedsApproval, p.still = false, still
+	p.NeedsApproval = false
+	if still {
+		p.hurry.now()
+	}
 	p.Status, p.Cursors, p.Pace = "running", cursors, pace
 	if _, ok := e.projects[p.ProjectID]; !ok {
 		p.Status, p.Error = "failed", "草稿已删除"
@@ -350,6 +364,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		}
 		defer close(finished)
 		defer cancel()
+		e.awaitUI(ctx, p.ProjectID)
 		e.mu.Lock()
 		proj, ok := e.projects[p.ProjectID]
 		if !ok {
@@ -369,6 +384,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		if p.Status == "queued" {
 			p.Status = "running"
 		}
+		e.holdIfPausedLocked(p)
 		e.planBusy[p.ProjectID] = id
 		before := snapshot(proj)
 		if p.audio == nil {
@@ -501,25 +517,74 @@ func (e *Engine) ResumePlan(id string) error {
 		}
 		p.paused, p.Status = false, "running"
 		close(p.wake)
+		if p.stream != nil {
+			p.stream.paused = false
+		}
 		return nil
 	})
 }
 
+// StopPlan：属于一次连续剪辑的，后面排着的几批一起停。
 func (e *Engine) StopPlan(id string) error {
 	return e.planCtl(id, func(p *EditPlan) error {
-		if p.Status != "running" && p.Status != "paused" && p.Status != "queued" {
+		if !p.live() {
 			return errors.New("计划不在执行中")
 		}
-		p.stopped = true
-		if p.cancel != nil {
-			p.cancel()
+		p.stopLocked()
+		if p.stream != nil {
+			e.haltStreamLocked(p.stream, p, "")
+			p.stream.untold = true
 		}
+		return nil
+	})
+}
+
+// FinishPlan 立即完成：不再演示，剩下的步骤直接写完。暂停着的也接着做完。
+func (e *Engine) FinishPlan(id string) error {
+	return e.planCtl(id, func(p *EditPlan) error {
+		if !p.live() {
+			return errors.New("计划不在执行中")
+		}
+		p.hurry.now()
 		if p.paused {
-			p.paused = false
+			p.paused, p.Status = false, "running"
 			close(p.wake)
 		}
 		return nil
 	})
+}
+
+// SetPlanPace 执行中调速度，从下一步开始生效。
+func (e *Engine) SetPlanPace(id string, pace float64) error {
+	return e.planCtl(id, func(p *EditPlan) error {
+		if !validPace(pace) {
+			return errPace
+		}
+		if !p.live() {
+			return errors.New("计划不在执行中")
+		}
+		p.Pace = pace
+		return nil
+	})
+}
+
+var errPace = errors.New("速度只能是 1、1.5、2、5 倍")
+
+func validPace(v float64) bool { return v == 1 || v == 1.5 || v == 2 || v == 5 }
+
+func (p *EditPlan) live() bool {
+	return p.Status == "running" || p.Status == "paused" || p.Status == "queued"
+}
+
+func (p *EditPlan) stopLocked() {
+	p.stopped = true
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if p.paused {
+		p.paused = false
+		close(p.wake)
+	}
 }
 
 func (e *Engine) planCtl(id string, fn func(*EditPlan) error) error {
@@ -607,7 +672,14 @@ func dryRun(work *Project, steps []*PlanStep) ([]*OpResult, error) {
 
 // previewPlan 是 dryRun 的完整版：observe 可以在每一步前后观察 work，出错时一并返回步骤序号。
 func previewPlan(work *Project, steps []*PlanStep, observe func(int, Op, func() (*OpResult, error)) (*OpResult, error)) ([]*OpResult, int, error) {
+	return previewPlanFrom(work, steps, nil, observe)
+}
+
+func previewPlanFrom(work *Project, steps []*PlanStep, known map[string]*OpResult, observe func(int, Op, func() (*OpResult, error)) (*OpResult, error)) ([]*OpResult, int, error) {
 	refs := map[string]*OpResult{}
+	for k, v := range known {
+		refs[k] = v
+	}
 	out := make([]*OpResult, len(steps))
 	for i, s := range steps {
 		op := resolveRefs(s.Op, refs)

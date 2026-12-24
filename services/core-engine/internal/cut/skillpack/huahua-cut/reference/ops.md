@@ -12,8 +12,8 @@
 | `import_media {paths:[...]}` | 按绝对路径导入文件，只进素材库，返回素材 ID |
 | `get_frame {mediaId, atUs}` | 取素材某一时刻画面（JPEG），`atUs` 是素材内时间 |
 | `extract_audio {mediaId?, startUs?, endUs?, sampleRate?}` | 导出单声道 WAV；不传 mediaId 为整条时间线混音；返回 `path`、`startUs` |
-| `batch_edit {label, ops:[{type, args}]}` | 立即执行多个操作，一个撤销步骤 |
-| `submit_edit_plan {title, summary, steps:[{label, group, ref, op:{type,args}, dependsOn}]}` | 用户确认后多光标执行；`"$ref"` 引用前一步产生的片段 ID，`"$ref.track"` 引用轨道 |
+| `batch_edit {label, ops:[{type, args}], async?}` | 一组操作要么全部写入、要么都不写入，一个撤销步骤；`async: true` 马上返回 `planId` |
+| `submit_edit_plan {title, summary, continueFrom?, steps:[{label, group, ref, op:{type,args}, dependsOn}]}` | 提交一批步骤，马上返回，按设置自动执行或等用户确认，多光标执行。分小批连着提交，不用等上一批做完；`continueFrom` 传上一批的 `planId`；`"$ref"` 引用前一步产生的片段 ID，`"$ref.track"` 引用轨道 |
 | `get_edit_plan_status` / `discard_edit_plan` | 计划状态 / 放弃 |
 | `undo` / `redo` | 撤销 / 重做 |
 | `export_video {format, resolution, fps, quality, codec, hw, name, dir, copyMedia}` | 加入导出队列；`format: "jianying"` 生成剪映草稿文件夹 |

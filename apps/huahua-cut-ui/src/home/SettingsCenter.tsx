@@ -1,3 +1,4 @@
+import { FORCE_MOTION, systemStill } from "@/editor/crew/state";
 import { ask } from "@/fx/confirm";
 import { CircleDollarSign, Download, HardDrive, Info, Monitor, Plug, Scissors, Sparkle, X } from "lucide-react";
 import { Button, IconButton, Logo, Seg, Switch, useEscape, useFocusTrap, Portal } from "@hh/ui";
@@ -200,6 +201,7 @@ function ExportPrefs() {
 /** 执行设置：内置对话和外接工具提交的计划都按这里执行 */
 function AgentPrefs() {
   const {settings,saveSettings}=useCut();
+  const [motion, setMotion] = useState(() => localStorage.getItem(FORCE_MOTION) === "1");
   return (
     <>
       <Row name="并行光标" desc="互不影响的步骤同时做，1 到 16 个">
@@ -215,6 +217,11 @@ function AgentPrefs() {
       <Row name="时间线跟随" desc="跟着正在执行的位置滚动，你手动滚动时会暂停">
         <Switch aria-label="时间线跟随" checked={!settings.followOff} onChange={(v) => saveSettings({ followOff: !v })} />
       </Row>
+      {systemStill() && (
+        <Row name="光标动画" desc="系统关闭了动画效果，执行时看不到光标移动。打开后仍然播放">
+          <Switch aria-label="光标动画" checked={motion} onChange={(v) => { localStorage.setItem(FORCE_MOTION, v ? "1" : ""); setMotion(v); }} />
+        </Row>
+      )}
       <Row name="停止执行后" desc="时间线回到执行前的样子"><span className="sdim">固定</span></Row>
     </>
   );

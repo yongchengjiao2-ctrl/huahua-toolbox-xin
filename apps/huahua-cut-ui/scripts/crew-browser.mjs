@@ -195,7 +195,10 @@ try {
   await page.waitForSelector(".crew-label");
   await api("POST", `/plans/${plan}/pause`); // 暂停着也算执行中，菜单可以逐个试
   const status = async () => (await api("GET", `/plans?projectId=${id}`)).plans.find((p) => p.id === plan).status;
-  for (const [name, sel, open] of menus) {
+  // 6.9.22 起仅开放 MCP，对话输入框不显示，它的两个菜单也就打不开；重新开放后自动恢复检查
+  const locked = await page.locator(".skill-btn").count() ? [] : ["Skill 列表", "引用素材"];
+  if (locked.length) console.log("没有检查（界面已锁定）：", locked.join("、"));
+  for (const [name, sel, open] of menus.filter((m) => !locked.includes(m[0]))) {
     await open();
     await page.locator(sel).first().waitFor();
     await page.keyboard.press("Escape");
@@ -205,7 +208,7 @@ try {
   await page.keyboard.press("Escape");
   assert.equal((await ended(plan)).status, "stopped", "菜单都关了，Esc 停止执行");
   assert.equal(await content(), before);
-  console.log("Esc 先关菜单：", menus.map((m) => m[0]).join("、"));
+  console.log("Esc 先关菜单：", menus.map((m) => m[0]).filter((n) => !locked.includes(n)).join("、"));
 
   // ---- 4. 三种样式 ----
   const settings = await api("GET", "/settings");
@@ -257,7 +260,7 @@ try {
   await api("POST", `/plans/${plan}/undo`);
   // 从界面点执行时，引擎也不再等待
   plan = await submit("直接写入", steps.slice(0, 8));
-  await calm.locator(".plan-apply").first().click();
+  await calm.locator("[data-stream] .plan-apply").first().click();
   const t = Date.now();
   await ended(plan);
   console.log("减少动态效果时 8 步用时", Date.now() - t, "ms");

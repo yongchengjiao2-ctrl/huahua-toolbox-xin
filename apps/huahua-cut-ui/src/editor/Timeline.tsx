@@ -1063,9 +1063,8 @@ export function Timeline() {
           </div>
         ) : null}
         {batch && (
-          <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, cursor:"progress", border:"1px dashed var(--hh-info)", pointerEvents:"auto"}}
-            onContextMenu={e => e.preventDefault()}>
-            <span role="status" style={{position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"var(--hh-info-soft)",color:"var(--hh-info-text)"}}>
+          <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, border:"1px dashed var(--hh-info)", pointerEvents:"none"}}>
+            <span role="status" style={{pointerEvents:"auto",position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"var(--hh-info-soft)",color:"var(--hh-info-text)"}}>
               临时预览 · {batch.index}/{batch.total}
               <button className="btn" onClick={() => st().planAction(batch.batch, paused ? "resume" : "pause")}>{paused ? "继续" : "暂停"}</button>
               <button className="btn" title="撤回整组临时预览" onClick={() => st().planAction(batch.batch, "stop")}>停止</button>

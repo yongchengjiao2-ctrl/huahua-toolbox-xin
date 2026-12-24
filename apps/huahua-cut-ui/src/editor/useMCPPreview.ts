@@ -37,8 +37,9 @@ export function useMCPPreview(project: Project) {
       // the timeline stuck in preview mode.
       clearTimeout(timer);
       const expire = () => {
+        // 等上一个落点、测量响度时可能好几秒没有新的一步，只要还在执行就留着
         const live = useCut.getState().plans.find(p => p.id === batch);
-        if (live?.status === "paused") timer = window.setTimeout(expire, 1800);
+        if (live?.status === "paused" || live?.status === "running") timer = window.setTimeout(expire, 1800);
         else show(undefined);
       };
       timer = window.setTimeout(expire, 1800);

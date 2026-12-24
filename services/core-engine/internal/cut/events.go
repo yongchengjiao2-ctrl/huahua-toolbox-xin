@@ -24,7 +24,11 @@ type Event struct {
 type Hub struct {
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
+	left time.Time // 最后一个界面断开的时刻
 }
+
+// uiGrace：界面断开后这么久之内当作正在重连，执行照原来的节奏继续；再久就是关掉了，直接写完。
+const uiGrace = 5 * time.Second
 
 func NewHub() *Hub { return &Hub{subs: map[chan []byte]struct{}{}} }
 
@@ -52,8 +56,18 @@ func (h *Hub) Subscribe() (chan []byte, func()) {
 	return ch, func() {
 		h.mu.Lock()
 		delete(h.subs, ch)
+		if len(h.subs) == 0 {
+			h.left = time.Now()
+		}
 		h.mu.Unlock()
 	}
+}
+
+// Watched：有界面连着，或者刚断开、多半马上会重新连上。
+func (h *Hub) Watched() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0 || !h.left.IsZero() && time.Since(h.left) < uiGrace
 }
 
 func (h *Hub) Count() int {
@@ -74,7 +88,7 @@ func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	ch, cancel := h.Subscribe()
 	defer cancel()
-	fmt.Fprintf(w, "event: hello\ndata: {\"at\":%d}\n\n", time.Now().UnixMilli())
+	fmt.Fprintf(w, "retry: 1000\nevent: hello\ndata: {\"at\":%d}\n\n", time.Now().UnixMilli())
 	fl.Flush()
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()

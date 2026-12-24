@@ -229,3 +229,27 @@
 }
 /* 按分钟的 Skill：时长、分钟数、积分写在一行，放在按钮上方 */
 .cp-send .cp-measure { order: 0; flex: 1 0 100%; text-align: right; color: var(--hh-text-2); font-size: var(--hh-fs-12); line-height: 1.5; font-variant-numeric: tabular-nums; }
+
+/* 外接工具在剪另一份草稿 */
+.elsewhere { position: fixed; z-index: 90; top: 58px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--hh-info); border-radius: 12px; background: var(--hh-surface-3); box-shadow: 0 8px 28px rgb(0 0 0 / 40%); font-size: var(--hh-fs-13); }
+.elsewhere > svg { width: 16px; height: 16px; flex: none; color: var(--hh-info-text); }
+.elsewhere > span { display: flex; min-width: 0; white-space: nowrap; }
+.elsewhere b { overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.elsewhere .btn { flex: none; height: 28px; }
+.elsewhere__x { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--hh-text-2); cursor: pointer; }
+.elsewhere__x:hover { background: color-mix(in srgb, var(--hh-text) 10%, transparent); }
+.elsewhere__x svg { width: 14px; height: 14px; }
+
+/* 一次剪辑的几批合成一张卡 */
+.pc__run { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; color: var(--hh-text-2); }
+.pc__run > i { flex: 1; }
+.pc__b { margin: 0 0 12px; }
+.pc__b summary { cursor: pointer; }
+.pc__b ol { max-height: 260px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.pc__b li { display: flex; gap: 10px; line-height: 24px; color: var(--hh-text-2); }
+.pc__b li > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--hh-text); }
+.pc__b li > span { flex: none; }
+.pc__b li.is-now > span { color: var(--hh-go-text); }
+.pc__b li.is-bad > span { color: var(--hh-danger-text); }
+[data-stream] { margin-top: 10px; }
+.pc__n + .pc__b, .pc__n + .pc__s { margin-top: 10px; }

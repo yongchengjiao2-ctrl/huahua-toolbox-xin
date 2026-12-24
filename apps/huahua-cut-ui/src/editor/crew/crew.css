@@ -21,3 +21,10 @@
   .crew-box { animation: none; }
   .crew-ring { display: none !important; }
 }
+
+.crew-follow {
+  position: fixed; z-index: 69; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px;
+  border: 1px solid var(--hh-info); border-radius: 15px; background: var(--hh-surface-3); color: var(--hh-text); font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+.crew-follow:hover { background: color-mix(in srgb, var(--hh-text) 14%, var(--hh-surface-3)); }
+.crew-follow svg { width: 14px; height: 14px; color: var(--hh-info-text); }

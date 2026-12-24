@@ -147,6 +147,40 @@ func (e *Engine) stageAutoSound(ctx context.Context, p *Project, id, name, kind 
 // p is an unpublished GetProject snapshot. Only publish it after every
 // placement succeeds and the revision is checked again under the engine lock.
 func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSoundEvent) (*Project, []*OpResult, error) {
+	ops, results, err := e.stageAutoSounds(ctx, p, events)
+	if err != nil {
+		return nil, nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	current := e.projects[p.ID]
+	if current == nil {
+		return nil, nil, errors.New("工程已删除")
+	}
+	if current.Rev != p.Rev {
+		return nil, nil, &RevisionConflict{Rev: current.Rev}
+	}
+	if e.planBusy[p.ID] != "" {
+		return nil, nil, errors.New("请等待当前剪辑计划结束")
+	}
+	p.Rev++
+	p.UpdatedAt = time.Now()
+	if err := e.saveLocked(p); err != nil {
+		return nil, nil, err
+	}
+	e.histFor(p.ID).pushUndo(snapshot(current), autoSoundLabel, "")
+	e.projects[p.ID] = p
+	e.Hub.Publish(Event{Type: "project.changed", ProjectID: p.ID, Rev: p.Rev, Actor: &Actor{Kind: "ui"}, Label: autoSoundLabel, Ops: ops, Results: results})
+	return cloneProject(p), results, nil
+}
+
+const autoSoundLabel = "自动声音设计"
+
+// stageAutoSounds 把每一段声音放到副本 p 上，不写入草稿。
+func (e *Engine) stageAutoSounds(ctx context.Context, p *Project, events []autoSoundEvent) ([]Op, []*OpResult, error) {
 	if len(events) == 0 || len(events) > autoSoundLimit {
 		return nil, nil, errors.New("请选择 1 到 128 个音效事件")
 	}
@@ -264,29 +298,5 @@ func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSo
 		ops = append(ops, op)
 		results = append(results, result)
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	current := e.projects[p.ID]
-	if current == nil {
-		return nil, nil, errors.New("工程已删除")
-	}
-	if current.Rev != p.Rev {
-		return nil, nil, &RevisionConflict{Rev: current.Rev}
-	}
-	if e.planBusy[p.ID] != "" {
-		return nil, nil, errors.New("请等待当前剪辑计划结束")
-	}
-	const label = "自动声音设计"
-	p.Rev++
-	p.UpdatedAt = time.Now()
-	if err := e.saveLocked(p); err != nil {
-		return nil, nil, err
-	}
-	e.histFor(p.ID).pushUndo(snapshot(current), label, "")
-	e.projects[p.ID] = p
-	e.Hub.Publish(Event{Type: "project.changed", ProjectID: p.ID, Rev: p.Rev, Actor: &Actor{Kind: "ui"}, Label: label, Ops: ops, Results: results})
-	return cloneProject(p), results, nil
+	return ops, results, nil
 }

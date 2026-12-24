@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -74,6 +75,9 @@ func main() {
 	}
 	eng.RegisterLocalServices()
 	eng.AutoAnalyze = true
+	if *uiDir != "" {
+		eng.ExpectUI(6 * time.Second)
+	}
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -149,48 +153,88 @@ func readInfo(dataDir string) (*cut.EngineInfo, error) {
 
 // runStdio：把 stdin 上逐行的 JSON-RPC 转发到正在运行的引擎，响应写回 stdout。
 // 编程工具这样配置即可：command = cut-engine.exe，args = ["mcp-stdio"]。
-func runStdio(dataDir string) int {
-	in := bufio.NewReaderSize(os.Stdin, 1<<20)
-	out := bufio.NewWriter(os.Stdout)
+// 连着发来的几个修改按先后送进引擎的队列，不等前一个演示完，互不影响的由几个光标一起做；
+// 其他请求（如读时间线）仍等前面的都返回以后再送，看到的才是改完的样子。
+func runStdio(dataDir string) int { return bridgeStdio(dataDir, os.Stdin, os.Stdout) }
+
+func bridgeStdio(dataDir string, stdin io.Reader, stdout io.Writer) int {
+	in := bufio.NewReaderSize(stdin, 1<<20)
 	client := &http.Client{Timeout: 10 * time.Minute}
 	session := ""
+	var out sync.Mutex
 	write := func(b []byte) {
-		out.Write(bytes.TrimSpace(b))
-		out.WriteByte('\n')
-		out.Flush()
+		out.Lock()
+		defer out.Unlock()
+		_, _ = stdout.Write(append(bytes.TrimSpace(b), '\n'))
 	}
+	var pending sync.WaitGroup
+	var open sync.Map // 请求 id → 取消
 	for {
 		line, err := in.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
 			var probe struct {
-				ID json.RawMessage `json:"id"`
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params struct {
+					Name      string          `json:"name"`
+					RequestID json.RawMessage `json:"requestId"`
+				} `json:"params"`
 			}
 			_ = json.Unmarshal(line, &probe)
-			resp, herr := forward(client, dataDir, &session, line)
-			if herr != nil {
-				if len(probe.ID) > 0 {
-					eb, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": probe.ID, "error": map[string]any{"code": -32000, "message": herr.Error()}})
-					write(eb)
+			if probe.Method == "notifications/cancelled" {
+				if stop, ok := open.Load(string(probe.Params.RequestID)); ok {
+					stop.(context.CancelFunc)()
 				}
-			} else if len(bytes.TrimSpace(resp)) > 0 {
-				write(resp)
 			}
+			if probe.Method != "tools/call" || !cut.MCPConcurrent(probe.Params.Name) {
+				if probe.Method != "ping" && probe.Method != "notifications/cancelled" {
+					pending.Wait()
+				}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			id := string(probe.ID)
+			open.Store(id, cancel)
+			body, ferr := forward(ctx, client, dataDir, &session, line) // 收到响应头就返回
+			pending.Add(1)
+			answer := func() {
+				defer pending.Done()
+				defer cancel()
+				defer open.Delete(id)
+				var resp []byte
+				if ferr == nil {
+					resp, ferr = body()
+				}
+				if ctx.Err() != nil {
+					return // 客户端已经取消，不用再回
+				}
+				if ferr != nil {
+					if len(probe.ID) > 0 {
+						eb, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": probe.ID, "error": map[string]any{"code": -32000, "message": ferr.Error()}})
+						write(eb)
+					}
+				} else if len(bytes.TrimSpace(resp)) > 0 {
+					write(resp)
+				}
+			}
+			go answer()
 		}
 		if err != nil {
+			pending.Wait()
 			return 0
 		}
 	}
 }
 
-func forward(client *http.Client, dataDir string, session *string, body []byte) ([]byte, error) {
+func forward(ctx context.Context, client *http.Client, dataDir string, session *string, body []byte) (func() ([]byte, error), error) {
 	info, err := readInfo(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	req, _ := http.NewRequest(http.MethodPost, info.MCPURL(), bytes.NewReader(body))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, info.MCPURL(), bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Authorization", "Bearer "+info.Token)
+	req.Header.Set(cut.BridgeHeader, "1")
 	if *session != "" {
 		req.Header.Set("Mcp-Session-Id", *session)
 	}
@@ -198,18 +242,22 @@ func forward(client *http.Client, dataDir string, session *string, body []byte) 
 	if err != nil {
 		return nil, cut.ErrNoEngine
 	}
-	defer resp.Body.Close()
 	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
 		*session = sid
 	}
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode == http.StatusAccepted {
-		return nil, nil
-	}
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("花花剪辑返回 %d", resp.StatusCode)
-	}
-	return b, nil
+	return func() ([]byte, error) {
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		switch {
+		case resp.StatusCode == http.StatusAccepted:
+			return nil, nil
+		case resp.StatusCode != 200:
+			return nil, fmt.Errorf("花花剪辑返回 %d", resp.StatusCode)
+		case err != nil || len(bytes.TrimSpace(b)) == 0:
+			return nil, errors.New("花花剪辑中途断开了，请重新打开后用 get_project 核对时间线")
+		}
+		return b, nil
+	}, nil
 }
 
 func printConfig(dataDir string) {

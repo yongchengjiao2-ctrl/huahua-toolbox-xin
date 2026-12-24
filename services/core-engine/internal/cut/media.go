@@ -34,7 +34,11 @@ func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor,
 func (e *Engine) ImportPathsTo(ctx context.Context, projectID string, actor Actor, paths []string, folder string) (*Project, []*Media, []ImportFailure, error) {
 	if actor.Kind == "ui" || actor.Kind == "mcp" {
 		e.mu.Lock()
-		err := e.planBusyLocked(e.resolveID(projectID))
+		pid := e.resolveID(projectID)
+		err := e.planBusyLocked(pid)
+		if actor.Kind == "mcp" && e.ownRunLocked(pid, actor.Name) {
+			err = nil // 一边剪一边导入：先读素材，等自己的那几步做完再登记
+		}
 		e.mu.Unlock()
 		if err != nil {
 			return nil, nil, nil, err

@@ -49,10 +49,16 @@ func designSoundTool() mcpTool {
 			if len(ready) == 0 {
 				return nil, errors.New("没有已匹配的声音，请检查音效库或补充动作标记")
 			}
-			next, _, err := e.applyAutoSound(ctx, p, ready)
+			ops, placed, err := e.stageAutoSounds(ctx, p, ready)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"projectId": next.ID, "rev": next.Rev, "placed": len(ready), "unmatched": len(events) - len(ready), "warnings": plan["warnings"]}, nil
+			j, err := e.startMCP(p.ID, Actor{Kind: "mcp", Name: client}, autoSoundLabel, ops, p, placed)
+			if err != nil {
+				return nil, err
+			}
+			return e.answerJob(ctx, j, false, func(j *mcpJob) map[string]any {
+				return map[string]any{"projectId": j.project.ID, "rev": j.project.Rev, "placed": len(ready), "unmatched": len(events) - len(ready), "warnings": plan["warnings"]}
+			})
 		}}
 }

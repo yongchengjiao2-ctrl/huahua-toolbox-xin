@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines } from "lucide-react";
+import { AudioLines, LocateFixed } from "lucide-react";
 import { thumbUrl } from "@/lib/api";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import { US } from "@/lib/util";
 import { BOX_MS, CURSOR_SIZE, ease, fadeIn, placeLabels, RING_MS, roleColor, type Box, type CursorStyle } from "./motion";
-import { clearCrew, crew, follow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
+import { clearCrew, crew, follow, lastTarget, resumeFollow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
 import "./crew.css";
 
 /** 目标在时间线里的行；还没建出来的轨道按类型估计：画面、文字在上方，声音在下方 */
@@ -40,6 +40,9 @@ function place(at: CrewTarget | undefined, landed: boolean): { x: number; y: num
   return { x: clampX(inside), y: clampY(y0 + row.h * 0.6), box: t.endUs > t.startUs && b > a && cy1 > cy0 ? { x: a, y: cy0, w: Math.max(6, b - a), h: cy1 - cy0 } : undefined };
 }
 
+/** 跟随时最多缩小到每秒这么多像素，再小就看不清片段了 */
+const FOLLOW_MIN_ZOOM = 16;
+
 /** 素材卡片在屏幕上露出来的部分；看不见时返回空 */
 function visibleCard(id: string): DOMRect | undefined {
   const el = document.querySelector<HTMLElement>(`[data-media-id="${CSS.escape(id)}"]`);
@@ -69,22 +72,30 @@ function originOf(c: Cursor, to: { x: number; y: number }) {
 }
 
 /**
- * 跟随：还有任何一个光标的落点看得见，就不滚动，免得把别的光标甩出画面；
- * 都看不见时滚过去，放得下就让全部落点一起露出来。
+ * 跟随：正在做的几处都要露出来。有看不见的就滚过去；隔得太远一屏放不下就先缩小。
+ * 缩到底仍放不下（片子很长）时，还有一处看得见就不动，免得来回跳。
  */
 function reveal(targets: CrewTarget[]) {
   const tl = timeline.current;
   const st = useCut.getState();
   if (!tl || !targets.length || st.settings.followOff || st.playing) return;
-  const el = tl.scroller;
+  const el = tl.scroller, now = performance.now();
   const xs = targets.map((t) => tl.pad + (t.atUs * st.pxPerSec) / US);
   const rows = targets.map(rowOf);
   const inX = (x: number) => x >= el.scrollLeft && x <= el.scrollLeft + el.clientWidth - 48;
   const inY = (r?: { y: number; h: number }) => !r || (r.y >= el.scrollTop + tl.ruler - r.h / 2 && r.y + r.h / 2 <= el.scrollTop + el.clientHeight);
-  if (xs.some((x, i) => inX(x) && inY(rows[i])) || !follow.allow(performance.now())) return;
-  if (!xs.some(inX)) {
-    const left = Math.min(...xs), all = Math.max(...xs) - left < el.clientWidth * 0.8;
-    el.scrollLeft = Math.max(0, (all ? left : xs[0]) - el.clientWidth / 8);
+  const left = Math.min(...xs), spread = Math.max(...xs) - left, fits = spread <= el.clientWidth * 0.85;
+  const lostX = !xs.every(inX), lostY = !rows.some(inY);
+  if (!lostX && !lostY) return;
+  if (lostX && !fits && st.pxPerSec <= FOLLOW_MIN_ZOOM && xs.some((x, i) => inX(x) && inY(rows[i]))) return;
+  if (!follow.allow(now)) return;
+  if (lostX && !fits && st.pxPerSec > FOLLOW_MIN_ZOOM) {
+    const zoom = Math.max(FOLLOW_MIN_ZOOM, (st.pxPerSec * el.clientWidth * 0.82) / spread);
+    st.setZoom(zoom);
+    // 新的宽度下一次渲染才生效，等它排好再滚
+    requestAnimationFrame(() => { el.scrollLeft = Math.max(0, tl.pad + ((left - tl.pad) * zoom) / st.pxPerSec - el.clientWidth / 8); });
+  } else if (lostX) {
+    el.scrollLeft = Math.max(0, (fits ? left : xs[0]) - el.clientWidth / 8);
   }
   const row = rows[0];
   if (row && !rows.some(inY)) el.scrollTop = Math.max(0, row.y - tl.ruler - 8);
@@ -95,6 +106,28 @@ const SHAPES: Record<CursorStyle, React.ReactNode> = {
   compact: <path d="M1 1l10 9-4.6.5 2.4 4.2-1.8.8-2.3-4.3L1 14z" fill="currentColor" stroke="#fff" strokeWidth=".8" strokeLinejoin="round" />,
   crosshair: <path d="M9.5 1v6M9.5 12v6M1 9.5h6M12 9.5h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />,
 };
+
+/** 执行中自己滚动了时间线：停止跟随，点一下回到正在剪的位置 */
+function FollowPill() {
+  useSyncExternalStore(subscribe, snapshot);
+  const off = useCut((s) => !!s.settings.followOff);
+  const working = useCut((s) => !!livePlan(s) || s.plans.some((p) => p.projectId === s.project?.id && p.status === "running"));
+  const held = follow.held;
+  const busy = working || crew.size > 0;
+  // 做完一会儿还没有下一步，就不再提示
+  useEffect(() => {
+    if (!held || busy) return;
+    const t = setTimeout(resumeFollow, 4000);
+    return () => clearTimeout(t);
+  }, [held, busy]);
+  const view = timeline.current?.canvas.getBoundingClientRect();
+  if (!held || off || !view) return null;
+  return createPortal(
+    <button type="button" className="crew-follow" style={{ left: view.left + view.width / 2, top: view.bottom - 44 }}
+      onClick={() => { resumeFollow(); if (lastTarget) reveal([...crew.values()].flatMap((c) => (c.target && c.landed === undefined ? [c.target] : [])).concat(lastTarget).slice(0, 1)); }}>
+      <LocateFixed />恢复跟随，回到正在剪的位置
+    </button>, document.body);
+}
 
 /** 多光标层：盖住整个窗口，不挡操作。时间线滚动、缩放时落点实时重算 */
 export function CrewLayer() {
@@ -170,8 +203,9 @@ export function CrewLayer() {
     return () => cancelAnimationFrame(raf);
   });
 
-  if (!project || !cursors.length) return null;
-  return createPortal(
+  if (!project) return null;
+  if (!cursors.length) return <FollowPill />;
+  return <><FollowPill />{createPortal(
     <div className="crew" ref={root} aria-hidden data-cursor-style={style}>
       {cursors.map((c) => {
         const media = c.from ? project.media.find((m) => m.id === c.from) : undefined;
@@ -195,5 +229,5 @@ export function CrewLayer() {
       })}
     </div>,
     document.body,
-  );
+  )}</>;
 }

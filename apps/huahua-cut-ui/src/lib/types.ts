@@ -77,7 +77,11 @@ export interface PlanStep {
 export interface PlanMark { kind: "change" | "delete" | "add" | "shift"; clipId?: string; trackId?: string; startUs: number; endUs: number; label?: string }
 export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
-  status: "pending" | "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
+  status: "pending" | "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string; doneAt?: string;
+  /** 空 = 剪辑计划；其余来自外接工具的批量操作、单个操作、声音设计 */
+  kind?: "batch" | "single" | "sound";
+  /** 外接工具接连提交的几批属于同一次剪辑，合成一张卡 */
+  streamId?: string;
   /** 必须点「应用」才执行（对话改片的计划） */
   manual?: boolean;
   /** 所属的 Agent 任务，完整执行后才结算 */

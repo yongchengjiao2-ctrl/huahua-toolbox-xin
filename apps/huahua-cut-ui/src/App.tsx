@@ -2,6 +2,7 @@ import { MethodPrompt } from "@/editor/AgentPanel";
 import { ConfirmHost } from "@/fx/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { Toasts } from "@/fx/fx";
+import { ElsewhereNotice } from "@/ui/ElsewhereNotice";
 import { Home } from "@/home/Home";
 import { BootSplash, shouldPlayBootSplash } from "@/home/BootSplash";
 import { NewWizard } from "@/home/NewWizard";
@@ -55,6 +56,7 @@ export function App() {
       {wizard && <NewWizard />}
       {settingsTab && <SettingsCenter />}
 
+      <ElsewhereNotice />
       <Toasts />
       <ConfirmHost />
       <MethodPrompt />

@@ -202,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 		reply(w, map[string]bool{"ok": true}, s.E.DeleteProject(r.PathValue("id")))
 	})
 	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
+		s.E.uiOpened()
 		reply(w, map[string]bool{"ok": true}, s.E.SetActive(r.PathValue("id")))
 	})
 	api("POST /api/cut/projects/{id}/local-edit", s.localEdit)
@@ -464,6 +465,23 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("POST /api/cut/plans/{id}/undo", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.UndoPlan(r.PathValue("id"), Actor{Kind: "ui"}))
+	})
+
+	// 外接工具接连提交的几批算一次剪辑，按钮作用于整次：pause resume stop finish pace approve undo
+	api("POST /api/cut/streams/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		var a StreamOptions
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a)
+		reply(w, map[string]bool{"ok": true}, s.E.ControlStream(r.PathValue("id"), r.PathValue("action"), a))
+	})
+	api("POST /api/cut/plans/{id}/finish", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.FinishPlan(r.PathValue("id")))
+	})
+	api("POST /api/cut/plans/{id}/pace", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Pace float64 `json:"pace"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a)
+		reply(w, map[string]bool{"ok": true}, s.E.SetPlanPace(r.PathValue("id"), a.Pace))
 	})
 
 	// 对话改片

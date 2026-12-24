@@ -73,6 +73,11 @@ interface State {
   /** 顶栏打开着的草稿，以及各草稿有没有计划在执行 */
   openTabs: OpenTab[];
   running: Record<string, boolean>;
+  /** 外接工具正在剪、但界面没有在看的那份草稿 */
+  aiElsewhere?: { id: string; name: string; at: number; stream?: string };
+  /** 关掉过提示的那次剪辑，不再弹 */
+  dismissElsewhere(): void;
+  goElsewhere(): Promise<void>;
   closeTab(id: string): Promise<void>;
   setAgentTab(t: DockTab): void;
   /** 复制的片段（Ctrl+C），粘贴时按播放头位置放一份 */
@@ -185,11 +190,12 @@ function mergeTask(tasks: Record<string, AITask>, t: AITask): Record<string, AIT
 /** 积分显示：最多两位小数 */
 export const fmtPts = (v: number) => String(Math.round(v * 1e6) / 1e6);
 let toastSeq = 0;
-let directSlot = 0;
+/** 用户关掉过「AI 正在剪辑」提示的那次剪辑 */
+let dismissed = "";
 
-/** 正在执行的计划（含暂停）；执行期间时间线不能手动修改 */
+/** 正在执行的计划（含暂停）；执行期间时间线不能手动修改。单个操作一步就写完，不拦用户 */
 export const livePlan = (s: Pick<State, "plans" | "project">) =>
-  s.plans.find((p) => p.projectId === s.project?.id && (p.status === "running" || p.status === "paused"));
+  s.plans.find((p) => p.projectId === s.project?.id && (p.status === "running" || p.status === "paused") && p.kind !== "single");
 
 // Catalog and account events can arrive while a previous local HTTP read
 // is still pending. Order by request, not revision (rollback is legitimate).
@@ -204,6 +210,19 @@ function paused(c?: AICatalog): AICatalog | undefined {
   return { ...c, billingLocked: true, configOffline: true, testAccess:false,
     capabilities: c.capabilities.map(cap => ({ ...cap, services: cap.services.filter(s => !s.cloud) }))
       .filter(cap => cap.services.length) };
+}
+
+/** 用户最近一次动手的时刻；动鼠标不算 */
+let handsAt = -Infinity;
+if (typeof window !== "undefined")
+  for (const e of ["pointerdown", "keydown", "wheel"]) window.addEventListener(e, () => { handsAt = performance.now(); }, { capture: true, passive: true });
+/** 用户正在手动编辑：不能把界面切走 */
+function handsBusy(st: State): boolean {
+  if (document.querySelector(".modal-mask, .hh-layer")) return true;
+  if (st.view === "home") return false;
+  const el = document.activeElement;
+  const typing = el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+  return typing || st.playing || performance.now() - handsAt < 8000;
 }
 
 /** 以引擎为准刷新计划状态。漏掉一条结束事件时，界面不能一直以为还在执行 */
@@ -239,6 +258,20 @@ export const useCut = create<State>((set, get) => ({
   openTabs: storedTabs(),
   running: {},
   agentRuns: [],
+  dismissElsewhere: () => {
+    dismissed = get().aiElsewhere?.stream || "";
+    set({ aiElsewhere: undefined });
+  },
+  async goElsewhere() {
+    const to = get().aiElsewhere;
+    if (!to) return;
+    try {
+      await get().openProject(to.id);
+    } catch (e: any) {
+      set({ aiElsewhere: undefined });
+      get().toast(e.message || "草稿打不开", "err");
+    }
+  },
   setAgentTab: (t) => {
     localStorage.setItem(DOCK_TAB, t);
     localStorage.setItem(DOCK_COLLAPSED, "");
@@ -427,7 +460,8 @@ export const useCut = create<State>((set, get) => ({
     localStorage.setItem(OPEN_TABS, JSON.stringify(openTabs));
     const at = views.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
-    set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : {}) });
+    set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : timelineEnd(r.project) ? {} : { pxPerSec: 80 }) }); // 空草稿不沿用上一份的缩放
+    if (get().aiElsewhere?.id === id) set({ aiElsewhere: undefined });
     set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
@@ -678,7 +712,14 @@ export const useCut = create<State>((set, get) => ({
         if (st.view === "home") st.refreshProjects();
         return;
       case "open":
-        if (ev.projectId && ev.projectId !== cur?.id) st.openProject(ev.projectId);
+        if (!ev.projectId || (ev.projectId === cur?.id && st.view === "editor")) return;
+        // 首页、或者手上没在动：直接切过去。正在改别的草稿时只提示，不抢走
+        if (!handsBusy(st)) {
+          st.openProject(ev.projectId).catch(() => undefined);
+          return;
+        }
+        set({ aiElsewhere: { id: ev.projectId, name: ev.data?.name || "新草稿", at: Date.now() } });
+        if (cur) void api.open(cur.id).catch(() => undefined); // 告诉引擎界面仍在看这一份
         return;
       case "settings":
         set({ settings: ev.data });
@@ -772,11 +813,15 @@ export const useCut = create<State>((set, get) => ({
         const plan = ev.data as EditPlan;
         const live = ["running", "queued", "paused"].includes(plan.status);
         if (!!st.running[plan.projectId] !== live) set({ running: { ...st.running, [plan.projectId]: live } });
+        if (plan.streamId && live && (st.view === "home" || plan.projectId !== cur?.id)) {
+          if (plan.streamId !== dismissed) set({ aiElsewhere: { id: plan.projectId, name: ev.label || "草稿", at: Date.now(), stream: plan.streamId } });
+        }
+        if (cur && plan.projectId === cur.id && live) crewFollow.begin(plan.streamId || plan.id);
         if (cur && plan.projectId !== cur.id) return; // 别的草稿在后台继续执行，只更新标签上的状态点
         const rest = st.plans.filter((p) => p.id !== plan.id);
         const before = st.plans.find((p) => p.id === plan.id);
         set({ plans: [plan, ...rest], ...(plan.status === "pending" ? reveal(st.agentOpen, st.agentTab) : {}) });
-        if (plan.status === "done" && before?.status !== "done") {
+        if (plan.status === "done" && before?.status !== "done" && !plan.streamId) { // 外接工具一批接一批，进度看计划卡，不连着弹提示
           st.toast(`「${plan.title}」完成`, "ok");
         }
         // 计划结束时撤销栈多了一项（或撤销 / 重做改了它的状态）：刷新历史，「撤销这一轮」按钮才对得上
@@ -807,7 +852,7 @@ export const useCut = create<State>((set, get) => ({
         const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
         // 多个光标同时落点，播放头不能每次都跳：和时间线跟随用同一套规则
         const follow = !st.playing && !st.settings.followOff && at !== undefined && (clip || result?.trackId) &&
-          (ev.actor?.kind === "mcp" || crewFollow.allow(performance.now()));
+          (ev.actor?.kind === "mcp" ? !crewFollow.held : crewFollow.allow(performance.now(), "playhead"));
         const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
         set({ project, selection, history, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
         return;
@@ -824,10 +869,8 @@ export const useCut = create<State>((set, get) => ({
         return;
       }
       case "mcp.step":
-        if (cur && ev.projectId === cur.id) onDirectEdit(ev.data?.batch, ev.actor?.cursor ?? 0, ev.data?.crew);
-        return;
-      case "mcp.crew":
-        if (cur && ev.projectId === cur.id) onDirectEdit(ev.actor?.name || "MCP", directSlot++ % Math.max(1, st.settings.cursors), ev.data);
+        // 对话改片仍随预览带着光标；其余的光标由 plan.step 驱动
+        if (cur && ev.projectId === cur.id && ev.data?.crew) onDirectEdit(ev.data.batch, ev.actor?.cursor ?? 0, ev.data.crew);
         return;
       case "project.changed": {
         if (!cur || ev.projectId !== cur.id) return;

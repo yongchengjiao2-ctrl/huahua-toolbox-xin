@@ -24,8 +24,21 @@ export const subscribe = (f: () => void) => { listeners.add(f); return () => voi
 export const snapshot = () => version;
 function changed() { version++; listeners.forEach((f) => f()); }
 
-const still = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const reducedMotion = still;
+/** 系统关掉动画、但用户在设置里要求仍然播放光标动画 */
+export const FORCE_MOTION = "cut-crew-motion";
+export const systemStill = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reducedMotion = () => systemStill() && localStorage.getItem(FORCE_MOTION) !== "1";
+const still = reducedMotion;
+
+/** 用户在执行中滚动了时间线，或者点了「恢复跟随」：让提示跟着出现、消失 */
+export function userScrolled(working: boolean) {
+  const was = follow.held;
+  follow.userScrolled(performance.now(), working);
+  if (was !== follow.held) changed();
+}
+export function resumeFollow() { follow.resume(); changed(); }
+/** 最近一次改在哪里，恢复跟随时回到这里 */
+export let lastTarget: CrewTarget | undefined;
 
 function add(key: string, s: CrewStep, travelMs: number) {
   const used = new Set([...crew.values()].filter((c) => c.role === s.role && c.key !== key).map((c) => c.ordinal));
@@ -63,6 +76,7 @@ export function onPlanStep(d: CrewStep & { planId: string; cursor: number; statu
   }
   // 换成新对象，等它停留结束再撤走；没有演示时长时也留一小会儿，看得到改在哪里
   const next = { ...c, target: d.target ?? c.target, landed: performance.now() };
+  lastTarget = next.target ?? lastTarget;
   crew.set(key, next);
   leaveAfter(next, Math.max(total * (1 - LAND), still() || total === 0 ? 600 : 0));
   changed();
@@ -73,6 +87,7 @@ export function onDirectEdit(owner: string, slot: number, s: CrewStep) {
   if (!s?.role) return;
   const c = add(`mcp:${owner}:${slot}`, s, still() ? 0 : 160);
   c.landed = c.born + c.travelMs;
+  lastTarget = s.target ?? lastTarget;
   leaveAfter(c, 900);
   changed();
 }
