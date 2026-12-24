@@ -1,14 +1,49 @@
 param(
     [string]$AppVersion = "6.9.22",
     [string]$YtDlpPath,
-    [string]$YtDlpSha256
+    [string]$YtDlpSha256,
+    [string]$PreviousSetup
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-# Optional offline payload. Resolve before changing directories and fail before staging.
+# Reproduce the 6.9.22 offline tools from the verified prior installer on a clean checkout:
+# ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
+$yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
-if ($includeYtDlp) {
+if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
+    if ($includeYtDlp) { throw "PreviousSetup already supplies yt-dlp" }
+    $previous = Get-Item -LiteralPath $PreviousSetup -ErrorAction Stop
+    if ($previous -isnot [IO.FileInfo] -or $previous.PSDrive.DisplayRoot -or $previous.FullName.StartsWith('\')) {
+        throw "Expected a local 6.9.21 installer"
+    }
+    $bytes = [IO.File]::ReadAllBytes($previous.FullName)
+    if ((Get-FileHash -InputStream ([IO.MemoryStream]::new($bytes))).Hash -ne '7D8EAAFC986DA546C35502B76BBFE794E0BE866BEB23878ACA096A3EDA2323AF') {
+        throw "6.9.21 installer checksum mismatch"
+    }
+    Add-Type -AssemblyName System.IO.Compression
+    $stream = [Reflection.Assembly]::Load($bytes).GetManifestResourceStream('HuahuaPayload.zip')
+    $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
+    $inputs = Join-Path $root 'build\verified-6.9.21'
+    $YtDlpSha256 = '4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6'
+    $expected = @{
+        'tools/yt-dlp/yt-dlp.exe' = $YtDlpSha256
+        'tools/yingce-engine/yingce-engine.exe' = 'FEA96BC6112CB2EB3EDA9EEA8A4FA8AACAB9CD8347E8881056312758A50B0FFC'
+    }
+    try {
+        New-Item -ItemType Directory -Path $inputs -Force | Out-Null
+        foreach ($name in $expected.Keys) {
+            $entry = $archive.GetEntry($name)
+            if (!$entry) { throw "Missing tool: $name" }
+            $target = Join-Path $inputs $entry.Name
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            if ((Get-FileHash -LiteralPath $target).Hash -ne $expected[$name]) { throw "Tool checksum mismatch: $name" }
+        }
+    } finally { $archive.Dispose() }
+    $ytSource = Get-Item -LiteralPath (Join-Path $inputs 'yt-dlp.exe')
+    $yingceEngineExe = Join-Path $inputs 'yingce-engine.exe'
+    $includeYtDlp = $true
+} elseif ($includeYtDlp) {
     if ([string]::IsNullOrWhiteSpace($YtDlpPath) -or $YtDlpSha256 -notmatch '^[0-9a-fA-F]{64}$') {
         throw "请同时指定 -YtDlpPath 和 -YtDlpSha256（64 位十六进制）"
     }
@@ -352,7 +387,6 @@ if ($includeYtDlp) {
     }
 }
 
-$yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
 if (Test-Path $yingceEngineExe) {
     $stageYingceEngineDir = Join-Path $stageToolsDir "yingce-engine"
     New-Item -ItemType Directory -Force -Path $stageYingceEngineDir | Out-Null
