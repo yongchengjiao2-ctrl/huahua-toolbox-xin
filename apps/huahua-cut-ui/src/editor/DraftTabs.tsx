@@ -146,7 +146,7 @@ export function DraftTabs() {
       <Popover open={all} onClose={() => setAll(false)} anchor={more} placement="bottom-end" className="menu tabs-menu">
         <MenuKeys label="全部打开的草稿" onPick={() => setAll(false)}>
           {tabs.map((t) => (
-            <button key={t.id} type="button" role="menuitem" className={t.id === active ? "on" : ""} aria-current={t.id === active || undefined} title={t.name} onClick={() => go(t.id)}>
+            <button key={t.id} type="button" role="menuitem" className={t.id === active ? "on" : ""} ref={t.id === active ? showOnce : undefined} aria-current={t.id === active || undefined} title={t.name} onClick={() => go(t.id)}>
               {running[t.id] ? <i className="tab__run" title="正在执行" /> : <i className="tabs-dot" />}<span>{t.name || "未命名"}</span>
             </button>
           ))}
@@ -163,4 +163,6 @@ export function DraftTabs() {
     </div>
   );
 }
+/** 列表很长时，打开就能看到当前这一份 */
+const showOnce = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 const mid = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };

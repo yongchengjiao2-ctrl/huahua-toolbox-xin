@@ -134,8 +134,8 @@
 .lt > button.on { color: var(--hh-text); font-weight: 650; }
 .lt-gap { flex: 1; }
 .lt .lt-in { flex: none; margin-right: -7px; color: var(--hh-text); }
-@container (max-width: 236px) { .lt { gap: 10px; } }
-@container (max-width: 206px) { .lt { gap: 5px; } }
+@container (max-width: 290px) { .lt { gap: 9px; } .lt-gap { margin-left: -9px; } }
+@container (max-width: 236px) { .lt { gap: 4px; padding: 0 10px; } .lt > button[role="tab"] { font-size: var(--hh-fs-12); } .lt-gap { margin-left: -4px; } }
 .fxt { display: flex; gap: 2px; margin: 10px 14px 0; padding: 3px; border-radius: 9px; background: var(--hh-seg-bg); flex: none; }
 .fxt button { flex: 1; height: 25px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--hh-text-2); font-size: var(--hh-fs-12); cursor: pointer; white-space: nowrap; }
 .fxt button:hover { color: var(--hh-text); }
