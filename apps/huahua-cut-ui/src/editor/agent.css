@@ -261,3 +261,7 @@ details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX
 .pc__bl li small { flex-basis: 100%; }
 [data-stream] { margin-top: 10px; }
 .pc__n + .pc__b, .pc__n + .pc__s { margin-top: 10px; }
+
+/* 计划面板收起时，时间线工具栏里的进度 */
+.tl-run { display: inline-flex; align-items: center; gap: 8px; margin-right: 10px; padding: 2px 3px 2px 12px; border-radius: 8px; background: var(--hh-info-soft); color: var(--hh-info-text); font-size: var(--hh-fs-12); white-space: nowrap; }
+.tl-run .btn { height: 24px; padding: 0 9px; font-size: var(--hh-fs-12); }

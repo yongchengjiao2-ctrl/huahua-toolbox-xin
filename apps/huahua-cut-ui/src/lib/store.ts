@@ -5,7 +5,7 @@ import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { onImportProgress, queueImport } from "./imports";
-import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep } from "@/editor/crew/state";
+import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep, userScrolled } from "@/editor/crew/state";
 
 /** 没有同步到账号时的统一提示 */
 export const accountHint = (cloud: { signIn?: boolean }) => (cloud.signIn ? "在「积分与账号」里登录后可用云端 AI" : ACCOUNT_HINT);
@@ -61,6 +61,20 @@ function applyLocalPrefs(s: Settings) {
 
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
 
+export interface MCPPreview { batch: string; index: number; total: number; project: Project; clipIds: string[] }
+/** 画面上该显示的时间线：有批量正在演示时是临时的那份，否则就是工程本身 */
+export const shownProject = (s: Pick<State, "project" | "mcpPreview">): Project | undefined => {
+  const v = s.mcpPreview?.project;
+  return v && v.id === s.project?.id && v.rev === s.project.rev ? v : s.project;
+};
+/** 刚放上去、看得见的那一段（声音不算），跟随执行时播放头跳过去 */
+export function landedAt(before: Project, after: Project, ids: string[] = []): number | undefined {
+  const had = new Set(before.tracks.flatMap((t) => t.clips.map((c) => c.id)));
+  const seen = after.tracks.filter((t) => t.kind !== "audio").flatMap((t) => t.clips);
+  const clip = seen.filter((c) => !had.has(c.id)).at(-1) ?? seen.find((c) => c.id === ids[0]);
+  return clip && clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2));
+}
+
 interface State {
   info?: EngineInfo;
   view: "home" | "editor";
@@ -83,6 +97,8 @@ interface State {
   /** 顶栏打开着的草稿，以及各草稿有没有计划在执行 */
   openTabs: OpenTab[];
   running: Record<string, boolean>;
+  /** 批量操作还没写入的临时时间线：只给时间线、播放器和信息栏看，不进工程、撤销和导出 */
+  mcpPreview?: MCPPreview;
   /** 外接工具正在剪、但界面没有在看的那份草稿 */
   aiElsewhere?: { id: string; name: string; at: number; stream?: string };
   /** 关掉过提示的那次剪辑，不再弹 */
@@ -208,6 +224,8 @@ let dismissed = "";
 /** 正在执行的计划（含暂停）；执行期间时间线不能手动修改。单个操作一步就写完，不拦用户 */
 export const livePlan = (s: Pick<State, "plans" | "project">) =>
   s.plans.find((p) => p.projectId === s.project?.id && (p.status === "running" || p.status === "paused") && p.kind !== "single");
+
+const working = (s: Pick<State, "plans" | "project">) => s.plans.some((p) => p.projectId === s.project?.id && p.status === "running");
 
 // Catalog and account events can arrive while a previous local HTTP read
 // is still pending. Order by request, not revision (rollback is legitimate).
@@ -476,6 +494,7 @@ export const useCut = create<State>((set, get) => ({
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : timelineEnd(r.project) ? {} : { pxPerSec: 80 }) }); // 空草稿不沿用上一份的缩放
     if (get().aiElsewhere?.id === id) set({ aiElsewhere: undefined });
+    crewFollow.to = undefined;
     set({ view: "editor", project: r.project, history: r.history, selection: [], mediaSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
@@ -561,8 +580,15 @@ export const useCut = create<State>((set, get) => ({
 
   select: (ids) => set({ selection: ids, mediaSel: [] }),
   selectMedia: (ids) => set(ids.length ? { mediaSel: ids, selection: [] } : { mediaSel: [] }),
-  seek: (us) => set({ playheadUs: Math.max(0, us) }),
-  setPlaying: (v) => set({ playing: v }),
+  // 执行中用户自己拖了播放头或开始播放：不再抢，点「恢复跟随」才继续
+  seek: (us) => {
+    if (!get().playing && working(get())) userScrolled(true);
+    set({ playheadUs: Math.max(0, us) });
+  },
+  setPlaying: (v) => {
+    if (v && working(get())) userScrolled(true);
+    set({ playing: v });
+  },
   setZoom: (px) => set((s) => ({ pxPerSec: Math.min(MAX_ZOOM, Math.max(minZoom(s.project), px)) })),
   setLeftTab: (t) => set({ leftTab: t }),
   setAgentOpen: (v) => {
@@ -842,7 +868,10 @@ export const useCut = create<State>((set, get) => ({
         if (plan.streamId && live && (st.view === "home" || plan.projectId !== cur?.id)) {
           if (plan.streamId !== dismissed) set({ aiElsewhere: { id: plan.projectId, name: ev.label || "草稿", at: Date.now(), stream: plan.streamId } });
         }
-        if (cur && plan.projectId === cur.id && live) crewFollow.begin(plan.streamId || plan.id);
+        if (cur && plan.projectId === cur.id && live) {
+          crewFollow.begin(plan.streamId || plan.id);
+          if (plan.status === "running") crewFollow.leaveHome(plan.id, st.playheadUs);
+        }
         if (cur && plan.projectId !== cur.id) return; // 别的草稿在后台继续执行，只更新标签上的状态点
         const rest = st.plans.filter((p) => p.id !== plan.id);
         const before = st.plans.find((p) => p.id === plan.id);
@@ -852,6 +881,10 @@ export const useCut = create<State>((set, get) => ({
         }
         // 计划结束时撤销栈多了一项（或撤销 / 重做改了它的状态）：刷新历史，「撤销这一轮」按钮才对得上
         const ended = ["done", "failed", "stopped"].includes(plan.status);
+        if (ended && plan.status !== "done") {
+          const home = crewFollow.backHome(plan.id);
+          if (home !== undefined && !st.playing) set({ playheadUs: home });
+        }
         if (ended) clearCrew(plan.id, plan.status === "done");
         if (plan.status === "stopped" && before && before.status !== "stopped") st.toast(plan.error || "已停止，时间线已恢复", "info");
         if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
@@ -872,15 +905,9 @@ export const useCut = create<State>((set, get) => ({
         }
         const project = { ...cur, tracks, rev: ev.rev, updatedAt: patch.updatedAt };
         const selection = st.selection.filter(id => findClip(project, id));
-        // Follow the actual committed clip, never a speculative cursor position.
-        const result = ev.results?.[0];
-        const clip = result?.clipIds?.length ? findClip(project, result.clipIds[0])?.clip : undefined;
-        const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
-        // 多个光标同时落点，播放头不能每次都跳：和时间线跟随用同一套规则
-        const follow = !st.playing && !st.settings.followOff && at !== undefined && (clip || result?.trackId) &&
-          (ev.actor?.kind === "mcp" ? !crewFollow.held : crewFollow.allow(performance.now(), "playhead"));
+        if (!st.settings.followOff) crewFollow.to = landedAt(cur, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;
         const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
-        set({ project, selection, history, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
+        set({ project, selection, history });
         return;
       }
       case "plan.step": {

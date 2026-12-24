@@ -94,6 +94,18 @@ export class FollowGate {
   private job = "";
   held = false;
   userScrolled(now: number, working = false) { this.user = now; if (working) this.held = true; }
+  /** 播放头想跳到哪：刚放上去的画面。由播放器在上一帧画好以后再跳，不然一直在跳、画面永远解不出来 */
+  to?: number;
+  /** 这一批开始前播放头在哪，撤回时放回去 */
+  private home?: { job: string; us: number };
+  leaveHome(job: string, us: number) { if (this.home?.job !== job) this.home = { job, us }; }
+  backHome(job: string): number | undefined {
+    const h = this.home;
+    this.to = undefined;
+    if (h?.job !== job || this.held) return;
+    this.home = undefined;
+    return h.us;
+  }
   resume() { this.held = false; this.user = -Infinity; this.last = {}; }
   /** 换了一次剪辑：重新跟随 */
   begin(job: string) { if (job !== this.job) { this.job = job; this.held = false; } }

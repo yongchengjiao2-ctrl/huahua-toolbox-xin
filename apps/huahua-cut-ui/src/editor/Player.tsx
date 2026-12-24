@@ -3,7 +3,8 @@ import { ChevronDown, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward }
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
-import { timelineEnd, useCut } from "@/lib/store";
+import { shownProject, timelineEnd, useCut } from "@/lib/store";
+import { follow } from "./crew/state";
 import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { animClamped, speedAt, srcAt } from "./anim";
@@ -289,13 +290,13 @@ function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: num
   }
 }
 
-function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number) {
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, saved: Project) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
   const live = new Set<string>();
   const alive = new Set<string>();
   let pending = false;
-  const spans = duckSpans(p);
+  const spans = duckSpans(saved); // 人声区间由引擎按工程算，临时时间线沿用
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
@@ -354,7 +355,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
 }
 
 export function Player() {
-  const project = useCut((s) => s.project)!;
+  const project = useCut(shownProject)!; // 批量执行时跟着临时时间线看画面
   const playheadUs = useCut((s) => s.playheadUs);
   const playing = useCut((s) => s.playing);
   const { setPlaying, seek } = useCut.getState();
@@ -403,12 +404,20 @@ export function Player() {
     let back: HTMLCanvasElement | null = null;
     let buffering = false;
     let waitingAt = 0;
+    let stuckAt = 0;
     const loop = (now: number) => {
       const st = useCut.getState();
-      const p = st.project;
+      const p = shownProject(st);
       const cv = canvasRef.current;
       if (p && cv) {
-        let t = st.playheadUs;
+        // 跟随执行：跳到刚放上去的画面。上一帧还没解出来就先等等，最多等 1 秒
+        if (follow.held || st.playing) follow.to = undefined;
+        else if (follow.to !== undefined && (!stuckAt || now - stuckAt > 1000) && follow.allow(now, "playhead")) {
+          useCut.setState({ playheadUs: follow.to });
+          follow.to = undefined;
+          stuckAt = 0;
+        }
+        let t = useCut.getState().playheadUs;
         if (st.playing) {
           if (!buffering) t += Math.min(now - last, 100) * 1000;
           const e = timelineEnd(p);
@@ -432,7 +441,8 @@ export function Player() {
         // 停在结尾时画最后一帧，不是黑屏
         const e = timelineEnd(p);
         const at = e > 0 && t >= e ? Math.max(0, e - US / (p.fps || 30) / 2) : t;
-        const { alive, pending } = render(bctx, poolRef.current, p, at, st.playing && !buffering, W, H);
+        const { alive, pending } = render(bctx, poolRef.current, p, at, st.playing && !buffering, W, H, st.project!);
+        stuckAt = pending ? stuckAt || now : 0;
         if (!pending || !st.playing) waitingAt=0;
         else if(!waitingAt) waitingAt=now;
         buffering = pending && st.playing;

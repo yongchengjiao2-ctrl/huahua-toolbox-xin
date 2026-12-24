@@ -24,10 +24,13 @@ export const SHOTS = Array.from({ length: 12 }, (_, i) => "镜" + two(i + 1));
 export const OVERLAYS = Array.from({ length: 4 }, (_, i) => "空镜" + two(i + 1));
 export const SFX = Array.from({ length: 6 }, (_, i) => "音效" + two(i + 1));
 
+/** 第 i 个素材的纯色 */
+export const colorOf = (i) => ((i * 2654435 + 4210752) % 0xffffff).toString(16).padStart(6, "0");
+
 /** 素材都很短，几个 ffmpeg 同时跑 */
 async function makeMedia(dir) {
   const ff = (...a) => promisify(execFile)("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]);
-  const video = (name, i) => ff("-f", "lavfi", "-i", `color=c=0x${((i * 2654435 + 4210752) % 0xffffff).toString(16).padStart(6, "0")}:s=180x320:r=10:d=5`,
+  const video = (name, i) => ff("-f", "lavfi", "-i", `color=c=0x${colorOf(i)}:s=180x320:r=10:d=5`,
     "-f", "lavfi", "-i", `sine=frequency=${220 + i * 30}:duration=5`, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", join(dir, name + ".mp4"));
   const jobs = [...SHOTS, ...OVERLAYS].map((n, i) => () => video(n, i));
   SFX.forEach((n, i) => jobs.push(() => ff("-f", "lavfi", "-i", `sine=frequency=${500 + i * 90}:duration=2`, join(dir, n + ".wav"))));
@@ -112,15 +115,25 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
     localStorage.setItem("cut-splash-off", "1");
-    window.rec = { frames: [], paints: {}, views: [] };
+    window.rec = { frames: [], paints: {}, views: [], stage: [] };
     const f = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (t, ...a) {
       // 片段太窄时文字会截断成「…」，分不清是哪一段，不计
       if (this.canvas.isConnected && !t.endsWith("…") && /^(镜|空镜|音效|配乐|Line|对白|标题)/.test(t)) window.rec.paints[t] ??= Date.now();
       return f.call(this, t, ...a);
     };
+    // 播放器正中间的颜色，变了才记
+    const eye = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+    const look = () => {
+      const stage = document.querySelector(".stagebox canvas");
+      if (!stage) return;
+      eye.drawImage(stage, stage.width / 2, stage.height * 0.3, 1, 1, 0, 0, 1, 1);
+      const rgb = [...eye.getImageData(0, 0, 1, 1).data.slice(0, 3)].join();
+      if (window.rec.stage.at(-1)?.[1] !== rgb) window.rec.stage.push([Date.now(), rgb]);
+    };
     const tick = () => {
       requestAnimationFrame(tick);
+      look();
       const cs = [...document.querySelectorAll(".crew-cursor")];
       const last = window.rec.frames.at(-1);
       const moving = cs.filter((c) => c.dataset.phase === "travel" && c.style.transform);
@@ -134,7 +147,7 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
   });
   await page.goto(`${url}/?token=${env.info.token}`);
   await page.waitForSelector(".topbar");
-  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.views = []; });
+  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.views = []; window.rec.stage = []; });
   const record = () => page.evaluate(() => window.rec);
   return { browser, page, errors, reset, record, close: () => browser.close() };
 }

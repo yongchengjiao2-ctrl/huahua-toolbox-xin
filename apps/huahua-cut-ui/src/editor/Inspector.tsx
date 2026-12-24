@@ -4,7 +4,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
-import { findClip, useCut } from "@/lib/store";
+import { findClip, useCut, shownProject } from "@/lib/store";
 import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types";
 import { ago, shortDur, tc, US } from "@/lib/util";
 import { ColorDials } from "./ColorDials";
@@ -704,7 +704,7 @@ function ClipHead({ clip }: { clip: Clip }) {
 
 /** 没选中片段时：草稿信息，名称可以直接改 */
 function ProjectInfo() {
-  const p = useCut((s) => s.project)!;
+  const p = useCut(shownProject)!;
   const apply = useCut((s) => s.apply);
   const [name, setName] = useState(p.name);
   useEffect(() => setName(p.name), [p.name]);

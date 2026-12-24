@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { boot, burst, canonical, connect, drama, openUI, perSecond, S, sleep, toOps, toSteps, until, wire } from "./mcp-stream-lib.mjs";
+import { boot, burst, canonical, colorOf, connect, drama, openUI, perSecond, S, sleep, toOps, toSteps, until, wire } from "./mcp-stream-lib.mjs";
 
 const [engine, dist, shots] = process.argv.slice(2).map((p) => resolve(p));
 mkdirSync(shots, { recursive: true });
@@ -59,6 +59,13 @@ async function check(title, id, t0, returned) {
   assert.ok(most >= 3 && three > 1500, "应有三个以上光标同时在动");
   assert.equal(burst(rec), 1, "不能有两段在同一帧冒出来");
   assert.ok(names.length >= 24, `大部分片段都要看得到，只看到 ${names.length} 段`);
+  // 播放器跟着看得到画面：第一个镜头落下后 1 秒内出现它的颜色，之后陆续换成别的镜头
+  const near = (rgb, i) => rgb.split(",").every((v, k) => Math.abs(v - parseInt(colorOf(i).slice(k * 2, k * 2 + 2), 16)) < 14);
+  const first = rec.stage.find(([t, c]) => t >= rec.paints["镜01"] - 50 && near(c, 0))?.[0] - rec.paints["镜01"];
+  const seen = new Set(rec.stage.flatMap(([, c]) => Array.from({ length: 16 }, (_, i) => i).filter((i) => near(c, i))));
+  console.log(`播放器：第一个镜头落下 ${first} 毫秒后看到它，执行中一共看到 ${seen.size} 个画面`);
+  assert.ok(first <= 1000, "第一个镜头落下 1 秒内播放器要出现它的画面");
+  assert.ok(seen.size >= 5, "播放器要跟着换画面");
   const now = await project(id);
   assert.equal(canonical(now), want.done, "最终时间线应与不演示时逐字段一致");
 }
@@ -75,6 +82,9 @@ try {
   batch.catch(() => undefined);
   await sleep(1500);
   await shot("AE-11-1-批量执行中.jpg");
+  assert.doesNotMatch(await ui.page.locator(".draft-info").innerText(), /还没有片段/, "信息栏跟着临时时间线");
+  assert.equal(await ui.page.locator(".tl-run").count(), 0, "计划面板开着，时间线上不重复显示进度");
+  assert.equal(clips(await project(d.id)), 0, "临时时间线不能写进草稿");
   const r = await batch;
   assert.equal(r.results.length, d.all.length);
   await check(`stdio batch_edit ${d.all.length} 步`, d.id, t0, Date.now() - t0);
@@ -130,10 +140,18 @@ try {
   const blank = canonical(await project(d.id));
   const halted = http.call("batch_edit", { projectId: d.id, ops: toOps(d.all) }).catch((e) => e);
   await landed(4);
+  const drawer = ui.page.locator(".tb-agent");
+  await drawer.click();
+  await ui.page.waitForSelector(".tl-run");
+  await shot("AE-11-9-面板收起.jpg");
+  await drawer.click();
   await ui.page.locator("[data-stream]").first().getByRole("button", { name: "停止执行" }).click();
   assert.match((await halted).message, /用户在花花剪辑里停止了/);
   await ui.page.waitForSelector("[data-mcp-preview]", { state: "detached" });
   assert.equal(canonical(await project(d.id)), blank, "停止后不留半成品");
+  await sleep(200);
+  assert.match(await ui.page.locator(".draft-info").innerText(), /还没有片段/, "撤回后信息栏一起恢复");
+  assert.equal((await ui.record()).stage.at(-1)[1], "0,0,0", "撤回后播放器一起恢复");
 
   // ---- 5. 执行中自己滚动：停止跟随，一键恢复；再断线重连、调速度、立即完成 ----
   const slow = await http.call("batch_edit", { projectId: d.id, async: true, ops: toOps(d.steps.镜头) });

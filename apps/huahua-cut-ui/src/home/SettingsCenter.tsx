@@ -263,7 +263,7 @@ function Mcp() {
         <div><b>手动配置</b><button type="button" className="btn" disabled={!exe} onClick={copyManual}>复制配置</button></div>
         <pre aria-label="MCP 手动配置" tabIndex={0}>{exe ? manual : "没有找到剪辑引擎程序的位置，请从花花工具箱启动花花剪辑后再复制。"}</pre>
       </div>
-      <Row name="收到剪辑计划时" desc="外部工具提交的计划，要不要你点「执行」">
+      <Row name="收到剪辑计划时" desc="只管剪辑计划要不要你点「执行」。批量操作和单步修改直接执行，可以撤销">
         <Seg aria-label="收到剪辑计划时" value={settings.requirePlanApproval ? "confirm" : "auto"} onChange={(v) => saveSettings({ requirePlanApproval: v === "confirm" })}
           options={[{ value: "confirm", label: "确认后执行" }, { value: "auto", label: "自动执行" }]} />
       </Row>

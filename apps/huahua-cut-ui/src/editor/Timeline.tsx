@@ -11,7 +11,7 @@ import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, mediaKey, thumbUrl, waveUrl } from "@/lib/api";
-import { fitZoom, livePlan, MAX_ZOOM, minZoom, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
+import { fitZoom, livePlan, MAX_ZOOM, minZoom, shownProject, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
 import type { Clip, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
 import { wheelHeld, wheelMod, wheelText } from "@/lib/keys";
@@ -265,7 +265,8 @@ export function Timeline() {
   const dirty = useRef(true);
   const batch = useMCPPreview(project);
   const scenesReady = useCut(s=>s.catalog?.capabilities.some(c=>c.services.some(v=>v.id==="scenes.local"&&v.available)));
-  const paused = !!batch && plans.some(p => p.id === batch.batch && p.status === "paused");
+  const working = plans.find((p) => p.projectId === project.id && (p.status === "running" || p.status === "paused") && p.kind !== "single");
+  const cardShown = useCut((s) => s.agentOpen && s.agentTab !== "rough");
   const displayed = batch?.project ?? project;
   const rows = useMemo(() => layout(displayed), [displayed]);
   useCrewTimeline(scrollRef, canvasRef, rows, PAD, RULER);
@@ -346,7 +347,7 @@ export function Timeline() {
       const state=st();
       const delta=dx*(e.deltaMode===1?16:e.deltaMode===2?el.clientWidth:1);
       if(!state.project)return;
-      const at=Math.max(0,Math.min(timelineEnd(state.project),state.playheadUs+delta*US/state.pxPerSec));
+      const at=Math.max(0,Math.min(timelineEnd(shownProject(state)),state.playheadUs+delta*US/state.pxPerSec));
       state.setPlaying(false);
       state.seek(Math.round(at));
       const px=PAD+at*state.pxPerSec/US;
@@ -376,7 +377,7 @@ export function Timeline() {
             el.scrollLeft=step<0?old+step:Math.max(old,Math.min(maxScroll,old+step));
             if(old!==el.scrollLeft){
               dragNow.snapAt=undefined;
-              state.seek(Math.min(timelineEnd(state.project),Math.round(Math.max(0,x+el.scrollLeft-PAD)*US/state.pxPerSec)));
+              state.seek(Math.min(timelineEnd(shownProject(state)),Math.round(Math.max(0,x+el.scrollLeft-PAD)*US/state.pxPerSec)));
             }
           }
         }else if(!dragNow && state.playing){
@@ -1001,6 +1002,13 @@ export function Timeline() {
           </Popover>
         </div>
         <span className="tl-gap" />
+        {working && !cardShown && ( // 计划面板开着时那边有进度和按钮，这里不重复
+          <span className="tl-run" role="status">
+            <span className="num">第 {Math.min(working.steps.length, working.steps.filter((s) => s.status === "done").length + 1)} 步，共 {working.steps.length} 步</span>
+            <button type="button" className="btn" onClick={() => st().planAction(working.id, working.status === "paused" ? "resume" : "pause")}>{working.status === "paused" ? "继续" : "暂停"}</button>
+            <button type="button" className="btn" title="没做完的全部撤回" onClick={() => st().planAction(working.id, "stop")}>停止</button>
+          </span>
+        )}
         {selInfo && <span className="tl-selinfo" role="status">{selInfo}</span>}
         <button type="button" className={magnet ? "tl-t on" : "tl-t"} aria-pressed={magnet} title={`吸附：${magnet ? "开" : "关"}。拖动时对齐片段边缘、镜头切点和播放头`} onClick={() => setMagnet(!magnet)}>吸附</button>
         {mainTrack && (
@@ -1070,11 +1078,6 @@ export function Timeline() {
         ) : null}
         {batch && (
           <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, border:"1px dashed var(--hh-info)", pointerEvents:"none"}}>
-            <span role="status" style={{pointerEvents:"auto",position:"absolute",right:8,top:4,padding:"3px 9px",borderRadius:6,background:"var(--hh-info-soft)",color:"var(--hh-info-text)"}}>
-              临时预览 · {batch.index}/{batch.total}
-              <button className="btn" onClick={() => st().planAction(batch.batch, paused ? "resume" : "pause")}>{paused ? "继续" : "暂停"}</button>
-              <button className="btn" title="撤回整组临时预览" onClick={() => st().planAction(batch.batch, "stop")}>停止</button>
-            </span>
           </div>
         )}
         <div className="tl-zoom" role="group" aria-label="缩放">
