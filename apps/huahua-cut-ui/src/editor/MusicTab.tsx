@@ -16,7 +16,7 @@ const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(
 
 type Source = "cloud" | "local" | "lx";
 const SOURCES: [Source, string, string][] = [
-  ["cloud", "AI 设计", "AI 声音设计 · 云端按次"],
+
   ["local", "本机库", "本地音乐音效库 · 免费"],
   ["lx", "洛雪", "洛雪音乐 · 免费"],
 ];
@@ -24,7 +24,7 @@ const SOURCES: [Source, string, string][] = [
 /** 音乐音效：顶部 Seg 切换「AI 设计 / 本机库 / 洛雪」，选择记入设置（soundMode） */
 export function MusicTab() {
   const saved = useCut(s => s.settings.soundMode) as Source | undefined;
-  const [mode,setMode] = useState<Source>(saved==="local"||saved==="lx"?saved:"cloud");
+  const [mode,setMode] = useState<Source>(saved==="local"||saved==="lx"?saved:"local");
   const [folder,setFolder] = useState({path:"",count:0});
   const [scanning,setScanning]=useState(false);
   const [revision,refresh]=useState(0);

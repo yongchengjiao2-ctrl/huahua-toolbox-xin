@@ -45,7 +45,7 @@ export function Home() {
           <div className="hm-acts">
             <button type="button" className="pill" onClick={importFolder}><Folder />导入素材文件夹</button>
             <button type="button" className="pill" onClick={fromScript}>从剧本开始</button>
-            <button type="button" className="pill" onClick={() => setWizard("ai")}><Sparkle />AI 一键成片</button>
+            <button type="button" className="pill" onClick={() => useCut.getState().openSettings("mcp")}><Sparkle />MCP 连接</button>
             <button type="button" className="pill w" onClick={() => setWizard("create")}><Plus />新建项目</button>
           </div>
         </div>
@@ -54,8 +54,8 @@ export function Home() {
           <div className="hm-empty">
             <CatFace size={132} />
             <b>还没有项目</b>
-            <span>新建一个，把视频、图片和音频拖进来就能剪；有剧本的话，可以让 AI 先排一版。</span>
-            <div><Button variant="primary" onClick={() => setWizard("create")}>新建项目</Button><Button onClick={() => setWizard("ai")}>AI 一键成片</Button></div>
+            <span>新建一个，把视频、图片和音频拖进来就能剪；AI 剪辑仅通过 MCP 连接。</span>
+            <div><Button variant="primary" onClick={() => setWizard("create")}>新建项目</Button><Button onClick={() => useCut.getState().openSettings("mcp")}>MCP 连接</Button></div>
           </div>
         ) : (
           <div className="pj">
@@ -156,8 +156,6 @@ function Tools() {
   const createProject = useCut((s) => s.createProject);
   const caps = catalog?.capabilities || [];
   const local = caps.filter((c) => c.services.some((s) => s.local)).sort((a, b) => rank(a.id) - rank(b.id));
-  const skills = agentPlans(catalog);
-  const cloud = caps.filter((c) => !local.includes(c));
   const open = async (id: string, name: string) => {
     await createProject({ ratio: "original", name });
     const st = useCut.getState();
@@ -165,14 +163,7 @@ function Tools() {
     else if (id === "roughcut") st.setAgentTab("rough");
     else st.setLeftTab("ai");
   };
-  const about = (id: string) => id === "agent"
-    ? skills.length ? skills.map(skillName).join("、") : "说一句话，按要求改片"
-    : TOOL_DESC[id] || "打开后填写要求";
-  const cost = (c: (typeof caps)[number]) => {
-    if (c.id === "agent" && skills.length) return planPrice(skills[0]);
-    const svc = c.services.find((s) => s.cloud);
-    return svc ? priceText(svc) : "";
-  };
+  const about = (id:string) => TOOL_DESC[id] || "本机处理";
   return (
     <>
       {local.length > 0 && (
@@ -180,14 +171,6 @@ function Tools() {
           <h2>本机工具<span>免费，不联网</span></h2>
           <div className="tool">{local.map((c) => (
             <button type="button" key={c.id} title="新建项目并打开这个工具" onClick={() => open(c.id, c.name)}><CapIcon name={c.icon} size={20} /><span><b>{c.name}</b><small>{about(c.id)}</small></span></button>
-          ))}</div>
-        </section>
-      )}
-      {cloud.length > 0 && (
-        <section className="tools" aria-label="云端工具">
-          <h2>云端工具<span>按次扣积分，失败退回</span></h2>
-          <div className="tool">{cloud.map((c) => (
-            <button type="button" key={c.id} title="新建项目并打开这个工具" onClick={() => open(c.id, c.name)}><CapIcon name={c.icon} size={20} /><span><b>{c.name}</b><small>{[about(c.id), cost(c)].filter(Boolean).join(" · ")}</small></span></button>
           ))}</div>
         </section>
       )}

@@ -25,7 +25,7 @@ const GROUPS: { id: string; name: string; tabs: LeftTab[] }[] = [
   { id: "music", name: "音频", tabs: ["music"] },
   { id: "text", name: "文字", tabs: ["text"] },
   { id: "fx", name: "效果", tabs: ["sticker", "effect", "transition", "filter", "adjust"] },
-  { id: "ai", name: "AI", tabs: ["ai"] },
+  { id: "ai", name: "工具", tabs: ["ai"] },
 ];
 const FX_NAMES: Partial<Record<LeftTab, string>> = { sticker: "贴纸", effect: "特效", transition: "转场", filter: "滤镜", adjust: "调节" };
 
@@ -421,6 +421,10 @@ function AITab() {
   const [redo, setRedo] = useState(false);
   const speechState = useSpeech((s) => s.status?.state);
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
+  if (!catalog.capabilities.some(c=>c.services.length)) return <div className="placeholder">
+    <b>暂无可用的本机处理工具</b><span>仍可使用时间线手动剪辑</span>
+    <button className="btn" onClick={()=>useCut.getState().openSettings("mcp")}>MCP 连接设置</button>
+  </div>;
   const useDraft = (cap: string, input: AIInput) => {
     setDrafts((d) => ({ ...d, [cap]: { ...d[cap], ...input } }));
     document.getElementById(`cap-${cap}`)?.scrollIntoView({ behavior: "smooth", block: "center" });

@@ -87,7 +87,7 @@ export function MethodPrompt() {
       setFolder({path:"",count:0});
       setFolderError("");
       const prefs = useCut.getState().settings;
-      setSound(prefs.soundMode);
+      setSound(prefs.soundMode==="cloud"?"local":prefs.soundMode);
       setMethod(prefs.editingSkill || "");
       if (prefs.soundMode==="local") void scanFolder(false);
       setError("");
@@ -124,7 +124,7 @@ export function MethodPrompt() {
       <div className="bd">
         <p>1　选择声音来源</p>
         <div style={buttons}>
-          {(Object.keys(soundSources) as SoundSource[]).map(k =>
+          {(Object.keys(soundSources) as SoundSource[]).filter(k=>k!=="cloud").map(k =>
             <button key={k} disabled={saving} aria-pressed={sound===k} className={sound===k?"btn is-picked":"btn"}
               onClick={() => {
                 setSound(k);
@@ -392,14 +392,14 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
   const pid = useCut((s) => s.project?.id);
   const plans = useCut((s) => s.plans);
   const tasks = useCut((s) => s.tasks);
-  const mine = plans.filter((p) => p.projectId === pid);
+  const mine = plans.filter((p) => p.projectId === pid && !p.taskId);
   const active = mine.filter((p) => ["pending", "queued", "running", "paused"].includes(p.status));
   const past = mine.filter((p) => !active.includes(p)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const local = Object.values(tasks).filter((t) => t.projectId === pid).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const local = Object.values(tasks).filter((t) => t.projectId === pid && !t.cloud && t.serviceId==="scenes.local").sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return (
     <div className="panel-body tasks" aria-label="任务">
       {!mine.length && !local.length && (
-        <div className="tasks-none"><b>还没有任务</b><span>对话、粗剪向导和外接工具排出的剪辑计划，以及响度统一、镜头分割这些本机工具，做过的都会列在这里。</span></div>
+        <div className="tasks-none"><b>还没有任务</b><span>MCP 工具排出的剪辑计划，以及本机镜头分割，做过的都会列在这里。</span></div>
       )}
       {active.length > 0 && <section><h4>进行中</h4>{active.map((p) => <PlanCard key={p.id} plan={p} />)}</section>}
       {local.length > 0 && <section><h4>工具</h4>{local.map((t) => <TaskRow key={t.id} t={t} capName={capName} />)}</section>}
@@ -417,179 +417,21 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
 
 /** Agent 抽屉三个标签的名称。data-cut-entry 是后台功能目录登记的入口（catalog/features.go：right.chat / right.rough） */
 export const AGENT_TAB_LABELS = {
-  chat: <span data-cut-entry="right.chat" data-feature-id="cut.agent">对话</span>,
-  rough: <span data-cut-entry="right.rough">粗剪向导</span>,
+  chat: <span data-cut-entry="right.chat" >MCP</span>,
+  rough: <span data-cut-entry="right.rough">剪辑方法</span>,
   tasks: <span>任务</span>,
 };
 
 /** 对话改片、粗剪向导、任务（对话、分镜表、外接编程工具提交的计划都在这里） */
 export function AgentPanel() {
-  const chat = useCut((s) => s.chat);
-  const plans = useCut((s) => s.plans);
-  const tasks = useCut((s) => s.tasks);
-  const catalog = useCut((s) => s.catalog);
-  const cloud = useCut((s) => s.cloud);
-  const selection = useCut((s) => s.selection);
-
-  const project = useCut(s=>s.project);
-  const projectId = project?.id;
-  const requestedTab = useCut((s) => s.agentTab);
-  const { sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
-  const session=JSON.stringify([projectId,cloud.loggedIn?cloud.user?.id:null,cloud.url]);
-  const [draft,setDraft]=useState({session,text:""});
-  const text=draft.session===session?draft.text:"";
-  const setText=(value:string)=>setDraft({session,text:value});
-  const localRounds=useLocalRounds();
-  const undoPlanId=useCut(s=>s.history.undoPlanId);
-  const edit=async(instruction:string)=>{
-    const field=scroller.current?.parentElement?.querySelector<HTMLTextAreaElement>(".chat-foot textarea");
-    if(!field||field.disabled){useCut.getState().toast("请等待本轮完成再编辑","info");return}
-    if(text.trim()&&text!==instruction&&!await ask({title:"替换当前输入？",body:"输入框中已有未发送的内容。",ok:"替换"}))return;
-    if(!field.isConnected||field.disabled||field.value!==text)return;
-    setText(instruction);
-    field.focus();
-  };
-  const scroller = useRef<HTMLDivElement>(null);
-  const tab = requestedTab;
-  const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
-  const svc = chat?.service;
-  const job=useFlow(s=>s.job?.pid===projectId?s.job:undefined);
-  const busy = chat?.projectId===projectId&&!!chat?.busy;
-  const owner=cloud.loggedIn?cloud.user?.id:undefined;
-  const agentPlan=!!catalog?.release?.plans.some(p=>p.featureId==="cut.agent");
-  // 「本机 · 免费」只认本机指令（示例里的那几类），不会产生费用；「云端 · 按次」可自由描述，按方案计费
-  // 只记住用户手动选过的方式。没选过时：一旦看到云端方案就默认「云端」并保持（之后登录、离线等变化只显示原因）。
-  // 面板在目录加载完之前就已挂载，若在挂载那一刻定死默认值，会误落到「本机」，云端价格就看不到了。
-  const [picked,setPicked]=useState<ChatMode|null>(()=>{
-    const saved=localStorage.getItem("cut-chat-mode");
-    return saved==="local"||saved==="cloud"?saved:null;
-  });
-  const cloudReady=agentPlan||!!svc;
-  const [sawCloud,setSawCloud]=useState(cloudReady);
-  if(cloudReady&&!sawCloud)setSawCloud(true);
-  const mode:ChatMode=picked??(sawCloud?"cloud":"local");
-  const setMode=(m:ChatMode)=>{setPicked(m);try{localStorage.setItem("cut-chat-mode",m)}catch{}};
-  const legacySpend=(chat?.projectId===projectId?chat?.messages||[]:[]).reduce((n,m)=>n+(m.cost||0),0);
-  const spend=useAgentSpend(owner,projectId);
-  const charged=spend.charged+legacySpend;
-
-  // 聊天消息、不属于对话的计划（分镜表 / 编程工具 / 本机 AI）、本机任务，按时间排在一条流里
-  const items = useMemo(() => {
-    const msgs = chat?.projectId===projectId?chat?.messages||[]:[];
-    const chatPlans = new Set(msgs.map((m) => m.planId).filter(Boolean) as string[]);
-    const out: { at: number; key: string; node: ReactNode }[] = [];
-    const byId = Object.fromEntries(plans.map((p) => [p.id, p]));
-    for(const [key,row] of Object.entries(localRounds)){
-      if(row.planId)chatPlans.add(row.planId);
-      if(row.scope!==session)continue;
-      const plan=row.planId&&byId[row.planId]?.projectId===projectId?byId[row.planId]:undefined;
-      const failed=plan?.status==="failed";
-      const stale=row.audio&&plan?.status==="pending"&&row.revision!==project?.rev;
-      const error=row.error||(stale?"草稿已变化，请重新生成预览":failed?chatReason(plan.error):undefined);
-      const done=plan?.status==="done"&&!plan.undone;
-      const status=row.pending?(row.audio?"正在本机挑选声音…":"正在本机分析…"):error?"修改失败":plan?.undone?"已撤销":
-        done?"已成功应用":plan?.status==="pending"?row.message||"请确认预览":
-        plan?planStatus(plan):row.planId?"正在读取预览…":row.message||"未发现新的镜头切点";
-      const caption=plan?.status==="pending"&&plan.steps.length===1&&plan.steps[0].op?.type==="add_text"
-        ?plan.steps[0].op.args:undefined;
-      out.push({at:row.at,key,node:<ChatRound local at={row.at} text={row.instruction} status={status}
-        success={done} error={error} onEdit={()=>edit(row.instruction)}
-        previewing={!error&&!stale&&plan?.status==="pending"} cost={{label:"本机执行 · 0 积分",tone:"success"}}>
-        {row.items&&plan?.status==="pending"&&!error&&<AudioCandidates items={row.items}/>}
-        {stale&&plan&&<button type="button" className="btn" onClick={()=>useCut.getState().planAction(plan.id,"discard")}>丢弃旧预览</button>}
-        {caption&&typeof caption.startUs==="number"&&typeof caption.durationUs==="number"&&
-          <span>字幕 · {caption.startUs/1e6} 秒起，持续 {caption.durationUs/1e6} 秒</span>}
-        {done&&plan.id===undoPlanId&&<button className="btn" type="button"
-          onClick={()=>useCut.getState().planAction(plan.id,"undo")}>撤销整组</button>}
-        {plan&&!stale&&!done&&!plan.undone&&plan.status!=="discarded"&&<PlanCard key={plan.id} audioPreview={row.items?.length} plan={{...plan,error:plan.error?chatReason(plan.error):undefined,
-          steps:plan.steps.map(step=>step.error?{...step,error:chatReason(step.error)}:step)}} compact/>}
-      </ChatRound>});
-    }
-    msgs.forEach((m) => out.push({ at: Date.parse(m.at), key: m.id, node: <Bubble m={m} plan={m.planId ? byId[m.planId] : undefined} /> }));
-    // 正在处理的这一轮提交的计划，等回复到了跟着回复显示
-    // The plan event can precede the local response. Wait for the named candidates
-    // before exposing a separate approval button for the same plan.
-    const awaitingAudio=Object.values(localRounds).some(r=>r.scope===session&&r.audio&&r.pending);
-    plans.filter((p) => !(awaitingAudio&&p.manual&&p.status==="pending") && p.projectId===projectId && !p.taskId && !chatPlans.has(p.id) && (p.status !== "discarded" || !!p.error) && !(busy && p.manual)).forEach((p) => out.push({ at: Date.parse(p.createdAt), key: p.id, node: <PlanCard plan={p} /> }));
-    Object.values(tasks)
-      .filter((t) => !t.cloud && t.projectId === projectId)
-      .forEach((t) => out.push({ at: Date.parse(t.createdAt), key: t.id, node: <TaskRow t={t} capName={capName} /> }));
-    return out.sort((a, b) => a.at - b.at);
-  }, [chat?.messages,chat?.projectId, plans, tasks, projectId, busy,localRounds,session,text,undoPlanId,project?.rev]);
-  const inflight = busy ? plans.find((p) => p.manual && p.status === "pending" && !(chat?.messages || []).some((m) => m.planId === p.id)) : undefined;
-
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [items.length, busy, chat?.stage, job?.running]);
-
-  const { plans: skills, plan: skill, pick } = useAgentSkill();
-  const examples=mode==="local"?LOCAL_EXAMPLES:SKILL_EXAMPLES[skill?.planId||""]||EXAMPLES;
-  const hello=<div className="chat-hello">
-    <b>{mode==="local"?"在这台电脑上改片，不花积分":"说说想怎么剪"}</b>
-    <span>{mode==="local"
-      ?"先出方案并在预览里标出来，点「应用」才会改，改完可整组撤销。本机能做这些："
-      :agentPlan||svc?`${skill?`正在用「${skillName(skill)}」。`:""}${catalog?.agentTurns?"它会先看画面、排好计划给你看，点「执行」才会动时间线。":"先排好计划给你看，点「应用」才会动时间线。"}`:"站长还没有开放云端对话，可以先用「本机指令」。"}</span>
-    <div className="ex">
-      {examples.map((x) => <button key={x} type="button" onClick={() => setText(x)}>{x}</button>)}
-    </div>
+  const {project,plans,agentTab,catalog,openSettings}=useCut();
+  const mine=plans.filter(p=>p.projectId===project?.id&&!p.taskId&&p.status!=="discarded");
+  if(agentTab==="tasks")return <TasksTab capName={id=>catalog?.capabilities.find(c=>c.id===id)?.name||id}/>;
+  return <div className="panel-body tasks">
+    <section><h4>AI 仅开放 MCP</h4>
+      <p style={{fontSize:13,lineHeight:1.7,marginBlock:12}}>在已连接的编程工具中输入剪辑要求，在这里查看剪辑计划。花花云端生成与云识别已关闭。</p>
+      <button className="btn plan-apply" onClick={()=>openSettings("mcp")}>MCP 连接设置</button>
+    </section>
+    {agentTab==="rough"?<SkillsCard/>:mine.map(p=><PlanCard key={p.id} plan={p}/>)}
   </div>;
-  const localOnly=mode==="local"?"本机模式只认上面的示例指令，自由描述请在输入框旁换一个 Skill":"";
-  const send = async (t = text) => {
-    const v = t.trim();
-    if (parseLocalEdit(v)) return;
-    if (!v || busy || !svc || !cloud.loggedIn || catalog?.billingLocked || catalog?.configOffline || useCut.getState().catalog?.release) return;
-    const limit = settings.confirmCost || 0;
-    if (svc && (job || (limit > 0 && svc.price > limit)) && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: job ? "这次改片使用独立的云端对话服务，按上方价格结算，确认发送？" : `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
-    if (await sendChat(v)) setText("");
-  };
-
-  const picker=<SkillPicker plans={skills} value={mode==="local"?LOCAL_SKILL:skill?.planId||""} test={testPlan(catalog,owner)} disabled={busy}
-    legacy={!catalog?.release&&svc?{name:svc.name,price:priceText(svc)}:undefined}
-    onPick={id=>{if(id===LOCAL_SKILL)setMode("local");else{setMode("cloud");if(id)pick(id)}}}/>;
-  const foot=<>
-    <span className="agent-spend" title="这个草稿、这个账号在本次打开后的对话积分。冻结的积分做成了才扣，没做成会退回">本次对话已扣 <b className="num">{fmtPts(charged)}</b>{spend.held>0&&<> · 冻结 <b className="num">{fmtPts(spend.held)}</b></>} 积分</span>
-    <span className="agent-rule">成功才扣，失败退回</span>
-    <i />
-    {!catalog?.release && <button type="button" className="ic" title="新对话" aria-label="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
-    <LocalExamples fill={edit}/>
-  </>;
-
-  return (
-    <div className="agent r17-agent">
-      {tab === "tasks" ? <TasksTab capName={capName} /> : tab === "rough" ? <RoughCutTab /> : (<>
-      <div className="panel-body chat-body" ref={scroller}>
-        {catalog?.release && project && cloud.loggedIn && cloud.user?.id ? <ConfirmedTasks
-          feed={items} onEdit={edit} empty={!job&&!busy?hello:null}
-          api={api} projectId={project.id} project={project} catalog={catalog} owner={cloud.user.id} agentView
-          undo={async revision=>{
-            try{
-              await api.undo(project.id,revision);
-              if(useCut.getState().project?.id===project.id)await useCut.getState().reloadProject();
-              useCut.getState().toast("已撤销本次修改","ok");
-            }catch{useCut.getState().toast("撤销失败，请核对草稿版本","err");throw Error("撤销失败")}
-          }}/>:items.length===0&&!job&&!busy?hello:items.map(it=><Fragment key={it.key}>{it.node}</Fragment>)}
-        {job&&<TrialCard job={job}/>}
-        {busy && !inflight && (
-          <div className="cm bot">
-            {!!chat?.frames?.length && <LookedAt frames={chat.frames} busy />}
-            <PlanCardView state="planning" total={chat?.draftSteps || 0} looking={chat?.stage || "正在读草稿"} actions={<button type="button" className="btn" onClick={() => stopChat()}>停止</button>} />
-          </div>
-        )}
-        {busy && inflight && <PlanCard plan={inflight} compact />}
-      </div>
-      {catalog?.release ? (
-        <PublishedAgent key={session} catalog={catalog} session={session} text={text} setText={setText} localOnly={localOnly} skill={picker} foot={foot} />
-      ) : (
-        <Composer text={text} setText={setText} placeholder={selection.length ? "说说这几段要怎么改" : mode==="local"?"比如：为我增加一个背景音乐":"说说想怎么剪，@ 引用素材"} skill={picker} foot={foot}
-          above={!cloud.loggedIn&&<button type="button" className="btn chat-login" onClick={() => setLoginOpen(true)} title={accountHint(cloud)}><LogIn /> {cloud.signIn ? "登录" : "登录花花工具箱"}</button>}
-          stop={busy&&<button type="button" className="ic" title="停止" aria-label="停止" onClick={() => stopChat()}><Square /></button>}
-          send={parseLocalEdit(text)?<LocalSend text={text} scope={session} onDone={()=>setText("")}/>:localOnly?<ChatSend price="本机免费" reason={text.trim()?localOnly:"请输入本机指令，或点上方示例"} scope="本机指令只在这台电脑上分析和预览，不上传、不扣积分。"/>:<ChatSend reason={!cloud.loggedIn?"请先登录花花工具箱":catalog?.configOffline?"当前离线，请重新连接后发送":
-            catalog?.billingLocked?"站长还没有开放收费功能，暂不能发送":!svc?"当前没有可用的对话服务":
-            busy?"正在处理上一条指令":!text.trim()?"请输入改片指令":""}
-            price={svc?priceText(svc):undefined} scope="发送指令、片段与素材信息和已保存剧本" onSend={()=>send()}/>} />
-      )}
-      </>)}
-    </div>
-  );
 }

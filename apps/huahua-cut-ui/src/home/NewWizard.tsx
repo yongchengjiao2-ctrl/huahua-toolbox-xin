@@ -1,4 +1,4 @@
-import { useFlow } from "@/editor/ScriptFlow";
+
 import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Upload, Wand2, X } from "lucide-react";
 import { Button, CatFace, Chip, Dialog, Field, IconButton, Input, Seg } from "@hh/ui";
 import { AutoText } from "@/ui/AutoText";
@@ -26,7 +26,7 @@ export const TEMPLATES: { id: string; name: string; desc: string; emoji: string 
   { id: "drama", name: "短剧 / 影视解说", desc: "按剧本对白和情节挑镜头", emoji: "🎬" },
   { id: "free", name: "自由剪辑", desc: "不套路，只按剧本顺序排", emoji: "✂️" },
 ];
-// 开始创作：建空白草稿自己剪，只要基本信息和素材；AI 一键成片：再加剧本和成片类型，建好后直接进 粗剪
+// 开始创作：建空白草稿自己剪，只要基本信息和素材；从剧本开始：再加剧本和成片类型，建好后直接进 粗剪
 const STEPS_CREATE = ["基本信息", "素材"];
 const STEPS_AI = ["基本信息", "素材", "剧本", "成片类型"];
 export const ratioLabel = (r: string) => (r === "original" ? "原始" : r);
@@ -34,7 +34,7 @@ const SCRIPT_EXT = ".txt,.md,.srt,.vtt,.docx";
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 
-/** 新建向导：基本信息（名称 / 帧率 / 画幅）→ 素材 →（AI 一键成片）剧本 → 成片类型 → 创建。分辨率导出时再选 */
+/** 新建向导：基本信息（名称 / 帧率 / 画幅）→ 素材 →（从剧本开始）剧本 → 成片类型 → 创建。分辨率导出时再选 */
 export function NewWizard() {
   const mode = useCut((s) => s.wizard)!;
   const setWizard = useCut((s) => s.setWizard);
@@ -106,26 +106,9 @@ export function NewWizard() {
     }
   };
 
-  const aiWrite = async () => {
-    if (!cloud.loggedIn) {
-      setLoginOpen(true);
-      return;
-    }
-    setWriting(true);
-    try {
-      const r = await api.aiWrite(idea || script, template);
-      setScript(r.text);
-      toast(`AI 已写好剧本${r.cost > 0 ? ` · ${fmtPts(r.cost)} 积分` : ""}`, "ok");
-    } catch (e: any) {
-      toast(e.message || String(e), "err");
-    } finally {
-      setWriting(false);
-    }
-  };
-
   const create = async (e: React.MouseEvent) => {
     if (mode === "ai" && !script.trim()) {
-      toast("AI 一键成片需要剧本：粘贴、导入或让 AI 帮写", "info");
+      toast("请粘贴或导入剧本", "info");
       setStep(2);
       return;
     }
@@ -138,7 +121,7 @@ export function NewWizard() {
       // 带入剧本和分类，继续选声音和剪辑方法
       if (mode === "ai" && script.trim()) {
         useCut.getState().setAgentTab("rough");
-        useFlow.setState({wizard:true});
+
       }
     } catch (err: any) {
       open.current = true;
@@ -158,8 +141,8 @@ export function NewWizard() {
       className="wizard-dialog"
       closeOnMask={!creating}
       onClose={() => !creating && close()}
-      title={mode === "ai" ? "AI 一键成片" : "新建项目"}
-      description={mode === "ai" ? "素材 + 剧本，AI 出一版粗剪；每一步都能跳过，之后在编辑器里补" : "建一个空白项目，自己在时间线上剪"}
+      title={mode === "ai" ? "从剧本开始" : "新建项目"}
+      description={mode === "ai" ? "将素材和剧本保存到本机项目" : "建一个空白项目，自己在时间线上剪"}
       footer={<div className="wz-foot">
             {step > 0 && <Button icon={<ArrowLeft />} onClick={() => setStep(step - 1)}>上一步</Button>}
             <span className="grow" />
@@ -257,8 +240,8 @@ export function NewWizard() {
 
           {step === 2 && (
             <div className="wz-page">
-              <h3>剧本{mode === "ai" && <Chip tone="accent" size="sm" style={{ marginLeft: 8 }}>AI 成片必填</Chip>}</h3>
-              <p className="wz-sub">AI 会按剧本挑镜头、出字幕和配音。可以粘贴、导入 txt / md / srt / docx，或者说一句想法让 AI 帮你写。</p>
+              <h3>剧本{mode === "ai" && <Chip tone="accent" size="sm" style={{ marginLeft: 8 }}>必填</Chip>}</h3>
+              <p className="wz-sub">粘贴或导入剧本，保存到本机项目。后续可通过 MCP 编辑。</p>
               <div className="wz-script">
                 <AutoText
                   className="input"
@@ -275,13 +258,7 @@ export function NewWizard() {
                   <span className="count">{script.length} 字</span>
                 </div>
               </div>
-              <div className="wz-ai">
-                <Input className="wz-grow" prefix={<Wand2 />} placeholder="说一句视频要讲什么，例如：给小区门口新开的咖啡店拍 45 秒探店" value={idea} onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !writing && aiWrite()} />
-                {/* 一屏只留一个白色主按钮（底部「下一步 / 创建」），这里用中性按钮 */}
-                <Button loading={writing} disabled={!(idea.trim() || script.trim())} onClick={aiWrite}>
-                  {writing ? "写作中" : cloud.loggedIn ? "AI 帮写" : "AI 帮写（需工具箱账号）"}
-                </Button>
-              </div>
+
             </div>
           )}
 

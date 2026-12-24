@@ -11,7 +11,22 @@ if (fromUrl) {
 }
 export const token = sessionStorage.getItem("cut-token") || localStorage.getItem("cut-token") || "";
 
+const localService=(cap:string,id:string)=>cap==="scenes"&&id==="scenes.local";
+const disabled="当前版本 AI 仅开放 MCP，请在账号设置中连接";
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if(/^\/api\/cut\/(?:agent\/|task-|ai\/write|cloud\/(orders|login|logout))|\/chat(?:\/|$)|\/ai\/tasks\/[^/]+\/rerun/.test(path))throw Error(disabled);
+  if(method==="POST"&&path==="/api/cut/ai/tasks"){
+    const input=body as {capability:string;serviceId:string};
+    if(!localService(input.capability,input.serviceId))throw Error(disabled);
+    const clipIds=(body as {input?:{clipIds?:string[]}}).input?.clipIds;
+    if(!Array.isArray(clipIds)||clipIds.some(id=>typeof id!=="string"))throw Error("请先选择本机视频片段");
+    body={...input,input:{clipIds}};
+  }
+  if(path==="/api/cut/settings"&&(body as Settings|undefined)?.soundMode==="cloud")body={...body as Settings,soundMode:"local"};
+  const flags=body as {useAI?:boolean;cloud?:boolean;mode?:string;soundMode?:string}|undefined;
+  if(flags?.useAI||flags?.cloud||flags?.mode==="vision"||flags?.soundMode==="cloud"||
+    /\/sfx\/(quote|jobs|requests)|\/analysis\/(estimate|resume)|\/vision\//.test(path))throw Error(disabled);
   const r = await fetch(path, {
     method,
     headers: { "Content-Type": "application/json", "X-Cut-Token": token },
@@ -19,6 +34,13 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error((data as any).error || `请求失败 ${r.status}`), { status: r.status });
+  if(path==="/api/cut/settings"&&data?.soundMode==="cloud")data.soundMode="local";
+  if(path.startsWith("/api/cut/ai/catalog")){
+    const catalog=data as AICatalog;
+    catalog.billingLocked=true;
+    delete catalog.release;
+    catalog.capabilities=(catalog.capabilities||[]).map(c=>({...c,services:c.services.filter(a=>a.local&&!a.cloud&&!a.price&&localService(c.id,a.id))})).filter(c=>c.services.length);
+  }
   return data as T;
 }
 
@@ -73,37 +95,7 @@ export type PlanQuote = {
   lines: { category?:string;voiceId?:string;pricing?:import("./types").ClientPlan["pricing"];skillId?:string;kind?:"plan"|"included"|"extra";durationUs?:number; featureId: string; unit: string; units: number; finalMicros: number }[];
 };
 async function runPublished(projectId:string,taskId:string,agent?:AgentTurn,onAction?:(steps:EditAction[])=>void):Promise<ExecutionPreview>{
-  const path="/api/cut/task-run", body={projectId,taskId,agent};
-  if(!agent||!onAction)return req<ExecutionPreview>("POST",path,body);
-  const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Cut-Token":token,Accept:"application/x-ndjson"},body:JSON.stringify(body)});
-  if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||"任务请求失败");
-  if(!response.headers.get("Content-Type")?.startsWith("application/x-ndjson"))return response.json();
-  const reader=response.body?.getReader();
-  const invalid=()=>new Error("动作预览中断，请查看任务进度并重新获取结果");
-  if(!reader)throw invalid();
-  let buffer="";
-  const actions:EditAction[]=[];
-  const decoder=new TextDecoder();
-  try{
-    while(true){
-      const {value,done}=await reader.read();
-      if(done)throw invalid();
-      buffer+=decoder.decode(value,{stream:true});
-      if(buffer.length>1048576)throw invalid();
-      let pos;
-      while((pos=buffer.indexOf("\n"))>=0){
-        const item=JSON.parse(buffer.slice(0,pos));
-        buffer=buffer.slice(pos+1);
-        if(item.taskId!==taskId||item.seq!==actions.length+1||item.error)throw invalid();
-        if(item.action&&!item.final&&actions.length<64){
-          actions.push(item.action);
-          onAction([...actions]);
-        }else if(!item.action&&item.final?.digest&&actions.length&&JSON.stringify(item.final.edit?.actions)===JSON.stringify(actions)){
-          return item.final;
-        }else throw invalid();
-      }
-    }
-  }finally{await reader.cancel().catch(()=>undefined)}
+  throw Error(disabled);
 }
 
 export const api = {

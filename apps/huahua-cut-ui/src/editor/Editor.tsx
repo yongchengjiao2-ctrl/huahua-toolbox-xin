@@ -231,8 +231,8 @@ export function Editor() {
   return (
     <div className={`studio${phone ? " is-phone" : ""}${floating ? " is-floating" : ""}`} style={style}>
       <AppBar>
-        <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起对话、粗剪向导和任务" : "打开对话、粗剪向导和任务"}
-          onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>Agent</span></button>
+        <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起MCP 计划和任务" : "打开MCP 计划和任务"}
+          onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>计划</span></button>
         <button type="button" className="pill tb-export" data-cut-entry="top.export" title="导出成片  Ctrl+E" onClick={() => setExporting(true)}>导出</button>
       </AppBar>
       <div className="studio-body">

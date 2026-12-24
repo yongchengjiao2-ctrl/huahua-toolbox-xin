@@ -261,6 +261,7 @@ export function Timeline() {
   const dropRef = useRef<{ us: number; row?: Row } | null>(null);
   const dirty = useRef(true);
   const batch = useMCPPreview(project);
+  const scenesReady = useCut(s=>s.catalog?.capabilities.some(c=>c.services.some(v=>v.id==="scenes.local"&&v.available)));
   const paused = !!batch && plans.some(p => p.id === batch.batch && p.status === "paused");
   const displayed = batch?.project ?? project;
   const rows = useMemo(() => layout(displayed), [displayed]);
@@ -972,7 +973,7 @@ export function Timeline() {
         <button type="button" className="tl-i" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} aria-label="重做" onClick={() => st().redo()}><Redo2 /></button>
         <button type="button" data-cut-entry="timeline.split" title="在播放头处切开  Ctrl+B" onClick={() => run(keyOps.split(project, sel, st().playheadUs), "分割")}>分割</button>
         <button type="button" disabled={!sel.length} title="删除选中片段  Delete" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}>删除</button>
-        <button type="button" data-cut-entry="timeline.scenes" title="在镜头变化的那一帧切开（选中的视频，没选就是主轨全部），未锁定的对白和原声一起切" disabled={!!shotBusy} onClick={() => void smartSplit()}>{shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+        <button type="button" data-cut-entry="timeline.scenes" title={scenesReady?"在镜头变化的那一帧切开（选中的视频，没选就是主轨全部），未锁定的对白和原声一起切":"本机镜头分割暂不可用"} disabled={!scenesReady||!!shotBusy} onClick={() => void smartSplit()}>{shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
         <VoiceSplit />
         <div className="tl-more">
           <button type="button" ref={moreRef} className="tl-i" title="更多" aria-label="更多时间线操作" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><Ellipsis /></button>
@@ -1088,7 +1089,7 @@ export function Timeline() {
             <button role="menuitem" onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true, removeEmptyTrack: true } }], "移到画中画轨"); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
           {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button role="menuitem" onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声")}}><VolumeX/> 分离原声</button>}
-          {menu.clip.kind === "video" && <button role="menuitem" disabled={!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); }}><ScanLine /> 智能镜头分割</button>}
+          {menu.clip.kind === "video" && <button role="menuitem" disabled={!scenesReady||!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button role="menuitem" onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); }}><Snowflake /> 定格</button>}
           <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<kbd>Del</kbd></button>
         </ContextMenu>

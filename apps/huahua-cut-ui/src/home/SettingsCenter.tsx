@@ -19,8 +19,8 @@ const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "general", name: "通用", icon: <Monitor /> },
   { id: "edit", name: "剪辑与素材", icon: <Scissors /> },
   { id: "export", name: "导出", icon: <Download /> },
-  { id: "agent", name: "Agent 与执行", icon: <Sparkle /> },
-  { id: "credits", name: "积分与账号", icon: <CircleDollarSign /> },
+  { id: "agent", name: "执行设置", icon: <Sparkle /> },
+  { id: "credits", name: "账号", icon: <CircleDollarSign /> },
   { id: "mcp", name: "MCP 连接", icon: <Plug /> },
   { id: "storage", name: "存储", icon: <HardDrive /> },
   { id: "about", name: "关于", icon: <Info /> },
@@ -197,19 +197,9 @@ function ExportPrefs() {
   );
 }
 
-/** Agent 与执行：内置对话和外接工具提交的计划都按这里执行 */
+/** 执行设置：内置对话和外接工具提交的计划都按这里执行 */
 function AgentPrefs() {
-  const { settings, saveSettings, catalog, cloud, refreshCatalog, toast } = useCut();
-  const [busy, setBusy] = useState(false);
-  const plans = agentPlans(catalog);
-  const test = testPlan(catalog, cloud.loggedIn ? cloud.user?.id : undefined);
-  const sync = async () => {
-    setBusy(true);
-    await refreshCatalog(true);
-    setBusy(false);
-    const c = useCut.getState().catalog;
-    toast(c?.configOffline ? "连不上花花工具箱，显示的是上次同步的 Skill" : `已同步，共 ${agentPlans(c).length} 个 Skill`, c?.configOffline ? "err" : "ok");
-  };
+  const {settings,saveSettings}=useCut();
   return (
     <>
       <Row name="并行光标" desc="互不影响的步骤同时做，1 到 16 个">
@@ -226,13 +216,6 @@ function AgentPrefs() {
         <Switch aria-label="时间线跟随" checked={!settings.followOff} onChange={(v) => saveSettings({ followOff: !v })} />
       </Row>
       <Row name="停止执行后" desc="时间线回到执行前的样子"><span className="sdim">固定</span></Row>
-      <Row name="可用 Skill" desc="由后台发布，更新后自动同步">
-        <Button onClick={sync} loading={busy}>同步</Button>
-      </Row>
-      {plans.map((p) => (
-        <div className="skrow" key={p.planId}><div><b>{skillName(p)}</b>{p.summary && <small>{p.summary}</small>}</div><span>{planPrice(p, test)}</span></div>
-      ))}
-      {!plans.length && <p className="sdesc">{!cloud.loggedIn ? "登录花花工具箱账号后显示。" : catalog?.release?.restricted ? "当前账号没有对话权限，请联系站长开通。" : "站长还没有发布对话 Skill。在后台发布后点「同步」就能看到。"}</p>}
     </>
   );
 }
@@ -286,7 +269,7 @@ function Mcp() {
         <Seg aria-label="收到剪辑计划时" value={settings.requirePlanApproval ? "confirm" : "auto"} onChange={(v) => saveSettings({ requirePlanApproval: v === "confirm" })}
           options={[{ value: "confirm", label: "确认后执行" }, { value: "auto", label: "自动执行" }]} />
       </Row>
-      <Row name="声音与字幕" desc={settings.soundMode ? "上次选择：" + soundSources[settings.soundMode] : "先选声音来源，再选字幕或本地 Skill"}>
+      <Row name="声音与字幕" desc={settings.soundMode && settings.soundMode!=="cloud" ? "上次选择：" + soundSources[settings.soundMode] : "先选声音来源，再选字幕或本地 Skill"}>
         <Button onClick={() => window.dispatchEvent(new CustomEvent("cut-method",{detail:"MCP"}))}>选择方案</Button>
       </Row>
       <SkillsCard />

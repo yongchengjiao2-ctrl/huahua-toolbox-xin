@@ -129,7 +129,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
       <DraftTabs />
       <IconButton className="ic" label="新建项目" icon={<Plus />} onClick={() => setWizard("create")} />
       <div className="drag" {...drag} />
-      <PointsPill />
+
       <McpButton />
       <ExportQueue />
       <IconButton className="ic" label="设置" icon={<SlidersHorizontal />} onClick={() => openSettings("general")} />
