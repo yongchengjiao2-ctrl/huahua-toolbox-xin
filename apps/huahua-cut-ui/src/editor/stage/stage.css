@@ -15,7 +15,8 @@
 .sbox__r { position: absolute; left: 50%; bottom: calc(-32px - var(--oy, 0px)); width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--sel); color: #111; display: grid; place-items: center; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); cursor: grab; pointer-events: auto; }
 .sbox__r:active { cursor: grabbing; }
 .sbox__r svg { width: 13px; height: 13px; stroke-width: 2.2; }
-.sbox.is-below .sbox__r { bottom: auto; top: calc(-32px - var(--oy, 0px)); }
+.sbox[data-spin="above"] .sbox__r { bottom: auto; top: calc(-32px - var(--oy, 0px)); }
+.sbox[data-spin="inside"] .sbox__r { bottom: 12px; }
 .sbox.is-still .sbox__c, .sbox.is-still .sbox__r { display: none; }
 .sline { position: absolute; background: var(--hh-playhead); pointer-events: none; }
 .sline.v { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }

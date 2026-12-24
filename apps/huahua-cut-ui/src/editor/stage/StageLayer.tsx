@@ -64,7 +64,10 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
         el.style.setProperty("--ox", `${Math.max(0, (22 - b.w) / 2)}px`); // 框太小时把手柄往外挪，不叠在一起
         el.style.setProperty("--oy", `${Math.max(0, (22 - b.h) / 2)}px`);
         el.classList.toggle("is-still", s.playing || !!hit.track.locked);
-        el.classList.toggle("is-below", b.cy + b.h / 2 + 34 > H + (root.current?.offsetTop || 0)); // 下面放不下旋转柄就放上面
+// 旋转柄放下面；看不到就放上面，上下都没地方就收进框里
+        const box = root.current!.parentElement!, a = (b.rot * Math.PI) / 180, reach = b.h / 2 + Math.max(0, (22 - b.h) / 2) + 21;
+        const fits = (d: number) => { const x = b.cx - d * Math.sin(a) + root.current!.offsetLeft, y = b.cy + d * Math.cos(a) + root.current!.offsetTop; return x > 12 && y > 12 && x < box.clientWidth - 12 && y < box.clientHeight - 12; };
+        el.dataset.spin = fits(reach) ? "below" : fits(-reach) ? "above" : "inside";
       }
     };
     raf = requestAnimationFrame(draw);

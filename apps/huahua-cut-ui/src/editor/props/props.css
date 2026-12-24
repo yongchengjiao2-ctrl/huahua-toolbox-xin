@@ -15,7 +15,8 @@
 .ins input[type="range"].is-mixed::-webkit-slider-thumb { background: var(--hh-text-3); }
 
 .kfs { display: flex; align-items: center; justify-content: space-between; width: 42px; }
-.ins .prow .kfs .kf-btn { position: static; width: 16px; height: 22px; opacity: 1; }
+.ins .prow .kfs .kf-btn { position: static; width: 16px; height: 22px; opacity: 1; color: var(--hh-text-2); }
+.ins .prow .kfs .kf-btn.on { color: var(--hh-playhead); }
 .ins .prow .kfs .kf-btn svg { width: 11px; height: 11px; }
 .ins .prow .kfs .kf-btn:disabled { opacity: 0.35; }
 .kfs__go { width: 13px; height: 22px; padding: 0; border: 0; background: none; color: var(--hh-text-2); display: grid; place-items: center; cursor: pointer; border-radius: 4px; visibility: hidden; }
