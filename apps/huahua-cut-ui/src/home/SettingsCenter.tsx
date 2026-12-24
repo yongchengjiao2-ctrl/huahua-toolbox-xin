@@ -114,7 +114,7 @@ function General() {
         <Seg size="sm" aria-label="重新打开软件时" value={restoreTabs ? "all" : "last"} onChange={(v) => setRestoreTabs(v === "all")}
           options={[{ value: "last", label: "只恢复上次在剪的" }, { value: "all", label: "恢复全部标签" }]} />
       </Row>
-      <Row name="版块布局" desc="剪辑台里按住版块的标题栏可以拖到别处，拖分界线改大小，都会自动保存">
+      <Row name="版块布局" desc="剪辑台里按住版块左边的把手可以拖到别处，拖分界线改大小，都会自动保存">
         <Button icon={<LayoutDashboard />} onClick={() => { resetLayout(); useCut.getState().toast("已恢复默认布局", "ok"); }}>恢复默认布局</Button>
       </Row>
       <Row name="图标大小" desc="按钮、侧栏和菜单里图标的大小，只改图标不改文字">

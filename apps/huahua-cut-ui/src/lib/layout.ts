@@ -33,6 +33,8 @@ const ROOM: Partial<Record<Pane, [number, number]>> = { lib: [500, 320], insp: [
 /** 播放控制 36、画面四周留白 8 */
 export const STAGE_PAD = 8;
 const CHROME_H = 36 + STAGE_PAD * 2;
+/** 两边自动加宽时，至少给播放器留这么宽，时间码和按钮才放得全 */
+const ROOMY = 420;
 /** 谁来吃剩下的地方，越靠前越优先 */
 const GREEDY: Pane[] = ["player", "tl", "lib", "insp", "agent"];
 export const GAP = 1;
@@ -75,7 +77,7 @@ export function solve(t: Split, v: View): Solved {
     const f = list.indexOf(flex);
     const rest = () => total - size.reduce((a, b) => a + b, 0);
     if (row && n.kids[flex].node === "player") { // 画面用不完的宽度分给两边，每边加到上限为止
-      let spare = rest() - Math.max(MIN.player[0], Math.ceil((r.h - CHROME_H) * v.ratio) + STAGE_PAD * 2);
+      let spare = rest() - Math.max(ROOMY, Math.ceil((r.h - CHROME_H) * v.ratio) + STAGE_PAD * 2);
       const room = list.map((i) => {
         const p = n.kids[i].node, cap = !isSplit(p) && n.kids[i].size === undefined ? ROOM[p]?.[v.ratio < 1 ? 1 : 0] : undefined;
         return cap ? Math.max(0, cap - size[list.indexOf(i)]) : 0;
