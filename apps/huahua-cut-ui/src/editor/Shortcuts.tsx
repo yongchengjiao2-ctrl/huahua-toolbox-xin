@@ -79,6 +79,7 @@ export function ShortcutsButton() {
           <div className="cut-keys__title">鼠标操作</div>
           <div className="cut-keys__row"><span>选中画面、文字，再点换下一层</span><kbd>单击画面</kbd></div>
           <div className="cut-keys__row"><span>直接改字</span><kbd>双击文字</kbd></div>
+          <div className="cut-keys__row"><span>放大、缩小选中的画面</span><kbd>画面上 Ctrl+滚轮</kbd></div>
           <div className="cut-keys__row"><span>拖动时不吸附</span><kbd>按住 Ctrl</kbd></div>
           <div className="cut-keys__row"><span>缩放时间线</span><kbd>{wheelText(o)}</kbd></div>
           <div className="cut-keys__row"><span>框选多个片段</span><kbd>空白处拖动</kbd></div>

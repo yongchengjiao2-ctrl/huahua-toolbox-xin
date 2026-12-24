@@ -22,3 +22,4 @@
 .stip { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.78); color: #fff; font: 600 11px var(--hh-font-mono); white-space: pre; pointer-events: none; z-index: 2; }
 .stage-text { position: absolute; left: 0; top: 0; margin: 0; border: 0; outline: 1.5px dashed var(--sel); outline-offset: 3px; background: none; resize: none; overflow: hidden; white-space: pre; user-select: text; cursor: text; z-index: 3; box-sizing: border-box; }
 .stage-text:focus, .stage-text:focus-visible { box-shadow: none; outline: 1.5px dashed var(--sel); }
+.sbox.is-masking { outline: 0; box-shadow: none; }

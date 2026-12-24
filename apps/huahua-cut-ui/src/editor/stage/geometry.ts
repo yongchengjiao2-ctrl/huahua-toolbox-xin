@@ -4,6 +4,8 @@ import { timelineEnd } from "@/lib/store";
 import { US } from "@/lib/util";
 import { animClamped } from "../anim";
 import { withAnim } from "../clipanim";
+import { maskAt } from "../mask/draw";
+import { maskAlpha, maskDist, maskGeo } from "../mask/shape";
 import { textInk, textMotion } from "../textdraw";
 
 /** 画布上的一个矩形（CSS 像素）：中心、宽高、角度；ax、ay 是锚点，缩放和旋转都绕着它 */
@@ -58,15 +60,22 @@ export function inside(b: Box, x: number, y: number, pad = 0) {
   return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= b.w / 2 + pad && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2 + pad;
 }
 
-/** 这一点上有哪些片段，最上层在前。隐藏、锁定的轨道点不到 */
-export function hitsAt(p: Project, t: number, x: number, y: number, W: number, H: number): Hit[] {
+/** 这一点被蒙版抠掉了，看到的是下层 */
+function cutAway(c0: Clip, b: Box, t: number, x: number, y: number) {
+  if (!c0.mask || isText(c0)) return false;
+  const c = withAnim(c0), a = (-b.rot * Math.PI) / 180, dx = x - b.cx, dy = y - b.cy, g = maskGeo(maskAt(c, t - c.startUs), b.w, b.h);
+  return maskAlpha(g, maskDist(g, dx * Math.cos(a) - dy * Math.sin(a) + b.w / 2, dx * Math.sin(a) + dy * Math.cos(a) + b.h / 2)) < 26;
+}
+
+/** 这一点上有哪些片段，最上层在前。隐藏、锁定的轨道点不到；locked 为真时只找锁定的，用来提示原因 */
+export function hitsAt(p: Project, t: number, x: number, y: number, W: number, H: number, locked = false): Hit[] {
   const out: Hit[] = [];
   for (const track of p.tracks) {
-    if (track.hidden || track.locked) continue;
+    if (track.hidden || !!track.locked !== locked) continue;
     for (const clip of [...track.clips].reverse()) {
       if (!onStage(clip) || t < clip.startUs || t >= clip.startUs + clip.durationUs) continue;
       const box = clipBox(clip, t, W, H, p);
-      if (inside(box, x, y, isText(clip) ? 5 : 0)) out.push({ clip, track, box });
+      if (inside(box, x, y, isText(clip) ? 5 : 0) && !cutAway(clip, box, t, x, y)) out.push({ clip, track, box });
     }
   }
   return out;

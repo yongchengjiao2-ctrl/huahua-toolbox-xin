@@ -3,7 +3,7 @@
 import { RotateCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushLater, later } from "@/lib/later";
-import type { KeyId } from "@/lib/keys";
+import { type KeyId, wheelHeld } from "@/lib/keys";
 import { findClip, livePlan, shownProject, useCut } from "@/lib/store";
 import type { Clip } from "@/lib/types";
 import { keyAction } from "../Shortcuts";
@@ -35,6 +35,7 @@ const byKey: Partial<Record<KeyId, [number, number]>> = {
   "stage.left": [-1, 0], "stage.right": [1, 0], "stage.up": [0, 1], "stage.down": [0, -1],
   "stage.left.far": [-10, 0], "stage.right.far": [10, 0], "stage.up.far": [0, 10], "stage.down.far": [0, -10],
 };
+type Point = Pick<PointerEvent, "clientX" | "clientY" | "pointerId">;
 const r4 = (v: number) => +v.toFixed(4);
 
 export function StageLayer({ w, h, onBig, children }: { w: number; h: number; onBig: () => void; children?: ReactNode }) {
@@ -43,7 +44,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
   const size = useRef({ w, h });
   size.current = { w, h };
   const selection = useCut((s) => s.selection), idle = useCut((s) => !locked(s)), editing = useLive((s) => s.editing);
-  // 正在画面上调蒙版：四角和旋转柄让给蒙版的，只留选框
+  // 正在画面上调蒙版：选框和手柄都让给蒙版的
   const masked = useCut((s) => selection.length === 1 && !!findClip(s.project, selection[0])?.clip.mask), masking = useMaskEdit((s) => s.handles && s.clipId === selection[0]) && masked;
   const shown = selection.slice(0, 200);
   const cycle = useRef(0), last = useRef({ at: 0, x: 0, y: 0 });
@@ -100,8 +101,11 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
     el.style.transform = `translate(${Math.max(30, Math.min(size.current.w - 30, x))}px, ${Math.max(0, y)}px) translate(-50%, 0)`;
   };
 
+  const quiet = useRef(0);
+  const hint = (text: string, x: number, y: number) => { say(text, x, y); clearTimeout(quiet.current); quiet.current = window.setTimeout(() => say(), 900); };
+
   /** 一次拖动。move 返回新的数值；松手提交一次，Esc 或系统打断就还原 */
-  const gesture = (e: React.PointerEvent, clip: Clip, label: string, move: (x: number, y: number, ev: PointerEvent, box: Box) => { values: PicValues; text: string }, click?: () => void) => {
+  const gesture = (e: Point, clip: Clip, label: string, move: (x: number, y: number, ev: PointerEvent, box: Box) => { values: PicValues; text: string }, click?: () => void) => {
     const { p, t } = now(), W = size.current.w, H = size.current.h, fps = p.fps || 30, main = findClip(p, clip.id)!.clip, box = clipBox(main, t, W, H, p);
     const start = { x: e.clientX, y: e.clientY }, onto = targetsOf(p, main), more = onto.length > 1 ? ` · 同轨道 ${onto.length} 条` : "";
     let moved = false, values: PicValues | undefined;
@@ -138,7 +142,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
     window.addEventListener("keydown", esc, true);
   };
 
-  const drag = (e: React.PointerEvent, clip: Clip, click?: () => void) => {
+  const drag = (e: Point, clip: Clip, click?: () => void) => {
     const { p, t } = now(), c = findClip(p, clip.id)!.clip, x0 = valueAt(c, "x", t), y0 = valueAt(c, "y", t);
     gesture(e, c, "移动位置", (dx, dy, ev, box) => {
       const { w: W, h: H } = size.current, b = bounds(box);
@@ -204,6 +208,9 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
     root.current!.focus({ preventScroll: true });
     if (useCut.getState().playing) useCut.getState().setPlaying(false);
     const { s, p, t } = now(), { x, y } = at(e), hits = hitsAt(p, t, x, y, size.current.w, size.current.h), sel = s.selection;
+    // 锁着的拖不动，说明原因；没锁的下层照常点得到
+    const chosen = picked(), shut = chosen?.track.locked ? inside(clipBox(chosen.clip, t, size.current.w, size.current.h, p), x, y) : !hits.length && hitsAt(p, t, x, y, size.current.w, size.current.h, true).length > 0;
+    if (shut) { hint("轨道已锁定，解锁后才能改", x, y - 30); if (chosen?.track.locked && !hits.length) return; }
     if (!hits.length) { if (sel.length) s.select([]); return; }
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
       const id = hits[0].clip.id;
@@ -266,14 +273,76 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
   };
   const pending = useRef<{ id: string; t: number; v: PicValues }>(undefined);
 
-  // 画布外面的黑边：点一下取消选中，双击放大
+  /** 选着的那一个，正好露在画面上、没锁，才能拖和缩放 */
+  const picked = () => {
+    const { s, p, t } = now(), hit = s.selection.length === 1 ? findClip(p, s.selection[0]) : undefined;
+    return hit && onStage(hit.clip) && !hit.track.hidden && visible(hit.clip, t) ? hit : undefined;
+  };
+
+  // Ctrl+滚轮：放大缩小选着的画面；没选就选中鼠标指着的最上层。停手后提交一次，一步撤销
+  const zoom = useRef<{ id: string; t: number; raw: number }>(undefined);
+  const wheel = (e: WheelEvent) => {
+    const { s, p, t } = now();
+    if (!(e.ctrlKey || e.metaKey || wheelHeld(e, s.settings.shortcuts))) return;
+    e.preventDefault(); // 不让整个界面跟着缩放
+    const by = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);
+    if (!by || dragging || useLive.getState().editing || locked(s)) return;
+    const { x, y } = at(e), { w: W, h: H } = size.current, hit = picked() || hitsAt(p, t, x, y, W, H)[0];
+    if (!hit) { if (hitsAt(p, t, x, y, W, H, true).length) hint("轨道已锁定，解锁后才能改", x, y - 30); return; }
+    if (s.playing) s.setPlaying(false);
+    if (s.selection.length !== 1 || s.selection[0] !== hit.clip.id) s.select([hit.clip.id]);
+    const c = hit.clip, b = bounds(clipBox(c, t, W, H, p)), tell = (text: string) => hint(text, (b.l + b.r) / 2, b.t - 30);
+    if (hit.track.locked) return tell("轨道已锁定，解锁后才能改");
+    void flushLater(zoomKey);
+    // 记住没取整的数值：触控板一次只滚一点点，经过 100% 时也不会卡住
+    const from = zoom.current?.id === c.id && zoom.current.t === t ? zoom.current.raw : valueAt(c, "scale", t) || 0.05;
+    const raw = Math.max(0.05, Math.min(4, from * Math.exp(-Math.max(-300, Math.min(300, by)) * 0.0005))), v = Math.abs(raw - 1) < 0.02 ? 1 : +raw.toFixed(3);
+    zoom.current = { id: c.id, t, raw };
+    const onto = targetsOf(s.project!, c), edit = editPicture(findClip(s.project, c.id)!.clip, onto, { scale: v }, t, p.fps || 30);
+    setLive(edit.patches);
+    tell(`${Math.round(v * 100)}%${onto.length > 1 ? ` · 同轨道 ${onto.length} 条` : ""}`);
+    later(zoomKey, () => { zoom.current = undefined; return commitEdit(edit, "缩放"); });
+  };
+
+  // 画布外面的黑边：选着的画面伸到外面的部分照样能拖；别处点一下取消选中，双击放大
+  const outside = useRef({ wheel, drag, picked, at });
+  outside.current = { wheel, drag, picked, at };
   useEffect(() => {
     const box = root.current!.parentElement!;
-    const out = (e: PointerEvent) => { if (e.target === box && e.button === 0 && !locked(useCut.getState())) { (document.activeElement as HTMLElement | null)?.blur?.(); useCut.getState().select([]); } };
-    const big = (e: MouseEvent) => { if (e.target === box) onBig(); };
+    const grab = (e: MouseEvent) => {
+      const { picked, at } = outside.current, hit = !locked(useCut.getState()) && picked(), { x, y } = at(e);
+      if (!hit || hit.track.locked) return undefined;
+      const { p, t } = now();
+      return inside(clipBox(hit.clip, t, size.current.w, size.current.h, p), x, y) ? hit.clip : undefined;
+    };
+    const out = (e: PointerEvent) => {
+      if (e.target !== box || e.button !== 0 || locked(useCut.getState())) return;
+      void flushLater();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      const clip = grab(e);
+      if (!clip) return useCut.getState().select([]);
+      e.preventDefault();
+      root.current!.focus({ preventScroll: true });
+      if (useCut.getState().playing) useCut.getState().setPlaying(false);
+      outside.current.drag(e, clip);
+    };
+    const over = (e: PointerEvent) => { if (!e.buttons) box.style.cursor = e.target === box && grab(e) ? "move" : ""; };
+    const big = (e: MouseEvent) => { if (e.target === box && !grab(e)) onBig(); };
+    const turn = (e: WheelEvent) => outside.current.wheel(e);
     box.addEventListener("pointerdown", out);
+    box.addEventListener("pointermove", over);
     box.addEventListener("dblclick", big);
-    return () => { box.removeEventListener("pointerdown", out); box.removeEventListener("dblclick", big); };
+    box.addEventListener("wheel", turn, { passive: false });
+    // 播放控制条上也不让 Ctrl+滚轮、触控板捏合缩放整个界面
+    const panel = box.parentElement!, still = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); };
+    panel.addEventListener("wheel", still, { passive: false });
+    return () => {
+      box.removeEventListener("pointerdown", out);
+      box.removeEventListener("pointermove", over);
+      box.removeEventListener("dblclick", big);
+      box.removeEventListener("wheel", turn);
+      panel.removeEventListener("wheel", still);
+    };
   }, [onBig]);
   useEffect(() => () => { setEditing(); setLive(); }, []);
 
@@ -285,7 +354,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
         {shown.map((id) => {
           const start = (f: (e: React.PointerEvent, c: Clip) => void) => (e: React.PointerEvent) => { const c = findClip(useCut.getState().project, id)?.clip; if (c) { root.current!.focus({ preventScroll: true }); f(e, liveClip(c)); } };
           return (
-            <div key={id} className={`sbox${selection.length > 1 ? " is-many" : ""}`} data-clip={id} hidden>
+            <div key={id} className={`sbox${selection.length > 1 ? " is-many" : masking ? " is-masking" : ""}`} data-clip={id} hidden>
               {selection.length === 1 && !masking && <>
                 {(["nw", "ne", "se", "sw"] as const).map((k) => <i key={k} className={`sbox__c ${k}`} data-handle={k} onPointerDown={start(scale)} />)}
                 <span className="sbox__r" data-handle="rotate" title="拖动旋转，按住 Shift 每次 15°" onPointerDown={start(rotate)}><RotateCw /></span>
@@ -302,4 +371,4 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
     </div>
   );
 }
-const nudgeKey = {};
+const nudgeKey = {}, zoomKey = {};

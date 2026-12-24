@@ -13,11 +13,14 @@ import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { MaskFields } from "./mask/MaskFields";
 import { DEFAULT_GRADE, EFFECTS, LOOKS } from "./looks";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
-import { KeyButtons, KeyEase, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
+import { KeyButtons, KeyEase, KeyedSlider, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
 import { ScopeBar, StyleFields } from "./props/TextStyle";
 import { keyAt, targetsOf, useTextScope, valueAt } from "./stage/edit";
 import { isText, onStage } from "./stage/geometry";
 import { useLiveClip } from "./stage/live";
+
+/** 蒙版等分组共用的控件 */
+export { KeyedSlider, Slider };
 
 function useSetClip(clip: Clip) {
   const apply = useCut((s) => s.apply);

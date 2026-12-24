@@ -21,6 +21,13 @@ export const KEYS = [
   { id: "go.start", name: "跳到开头", group: PLAY, key: "Home" },
   { id: "go.end", name: "跳到结尾", group: PLAY, key: "End" },
 
+  { id: "tool.select", name: "选择工具", group: TOOL, key: "a" },
+  { id: "tool.blade", name: "切割工具", group: TOOL, key: "b" },
+  { id: "tool.left", name: "向左全选工具", group: TOOL, key: "[" },
+  { id: "tool.right", name: "向右全选工具", group: TOOL, key: "]" },
+  { id: "select.left", name: "选中播放头左侧全部", group: TOOL, key: "Shift+[" },
+  { id: "select.right", name: "选中播放头右侧全部", group: TOOL, key: "Shift+]" },
+
   { id: "preview.big", name: "放大 / 还原预览", group: STAGE, key: "f" },
   { id: "stage.left", name: "点选画面后，向左移 1 像素", group: STAGE, key: "ArrowLeft", repeat: true, scope: "stage" },
   { id: "stage.right", name: "点选画面后，向右移 1 像素", group: STAGE, key: "ArrowRight", repeat: true, scope: "stage" },
@@ -30,13 +37,6 @@ export const KEYS = [
   { id: "stage.right.far", name: "点选画面后，向右移 10 像素", group: STAGE, key: "Shift+ArrowRight", repeat: true, scope: "stage" },
   { id: "stage.up.far", name: "点选画面后，向上移 10 像素", group: STAGE, key: "Shift+ArrowUp", repeat: true, scope: "stage" },
   { id: "stage.down.far", name: "点选画面后，向下移 10 像素", group: STAGE, key: "Shift+ArrowDown", repeat: true, scope: "stage" },
-
-  { id: "tool.select", name: "选择工具", group: TOOL, key: "a" },
-  { id: "tool.blade", name: "切割工具", group: TOOL, key: "b" },
-  { id: "tool.left", name: "向左全选工具", group: TOOL, key: "[" },
-  { id: "tool.right", name: "向右全选工具", group: TOOL, key: "]" },
-  { id: "select.left", name: "选中播放头左侧全部", group: TOOL, key: "Shift+[" },
-  { id: "select.right", name: "选中播放头右侧全部", group: TOOL, key: "Shift+]" },
 
   { id: "split", name: "在播放头分割", group: EDIT, key: "Mod+b" },
   { id: "trim.left", name: "裁掉播放头左边", group: EDIT, key: "q" },

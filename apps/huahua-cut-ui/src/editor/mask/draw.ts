@@ -14,7 +14,7 @@ export function maskAt(c: Clip, local: number): Mask {
   return m;
 }
 
-/** 片段画面在画布上的位置：中心、旋转、宽高（和导出一致：纯色只在有关键帧时缩放） */
+/** 片段画面在画布上的位置：中心、旋转、宽高（和导出一致） */
 export function pictureBox(c0: Clip, t: number, W: number, H: number, sw: number, sh: number) {
   const c = withAnim(c0), v = (p: string) => animClamped(c, p, t - c.startUs);
   const solid = c.kind === "solid";
