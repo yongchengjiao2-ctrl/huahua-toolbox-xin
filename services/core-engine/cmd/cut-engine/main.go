@@ -32,7 +32,7 @@ import (
 	"huahua-toolbox/core-engine/internal/cut"
 )
 
-var version = "6.9.22"
+var version = "6.9.23"
 
 func defaultDataDir() string {
 	if v := os.Getenv("HUAHUA_CUT_DATA"); v != "" {

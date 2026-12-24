@@ -15,7 +15,7 @@ import (
 	"huahua-toolbox/core-engine/internal/catalog"
 )
 
-const cutClientVersion = "6.9.22"
+const cutClientVersion = "6.9.23"
 
 var clientQuery = func() string {
 	q := url.Values{"appId": {"cut"}, "schema": {"1"}, "version": {cutClientVersion}}

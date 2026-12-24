@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.22",
+    [string]$AppVersion = "6.9.23",
     [string]$YtDlpPath,
     [string]$YtDlpSha256,
     [string]$PreviousSetup
@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-# Reproduce the 6.9.22 offline tools from the verified prior installer on a clean checkout:
+# Reproduce the 6.9.23 offline tools from the verified prior installer on a clean checkout:
 # ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
 $yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
