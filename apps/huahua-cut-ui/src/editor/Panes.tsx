@@ -175,14 +175,14 @@ export function PaneDrop() {
 }
 
 /** 版块之间的分界线：拖动改大小，双击回到自动，选中后方向键也能调 */
-export function PaneSplitter({ bar, names }: { bar: Bar; names: string }) {
+export function PaneSplitter({ bar, names, className }: { bar: Bar; names: string; className?: string }) {
   const [drag, setDrag] = useState(false);
   const cur = useRef(bar);
   cur.current = bar;
   const row = bar.dir === "row";
   const set = (to: number, save = true) => setTree(resize(useLayout.getState().tree, stage.view, cur.current, to), save);
   return (
-    <div className={`splitter ${row ? "v" : "h"}${drag ? " drag" : ""}`} style={{ left: bar.rect.x, top: bar.rect.y, width: bar.rect.w, height: bar.rect.h }}
+    <div className={`splitter ${row ? "v" : "h"}${drag ? " drag" : ""} ${className || ""}`} style={{ left: bar.rect.x, top: bar.rect.y, width: bar.rect.w, height: bar.rect.h }}
       role="separator" tabIndex={0} aria-orientation={row ? "vertical" : "horizontal"} aria-label={`调整${names}的大小`}
       aria-valuemin={bar.min} aria-valuemax={bar.max} aria-valuenow={bar.now} title="拖动调整大小，双击恢复默认"
       onDoubleClick={() => setTree(unsize(useLayout.getState().tree, bar))}

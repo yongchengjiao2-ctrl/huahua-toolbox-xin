@@ -231,7 +231,7 @@ export function Editor() {
           {show("tl", TIMELINE)}
           {show("agent", <AgentDrawer open={s.agentOpen} over={over} width={agent} full={agFull} onFull={setAgFull}
             onWidth={(n) => { setAgFull(false); setAgentW(Math.min(agMax, Math.max(AGENT_MIN, n))); }} />)}
-          {bars.map((b) => <PaneSplitter key={`${b.path.join(".")}:${b.a}`} bar={b} names={barNames(shape, b)} />)}
+          {bars.map((b) => <PaneSplitter key={`${b.path.join(".")}:${b.a}`} bar={b} names={barNames(shape, b)} className={b.dir === "col" && touches(shape, b, "tl") ? "tl-splitter" : ""} />)}
           <PaneDrop />
         </div>
       </div>
