@@ -15,6 +15,7 @@ import { Player } from "./Player";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps } from "./ops";
+import { clearRegion, duplicateOps, markIn, markOut } from "./region";
 import { deleteMedia } from "./mediaActions";
 
 function useStoredSize(key: string, def: number) {
@@ -173,7 +174,7 @@ export function Editor() {
       ripple: () => remove(true),
       "ripple.alt": () => remove(true),
       duplicate: () => {
-        if (st().selection.length === 1) st().apply([{ type: "duplicate_clip", args: { clipId: st().selection[0] } }], "复制");
+        if (st().selection.length) st().apply(duplicateOps(st().project!, st().selection), "复制");
       },
       copy: () => { if (!st().selection.length) return false; st().copyClips(st().selection); },
       paste: () => { if (!st().clipboard.length) return false; st().pasteClips(); },
@@ -186,6 +187,9 @@ export function Editor() {
       "redo.alt": () => st().redo(),
       "zoom.in": () => st().setZoom(st().pxPerSec * 1.25),
       "zoom.out": () => st().setZoom(st().pxPerSec / 1.25),
+      "region.in": () => markIn(),
+      "region.out": () => markOut(),
+      "region.clear": () => clearRegion(),
       export: () => setExporting(true),
       help: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)),
     };

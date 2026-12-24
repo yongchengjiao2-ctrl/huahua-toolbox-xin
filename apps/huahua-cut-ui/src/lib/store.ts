@@ -2,7 +2,7 @@ import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, eventsUrl, noteEditions } from "./api";
 import { keyText } from "./keys";
-import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { onImportProgress, queueImport } from "./imports";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep, userScrolled } from "@/editor/crew/state";
@@ -59,6 +59,9 @@ function applyLocalPrefs(s: Settings) {
   localStorage.setItem("cut-splash-off", s.splashOff ? "1" : "");
 }
 
+/** 选定区域的入点、出点（时间线微秒）；少一个时按片头、片尾算 */
+export interface Region { inUs?: number; outUs?: number }
+
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
 
 export interface MCPPreview { batch: string; index: number; total: number; project: Project; clipIds: string[] }
@@ -90,6 +93,9 @@ interface State {
   playheadUs: number;
   playing: boolean;
   pxPerSec: number;
+  /** 各草稿的选定区域。只在界面里，不写进草稿 */
+  regions: Record<string, Region>;
+  setRegion(projectId: string, r?: Region): void;
   leftTab: LeftTab;
   /** 最右侧的 Agent 抽屉是否展开 */
   agentOpen: boolean;
@@ -152,7 +158,7 @@ interface State {
   createProject(o: ProjectOptions, paths?: string[]): Promise<void>;
   deleteProject(id: string): Promise<void>;
   reloadProject(): Promise<void>;
-  apply(ops: Op[], label?: string): Promise<boolean>;
+  apply(ops: Op[], label?: string, onDone?: (results: OpResult[]) => void): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
   /** folder：导入到素材面板的哪个文件夹；projectId 不给就是当前草稿 */
@@ -160,7 +166,7 @@ interface State {
   select(ids: string[]): void;
   seek(us: number): void;
   setPlaying(v: boolean): void;
-  setZoom(px: number): void;
+  setZoom(px: number, auto?: boolean): void;
   setLeftTab(t: LeftTab): void;
   setAgentOpen(v: boolean): void;
   saveSettings(s: Partial<Settings>): Promise<void>;
@@ -283,6 +289,7 @@ export const useCut = create<State>((set, get) => ({
   playheadUs: 0,
   playing: false,
   pxPerSec: 80,
+  regions: {},
   leftTab: "media",
   agentOpen: false,
   agentTab: storedDockTab(),
@@ -527,7 +534,7 @@ export const useCut = create<State>((set, get) => ({
     set({ project: r.project, history: r.history, selection: get().selection.filter((s) => ids.has(s)) });
   },
 
-  async apply(ops, label) {
+  async apply(ops, label, onDone) {
     const p = get().project;
     if (!p || ops.length === 0) return false;
     if (livePlan(get())) {
@@ -542,6 +549,7 @@ export const useCut = create<State>((set, get) => ({
       // 等待期间可能已经切到别的草稿：修改已经保存，只是不要盖掉当前画面
       if (get().project?.id === p.id) set({ project: r.project, history: r.history });
       if (r.project.name !== p.name) set({ openTabs: get().openTabs.map((t) => (t.id === p.id ? { ...t, name: r.project.name } : t)) });
+      onDone?.(r.results || []);
       return true;
     } catch (e: any) {
       get().toast(e.message, "err");
@@ -589,7 +597,12 @@ export const useCut = create<State>((set, get) => ({
     if (v && working(get())) userScrolled(true);
     set({ playing: v });
   },
-  setZoom: (px) => set((s) => ({ pxPerSec: Math.min(MAX_ZOOM, Math.max(minZoom(s.project), px)) })),
+  setRegion: (id, r) => set((s) => ({ regions: { ...s.regions, [id]: r || {} } })),
+  // 执行中用户自己缩放也算接手，不再自动缩放滚动；auto 是跟随和自动看全用的
+  setZoom: (px, auto) => {
+    if (!auto && working(get())) userScrolled(true);
+    set((s) => ({ pxPerSec: Math.min(MAX_ZOOM, Math.max(minZoom(shownProject(s)), px)) }));
+  },
   setLeftTab: (t) => set({ leftTab: t }),
   setAgentOpen: (v) => {
     // 宽屏默认展开；用户收起后记住

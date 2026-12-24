@@ -443,7 +443,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return place(t, true, t.Kind)
 	case "move_clip":
 		src := onClip(a.ClipID, accessWrite)
-		if src == nil || a.DropEmpty { // 可能连轨道一起删
+		if src == nil || a.DropEmpty || len(a.ClipIDs) > 0 { // 可能连轨道一起删
 			return barrier()
 		}
 		f.add(accessWrite, geoRes(src.ID))
@@ -485,7 +485,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return done
 	case "detach_audio":
 		src := onClip(a.ClipID, accessWrite)
-		if src == nil {
+		if src == nil || len(a.ClipIDs) > 0 || a.TrackID != "" {
 			return barrier()
 		}
 		f.add(accessRead, geoRes(src.ID))
@@ -592,22 +592,22 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 type stepLayout struct {
 	deps  [][]int     // 每一步要等哪些步骤完成
 	soft  [][]int     // 只需要排在这些步骤后面写入：都是往时间线上放新东西，可以同时在路上
-	cues  [][]cueSpot // 一次写入很多条字幕：逐条出现的先后和落点
+	cues  [][]cueSpot // 一次放上去很多段（字幕、分离的原声）：逐段出现的先后和落点
 	crew  []CrewStep  // 工种、动作、预计落点（编号来自预演）
 	preds []*OpResult // 预演结果，用来把预演编号换成真实编号
 }
 
-// cueSpot 同一时刻开始的一条或一组字幕（中英双语是一组）。clips 是在 OpResult.ClipIDs 里的下标。
+// cueSpot 同一时刻开始的一段，或一组字幕（中英双语是一组）。clips 是在 OpResult.ClipIDs 里的下标。
 type cueSpot struct {
 	clips  []int
 	target *CrewTarget
 }
 
-// maxCueSpots：字幕再多也只分这么多次写入，每次多写几条。
+// maxCueSpots：段数再多也只分这么多次写入，每次多写几条。
 const maxCueSpots = 80
 
 func cueSpots(p *Project, op Op, r *OpResult) []cueSpot {
-	if !manyCues(op) {
+	if !manyPieces(op) {
 		return nil
 	}
 	byStart := map[int64][]int{}
@@ -639,8 +639,16 @@ func cueSpots(p *Project, op Op, r *OpResult) []cueSpot {
 	return out
 }
 
-// manyCues：一步里可能有很多条字幕的操作。
-func manyCues(op Op) bool { return op.Type == "set_captions" || op.Type == "set_bilingual_captions" }
+// manyPieces：一步里可能放上去很多段的操作：成批的字幕、一次分离好几段原声。
+func manyPieces(op Op) bool {
+	switch op.Type {
+	case "set_captions", "set_bilingual_captions":
+		return true
+	case "detach_audio":
+		return bytes.Contains(op.Args, []byte(`"clipIds"`)) || bytes.Contains(op.Args, []byte(`"trackId"`))
+	}
+	return false
+}
 
 // placesNew：只往时间线上放新东西的步骤。前后两步都是这一类时，后一个光标不用等前一个停留结束就能出发，
 // 只要写入仍按原来的先后，结果就和逐步执行相同。

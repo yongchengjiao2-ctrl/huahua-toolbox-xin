@@ -11,7 +11,7 @@
  */
 export interface KeyDef { id: string; name: string; group: string; key: string; /** 按住时连续触发 */ repeat?: boolean; scope?: string }
 
-const PLAY = "播放与定位", EDIT = "剪辑", VIEW = "撤销与视图";
+const PLAY = "播放与定位", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
 export const KEYS = [
   { id: "play", name: "播放 / 暂停", group: PLAY, key: "Space" },
   { id: "frame.prev", name: "上一帧", group: PLAY, key: "ArrowLeft", repeat: true },
@@ -37,6 +37,10 @@ export const KEYS = [
   { id: "select.none", name: "取消选择", group: EDIT, key: "Escape" },
   { id: "track.up", name: "选中轨道头后上移轨道", group: EDIT, key: "Alt+ArrowUp", repeat: true },
   { id: "track.down", name: "选中轨道头后下移轨道", group: EDIT, key: "Alt+ArrowDown", repeat: true },
+
+  { id: "region.in", name: "播放头处设为入点", group: RANGE, key: "i" },
+  { id: "region.out", name: "播放头处设为出点", group: RANGE, key: "o" },
+  { id: "region.clear", name: "清除选定区域", group: RANGE, key: "Alt+x" },
 
   { id: "undo", name: "撤销", group: VIEW, key: "Mod+z", repeat: true },
   { id: "redo", name: "重做", group: VIEW, key: "Mod+Shift+z", repeat: true },

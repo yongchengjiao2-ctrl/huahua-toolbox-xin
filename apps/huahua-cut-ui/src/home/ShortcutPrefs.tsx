@@ -84,7 +84,7 @@ export function ShortcutPrefs() {
   const terms = find.toLowerCase().replace(/\s*\+\s*/g, "+").split(/\s+/).filter(Boolean);
   const match = (...text: string[]) => { const t = text.join(" ").toLowerCase(); return terms.every((x) => t.includes(x)); };
   const rows = KEYS.filter((k) => { const c = map.get(k.id)!.combo; return match(k.name, k.group, c ? comboText(c) : "未设置", ALIAS[c.split("+").at(-1)!] || ""); });
-  const wheel = match("缩放时间线 鼠标操作", wheelText(o)), drag = match("框选多个片段 鼠标操作 时间线空白处拖动");
+  const wheel = match("缩放时间线 鼠标操作", wheelText(o)), drag = match("框选多个片段 鼠标操作 时间线空白处拖动"), zone = match("选出一段区域 选定区域 鼠标操作 Shift 标尺");
 
   return (
     <div className="sk" id={KEYS_ANCHOR} ref={box}>
@@ -124,7 +124,7 @@ export function ShortcutPrefs() {
           })}
         </section>
       ))}
-      {(wheel || drag) && (
+      {(wheel || drag || zone) && (
         <section aria-label="鼠标操作">
           <h4>鼠标操作</h4>
           {wheel && (
@@ -135,9 +135,10 @@ export function ShortcutPrefs() {
             </div>
           )}
           {drag && <div className="sk-row"><span className="sk-name">框选多个片段</span><span className="sk-fixed">时间线空白处拖动</span></div>}
+          {zone && <div className="sk-row"><span className="sk-name">选出一段区域</span><span className="sk-fixed">按住 Shift 在标尺上拖动</span></div>}
         </section>
       )}
-      {!rows.length && !wheel && !drag && <p className="sk-none">没有找到「{find}」，换个词试试。</p>}
+      {!rows.length && !wheel && !drag && !zone && <p className="sk-none">没有找到「{find}」，换个词试试。</p>}
     </div>
   );
 }

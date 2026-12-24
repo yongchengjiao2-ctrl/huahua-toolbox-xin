@@ -613,3 +613,50 @@ func TestMCPImportBetweenBatches(t *testing.T) {
 		t.Fatal("素材或片段丢了")
 	}
 }
+
+// 一次分离好几段原声：逐段出现，每个光标落在自己那一段的位置上；结果与不演示时一致。
+func TestMCPDetachMany(t *testing.T) {
+	e := testEngine(t)
+	p := draft(t, e, 30)
+	quick(e, 5)
+	p, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", slicesRepeat(op("add_clip", map[string]any{"mediaId": "ma", "durationUs": 2 * Second}), 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := map[string]bool{}
+	for _, tr := range p.Tracks {
+		keep[tr.ID] = true
+		for _, c := range tr.Clips {
+			keep[c.ID] = true
+		}
+	}
+	o := op("detach_audio", map[string]any{"trackId": p.MainTrack().ID})
+	serial := cloneProject(p)
+	if _, err := Apply(serial, o); err != nil {
+		t.Fatal(err)
+	}
+	cutVoice(serial, p, nil)
+	events := watchPlans(t, e)
+	saved, _, err := e.doMCPBatch(t.Context(), p.ID, codex, "", []Op{o})
+	if err != nil || canonical(saved, keep) != canonical(serial, keep) {
+		t.Fatal("与不演示时不一致", err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	var lands []int64
+	steps := 0
+	for _, ev := range events() {
+		if ev.Type == "mcp.step" {
+			steps++
+		}
+		if d, ok := ev.Data.(map[string]any); ok && ev.Type == "plan.step" && d["phase"] == "land" {
+			at := d["target"].(map[string]any)
+			if at["trackKind"] != "audio" || at["endUs"].(float64)-at["startUs"].(float64) != 2e6 {
+				t.Fatal("落点不对", at)
+			}
+			lands = append(lands, int64(at["startUs"].(float64))/Second)
+		}
+	}
+	if steps != 5 || fmt.Sprint(lands) != "[0 2 4 6 8]" {
+		t.Fatal(steps, lands)
+	}
+}

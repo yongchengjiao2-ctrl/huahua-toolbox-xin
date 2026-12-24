@@ -543,7 +543,7 @@ func (e *Engine) startMCP(pid string, actor Actor, label string, ops []Op, ready
 	e.plans[p.ID] = p
 	if ready != nil {
 		p.Kind = "sound"
-	} else if len(ops) == 1 && !manyCues(ops[0]) {
+	} else if len(ops) == 1 && !manyPieces(ops[0]) {
 		p.Kind = "single"
 		e.joinRoundLocked(pid, j)
 		return j, nil

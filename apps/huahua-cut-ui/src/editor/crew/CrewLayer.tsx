@@ -5,7 +5,7 @@ import { thumbUrl } from "@/lib/api";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import { US } from "@/lib/util";
 import { arc, BOX_MS, CURSOR_SIZE, ease, fadeIn, LEAVE_MS, placeLabels, RING_MS, roleColor, TRAIL_MS, TRAIL_POINTS, type Box, type CursorStyle } from "./motion";
-import { clearCrew, crew, follow, lastTarget, resumeFollow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
+import { afterZoom, clearCrew, crew, follow, lastTarget, resumeFollow, snapshot, subscribe, timeline, type CrewTarget, type Cursor } from "./state";
 import "./crew.css";
 
 /** 目标在时间线里的行；还没建出来的轨道按类型估计：画面、文字在上方，声音在下方 */
@@ -91,9 +91,9 @@ function reveal(targets: CrewTarget[]) {
   if (!follow.allow(now)) return;
   if (lostX && !fits && st.pxPerSec > FOLLOW_MIN_ZOOM) {
     const zoom = Math.max(FOLLOW_MIN_ZOOM, (st.pxPerSec * el.clientWidth * 0.82) / spread);
-    st.setZoom(zoom);
-    // 新的宽度下一次渲染才生效，等它排好再滚
-    requestAnimationFrame(() => { el.scrollLeft = Math.max(0, tl.pad + ((left - tl.pad) * zoom) / st.pxPerSec - el.clientWidth / 8); });
+    afterZoom.scroll = Math.max(0, tl.pad + ((left - tl.pad) * zoom) / st.pxPerSec - el.clientWidth / 8);
+    st.setZoom(zoom, true);
+    if (useCut.getState().pxPerSec === st.pxPerSec) afterZoom.scroll = undefined; // 没缩成
   } else if (lostX) {
     el.scrollLeft = Math.max(0, (fits ? left : xs[0]) - el.clientWidth / 8);
   }

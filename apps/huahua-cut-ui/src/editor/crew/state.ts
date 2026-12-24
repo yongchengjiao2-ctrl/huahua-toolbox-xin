@@ -116,3 +116,6 @@ export interface TimelineProbe {
   ruler: number;
 }
 export const timeline: { current?: TimelineProbe } = {};
+
+/** 跟随执行要缩放时，顺便告诉时间线缩完停在哪，同一帧里一起生效 */
+export const afterZoom: { scroll?: number } = {};

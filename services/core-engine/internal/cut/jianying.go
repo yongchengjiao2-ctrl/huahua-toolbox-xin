@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"huahua-toolbox/core-engine/internal/timeline"
 )
@@ -115,7 +116,9 @@ type JianyingResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
+// jyWriter 的 from / to：只写时间线上的这一段（微秒），to = 0 表示整条。
 type jyWriter struct {
+	from, to  int64
 	e         *Engine
 	ctx       context.Context
 	p         *Project
@@ -342,8 +345,15 @@ func flatRamp(pts []RampPoint) bool {
 	return true
 }
 
+// jyKeyBase：片段内时间 → 剪映关键帧的 time_offset。剪映给视频、声音记的是素材时间，裁掉开头、变速都要换算；
+// 文字、图片、定格没有走动的素材，从片段开头算。倒放片段的素材已经预先渲染成正放文件，inUs 传 0。
+func jyKeyBase(c *Clip, inUs int64) func(int64) int64 {
+	return func(t int64) int64 { return inUs + int64(math.Round(srcOffset(c, float64(t)))) }
+}
+
 // keyframes：关键帧换成剪映的折线关键帧（缓动段按采样点展开，定格用前一刻的点表示跳变）。
-func (w *jyWriter) keyframes(c *Clip, props []string, fps int) []any {
+// at 换算时间（nil = 片段内时间），zoom 是缩放关键帧要多乘的倍数。
+func (w *jyWriter) keyframes(c *Clip, props []string, fps int, at func(int64) int64, zoom float64) []any {
 	out := []any{}
 	c = withAnim(c) // 入场 / 出场 / 组合动画展开成关键帧写进去，和花花剪辑的预览、导出一致
 	frame := Second / int64(max(1, fps))
@@ -384,10 +394,17 @@ func (w *jyWriter) keyframes(c *Clip, props []string, fps int) []any {
 				continue
 			}
 			lastT = t
+			v := clampProp(prop, b.v)
+			if prop == "scale" {
+				v *= zoom
+			}
+			if at != nil {
+				t = at(t)
+			}
 			list = append(list, map[string]any{
 				"curveType": "Line", "graphID": "", "left_control": map[string]any{"x": 0.0, "y": 0.0},
 				"right_control": map[string]any{"x": 0.0, "y": 0.0}, "id": jyHexID(), "time_offset": t,
-				"values": []float64{clampProp(prop, b.v)},
+				"values": []float64{v},
 			})
 		}
 		out = append(out, map[string]any{"id": jyHexID(), "keyframe_list": list, "material_id": "", "property_type": jyKeyProps[prop]})
@@ -396,10 +413,10 @@ func (w *jyWriter) keyframes(c *Clip, props []string, fps int) []any {
 }
 
 // constKF：单个关键帧 = 整段固定值（用于亮度 / 对比度 / 饱和度）。
-func constKF(prop string, v float64) map[string]any {
+func constKF(prop string, v float64, at int64) map[string]any {
 	return map[string]any{"id": jyHexID(), "material_id": "", "property_type": prop, "keyframe_list": []any{map[string]any{
 		"curveType": "Line", "graphID": "", "left_control": map[string]any{"x": 0.0, "y": 0.0},
-		"right_control": map[string]any{"x": 0.0, "y": 0.0}, "id": jyHexID(), "time_offset": int64(0), "values": []float64{v}}}}
+		"right_control": map[string]any{"x": 0.0, "y": 0.0}, "id": jyHexID(), "time_offset": at, "values": []float64{v}}}}
 }
 
 func baseSegment(matID string, start, dur int64, visible bool) map[string]any {
@@ -552,6 +569,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 	var src map[string]any
 	speedClip := c
 	hasSound := false
+	var keyAt func(int64) int64
 	switch c.Kind {
 	case "solid":
 		f, err := w.solidFile(c)
@@ -611,6 +629,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 			}
 			mat = w.videoMat(path, name, "video", info.W, info.H, dur, c.Crop)
 			src = jyRange(in, span)
+			keyAt = jyKeyBase(c, in)
 			hasSound = info.HasAudio
 		}
 	default:
@@ -638,16 +657,20 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		props = append(props, "volume")
 		w.fades(seg, c)
 	}
-	kfs := w.keyframes(c, props, w.p.FPS)
+	kfs := w.keyframes(c, props, w.p.FPS, keyAt, 1)
+	keyStart := int64(0)
+	if keyAt != nil {
+		keyStart = keyAt(0)
+	}
 	if g := c.Grade; g != nil {
 		if g.Exposure != 0 {
-			kfs = append(kfs, constKF("KFTypeBrightness", g.Exposure))
+			kfs = append(kfs, constKF("KFTypeBrightness", g.Exposure, keyStart))
 		}
 		if g.Contrast != 0 {
-			kfs = append(kfs, constKF("KFTypeContrast", g.Contrast))
+			kfs = append(kfs, constKF("KFTypeContrast", g.Contrast, keyStart))
 		}
 		if g.Saturation != 0 {
-			kfs = append(kfs, constKF("KFTypeSaturation", g.Saturation))
+			kfs = append(kfs, constKF("KFTypeSaturation", g.Saturation, keyStart))
 		}
 		if g.Temperature != 0 || g.Tint != 0 {
 			w.note("色温 / 色调调节没有写入剪映草稿（亮度、对比度、饱和度已写入）")
@@ -779,7 +802,7 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	if id := w.voiceEffect(c); id != "" {
 		refs(seg, id)
 	}
-	seg["common_keyframes"] = w.keyframes(c, []string{"volume"}, w.p.FPS)
+	seg["common_keyframes"] = w.keyframes(c, []string{"volume"}, w.p.FPS, jyKeyBase(c, in), 1)
 	return seg, nil
 }
 
@@ -797,10 +820,11 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 	if size <= 0 {
 		size = 0.055
 	}
+	fontSize, zoom := jyFont(size, w.p.Width, w.p.Height)
 	style := map[string]any{
 		"fill": map[string]any{"alpha": 1.0, "content": map[string]any{"render_type": "solid",
 			"solid": map[string]any{"alpha": col.a, "color": col.rgb()}}},
-		"range": []int{0, len([]rune(text))}, "size": math.Round(size*145*10) / 10, // 0.055（常规）≈ 剪映默认字号 8
+		"range": []int{0, len(utf16.Encode([]rune(text)))}, "size": fontSize,
 		"bold": st.Bold, "italic": st.Italic, "underline": false, "strokes": []any{},
 	}
 	check := 7
@@ -821,6 +845,12 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 			"content": map[string]any{"solid": map[string]any{"color": sh.rgb()}}, "angle": -45.0}}
 		check |= 32
 	}
+	if st.Font != "" {
+		w.note("文字的字体没有写入剪映草稿，剪映里会用默认字体，中文大小不变，英文宽窄会有差别")
+	}
+	if hasKeys(c, "opacity") {
+		w.note("文字的不透明度关键帧已写入，但剪映对文字可能不生效，打开后请看一眼")
+	}
 	content, _ := json.Marshal(map[string]any{"styles": []any{style}, "text": text})
 	align := 1
 	switch st.Align {
@@ -836,7 +866,7 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 	id := jyHexID()
 	mat := map[string]any{
 		"id": id, "content": string(content), "typesetting": 0, "alignment": align, "letter_spacing": jyLetterSpacing(st.Spacing),
-		"line_spacing": jyLineSpacing(st.LineHeight), "line_feed": 1, "line_max_width": 0.82, "force_apply_line_max_width": false,
+		"line_spacing": jyLineSpacing(st.LineHeight), "line_feed": 1, "line_max_width": jyLineWidth(text, st, size, w.p.Width, w.p.Height), "force_apply_line_max_width": false,
 		"check_flag": check, "type": typ, "global_alpha": 1.0,
 	}
 	if st.Background != "" {
@@ -853,7 +883,10 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 	}
 	w.addMat("texts", mat)
 	seg := baseSegment(id, c.StartUs, c.DurationUs, !t.Hidden)
-	seg["clip"] = clipSettings(c)
+	set := clipSettings(c)
+	k := set["scale"].(map[string]any)["x"].(float64) * zoom
+	set["scale"] = map[string]any{"x": k, "y": k}
+	seg["clip"] = set
 	seg["uniform_scale"] = map[string]any{"on": true, "value": 1.0}
 	refs(seg, w.speedMat(nil))
 	if st.Animation != "" {
@@ -871,7 +904,7 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 			w.note("文字动画「" + st.Animation + "」在剪映里没有对应，可在剪映里重新添加")
 		}
 	}
-	seg["common_keyframes"] = w.keyframes(c, []string{"x", "y", "scale", "rotation", "opacity"}, w.p.FPS)
+	seg["common_keyframes"] = w.keyframes(c, []string{"x", "y", "scale", "rotation", "opacity"}, w.p.FPS, nil, zoom)
 	return seg
 }
 
@@ -910,6 +943,21 @@ func (w *jyWriter) step(stage string) {
 }
 
 func (w *jyWriter) build() error {
+	spans, rough, err := w.e.duckSpans(w.ctx, w.p, true)
+	if err != nil {
+		return err
+	}
+	if note := roughNote(rough); note != "" {
+		w.note(note)
+	}
+	if w.to > 0 {
+		var notes []string
+		w.p, notes = regionProject(w.p, spans, w.from, w.to)
+		spans = voiceMap{}
+		for _, s := range notes {
+			w.note(s)
+		}
+	}
 	infoCache := map[string]*srcInfo{}
 	infos := func(path string) (*srcInfo, error) {
 		if i, ok := infoCache[path]; ok {
@@ -944,13 +992,6 @@ func (w *jyWriter) build() error {
 				order = append(order, t)
 			}
 		}
-	}
-	spans, rough, err := w.e.duckSpans(w.ctx, w.p, true)
-	if err != nil {
-		return err
-	}
-	if note := roughNote(rough); note != "" {
-		w.note(note)
 	}
 	for _, t := range order {
 		if w.ctx.Err() != nil {
@@ -1010,9 +1051,6 @@ func (w *jyWriter) build() error {
 }
 
 func (w *jyWriter) content(draftID string) map[string]any {
-	if len(w.p.Markers) > 0 {
-		w.note("时间线标记没有写入剪映草稿")
-	}
 	materials := map[string]any{}
 	for _, k := range []string{"ai_translates", "audio_balances", "audio_effects", "audio_fades", "audio_track_indexes", "audios",
 		"beats", "canvases", "chromas", "color_curves", "digital_humans", "drafts", "effects", "flowers", "green_screens",
@@ -1036,15 +1074,82 @@ func (w *jyWriter) content(draftID string) map[string]any {
 			"multi_language_main": "none", "multi_language_mode": "none", "original_sound_last_index": 1, "record_audio_last_index": 1,
 			"sticker_max_index": 1, "subtitle_keywords_config": nil, "subtitle_recognition_id": "", "subtitle_sync": true,
 			"subtitle_taskinfo": []any{}, "system_font_list": []any{}, "video_mute": false, "zoom_info_params": nil},
-		"cover": nil, "create_time": 0, "duration": w.p.DurationUs(), "extra_info": nil, "fps": float64(max(1, w.p.FPS)),
+		"cover": nil, "create_time": 0, "duration": w.duration(), "extra_info": nil, "fps": float64(max(1, w.p.FPS)),
 		"free_render_index_mode_on": false, "group_container": nil, "id": draftID, "keyframe_graph_list": []any{},
 		"keyframes": map[string]any{"adjusts": []any{}, "audios": []any{}, "effects": []any{}, "filters": []any{},
 			"handwrites": []any{}, "stickers": []any{}, "texts": []any{}, "videos": []any{}},
 		"last_modified_platform": plat, "platform": plat, "materials": materials, "mutable_config": nil,
 		"name": "", "new_version": "110.0.0", "relationships": []any{}, "render_index_track_mode_on": false,
-		"retouch_cover": nil, "source": "default", "static_cover_image_path": "", "time_marks": nil,
+		"retouch_cover": nil, "source": "default", "static_cover_image_path": "", "time_marks": w.timeMarks(),
 		"tracks": w.tracks, "update_time": 0, "version": 360000,
 	}
+}
+
+func (w *jyWriter) duration() int64 {
+	if w.to > 0 {
+		return w.to - w.from
+	}
+	return w.p.DurationUs()
+}
+
+// timeMarks 时间线标记。条目的结构和真实草稿里片段标记的一致：颜色是 #rrggbb，时间是微秒，没有标记时为空值。
+func (w *jyWriter) timeMarks() any {
+	if len(w.p.Markers) == 0 {
+		return nil
+	}
+	ms := append([]*Marker(nil), w.p.Markers...)
+	sort.SliceStable(ms, func(i, j int) bool { return ms[i].AtUs < ms[j].AtUs })
+	items := make([]any, len(ms))
+	for i, m := range ms {
+		col, ok := parseColor(m.Color)
+		if !ok {
+			col, _ = parseColor("#00c1cd") // 剪映标记的默认颜色
+		}
+		title := strings.TrimSpace(m.Label)
+		if title == "" {
+			title = fmt.Sprintf("标记 %02d", i+1)
+		}
+		items[i] = map[string]any{"id": jyUUID(), "title": title, "color": col.hex(), "time_range": jyRange(max(0, m.AtUs), 0)}
+	}
+	return map[string]any{"id": jyUUID(), "mark_items": items}
+}
+
+// ---------- 字号 ----------
+
+// 剪映字号 1 在短边 1080 的画布上约 1080/145 ≈ 7.4 像素，横屏竖屏都按短边算（依据和误差见 docs/agent-edit/reports/AE-10.md）。
+const (
+	jyFontPerShortSide = 145.0
+	jyMinFont          = 5.0 // 剪映面板上的最小字号，更小的字用片段缩放
+)
+
+// jyFont 把花花的字号（相对画布高）换成剪映字号和片段缩放。字号取整，零头和下限以下的部分都交给缩放，
+// 剪映面板显示、改字号时都不会再取整走样。
+func jyFont(size float64, width, height int) (font, zoom float64) {
+	short := float64(max(1, min(width, height)))
+	want := size * float64(height) / short * jyFontPerShortSide
+	font = math.Max(jyMinFont, math.Round(want))
+	return font, math.Round(want/font*1e4) / 1e4
+}
+
+// jyLineWidth 剪映自动换行的行宽（占画布宽）。花花的预览和成片只在回车处换行，放得下的行不能让剪映再折一次。
+func jyLineWidth(text string, st *TextStyle, size float64, width, height int) float64 {
+	widest := 0.0
+	for _, ln := range strings.Split(text, "\n") {
+		w := 0.0
+		for _, r := range ln {
+			if r >= 0x2E80 {
+				w++
+			} else {
+				w += 0.6
+			}
+			w += st.Spacing
+		}
+		widest = math.Max(widest, w)
+	}
+	if widest*size*float64(height)/float64(max(1, width)) > 0.78 {
+		return 1
+	}
+	return 0.82
 }
 
 func (w *jyWriter) os() string {
@@ -1077,7 +1182,7 @@ func (w *jyWriter) meta(draftID, name string) map[string]any {
 		"draft_materials_copied_info": []any{}, "draft_name": name, "draft_new_version": "", "draft_removable_storage_device": "",
 		"draft_root_path": w.rootPath(), "draft_segment_extra_info": []any{}, "draft_timeline_materials_size_": 0,
 		"tm_draft_cloud_completed": "", "tm_draft_cloud_modified": 0, "tm_draft_create": now, "tm_draft_modified": now,
-		"tm_draft_removed": 0, "tm_duration": w.p.DurationUs(),
+		"tm_draft_removed": 0, "tm_duration": w.duration(),
 	}
 }
 
@@ -1095,6 +1200,11 @@ func (e *Engine) JianyingRoot() string {
 // WriteJianyingDraft 生成草稿到 finalDir（已存在则报错）。复制素材时可以给 draftRoot：草稿要拷去的那台电脑的剪映草稿目录。
 // 先写到同级暂存目录，写完整体改名，避免剪映读到半个草稿。
 func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, workDir string, copyMedia bool, draftRoot string, progress func(string, float64)) (*JianyingResult, error) {
+	return e.writeJianying(ctx, p, 0, 0, finalDir, workDir, copyMedia, draftRoot, progress)
+}
+
+// writeJianying 同上，to > 0 时只写时间线的 [from, to) 这一段。
+func (e *Engine) writeJianying(ctx context.Context, p *Project, from, to int64, finalDir, workDir string, copyMedia bool, draftRoot string, progress func(string, float64)) (*JianyingResult, error) {
 	if p.DurationUs() <= 0 {
 		return nil, errors.New("时间线是空的")
 	}
@@ -1120,7 +1230,7 @@ func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, w
 	if workDir == "" {
 		workDir = filepath.Join(stage, ".work")
 	}
-	w := &jyWriter{e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, root: draftRoot, work: workDir, progress: progress,
+	w := &jyWriter{from: from, to: to, e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, root: draftRoot, work: workDir, progress: progress,
 		mats: map[string][]any{}, matByFP: map[string]map[string]any{}, copied: map[string]string{}, warn: map[string]bool{}}
 	if err := w.build(); err != nil {
 		return nil, err

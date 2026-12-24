@@ -349,7 +349,7 @@ func (r *crewRun) fail(i, cursor int, target *CrewTarget, total time.Duration, e
 	}
 }
 
-// writeCues 一步里有很多条字幕：几个光标接力，一条一条放上去。整步的结果和一次写入相同。
+// writeCues 一步里有很多段（字幕、分离的原声）：几个光标接力，一段一段放上去。整步的结果和一次写入相同。
 func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total time.Duration, base time.Time) (bool, error) {
 	e := r.e
 	gap, travel := total/crewTrail, time.Duration(float64(total)*crewLand)

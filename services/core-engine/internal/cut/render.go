@@ -153,6 +153,25 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 	return info, nil
 }
 
+// firstFrameAt 入点后第一帧的时间戳（秒，按文件里的时间）。片段从头画时以它为零点，从中间画也要用同一个零点。
+func (e *Engine) firstFrameAt(ctx context.Context, path string, inSec float64) float64 {
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFprobePath, "-v", "error", "-select_streams", "v:0", "-read_intervals", fmt.Sprintf("%s%%%s", ff(math.Max(0, inSec-0.5)), ff(inSec+2)),
+		"-show_entries", "packet=pts_time", "-of", "csv=p=0", path)
+	hideWindow(cmd)
+	b, err := cmd.Output()
+	best := inSec
+	if err != nil {
+		return best
+	}
+	found := false
+	for _, ln := range strings.Fields(string(b)) {
+		if v, err := strconv.ParseFloat(strings.Trim(ln, ","), 64); err == nil && v >= inSec-5e-5 && (!found || v < best) {
+			best, found = v, true
+		}
+	}
+	return best
+}
+
 // ---------- 滤镜图转义 ----------
 
 // fq 把任意字符串（路径）转义成滤镜图里的选项值：先按选项层加单引号，再按图层转义。
@@ -327,6 +346,8 @@ type RenderSpec struct {
 	W, H    int
 	FPS     int
 	WorkDir string
+	// FromUs、ToUs：只导出这一段时，用不到的片段不去读素材、不做倒放。ToUs = 0 表示整条
+	FromUs, ToUs int64
 	// TextSprites：文本轨分组 key → 时间表（覆盖整条时间线）。由界面渲染上传。
 	TextSprites map[string]*SpriteTrack
 }
@@ -343,14 +364,16 @@ type SpriteFrame struct {
 }
 
 type visClip struct {
-	clip  *Clip
-	media *Media
-	info  *srcInfo
-	path  string // 实际读取的文件（倒放片段为预处理后的文件）
-	inUs  int64
-	rev   bool
-	z     int   // 绘制顺序（越大越靠上）
-	tail  int64 // 下一段带转场时，出点之后还要继续播多久
+	clip     *Clip
+	media    *Media
+	info     *srcInfo
+	path     string // 实际读取的文件（倒放片段为预处理后的文件）
+	inUs     int64
+	rev      bool
+	z        int     // 绘制顺序（越大越靠上）
+	tail     int64   // 下一段带转场时，出点之后还要继续播多久
+	first    float64 // 入点后第一帧在文件里的时间戳（秒），从片段中间开始画时用
+	measured bool    // first 量过了（它可以是 0）
 }
 
 type layer struct {
@@ -474,30 +497,58 @@ func buildLayers(p *Project, vis map[string]*visClip, sprites map[string]*Sprite
 	return out
 }
 
-type segment struct{ a, b int64 } // 帧序号 [a,b)
+type segment struct {
+	a, b int64 // 帧序号 [a,b)
+	skip int64 // 开头多画、要丢掉的帧数
+}
 
 var maxClipsPerSegment = 12 // 测试中可调小，以覆盖片段被分段切开的情况
 
 // planSegments 在片段边界处切段，每段相交的画面片段不超过上限；段边界不落在转场窗口内。
 func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
-	toF := func(us int64) int64 { return int64(math.Round(float64(us) * float64(fps) / 1e6)) }
-	cands := map[int64]bool{totalFrames: true}
+	segs, _ := planRange(layers, 0, totalFrames, totalFrames, fps)
+	return segs
+}
+
+// planRange 只画 [from, to) 这几帧。边界落在转场里时往外扩到转场外面，多画的开头 skip 帧由调用方丢掉，
+// 结尾多画的靠帧数截掉，这样切口处的转场进度和整条导出一样。
+func planRange(layers []*layer, from, to, totalFrames int64, fps int) (segs []segment, skip int64) {
+	toF := func(us int64) int64 { return frameOf(us, fps) }
 	type win struct {
 		a, b   int64
 		joined bool
 	}
 	var wins []win
 	for _, l := range layers {
+		if l.transIn != nil && l.transIn.DurationUs > 0 {
+			wins = append(wins, win{toF(l.startUs), toF(l.startUs + l.transIn.DurationUs), l.joined})
+		}
+	}
+	start := from
+	for moved := true; moved; {
+		moved = false
+		for _, w := range wins {
+			if start > w.a && start < w.b || w.joined && start == w.a && start > 0 {
+				if start = w.a; w.joined && start > 0 {
+					start-- // 上一段要先有一帧，才停得住最后一帧
+				}
+				moved = true
+			}
+			if to > w.a && to < w.b && to < totalFrames {
+				to, moved = min(w.b, totalFrames), true
+			}
+		}
+	}
+	from, skip = start, from-start
+	cands := map[int64]bool{to: true}
+	for _, l := range layers {
 		if l.textOnly || l.fx != nil {
 			continue
 		}
 		for _, f := range []int64{toF(l.startUs), toF(l.endUs)} {
-			if f > 0 && f < totalFrames {
+			if f > from && f < to {
 				cands[f] = true
 			}
-		}
-		if l.transIn != nil && l.transIn.DurationUs > 0 {
-			wins = append(wins, win{toF(l.startUs), toF(l.startUs + l.transIn.DurationUs), l.joined})
 		}
 	}
 	var cs []int64
@@ -524,9 +575,8 @@ func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
 		}
 		return n
 	}
-	var segs []segment
-	a := int64(0)
-	for a < totalFrames {
+	a := from
+	for a < to {
 		best := int64(-1)
 		for _, c := range cs {
 			if c <= a {
@@ -539,12 +589,12 @@ func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
 			break
 		}
 		if best < 0 {
-			best = totalFrames
+			best = to
 		}
-		segs = append(segs, segment{a, best})
+		segs = append(segs, segment{a: a, b: best})
 		a = best
 	}
-	return segs
+	return segs, skip
 }
 
 // ---------- 单段画面滤镜图 ----------
@@ -587,11 +637,11 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		}
 		if l.fx != nil {
 			// 整幅画面特效：复制一份当前画面加特效，只在特效时间内盖回去
-			a := math.Max(float64(l.startUs)/1e6-aSec, 0)
-			b := math.Min(float64(l.endUs)/1e6-aSec, lenSec)
-			if b <= a {
+			fa, fb := max(frameOf(l.startUs, fps), seg.a)-seg.a, min(frameOf(l.endUs, fps), seg.b)-seg.a
+			if fb <= fa {
 				continue
 			}
+			a, b := (float64(fa)-0.5)/fpsF, (float64(fb)-0.5)/fpsF // 取两帧中间，从哪一帧开始画都不会多一帧少一帧
 			chain := frameEffectChain(l.fx.Effects, caps, W, H, fps, aSec)
 			if len(chain) == 0 {
 				continue
@@ -605,17 +655,17 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		}
 		v := l.vis
 		c := v.clip
-		s0 := float64(c.StartUs) / 1e6
-		e0 := float64(c.EndUs()+v.tail) / 1e6
-		segStart, segEnd := aSec, aSec+lenSec
-		if e0 <= segStart || s0 >= segEnd {
+		// 起止都落在帧上，同一帧不管从哪一段开始画，内容都一样
+		f0, f1 := frameOf(c.StartUs, fps), frameOf(c.EndUs()+v.tail, fps)
+		fa, fb := max(f0, seg.a), min(f1, seg.b)
+		if fb <= fa {
 			continue
 		}
-		from := math.Max(s0, segStart) // 全局时间
-		to := math.Min(e0, segEnd)
-		localFrom := from - s0 // 片段内时间
-		span := to - from
-		off := from - segStart // 在段内的起点
+		from := float64(fa) / fpsF               // 全局时间
+		localFrom := float64(fa-f0) / fpsF       // 片段内时间
+		span := float64(fb-fa) / fpsF            // 画多久
+		off := float64(fa-seg.a) / fpsF          // 在段内的起点
+		shift := strconv.FormatInt(fa-seg.a, 10) // 同上，单位是帧（各路画面的时间基都是一帧）
 		speed := c.Speed
 		if speed <= 0 {
 			speed = 1
@@ -629,7 +679,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			if len(col) != 6 {
 				col = "000000"
 			}
-			chain = append(chain, fmt.Sprintf("color=c=0x%s:s=%dx%d:r=%d:d=%s", col, W, H, fps, ff(span)))
+			chain = append(chain, fmt.Sprintf("color=c=0x%s:s=%dx%d:r=%d", col, W, H, fps), fmt.Sprintf("trim=end_frame=%d", fb-fa))
 			srcW, srcH = W, H
 		case c.Kind == "image" || c.Kind == "freeze":
 			srcW, srcH = v.info.W, v.info.H
@@ -642,31 +692,49 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			}
 			// 单帧流：先 tpad 复制再 fps（fps 在前会把唯一一帧丢掉）
 			chain = append(chain, first, "setpts=PTS-STARTPTS", fmt.Sprintf("tpad=stop_mode=clone:stop_duration=%s", ff(span+1)),
-				fmt.Sprintf("fps=%d", fps), fmt.Sprintf("trim=duration=%s", ff(span)))
+				fmt.Sprintf("fps=%d", fps), fmt.Sprintf("trim=end_frame=%d", fb-fa))
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
 		default: // video
 			srcW, srcH = v.info.W, v.info.H
 			// 素材区间：倒放片段读的是预处理后的倒放文件（入点 0），映射公式相同
+			cutIn := fa > f0 && v.measured
 			o0 := srcOffset(c, localFrom*1e6) / 1e6
 			o1 := srcOffset(c, (localFrom+span)*1e6) / 1e6
-			inSec := float64(v.inUs)/1e6 + o0 + v.info.Start
-			srcSpan := o1 - o0
+			clipIn := float64(v.inUs)/1e6 + v.info.Start
+			inSec, srcSpan := clipIn+o0, o1-o0
+			if cutIn {
+				// 从片段中间开始画：时间仍按片段第一帧算，多取前后一点再按帧截，和从头画到这里的画面一样
+				end := math.Min(clipIn+o1+0.2, clipIn+srcOffset(c, float64(c.DurationUs+v.tail))/1e6)
+				inSec = math.Max(clipIn, inSec-1)
+				srcSpan, o0 = end-inSec, 0
+			}
 			seek := ""
 			if inSec > 1.5 {
 				seek = ":sp=" + ff(inSec-1)
 			}
 			chain = append(chain, fmt.Sprintf("movie=filename=%s%s", fq(v.path), seek),
-				fmt.Sprintf("trim=start=%s:duration=%s", ff(inSec), ff(srcSpan)), "setpts=PTS-STARTPTS")
+				fmt.Sprintf("trim=start=%s:duration=%s", ff(inSec), ff(srcSpan)))
+			lead := localFrom
+			if cutIn {
+				chain = append(chain, fmt.Sprintf("setpts=PTS-round(%s/TB)", strconv.FormatFloat(v.first, 'f', 9, 64)))
+				lead = 0
+			} else {
+				chain = append(chain, "setpts=PTS-STARTPTS")
+			}
 			if pts := clipRamp(c); pts != nil {
 				// 曲线变速：素材时间 → 时间线时间（逐帧精确反解）
 				inv := rampInverseExpr(pts, float64(c.DurationUs)/1e6, fmt.Sprintf("(T+%s)", ff(o0)))
-				chain = append(chain, fmt.Sprintf("setpts=%s", fe(fmt.Sprintf("(%s-%s)/TB", inv, ff(localFrom)))))
+				chain = append(chain, fmt.Sprintf("setpts=%s", fe(fmt.Sprintf("(%s-%s)/TB", inv, ff(lead)))))
 			} else if math.Abs(speed-1) > 1e-6 {
 				chain = append(chain, fmt.Sprintf("setpts=PTS/%s", ff(speed)))
 			}
 			// fps 在流结束时会丢掉最后一两帧（慢速/曲线末段尤甚），补帧后再按片段长度截齐
-			chain = append(chain, fmt.Sprintf("fps=%d", fps), "tpad=stop_mode=clone:stop_duration="+ff(0.5+float64(v.tail)/1e6),
-				fmt.Sprintf("trim=end=%s", ff(span)))
+			chain = append(chain, fmt.Sprintf("fps=%d", fps), "tpad=stop_mode=clone:stop_duration="+ff(0.5+float64(v.tail)/1e6))
+			if cutIn {
+				chain = append(chain, fmt.Sprintf("trim=start_pts=%d:end_pts=%d", fa-f0, fb-f0), "setpts=PTS-STARTPTS")
+			} else {
+				chain = append(chain, fmt.Sprintf("trim=end_pts=%d", fb-fa))
+			}
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
 		}
 		if srcW <= 0 || srcH <= 0 {
@@ -712,12 +780,12 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if bg := c.Background; bg != nil && c.Kind != "solid" {
 			bl := g.lbl("bg")
 			if bg.Kind == "color" {
-				g.add(fmt.Sprintf("color=c=0x%s:s=%dx%d:r=%d:d=%s,format=rgba,setpts=PTS+%s/TB[%s]", hexColor(bg.Color), W, H, fps, ff(span), ff(off), bl))
+				g.add(fmt.Sprintf("color=c=0x%s:s=%dx%d:r=%d:d=%s,trim=end_frame=%d,format=rgba,setpts=PTS+%s[%s]", hexColor(bg.Color), W, H, fps, ff(span+1), fb-fa, shift, bl))
 			} else {
 				s1, s2 := g.lbl("s"), g.lbl("s")
 				g.add(strings.Join(chain, ",") + fmt.Sprintf(",split[%s][%s]", s1, s2))
-				g.add(fmt.Sprintf("[%s]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=%s,format=rgba,setpts=PTS+%s/TB[%s]",
-					s2, W, H, W, H, ff(bg.Blur*float64(H)/20), ff(off), bl))
+				g.add(fmt.Sprintf("[%s]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=%s,format=rgba,setpts=PTS+%s[%s]",
+					s2, W, H, W, H, ff(bg.Blur*float64(H)/20), shift, bl))
 				chain = []string{fmt.Sprintf("[%s]null", s1)}
 			}
 			nx := g.lbl("c")
@@ -840,9 +908,9 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			ga, gb, gc := g.lbl("ga"), g.lbl("gb"), g.lbl("gc")
 			g.add(fmt.Sprintf("%s,split[%s][%s]", strings.Join(chain, ","), ga, gb))
 			g.add(fmt.Sprintf("[%s]gblur=sigma=%s[%s]", gb, ff(float64(H)/60), gc))
-			g.add(fmt.Sprintf("[%s][%s]blend=all_mode=screen:all_opacity=0.55,setpts=PTS+%s/TB[%s]", ga, gc, ff(off), src))
+			g.add(fmt.Sprintf("[%s][%s]blend=all_mode=screen:all_opacity=0.55,setpts=PTS+%s[%s]", ga, gc, shift, src))
 		} else {
-			g.add(fmt.Sprintf("%s,setpts=PTS+%s/TB[%s]", strings.Join(chain, ","), ff(off), src))
+			g.add(fmt.Sprintf("%s,setpts=PTS+%s[%s]", strings.Join(chain, ","), shift, src))
 		}
 		// 位置（中心偏移，与预览一致：x 向右，y 向上）；几何关键帧已在 perspective 里定位
 		dx := tr.X * float64(W) / 2
@@ -863,7 +931,12 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		cur = composite(g, cur, src, ovl, c.Blend, caps)
 		finish()
 	}
-	g.add(fmt.Sprintf("[%s]trim=end_frame=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]", cur, seg.b-seg.a))
+	if seg.skip > 0 {
+		nx := g.lbl("c")
+		g.add(fmt.Sprintf("[%s]trim=start_frame=%d,setpts=PTS-STARTPTS[%s]", cur, seg.skip, nx))
+		cur = nx
+	}
+	g.add(fmt.Sprintf("[%s]trim=end_frame=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]", cur, seg.b-seg.a-seg.skip))
 	return g.String()
 }
 
@@ -987,7 +1060,10 @@ func atempoChain(speed float64) []string {
 }
 
 // audioGraph 生成混音滤镜图，输出 [aout]，长度为 total。
-func audioGraph(clips []*audClip, totalSec float64) string {
+func audioGraph(clips []*audClip, totalSec float64) string { return audioRange(clips, 0, totalSec) }
+
+// audioRange 混出整条时间线到 totalSec 为止的声音，再截掉 fromSec 之前的，切口处的音量、淡入淡出、压低都和整条一样。
+func audioRange(clips []*audClip, fromSec, totalSec float64) string {
 	g := &graph{}
 	var ins []string
 	base := g.lbl("a")
@@ -1079,7 +1155,7 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 	for _, l := range ins {
 		b.WriteString("[" + l + "]")
 	}
-	g.add(fmt.Sprintf("%samix=inputs=%d:duration=first:dropout_transition=0:normalize=0,atrim=duration=%s[aout]", b.String(), len(ins), ff(totalSec)))
+	g.add(fmt.Sprintf("%samix=inputs=%d:duration=first:dropout_transition=0:normalize=0,atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[aout]", b.String(), len(ins), ff(fromSec), ff(totalSec)))
 	return g.String()
 }
 
@@ -1132,10 +1208,13 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 		return i, nil
 	}
 	revDir := filepath.Join(spec.WorkDir, "rev")
+	unused := func(t *Track, c *Clip) bool {
+		return spec.ToUs > 0 && (c.StartUs >= spec.ToUs || c.EndUs()+tailUs(t, c) <= spec.FromUs)
+	}
 	nRev := 0
 	for _, t := range p.Tracks {
 		for _, c := range t.Clips {
-			if c.Reversed && (c.Kind == "video" || c.Kind == "audio") {
+			if !unused(t, c) && c.Reversed && (c.Kind == "video" || c.Kind == "audio") {
 				nRev++
 			}
 		}
@@ -1151,6 +1230,9 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
 		t := p.Tracks[ti]
 		for _, c := range t.Clips {
+			if unused(t, c) {
+				continue
+			}
 			if c.Kind == "text" || c.Kind == "caption" || c.Kind == "solid" {
 				if c.Kind == "solid" && t.Kind == TrackVideo && !t.Hidden {
 					out.vis[c.ID] = &visClip{clip: withAnim(c), info: &srcInfo{}}

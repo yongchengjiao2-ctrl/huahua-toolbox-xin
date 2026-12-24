@@ -432,7 +432,7 @@ func retime(c *Clip, l0, l1 int64) {
 	oldDur := float64(c.DurationUs)
 	span := float64(sourceSpan(c))
 	o0, o1 := srcOffset(c, float64(l0)), srcOffset(c, float64(l1))
-	if c.MediaID != "" && c.Kind != "image" {
+	if c.MediaID != "" && c.Kind != "image" && c.Kind != "freeze" { // 定格整段是同一帧
 		if c.Reversed {
 			c.InUs = int64(math.Round(float64(c.InUs) + span - o1))
 		} else {

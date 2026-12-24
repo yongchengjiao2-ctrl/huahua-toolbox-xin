@@ -59,6 +59,8 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     copy: ['Control+c', { prep: async () => { await c.locator('.toast').waitFor({ state: 'detached' }).catch(() => {}); await base(); }, see: () => c.getByText(/已复制 \d+ 个片段/).count() }],
     paste: ['Control+v', { prep: base, see: count, back: undo }],
     'select.all': ['Control+a', { prep: base, see: picked }], 'select.none': ['Escape', { prep: base, see: picked }],
+    'region.in': ['i', { prep: base, see: () => text('.tl-zone'), back: async () => { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '清除选定区域' }).click(); } }], 'region.out': ['o', { prep: base, see: () => text('.tl-zone'), back: async () => { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '清除选定区域' }).click(); } }],
+    'region.clear': ['Alt+x', { prep: async () => { await base(); if (!(await c.locator('.tl-zone').count())) { await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '设为入点' }).click(); } await sleep(150); }, see: () => c.locator('.tl-zone').count() }],
     'track.up': ['Alt+ArrowUp', { prep: async () => { await heads().nth(1).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
     'track.down': ['Alt+ArrowDown', { prep: async () => { await heads().nth(0).click({ position: { x: 5, y: 20 } }); }, see: order, back: undo }],
     undo: ['Control+z', { prep: base, see: all, back: async () => { await c.getByRole('button', { name: '重做', exact: true }).click(); await sleep(170); } }],
@@ -69,7 +71,7 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     help: ['Shift+?', { prep: base, see: help, back: () => press('Escape') }],
   };
   // 新键：都没有和默认键重复
-  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'x', 'Shift+x', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h'];
+  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'x', 'Shift+x', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'b', 'Shift+b'];
   const works = async (k, key) => { const o = OPS[k][1]; await o.prep(); const a = await o.see(); await press(key); const z = await o.see(); if (a !== z) await o.back?.(); await o.clean?.(); return a !== z; };
 
   await open();

@@ -356,6 +356,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-tools .tl-t.on { color: var(--hh-text); }
 .tl-tools .tl-t:not(.on) { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--hh-text-3) 70%, transparent); }
 .tl-tools .tl-selinfo { font-size: var(--hh-fs-12); color: var(--hh-text-3); margin-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tl-tools .tl-zone { height: 22px; padding: 0 8px; margin-right: 8px; border-radius: 6px; font-size: var(--hh-fs-12); background: var(--hh-info-soft); color: var(--hh-info-text); font-variant-numeric: tabular-nums; }
 .tl-tools > .hh-iconbtn { width: 24px; color: var(--hh-text-3); }
 .tl-more { position: relative; flex: none; }
 .tl-menu.menu { width: 236px; animation: none; }
@@ -597,6 +598,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .wz-ai { border-radius: 12px; background: none; border: 0; padding: 0; }
 .wz-summary span { background: var(--hh-surface-3); color: var(--hh-text-2); }
 .ex-title-ic { display: none; }
+.hh-layer--dialog > .export-dialog { max-height: calc(100dvh - 56px); }
 .export-dialog .ex-body { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 20px; }
 .export-dialog .ex-cover img, .export-dialog .ex-cover .ph { border-radius: 12px; background: var(--hh-field); border: 0; }
 .export-dialog .ex-meta { font: 12px var(--hh-font-mono); color: var(--hh-text-2); }
