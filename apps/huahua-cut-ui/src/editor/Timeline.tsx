@@ -5,23 +5,24 @@ import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
-  ArrowDown, ArrowLeftRight, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Download, X, ArrowRightToLine, ArrowLeftToLine,
+  ArrowDown, ArrowLeftRight, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Download, X, ArrowRightToLine, ArrowLeftToLine, ArrowLeftFromLine, ArrowRightFromLine, Check, ChevronDown, SquareDashed,
 } from "lucide-react";
 import { Popover } from "@hh/ui";
 import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, mediaKey, thumbUrl, waveUrl } from "@/lib/api";
-import { fitZoom, livePlan, MAX_ZOOM, minZoom, shownProject, syncPlans, timelineEnd, timelineView, useCut } from "@/lib/store";
-import type { Clip, Project, Track, Media } from "@/lib/types";
+import { fitZoom, livePlan, MAX_ZOOM, minZoom, shownProject, syncPlans, timelineEnd, timelineView, useCut, type Region, type Tool } from "@/lib/store";
+import type { Clip, Op, Project, Track, Media } from "@/lib/types";
 import { US } from "@/lib/util";
-import { wheelHeld, wheelMod, wheelText } from "@/lib/keys";
+import { type KeyId, wheelHeld, wheelMod, wheelText } from "@/lib/keys";
 import { Key, keyAction, ShortcutsButton, useKeys } from "./Shortcuts";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
-import { keyOps, shotCuts, snap, snapPoints } from "./ops";
-import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, markIn, markOut, regionOf, reverseOps, snapFrame, stamp } from "./region";
+import { keyOps, shotCuts, sideClips, snap, snapPoints } from "./ops";
+import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, hasMarks, markIn, markOut, regionFrom, regionOf, reverseOps, snapFrame, stamp } from "./region";
 import { openExport } from "./ExportModal";
+import { pickedMedia } from "./mediaActions";
 import { takeDrop } from "@/lib/native";
 import { queueImport } from "@/lib/imports";
 
@@ -29,7 +30,14 @@ const RULER = 27;
 const PAD = 8;
 const HEAD_W = 148;
 /** 标尺下沿留给选定区域的高度，上面照旧拖播放头 */
-const ZONE_H = 8;
+const ZONE_H = 9;
+
+const TOOLS: { id: Tool; name: string; hint: string; key: KeyId; icon: React.ReactNode }[] = [
+  { id: "select", name: "选择", hint: "拖动、修剪、框选", key: "tool.select", icon: <MousePointer2 /> },
+  { id: "blade", name: "切割", hint: "点片段的哪里就在哪里切开", key: "tool.blade", icon: <Scissors /> },
+  { id: "left", name: "向左全选", hint: "选中所点位置左侧的全部片段，按住 Shift 只选这条轨道", key: "tool.left", icon: <ArrowLeftFromLine /> },
+  { id: "right", name: "向右全选", hint: "选中所点位置右侧的全部片段，按住 Shift 只选这条轨道", key: "tool.right", icon: <ArrowRightFromLine /> },
+];
 /** 行高照样板：画面轨 56，其余 46；转场行 26 */
 const rowH = (t: Track) => (t.kind === "transition" ? 26 : t.kind === "video" ? 56 : 46);
 
@@ -221,13 +229,14 @@ function groupDrag(p: Project, ids: Set<string>) {
 }
 
 type Drag =
-  | { kind: "scrub"; x:number; snapAt?: number }
-  /** 选定区域：按住 Shift 在标尺上拖出一段，或拖它的两头。fixed 是不动的那一头 */
-  | { kind: "region"; fixed: number; snapAt?: number }
+  /** drop：不拖直接松开时，顺便取消选定区域 */
+  | { kind: "scrub"; x:number; x0: number; moved?: boolean; drop: boolean; snapAt?: number }
+  /** 选定区域：按住 Shift 在标尺上拖出一段，或拖它的两头。fixed 是不动的那一头；只有一个点时没有，side 是它的哪一种 */
+  | { kind: "region"; fixed?: number; side?: "inUs" | "outUs"; before: Region; snapAt?: number }
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
-  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; moved: boolean }
+  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; before: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
-  | { kind: "move"; group?: ReturnType<typeof groupDrag>; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
+  | { kind: "move"; group?: ReturnType<typeof groupDrag>; clip: Clip; track: Track; grabUs: number; /** 全选工具按在已选中的片段上：没拖就松开时，再按这一点重新选 */ repick?: string[]; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
 
 function niceStep(pxPerSec: number): [number] {
@@ -260,8 +269,11 @@ export function Timeline() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState({ w: 800, h: 240, sl: 0, st: 0 });
   const [magnet, setMagnet] = useState(true);
-  /** 选择：拖动、修剪；切割：点哪儿切哪儿 */
-  const [tool, setTool] = useState<"select" | "blade">("select");
+  const tool = useCut((s) => s.tool);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLButtonElement>(null);
+  /** 全选工具：鼠标指着的位置，画出会选中哪一边 */
+  const aim = useRef<{ x: number; track?: string } | null>(null);
   const follow = useCut((s) => !s.settings.followOff);
   const [menu, setMenu] = useState<{ x: number; y: number; clip: Clip } | null>(null);
   const [rulerMenu, setRulerMenu] = useState<{ x: number; y: number; at: number } | null>(null);
@@ -572,6 +584,32 @@ export function Timeline() {
         ctx.fillRect(zx[0] - 0.5, RULER, 1, H);
         ctx.fillRect(zx[1] - 0.5, RULER, 1, H);
       }
+      // 只有一个点：一条虚线加一面小旗，不铺满
+      const marks = zone ? undefined : s.regions[p.id], lone = (["inUs", "outUs"] as const).filter((k) => marks?.[k] !== undefined);
+      if (lone.length) {
+        ctx.strokeStyle = P.info;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        for (const k of lone) {
+          const x = Math.round(X(marks![k]!)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x, RULER);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      // 全选工具：指着的这一点左边（右边）淡淡铺一层
+      const side = s.tool === "left" || s.tool === "right" ? s.tool : undefined;
+      if (side && aim.current && !drag) {
+        const r = aim.current.track ? rowsNow.find((x) => x.track.id === aim.current!.track) : undefined;
+        const ax = aim.current.x, top = r ? Math.max(RULER, r.y - view.st) : RULER, h = r ? r.y + r.h - view.st - top : H - RULER;
+        const from = side === "left" ? Math.max(0, X(0)) : ax;
+        ctx.fillStyle = alpha(P.text, 0.05);
+        if (h > 0) ctx.fillRect(from, top, (side === "left" ? ax : W) - from, h);
+        ctx.fillStyle = alpha(P.text, 0.6);
+        if (h > 0) ctx.fillRect(Math.round(ax), top, 1, h);
+      }
 
       // 标尺
       ctx.fillStyle = P.bg;
@@ -594,8 +632,19 @@ export function Timeline() {
         ctx.fillStyle = alpha(P.info, 0.45);
         ctx.fillRect(zx[0], RULER - ZONE_H, zx[1] - zx[0], ZONE_H);
         ctx.fillStyle = P.info;
-        ctx.fillRect(zx[0], RULER - ZONE_H, 4, ZONE_H);
-        ctx.fillRect(zx[1] - 4, RULER - ZONE_H, 4, ZONE_H);
+        ctx.fillRect(zx[0], RULER - ZONE_H, 5, ZONE_H);
+        ctx.fillRect(zx[1] - 5, RULER - ZONE_H, 5, ZONE_H);
+      }
+      for (const k of lone) { // 小旗朝着区域会在的那一边
+        const x = X(marks![k]!), to = k === "inUs" ? 1 : -1;
+        ctx.fillStyle = P.info;
+        ctx.beginPath();
+        ctx.moveTo(x, RULER - ZONE_H - 2);
+        ctx.lineTo(x + 9 * to, RULER - ZONE_H - 2);
+        ctx.lineTo(x + 5 * to, RULER - (ZONE_H + 2) / 2);
+        ctx.lineTo(x + 9 * to, RULER);
+        ctx.lineTo(x, RULER);
+        ctx.fill();
       }
       for (const m of p.markers) {
         const x = X(m.atUs);
@@ -651,13 +700,19 @@ export function Timeline() {
 
   // 全高播放线可直接抓取。Alt 或中键从任意轨道开始定位。
   const scrubHit = (x:number, e:React.PointerEvent) => e.altKey || e.button===1 ||
-    (!e.shiftKey && !e.ctrlKey && !e.metaKey && Math.abs(xOf(st().playheadUs)-x)<=4);
-  const zone = regionOf(project, useCut((s) => s.regions[project.id]));
-  /** 指着选定区域的哪一头：返回不动的那一头 */
-  const zoneEdge = (x: number, y: number) => {
-    if (!zone || y >= RULER || y < RULER - ZONE_H - 1) return undefined;
-    const a = Math.abs(xOf(zone.startUs) + 2 - x), b = Math.abs(xOf(zone.endUs) - 2 - x);
-    return Math.min(a, b) > 6 ? undefined : a < b ? zone.endUs : zone.startUs;
+    (tool !== "left" && tool !== "right" && !e.shiftKey && !e.ctrlKey && !e.metaKey && Math.abs(xOf(st().playheadUs)-x)<=4);
+  const marks = useCut((s) => s.regions[project.id]);
+  const zone = regionOf(project, marks), marked = hasMarks(marks);
+  /** 指着区域的哪一头：标尺下沿的把手，或轨道空白处的竖线。播放头压在上面时，标尺下沿归把手，别处归播放头 */
+  const zoneEdge = (x: number, y: number): { fixed?: number; side: "inUs" | "outUs" } | undefined => {
+    if (!marks || !marked || (y < RULER && y < RULER - ZONE_H - 2)) return undefined;
+    const band = y < RULER;
+    if (!band && (Math.abs(xOf(st().playheadUs) - x) <= 4 || hit(x, y).clip)) return undefined;
+    const at = { inUs: zone?.startUs ?? marks.inUs, outUs: zone?.endUs ?? marks.outUs };
+    const far = (k: "inUs" | "outUs") => (at[k] === undefined ? Infinity : Math.abs(xOf(at[k]!) + (band ? (k === "inUs" ? 2 : -2) : 0) - x));
+    const side = far("inUs") <= far("outUs") ? "inUs" : "outUs";
+    if (far(side) > (band ? 7 : 4)) return undefined;
+    return { side, fixed: zone && (side === "inUs" ? zone.endUs : zone.startUs) };
   };
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -666,12 +721,12 @@ export function Timeline() {
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     const edge = zoneEdge(x, y);
-    if (e.button === 0 && y < RULER && (e.shiftKey || edge !== undefined)) {
-      dragRef.current = { kind: "region", fixed: edge ?? snapFrame(usOf(x), project.fps || 30) };
+    if (e.button === 0 && ((y < RULER && e.shiftKey) || (edge && (tool === "select" || y < RULER) && !e.shiftKey && !e.ctrlKey && !e.metaKey))) {
+      dragRef.current = edge ? { kind: "region", ...edge, before: marks! } : { kind: "region", fixed: snapFrame(usOf(x), project.fps || 30), before: marks || {} };
       return;
     }
     if (y < RULER || scrubHit(x,e)) {
-      dragRef.current = { kind: "scrub", x };
+      dragRef.current = { kind: "scrub", x, x0: x, drop: e.button === 0 && !e.altKey && (y < RULER || !hit(x, y).clip) };
       st().setPlaying(false);
       if (magnet && !st().settings.snapOff) {
         const at = usOf(x);
@@ -683,6 +738,7 @@ export function Timeline() {
       return;
     }
     const h = hit(x, y);
+    if (tool === "left" || tool === "right") return pickSide(e, x, y, h);
     if (h.row?.track.id === TRANS_ROW) {
       // 转场行：选中对应主轨片段，左侧切到转场
       if (h.clip) {
@@ -714,9 +770,58 @@ export function Timeline() {
     } else {
       // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
       const add = e.ctrlKey || e.shiftKey || e.metaKey;
-      dragRef.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, base: add ? st().selection : [], moved: false };
+      dragRef.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, base: add ? st().selection : [], before: st().selection, moved: false };
     }
   };
+
+  /** 向左 / 向右全选：按下就选好，按着的是没锁的片段时可以接着整体拖动 */
+  const pickSide = (e: React.PointerEvent, x: number, y: number, h: ReturnType<typeof hit>) => {
+    const s = st(), p = s.project!, side = tool as "left" | "right";
+    const row = h.row && (h.row.track.id === TRANS_ROW ? p.tracks.find((t) => t.main) : h.row.track);
+    if (e.shiftKey && !row) return;
+    if (e.shiftKey && row!.locked) return s.toast("这条轨道已锁定，先解锁再选", "info");
+    const ids = sideClips(p, usOf(x), side, e.shiftKey ? row!.id : undefined);
+    const clip = h.row?.track.id === TRANS_ROW || h.row?.track.locked ? undefined : h.clip;
+    if (clip && !ids.includes(clip.id)) ids.push(clip.id); // 点在片段边缘上，差一个像素也算点中它
+    const keep = clip && s.selection.length > 1 && s.selection.includes(clip.id);
+    if (!keep) {
+      s.select(ids);
+      if (!ids.length) return s.toast(`这里${side === "left" ? "左" : "右"}侧没有可以选的片段`, "info");
+    }
+    if (!clip || !h.row) return;
+    if (livePlan(s)) return void syncPlans();
+    const all = new Set(keep ? s.selection : ids);
+    dragRef.current = { kind: "move", group: all.size > 1 ? groupDrag(p, all) : undefined, clip, track: h.row.track, grabUs: usOf(x) - clip.startUs, repick: keep ? ids : undefined, startX: x, startY: y, moved: false, ghostUs: clip.startUs, ghostTrack: h.row.track };
+  };
+
+  /** 放弃正在拖的：片段回原处，框选、区域恢复成拖之前的样子 */
+  const cancelDrag = () => {
+    const d = dragRef.current;
+    if (!d || d.kind === "scrub") return false;
+    if (d.kind === "region") st().setRegion(project.id, d.before);
+    if (d.kind === "box" && d.moved) st().select(d.before);
+    dragRef.current = null;
+    dirty.current = true;
+    if (canvasRef.current) canvasRef.current.style.cursor = "default";
+    return true;
+  };
+  const cancelRef = useRef(cancelDrag);
+  cancelRef.current = cancelDrag;
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || livePlan(st()) || !cancelRef.current()) return; // 执行中 Esc 先停执行
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 换了工具，光标马上跟着变，不等鼠标再动
+  useEffect(() => {
+    aim.current = null;
+    dirty.current = true;
+    if (canvasRef.current) canvasRef.current.style.cursor = tool === "left" ? "w-resize" : tool === "right" ? "e-resize" : "default";
+  }, [tool]);
 
   /** 框里碰到的片段（不含锁定轨和转场行） */
   const inBox = (d: { x0: number; y0: number; x1: number; y1: number }) => {
@@ -737,14 +842,24 @@ export function Timeline() {
     const d = dragRef.current;
     const cv = canvasRef.current!;
     if (!d) {
+      if ((tool === "left" || tool === "right") && y >= RULER) {
+        const r = hit(x, y).row?.track;
+        aim.current = { x, track: e.shiftKey ? (r?.id === TRANS_ROW ? project.tracks.find((t) => t.main)?.id : r?.id) : undefined };
+        dirty.current = true;
+        cv.style.cursor = tool === "left" ? "w-resize" : "e-resize";
+        return;
+      }
+      if (aim.current) { aim.current = null; dirty.current = true; }
       const h = y >= RULER ? hit(x, y) : { row: undefined };
-      cv.style.cursor = zoneEdge(x, y) !== undefined ? "ew-resize" : y < RULER && e.shiftKey ? "crosshair" : scrubHit(x,e) ? "col-resize" : tool === "blade" && "clip" in h && h.clip ? "crosshair" : "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
+      cv.style.cursor = zoneEdge(x, y) && (tool === "select" || y < RULER) ? "ew-resize" : y < RULER && e.shiftKey ? "crosshair" : scrubHit(x,e) ? "col-resize" : tool === "blade" && "clip" in h && h.clip ? "crosshair" : "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
       return;
     }
     const p = st().project!;
     const tol = useCut.getState().settings.snapOff ? 0 : 8 / ppx;
     if (d.kind === "scrub") {
       d.x=x;
+      if (!d.moved && Math.abs(x - d.x0) < 3) return; // 手抖一两个像素仍算单击
+      d.moved = true;
       // 拖播放头：靠近镜头切点 / 片段边缘时吸过去，方便在景别变化那一帧切开
       let at = usOf(x);
       if (magnet && tol > 0) {
@@ -759,7 +874,10 @@ export function Timeline() {
       const r = snap(usOf(x), snapPoints(p, st().playheadUs, new Set(), st().analysis), magnet ? tol : 0);
       const at = Math.min(timelineEnd(p), snapFrame(r.v, p.fps || 30));
       d.snapAt = r.hit;
-      if (at !== d.fixed) st().setRegion(p.id, { inUs: Math.min(at, d.fixed), outUs: Math.max(at, d.fixed) });
+      if (d.fixed === undefined) {
+        const only = d.side!;
+        if (only === "inUs" ? at < timelineEnd(p) : at > 0) st().setRegion(p.id, { [only]: at });
+      } else if (at !== d.fixed) st().setRegion(p.id, { inUs: Math.min(at, d.fixed), outUs: Math.max(at, d.fixed) });
     } else if (d.kind === "box") {
       d.x1 = x;
       d.y1 = y;
@@ -829,9 +947,15 @@ export function Timeline() {
     dragRef.current = null;
     dirty.current = true;
     if (!d) return;
+    if (d.kind === "scrub") {
+      if (d.drop && !d.moved && zone) clearRegion(); // 单击标尺：播放头照常过去，成形的区域取消；只有一个点时留着，好去设另一个点
+      return;
+    }
+    if (d.kind === "move" && !d.moved && d.repick) return st().select(d.repick);
     if (d.kind === "box") {
       if (!d.moved) {
         if (!d.base.length) st().select([]);
+        if (zone && !e.ctrlKey && !e.shiftKey && !e.metaKey) clearRegion();
         st().seek(usOf(d.x0));
       }
       return;
@@ -904,6 +1028,25 @@ export function Timeline() {
     dropRef.current = { us, row: rows.find((rw) => yy >= rw.y && yy <= rw.y + rw.h) };
     dirty.current = true;
   };
+  /** 一次放进多个素材：画面依次排在一条画面轨上，声音依次排在一条声音轨上，一步撤销 */
+  const addMany = (items: Media[], at: number, target?: Track) => {
+    const image = st().settings.imageDurUs || 3 * US, ops: Op[] = [];
+    const lay = (list: Media[], track: Track | undefined, kind: string) => {
+      if (!list.length) return;
+      if (track?.locked) return st().toast(`${kind}轨道已锁定，先解锁再放`, "err");
+      let start = Math.max(0, Math.round(at));
+      if (track?.main && !track.free) start = track.clips.reduce((sum, c) => sum + (at > c.startUs + c.durationUs / 2 ? c.durationUs : 0), 0);
+      for (const m of list) {
+        ops.push({ type: "add_clip", args: { mediaId: m.id, startUs: start, ...(track ? { trackId: track.id } : {}) } });
+        start += m.kind === "image" ? image : m.durationUs;
+      }
+    };
+    const usable = items.filter((m) => m.kind === "image" || m.durationUs > 0), tracks = st().project!.tracks;
+    lay(usable.filter((m) => m.kind !== "audio"), target?.kind === "video" ? target : tracks.find((t) => t.main), "画面");
+    lay(usable.filter((m) => m.kind === "audio"), target?.kind === "audio" ? target : undefined, "声音");
+    if (ops.length) void st().apply(ops, `添加 ${ops.length} 个素材`);
+    else if (!usable.length) st().toast("选中的文件夹里没有素材", "info");
+  };
   const onDrop = (e: React.DragEvent) => {
     const mid = e.dataTransfer.getData("application/x-cut-media");
     const drop = dropRef.current;
@@ -911,6 +1054,13 @@ export function Timeline() {
     dirty.current = true;
     if(!drop)return;
     const folder=e.dataTransfer.getData("application/x-cut-folder");
+    const { mediaSel, folderSel } = st();
+    if (mediaSel.length + folderSel.length > 1 && (mediaSel.includes(mid) || folderSel.includes(folder))) { // 拖的是选中的一批
+      e.preventDefault();
+      addMany(pickedMedia(project, mediaSel, folderSel), drop.us, drop.row?.track);
+      burst(e.clientX, e.clientY, 12);
+      return;
+    }
     if(folder){
       e.preventDefault();
       addVideos(project.media.filter(m=>m.folder===folder || m.folder?.startsWith(folder+"/")),drop.us,drop.row?.track);
@@ -1049,12 +1199,21 @@ export function Timeline() {
   const selClips = sel.length ? displayed.tracks.flatMap((t) => t.clips).filter((c) => sel.includes(c.id)) : [];
   const selInfo = selClips.length ? `选中 ${selClips.length} 个片段 · ${(selClips.reduce((n, c) => n + c.durationUs, 0) / US).toFixed(1)} 秒` : "";
 
+  const now = TOOLS.find((t) => t.id === tool)!;
+  const lone = marks?.inUs !== undefined && marks.outUs !== undefined ? "区域已落空" : marks?.inUs !== undefined ? `入点 ${stamp(marks.inUs)}` : `出点 ${stamp(marks?.outUs ?? 0)}`;
+
   return (
     <div className="timeline">
       <div className="tl-tools" role="toolbar" aria-label="时间线工具">
         <div className="tl-sel">
-          <button type="button" className={tool === "select" ? "on" : ""} aria-pressed={tool === "select"} title="选择：拖动、修剪、框选" aria-label="选择" onClick={() => setTool("select")}><MousePointer2 /></button>
-          <button type="button" className={tool === "blade" ? "on" : ""} aria-pressed={tool === "blade"} title="切割：点片段的哪里就在哪里切开" aria-label="切割" onClick={() => setTool("blade")}><Scissors /></button>
+          <button type="button" ref={toolsRef} className="on" data-tool={tool} title={keys.tip(`${now.name}：${now.hint}`, now.key)} aria-label={`鼠标工具：${now.name}`} aria-haspopup="menu" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>{now.icon}<ChevronDown className="tl-caret" /></button>
+          <Popover open={toolsOpen} onClose={() => setToolsOpen(false)} anchor={toolsRef} placement="bottom-start" className="menu tl-toolmenu">
+            <MenuKeys label="鼠标工具" onPick={() => setToolsOpen(false)}>
+              {TOOLS.map((t) => (
+                <button role="menuitemradio" key={t.id} aria-checked={t.id === tool} title={t.hint} onClick={() => st().setTool(t.id)}>{t.icon} {t.name}{t.id === tool && <Check className="tl-now" />}<Key id={t.key} /></button>
+              ))}
+            </MenuKeys>
+          </Popover>
         </div>
         <button type="button" className="tl-i" disabled={!history.canUndo} title={keys.tip(`撤销 ${history.undoLabel || ""}`, "undo")} aria-label="撤销" onClick={() => st().undo()}><Undo2 /></button>
         <button type="button" className="tl-i" disabled={!history.canRedo} title={keys.tip(`重做 ${history.redoLabel || ""}`, "redo")} aria-label="重做" onClick={() => st().redo()}><Redo2 /></button>
@@ -1080,8 +1239,9 @@ export function Timeline() {
               <hr />
               <button role="menuitem" onClick={() => markIn()}><ArrowRightToLine /> 播放头处设为入点<Key id="region.in" /></button>
               <button role="menuitem" onClick={() => markOut()}><ArrowLeftToLine /> 播放头处设为出点<Key id="region.out" /></button>
+              <button role="menuitem" disabled={!sel.length} onClick={() => regionFrom(sel)}><SquareDashed /> 选中的片段设为区域<Key id="region.clip" /></button>
               <button role="menuitem" disabled={!zone} onClick={openExport}><Download /> 导出选定区域</button>
-              <button role="menuitem" disabled={!zone} onClick={clearRegion}><X /> 清除选定区域<Key id="region.clear" /></button>
+              <button role="menuitem" disabled={!marked} onClick={clearRegion}><X /> 取消选定区域<Key id="region.clear" /></button>
               <hr />
               {([["video", "画中画轨"], ["text", "文字轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
                 <button role="menuitem" key={k} onClick={() => st().apply([{ type: "add_track", args: { kind: k } }], `新建${n}`)}><Layers /> 新建{n}</button>
@@ -1097,7 +1257,13 @@ export function Timeline() {
             <button type="button" className="btn" title="没做完的全部撤回" onClick={() => st().planAction(working.id, "stop")}>停止</button>
           </span>
         )}
-        {zone && <button type="button" className="tl-zone" data-cut-entry="timeline.region" title={`选定区域 ${stamp(zone.startUs)}–${stamp(zone.endUs)}，点一下导出这一段`} onClick={openExport}>区域 {stamp(zone.endUs - zone.startUs)}</button>}
+        {marked && (
+          <span className={zone ? "tl-zone" : "tl-zone lone"} role="group" aria-label="选定区域">
+            <span title={zone ? `选定区域 ${stamp(zone.startUs)}–${stamp(zone.endUs)}` : marks?.inUs !== undefined ? "再设一个出点，才成为一段区域" : "再设一个入点，才成为一段区域"}>{zone ? `区域 ${stamp(zone.endUs - zone.startUs)}` : lone}</span>
+            {zone && <button type="button" data-cut-entry="timeline.region" title="只导出这一段" onClick={openExport}>导出</button>}
+            <button type="button" className="tl-zone-x" title={keys.tip("取消选定区域", "region.clear")} aria-label="取消选定区域" onClick={clearRegion}><X /></button>
+          </span>
+        )}
         {selInfo && <span className="tl-selinfo" role="status">{selInfo}</span>}
         <button type="button" className={magnet ? "tl-t on" : "tl-t"} aria-pressed={magnet} title={`吸附：${magnet ? "开" : "关"}。拖动时对齐片段边缘、镜头切点和播放头`} onClick={() => setMagnet(!magnet)}>吸附</button>
         {mainTrack && (
@@ -1133,7 +1299,8 @@ export function Timeline() {
             style={{ width: view.w, height: view.h }}
             onPointerDown={onDown}
             onPointerMove={onMove}
-            onPointerCancel={() => { dragRef.current = null; dirty.current = true; }}
+            onPointerCancel={() => { if (!cancelDrag()) dragRef.current = null; dirty.current = true; }}
+            onPointerLeave={() => { if (aim.current) { aim.current = null; dirty.current = true; } }}
             onPointerUp={onUp}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -1148,6 +1315,10 @@ export function Timeline() {
                 if (!st().selection.includes(h.clip.id)) st().select([h.clip.id]);
                 setHeadMenu(null);
                 setMenu({ x: e.clientX, y: e.clientY, clip: h.clip });
+              } else { // 轨道空白处：和标尺一样，管选定区域
+                setMenu(null);
+                setHeadMenu(null);
+                setRulerMenu({ x: e.clientX, y: e.clientY, at: usOf(x) });
               }
             }}
           />
@@ -1193,6 +1364,7 @@ export function Timeline() {
           {menu.clip.kind === "video" && <button role="menuitem" data-cut-entry="timeline.menu.detach-all" onClick={() => { const t = project.tracks.find((t) => t.clips.some((c) => c.id === menu.clip.id)); if (t) detach({ trackId: t.id }); }}><VolumeX /> 分离全部原声（整条轨道）</button>}
           {menu.clip.kind === "video" && <button role="menuitem" disabled={!scenesReady||!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(picked); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button role="menuitem" onClick={() => freeze(picked, menu.clip.id)}><Snowflake /> 定格</button>}
+          <button role="menuitem" onClick={() => regionFrom(picked)}><SquareDashed /> 设为选定区域<Key id="region.clip" /></button>
           <button role="menuitem" data-cut-entry="timeline.menu.region" onClick={() => exportRegionOf(picked)}><Download /> 导出所选片段的范围</button>
           <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>
         </ContextMenu>
@@ -1203,7 +1375,7 @@ export function Timeline() {
           <button role="menuitem" onClick={() => markOut(rulerMenu.at)}><ArrowLeftToLine /> 出点设在这里</button>
           <hr />
           <button role="menuitem" disabled={!zone} onClick={openExport}><Download /> 导出选定区域</button>
-          <button role="menuitem" disabled={!zone} onClick={clearRegion}><X /> 清除选定区域<Key id="region.clear" /></button>
+          <button role="menuitem" disabled={!marked} onClick={clearRegion}><X /> 取消选定区域<Key id="region.clear" /></button>
         </ContextMenu>
       )}
       {headMenu && headTrack && (

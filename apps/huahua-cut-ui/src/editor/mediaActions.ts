@@ -1,6 +1,6 @@
 import { ask, choose } from "@/fx/confirm";
 import { livePlan, syncPlans, useCut } from "@/lib/store";
-import type { Project } from "@/lib/types";
+import type { Media, Op, Project } from "@/lib/types";
 
 /** 这些素材在时间线上用了几处，其中哪些轨道锁着 */
 function usesOf(p: Project, ids: Set<string>) {
@@ -44,7 +44,7 @@ export async function deleteMedia(list: string[]) {
   await remove([{ type: "delete_media", args: { mediaIds: [...ids], removeClips: count > 0 } }], "删除素材", ids);
 }
 
-async function remove(ops: { type: string; args: Record<string, unknown> }[], label: string, ids: Set<string>) {
+async function remove(ops: Op[], label: string, ids: Set<string>) {
   const st = useCut.getState();
   const stopped = analysing(ids);
   if (!(await st.apply(ops, label))) return;
@@ -71,4 +71,44 @@ export async function deleteFolder(path: string) {
   if (pick !== "all") return;
   if (locked.length) return refuse(locked);
   await remove([{ type: "delete_folder", args: { path, withMedia: true, removeClips: count > 0 } }], "删除文件夹和素材", ids);
+}
+
+const within = (folders: string[]) => (m: Media) => folders.some((f) => m.folder === f || m.folder?.startsWith(f + "/"));
+
+/** 选中的素材，加上选中的文件夹里的全部素材，按素材栏里的先后 */
+export function pickedMedia(p: Project, ids: string[], folders: string[]): Media[] {
+  const inside = within(folders);
+  return p.media.filter((m) => ids.includes(m.id) || inside(m));
+}
+
+export function movePicked(ids: string[], folders: string[], to: string) {
+  const list = folders.filter((f) => f !== to && f.split("/").slice(0, -1).join("/") !== to);
+  if (!ids.length && !list.length) return;
+  void useCut.getState().apply([{ type: "move_media", args: { mediaIds: ids, folders: list, folder: to } }], "移到文件夹");
+}
+
+/** 删除素材栏里选中的。只有素材、只有一个文件夹时照原来的问法；混着选时一次问清楚，一步撤销 */
+export async function deletePicked(ids = useCut.getState().mediaSel, folders = useCut.getState().folderSel) {
+  if (!folders.length) return deleteMedia(ids);
+  if (folders.length === 1 && !ids.length) return deleteFolder(folders[0]);
+  const p = useCut.getState().project;
+  if (!p || blocked()) return;
+  const inside = p.media.filter(within(folders)), all = new Set([...ids, ...inside.map((m) => m.id)]);
+  const every = usesOf(p, all), some = usesOf(p, new Set(ids));
+  const what = [`${folders.length} 个文件夹`, ids.length && `${ids.length} 个素材`].filter(Boolean).join("和 ");
+  const clips = (n: number) => (n ? `，时间线上用到它们的 ${n} 个片段也会删除` : "");
+  const pick = await choose({
+    title: `删除 ${what}？`,
+    body: inside.length
+      ? `文件夹里有 ${inside.length} 个素材。只删分组，它们会移到上一级${ids.length ? `，选中的 ${ids.length} 个素材照样删除${clips(some.count)}` : ""}；全部移除${clips(every.count)}。电脑上的文件不受影响。`
+      : `文件夹是空的${clips(some.count)}。电脑上的文件不受影响。`,
+    options: inside.length ? [{ id: "group", label: "只删分组" }, { id: "all", label: "全部移除", danger: true }] : [{ id: "all", label: "删除", danger: true }],
+  });
+  if (!pick) return;
+  const whole = pick === "all", use = whole ? every : some;
+  if (use.locked.length) return refuse(use.locked);
+  const ops: Op[] = ids.length ? [{ type: "delete_media", args: { mediaIds: ids, removeClips: some.count > 0 } }] : [];
+  for (const path of folders) ops.push({ type: "delete_folder", args: { path, withMedia: whole, removeClips: whole && every.count > 0 } });
+  if (whole ? all.size : ids.length) return remove(ops, "删除素材和文件夹", whole ? all : new Set(ids));
+  if (await useCut.getState().apply(ops, "删除文件夹")) useCut.getState().selectMedia([]);
 }

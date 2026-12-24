@@ -17,6 +17,16 @@ function underPlayhead(p: Project, at: number): Clip[] {
   return out;
 }
 
+/**
+ * 这一点左侧（右侧）的全部片段，和这一点相交的也算；锁定的轨道不选。
+ * 只要一条轨道时传 trackId。
+ */
+export function sideClips(p: Project, at: number, side: "left" | "right", trackId?: string): string[] {
+  return p.tracks
+    .filter((t) => !t.locked && (!trackId || t.id === trackId))
+    .flatMap((t) => t.clips.filter((c) => (side === "left" ? c.startUs < at : c.startUs + c.durationUs > at)).map((c) => c.id));
+}
+
 export const keyOps = {
   /** Ctrl+B：有选中就切选中的，否则切播放头下所有片段 */
   split(p: Project, sel: string[], at: number): Op[] {
