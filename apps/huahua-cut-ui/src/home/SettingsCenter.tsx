@@ -2,7 +2,6 @@ import { FORCE_MOTION, systemStill } from "@/editor/crew/state";
 import { ask } from "@/fx/confirm";
 import { CircleDollarSign, Download, HardDrive, Info, Monitor, Plug, Scissors, Sparkle, X } from "lucide-react";
 import { Button, IconButton, Logo, Seg, Switch, useEscape, useFocusTrap, Portal } from "@hh/ui";
-import { SHORTCUTS as EDITOR_KEYS } from "@/editor/Shortcuts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkillsCard, soundSources } from "@/editor/AgentPanel";
 import { planPrice, testPlan } from "@/editor/releasePrice";
@@ -14,6 +13,7 @@ import { useCut } from "@/lib/store";
 import type { StorageInfo } from "@/lib/types";
 import { US } from "@/lib/util";
 import { CreditsPage } from "./CreditsPage";
+import { ShortcutPrefs } from "./ShortcutPrefs";
 import { SpeechPrefs } from "./SpeechPrefs";
 
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
@@ -25,12 +25,6 @@ const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "mcp", name: "MCP 连接", icon: <Plug /> },
   { id: "storage", name: "存储", icon: <HardDrive /> },
   { id: "about", name: "关于", icon: <Info /> },
-];
-
-// 快捷键只有一份来源：editor/Shortcuts.tsx（剪辑台「?」弹层用的同一张表），这里补上鼠标操作
-const SHORTCUTS: [string, string][] = [
-  ...EDITOR_KEYS.flatMap((g) => g.keys.map(([k, n]) => [n, k] as [string, string])),
-  ["框选多个片段", "时间线空白处拖动"],
 ];
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
@@ -160,10 +154,7 @@ function EditPrefs() {
       <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
         <Toggle on={!settings.snapOff} onChange={(v) => saveSettings({ snapOff: !v })} />
       </Row>
-      <h3 className="sgroup">快捷键</h3>
-      <div className="keys">
-        {SHORTCUTS.map(([n, k]) => <div key={n}><span>{n}</span><kbd>{k}</kbd></div>)}
-      </div>
+      <ShortcutPrefs />
     </>
   );
 }

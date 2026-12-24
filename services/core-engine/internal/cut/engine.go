@@ -60,6 +60,7 @@ func (h *history) pushUndo(before []byte, label, planID string) {
 
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
 type Engine struct {
+	settingsFile     sync.Mutex // 保存 settings.json 时排队
 	DataDir          string
 	Version          string
 	FFmpeg           editing.FFmpegToolchain
@@ -112,8 +113,9 @@ type Settings struct {
 	SplashOff           bool    `json:"splashOff,omitempty"`   // 关闭开机动画（宿主也读这个）
 	ConfirmCost         float64 `json:"confirmCost"`           // 单次生成超过这么多积分先确认，0 = 不确认
 	// MediaCopy：导入时把素材复制一份到 MediaDir\草稿名（默认关 = 直接用原位置的文件，不复制、不移动）
-	MediaCopy bool   `json:"mediaCopy,omitempty"`
-	MediaDir  string `json:"mediaDir,omitempty"` // 复制到哪，空 = 视频\花花剪辑\素材
+	MediaCopy bool      `json:"mediaCopy,omitempty"`
+	MediaDir  string    `json:"mediaDir,omitempty"`  // 复制到哪，空 = 视频\花花剪辑\素材
+	Shortcuts Shortcuts `json:"shortcuts,omitempty"` // 改过的快捷键，默认键在界面的 lib/keys.ts
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {
@@ -176,9 +178,14 @@ func (e *Engine) loadAll() error {
 func (e *Engine) loadSettings() {
 	b, err := os.ReadFile(filepath.Join(e.DataDir, "settings.json"))
 	if err == nil {
-		// 新默认（6 个光标、2 倍速、超过 5 积分先确认）只给新用户：保存过设置但缺这几项的，仍按当时的默认
-		e.Settings.Cursors, e.Settings.Pace, e.Settings.ConfirmCost = 4, 1, 0
-		_ = json.Unmarshal(b, &e.Settings)
+		if json.Valid(b) {
+			// 新默认（6 个光标、2 倍速、超过 5 积分先确认）只给新用户：保存过设置但缺这几项的，仍按当时的默认
+			e.Settings.Cursors, e.Settings.Pace, e.Settings.ConfirmCost = 4, 1, 0
+			_ = json.Unmarshal(b, &e.Settings)
+		} else {
+			// 文件坏了（断电、写了一半）：用默认设置照常打开，坏文件留一份
+			_ = os.WriteFile(filepath.Join(e.DataDir, "settings.broken.json"), b, 0o644)
+		}
 	}
 	e.normalizeSettings()
 }
@@ -239,7 +246,13 @@ func (e *Engine) UpdateSettings(s Settings) Settings {
 	out := e.Settings
 	e.mu.Unlock()
 	b, _ := json.MarshalIndent(out, "", "  ")
-	_ = os.WriteFile(filepath.Join(e.DataDir, "settings.json"), b, 0o644)
+	// 先写临时文件再换名，写到一半断电也不会弄坏设置；同时保存时按顺序来
+	e.settingsFile.Lock()
+	path := filepath.Join(e.DataDir, "settings.json")
+	if os.WriteFile(path+".tmp", b, 0o644) != nil || os.Rename(path+".tmp", path) != nil {
+		_ = os.WriteFile(path, b, 0o644)
+	}
+	e.settingsFile.Unlock()
 	e.Hub.Publish(Event{Type: "settings", Data: out})
 	return out
 }

@@ -1,69 +1,70 @@
 import { Keyboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { IconButton, Popover } from "@hh/ui";
-
-/** 剪辑台的全部快捷键（与 Editor.tsx 的 keydown 处理一一对应，改那边时同步改这里） */
-export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
-  {
-    group: "播放与定位",
-    keys: [
-      ["Space", "播放 / 暂停"],
-      ["← →", "逐帧移动"],
-      ["Shift + ← →", "前后移动 1 秒"],
-      ["Home / End", "跳到开头 / 结尾"],
-    ],
-  },
-  {
-    group: "剪辑",
-    keys: [
-      ["Ctrl + B", "在播放头分割"],
-      ["Q / W", "向左 / 向右裁到播放头"],
-      ["Delete", "删除选中片段"],
-      ["Shift + Delete", "删除并让后面的片段前移"],
-      ["Ctrl + D", "复制一份放在后面"],
-      ["Ctrl + C / V", "复制 / 粘贴到播放头"],
-      ["Ctrl + A", "全选所有片段"],
-      ["Alt + ↑ ↓", "选中轨道头后上移 / 下移轨道"],
-      ["Esc", "取消选择"],
-    ],
-  },
-  {
-    group: "撤销与视图",
-    keys: [
-      ["Ctrl + Z", "撤销"],
-      ["Ctrl + Shift + Z / Ctrl + Y", "重做"],
-      ["Ctrl + = / −", "放大 / 缩小时间线"],
-      ["Ctrl + 滚轮", "缩放时间线"],
-      ["Ctrl + E", "导出"],
-      ["?", "打开 / 关闭本列表"],
-    ],
-  },
-];
+import { Button, IconButton, Popover } from "@hh/ui";
+import { actionFor, bindings, comboText, KEYS, type KeyId, keyText, wheelText } from "@/lib/keys";
+import { useCut } from "@/lib/store";
 
 export const SHORTCUTS_EVENT = "cut:shortcuts";
+/** 打开设置后滚到快捷键那一段 */
+export const KEYS_ANCHOR = "set-keys";
 
-/** 「?」按钮和快捷键弹层。按 ? 键也能打开（Editor 发 SHORTCUTS_EVENT）。 */
+/** 界面上写按键的地方都用它，改键后跟着变。of 只要按键，tip 是「说明  按键」 */
+export function useKeys() {
+  const o = useCut((s) => s.settings.shortcuts);
+  const of = (id: KeyId) => keyText(o, id);
+  return { of, tip: (text: string, id: KeyId) => [text, of(id)].filter(Boolean).join("  ") };
+}
+
+/** 菜单项右边的按键；没设快捷键时不显示 */
+export function Key({ id }: { id: KeyId }) {
+  const text = useKeys().of(id);
+  return text ? <kbd>{text}</kbd> : null;
+}
+
+/** 在打字、输入法正在组字、别处已经处理过：都不算快捷键 */
+export function keyAction(e: KeyboardEvent, scope?: string): KeyId | undefined {
+  const el = e.target as HTMLElement | null;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
+  return actionFor(e, useCut.getState().settings.shortcuts, scope);
+}
+
+/** 「?」按钮和快捷键弹层。按快捷键也能打开（Editor 发 SHORTCUTS_EVENT）。 */
 export function ShortcutsButton() {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const o = useCut((s) => s.settings.shortcuts);
+  const map = bindings(o), help = useKeys().of("help");
   useEffect(() => {
     const toggle = () => setOpen((v) => !v);
     window.addEventListener(SHORTCUTS_EVENT, toggle);
     return () => window.removeEventListener(SHORTCUTS_EVENT, toggle);
   }, []);
+  const edit = () => {
+    setOpen(false);
+    useCut.getState().openSettings("edit");
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(KEYS_ANCHOR)?.scrollIntoView({ block: "start" })));
+  };
+  const bound = KEYS.filter((k) => map.get(k.id)?.combo);
   return (
     <>
-      <IconButton ref={anchor} size="sm" label="快捷键（?）" icon={<span className="kbd-q">?</span>} active={open} onClick={() => setOpen(!open)} />
+      <IconButton ref={anchor} size="sm" label={help ? `快捷键（${help}）` : "快捷键"} icon={<span className="kbd-q">?</span>} active={open} onClick={() => setOpen(!open)} />
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} placement="bottom-end" className="cut-keys" role="dialog">
-        <div className="cut-keys__head"><Keyboard size={15} /> 快捷键 <small>在输入框里打字时不生效</small></div>
-        {SHORTCUTS.map((g) => (
-          <div key={g.group} className="cut-keys__group">
-            <div className="cut-keys__title">{g.group}</div>
-            {g.keys.map(([k, n]) => (
-              <div key={k} className="cut-keys__row"><span>{n}</span><kbd>{k}</kbd></div>
+        <div className="cut-keys__head"><Keyboard size={15} /> 快捷键 <Button size="sm" onClick={edit}>修改</Button></div>
+        <small className="cut-keys__note">在输入框里打字时不生效</small>
+        {[...new Set(bound.map((k) => k.group))].map((g) => (
+          <div key={g} className="cut-keys__group">
+            <div className="cut-keys__title">{g}</div>
+            {bound.filter((k) => k.group === g).map((k) => (
+              <div key={k.id} className="cut-keys__row"><span>{k.name}</span><kbd>{comboText(map.get(k.id)!.combo)}</kbd></div>
             ))}
           </div>
         ))}
+        <div className="cut-keys__group">
+          <div className="cut-keys__title">鼠标操作</div>
+          <div className="cut-keys__row"><span>缩放时间线</span><kbd>{wheelText(o)}</kbd></div>
+          <div className="cut-keys__row"><span>框选多个片段</span><kbd>空白处拖动</kbd></div>
+        </div>
       </Popover>
     </>
   );

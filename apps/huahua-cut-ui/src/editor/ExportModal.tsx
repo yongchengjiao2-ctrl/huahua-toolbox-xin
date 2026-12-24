@@ -1,6 +1,7 @@
 import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2 } from "lucide-react";
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
+import { useKeys } from "./Shortcuts";
 import { burst } from "@/fx/fx";
 import { coverUrl } from "@/lib/api";
 import { native } from "@/lib/native";
@@ -43,6 +44,7 @@ export const openExport = () => window.dispatchEvent(new Event(OPEN_EXPORT));
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const p = useCut((s) => s.project)!;
   const info = useCut((s) => s.exportInfo);
+  const keys = useKeys();
   const settings = useCut((s) => s.settings);
   const { startExport, loadExports, saveSettings } = useCut.getState();
   const saved = useMemo<Partial<ExportOptions>>(() => {
@@ -110,7 +112,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
       title={<><Download className="ex-title-ic" /> 导出</>}
       description={`${p.name} · ${shortDur(dur)}`}
       footer={<>
-        <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
+        {keys.of("export") ? <Chip size="sm" mono style={{ marginRight: "auto" }}>{keys.of("export")}</Chip> : <span style={{ marginRight: "auto" }} />}
         <Button onClick={onClose}>取消</Button>
         {/* 这里是当前窗口唯一的提交操作，用白色主按钮 */}
         <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0 || rootBad} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>

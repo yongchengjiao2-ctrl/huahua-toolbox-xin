@@ -379,7 +379,8 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .kbd-q { font: 600 13px/1 var(--hh-font-sans); }
 .cut-keys { width: 330px; max-height: min(560px, 80vh); overflow: auto; padding: 14px 16px 8px; }
 .cut-keys__head { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 8px; }
-.cut-keys__head small { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--hh-text-3); }
+.cut-keys__head .hh-btn { margin-left: auto; }
+.cut-keys__note { font-size: 11px; color: var(--hh-text-3); }
 .cut-keys__title { font-size: 11px; font-weight: 600; color: var(--hh-text-3); padding: 8px 0 4px; }
 .cut-keys__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; color: var(--hh-text-2); }
 
@@ -452,9 +453,29 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .ex-dir { min-width: 0; width: 100%; display: flex; align-items: center; gap: 8px; }
 .ex-dir > span { flex: 1 1 120px; border: 0; border-radius: 7px; background: var(--hh-field); color: var(--hh-text-2); font: 12px var(--hh-font-mono); }
 .ex-dir .hh-btn span { flex: none; height: auto; line-height: inherit; padding: 0; border: 0; background: none; white-space: nowrap; overflow: visible; color: inherit; font: inherit; }
-.keys { columns: 2; column-gap: 34px; margin-top: 4px; display: block; }
-.keys > div { display: flex; align-items: center; justify-content: space-between; height: 34px; border-bottom: 1px solid var(--hh-border); break-inside: avoid; color: var(--hh-text-2); padding: 0; background: none; border-radius: 0; }
-.keys kbd { border: 0; background: var(--hh-surface-3); color: var(--hh-text); border-radius: 6px; padding: 2px 7px; font: 600 11px var(--hh-font-mono); }
+/* 设置 → 快捷键 */
+.sk { scroll-margin-top: 16px; }
+.sk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.sk-bar .hh-search { flex: 1 1 200px; height: 32px; }
+.sk-bar .hh-select-anchor { flex: 0 0 150px; }
+.sk-bar .hh-select { width: 100%; height: 32px; }
+.sk-note { margin: 8px 0 0; font-size: 12.5px; color: var(--hh-text-3); }
+.sk h4 { margin: 16px 0 2px; font-size: var(--hh-fs-12); font-weight: 600; color: var(--hh-text-3); }
+.sk-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 28px 28px; align-items: center; column-gap: 6px; min-height: 40px; padding: 5px 0; border-bottom: 1px solid var(--hh-border); color: var(--hh-text-2); }
+.sk-row .hh-seg, .sk-fixed { grid-column: 2 / -1; justify-self: end; }
+.sk-fixed { font-size: 12.5px; color: var(--hh-text-3); }
+.sk-name { min-width: 0; }
+.sk-name i { margin-left: 8px; padding: 1px 6px; border-radius: 5px; background: var(--hh-info-soft); color: var(--hh-info-text); font: 600 11px/16px var(--hh-font-sans); }
+.sk-key { height: 28px; padding: 0 8px; border: 1px solid var(--hh-border-strong); border-radius: 7px; background: var(--hh-surface-3); color: var(--hh-text); font: 600 12px var(--hh-font-mono); text-align: center; white-space: nowrap; cursor: pointer; }
+.sk-key:hover { border-color: var(--hh-text-3); }
+.sk-key.none { background: none; color: var(--hh-text-3); font-weight: 400; }
+.sk-row.on .sk-key { border-color: var(--hh-info); background: var(--hh-info-soft); color: var(--hh-info-text); }
+.sk-row .sk-i:disabled { visibility: hidden; }
+.sk-msg { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--hh-text-2); }
+.sk-msg span { flex: 1; min-width: 0; }
+.sk-msg b { color: var(--hh-text); }
+.sk-msg.err { justify-content: flex-end; color: var(--hh-danger-text); }
+.sk-none { padding: 24px 0; text-align: center; color: var(--hh-text-3); }
 .skrow { display: flex; align-items: center; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--hh-border); }
 .skrow > div { flex: 1; min-width: 0; }
 .skrow b { font-weight: 400; }
@@ -591,7 +612,7 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
   .set-nav button svg { display: none; }
   .set .set-x { top: 11px; }
   .set-body { padding: 18px 16px; }
-  .keys { columns: 1; }
+  .sk-row { grid-template-columns: minmax(0, 1fr) 128px 28px 28px; }
   .cr-t :is(th, td):nth-child(3) { display: none; }
   .srange { width: 100%; }
   .wizard { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

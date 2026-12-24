@@ -1,3 +1,4 @@
+import { useKeys } from "./Shortcuts";
 import { ChevronDown, Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useEffect, useRef, useState } from "react";
@@ -357,6 +358,7 @@ export function Player() {
   const playing = useCut((s) => s.playing);
   const { setPlaying, seek } = useCut.getState();
   const boxRef = useRef<HTMLDivElement>(null);
+  const keys = useKeys();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const poolRef = useRef(new Pool());
   const [size, setSize] = useState({ w: 320, h: 568 });
@@ -473,9 +475,9 @@ export function Player() {
       <div className="pbar">
         <div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div>
         <div className="mid">
-          <button className="ic" title="上一帧" aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
-          <button className="playbtn" onClick={() => setPlaying(!playing)} title="播放 / 暂停  Space" aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
-          <button className="ic" title="下一帧" aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
+          <button className="ic" title={keys.tip("上一帧", "frame.prev")} aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
+          <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
+          <button className="ic" title={keys.tip("下一帧", "frame.next")} aria-label="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
         </div>
         <div className="right">
           <div className="ratio-pop" onPointerDown={(e) => e.stopPropagation()}>

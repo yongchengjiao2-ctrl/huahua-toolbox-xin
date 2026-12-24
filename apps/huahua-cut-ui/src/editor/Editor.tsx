@@ -8,7 +8,8 @@ import { ExportModal, OPEN_EXPORT } from "./ExportModal";
 import { Inspector } from "./Inspector";
 import { StoryboardPanel } from "./Storyboard";
 import { Library } from "./Library";
-import { SHORTCUTS_EVENT } from "./Shortcuts";
+import { comboOf, type EditorKeyId, keyDef } from "@/lib/keys";
+import { keyAction, SHORTCUTS_EVENT, useKeys } from "./Shortcuts";
 import { AppBar } from "./TopBar";
 import { Player } from "./Player";
 import { Timeline } from "./Timeline";
@@ -108,6 +109,7 @@ export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
   const s = useCut(useShallow((x) => ({ project: x.project, plans: x.plans, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, picked: x.selection.length > 0 })));
   const p = s.project!;
+  const keys = useKeys();
   const [viewport, resize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   useEffect(() => {
     const measure = () => resize({ w: innerWidth, h: innerHeight });
@@ -137,75 +139,67 @@ export function Editor() {
   }, [p.id, s.plans]);
 
   useEffect(() => {
+    /** 每个快捷键做什么。返回 false 表示现在用不上，按键照常交给浏览器（例如没选片段时 Ctrl+C 复制文字） */
+    const st = useCut.getState;
+    const seek = (us: number) => { st().seek(us); window.dispatchEvent(new Event("cut-show-playhead")); };
+    const step = (us: number) => seek(st().playheadUs + us);
+    const frame = () => US / (st().project!.fps || 30);
+    const trim = (side: "left" | "right") => {
+      const ops = keyOps.trimTo(st().project!, st().selection, st().playheadUs, side);
+      if (ops.length) st().apply(ops, side === "left" ? "向左裁剪" : "向右裁剪");
+    };
+    const remove = (ripple: boolean) => {
+      if (!st().selection.length) return false;
+      st().apply([{ type: "delete_clips", args: { clipIds: st().selection, ripple } }], "删除");
+      st().select([]);
+    };
+    const run: Record<EditorKeyId, () => unknown> = {
+      play: () => st().setPlaying(!st().playing),
+      "frame.prev": () => step(-frame()),
+      "frame.next": () => step(frame()),
+      "second.prev": () => step(-US),
+      "second.next": () => step(US),
+      "go.start": () => seek(0),
+      "go.end": () => { st().setPlaying(false); seek(timelineEnd(st().project!)); },
+      split: () => {
+        const ops = keyOps.split(st().project!, st().selection, st().playheadUs);
+        if (ops.length) st().apply(ops, "分割");
+      },
+      "trim.left": () => trim("left"),
+      "trim.right": () => trim("right"),
+      delete: () => remove(false),
+      "delete.alt": () => remove(false),
+      ripple: () => remove(true),
+      "ripple.alt": () => remove(true),
+      duplicate: () => {
+        if (st().selection.length === 1) st().apply([{ type: "duplicate_clip", args: { clipId: st().selection[0] } }], "复制");
+      },
+      copy: () => { if (!st().selection.length) return false; st().copyClips(st().selection); },
+      paste: () => { if (!st().clipboard.length) return false; st().pasteClips(); },
+      "select.all": () => st().select(clipsAt(st().project!).map((c) => c.id)),
+      "select.none": () => st().select([]),
+      "track.up": () => false, // 焦点在轨道头上时由 TrackHead 处理
+      "track.down": () => false,
+      undo: () => st().undo(),
+      redo: () => st().redo(),
+      "redo.alt": () => st().redo(),
+      "zoom.in": () => st().setZoom(st().pxPerSec * 1.25),
+      "zoom.out": () => st().setZoom(st().pxPerSec / 1.25),
+      export: () => setExporting(true),
+      help: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)),
+    };
+    // 这些组合没有分给任何操作时，也不让浏览器全选网页、存网页或缩放界面
+    const swallow = new Set(["Mod+a", "Mod+s", "Mod+d", "Mod+e", "Mod+=", "Mod+-", "Mod+Shift+="]);
     const onKey = (e: KeyboardEvent) => {
-      if(document.querySelector(".modal-mask, .hh-layer"))return;
-      const el = e.target as HTMLElement;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
-      const st = useCut.getState();
-      const proj = st.project;
-      if (!proj) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const frame = US / (proj.fps || 30);
-      const k = e.key.toLowerCase();
-      if (k === " ") {
-        e.preventDefault();
-        st.setPlaying(!st.playing);
-      } else if (ctrl && k === "z") {
-        e.preventDefault();
-        e.shiftKey ? st.redo() : st.undo();
-      } else if (ctrl && k === "y") {
-        e.preventDefault();
-        st.redo();
-      } else if (ctrl && k === "b") {
-        e.preventDefault();
-        const ops = keyOps.split(proj, st.selection, st.playheadUs);
-        if (ops.length) st.apply(ops, "分割");
-      } else if (!ctrl && (k === "q" || k === "w")) {
-        const ops = keyOps.trimTo(proj, st.selection, st.playheadUs, k === "q" ? "left" : "right");
-        if (ops.length) st.apply(ops, k === "q" ? "向左裁剪" : "向右裁剪");
-      } else if (k === "delete" || k === "backspace") {
-        if (st.selection.length) {
-          e.preventDefault();
-          st.apply([{ type: "delete_clips", args: { clipIds: st.selection, ripple: e.shiftKey } }], "删除");
-          st.select([]);
-        }
-      } else if (k === "arrowleft" || k === "arrowright") {
-        e.preventDefault();
-        const step = e.shiftKey ? US : frame;
-        st.seek(st.playheadUs + (k === "arrowleft" ? -step : step));
-        window.dispatchEvent(new Event("cut-show-playhead"));
-      } else if (ctrl && (k === "=" || k === "+")) {
-        e.preventDefault();
-        st.setZoom(st.pxPerSec * 1.25);
-      } else if (ctrl && k === "-") {
-        e.preventDefault();
-        st.setZoom(st.pxPerSec / 1.25);
-      } else if (ctrl && k === "e") {
-        e.preventDefault();
-        setExporting(true);
-      } else if (ctrl && k === "d" && st.selection.length === 1) {
-        e.preventDefault();
-        st.apply([{ type: "duplicate_clip", args: { clipId: st.selection[0] } }], "复制");
-      } else if (ctrl && k === "c" && st.selection.length) {
-        e.preventDefault();
-        st.copyClips(st.selection);
-      } else if (ctrl && k === "v" && st.clipboard.length) {
-        e.preventDefault();
-        st.pasteClips();
-      } else if (!ctrl && (k === "home" || k === "end")) {
-        e.preventDefault();
-        if (k === "end") st.setPlaying(false);
-        st.seek(k === "home" ? 0 : timelineEnd(proj));
-        window.dispatchEvent(new Event("cut-show-playhead"));
-      } else if (k === "escape") {
-        st.select([]);
-      } else if (e.key === "?" && !ctrl) {
-        e.preventDefault();
-        window.dispatchEvent(new Event(SHORTCUTS_EVENT));
-      } else if (ctrl && k === "a") {
-        e.preventDefault();
-        st.select(clipsAt(proj).map((c) => c.id));
+      if (document.querySelector(".modal-mask, .hh-layer") || !st().project) return;
+      const id = keyAction(e);
+      if (!id) {
+        const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
+        if (!typing && swallow.has(comboOf(e))) e.preventDefault();
+        return;
       }
+      if (e.repeat && !keyDef(id).repeat) return e.preventDefault(); // 按住空格不会反复播放暂停
+      if (run[id]() !== false) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -233,7 +227,7 @@ export function Editor() {
       <AppBar>
         <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起MCP 计划和任务" : "打开MCP 计划和任务"}
           onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>计划</span></button>
-        <button type="button" className="pill tb-export" data-cut-entry="top.export" title="导出成片  Ctrl+E" onClick={() => setExporting(true)}>导出</button>
+        <button type="button" className="pill tb-export" data-cut-entry="top.export" title={keys.tip("导出成片", "export")} onClick={() => setExporting(true)}>导出</button>
       </AppBar>
       <div className="studio-body">
         <div className="ed">
