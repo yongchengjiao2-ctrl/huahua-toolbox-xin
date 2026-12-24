@@ -30,6 +30,21 @@ func (e *Engine) planBusyLocked(projectID string) error {
 	return &planBusyError{title}
 }
 
+// importBusyLocked：有计划在执行、暂停或排队，这时不登记素材。
+// 例外：工具自己正在剪的（边剪边导入），以及别人一步就写完的单个操作，稍等一下就好，见 awaitTurnLocked。
+func (e *Engine) importBusyLocked(projectID string, actor Actor) error {
+	if e.briefRunLocked(projectID, actor) {
+		return nil
+	}
+	if err := e.planBusyLocked(projectID); err != nil {
+		return err
+	}
+	if e.planRun[projectID] != nil {
+		return &planBusyError{"剪辑计划"}
+	}
+	return nil
+}
+
 // awaitPlanLocked 等草稿上的计划全部结束（持有 e.mu 进入和返回，等待时放开）。
 // 只给后台结果用：花了积分的生成内容不能因为正好撞上执行就丢掉。
 func (e *Engine) awaitPlanLocked(projectID string) {

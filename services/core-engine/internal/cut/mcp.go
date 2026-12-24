@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -157,11 +158,17 @@ func mcpTools() []mcpTool {
 					Folder    string   `json:"folder"`
 					ProjectID string   `json:"projectId"`
 				}](args)
-				_, added, fails, err := e.ImportPathsTo(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.Paths, a.Folder)
+				r, err := e.Import(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, ImportRequest{Paths: a.Paths, Folder: a.Folder})
 				if err != nil {
+					for i, f := range r.Failed {
+						if i == 5 || len(r.Failed) == 1 {
+							break
+						}
+						err = fmt.Errorf("%w；%s：%s", err, filepath.Base(f.Path), f.Error)
+					}
 					return nil, err
 				}
-				return map[string]any{"imported": added, "failed": fails}, nil
+				return map[string]any{"imported": r.Imported, "failed": r.Failed, "existing": r.Existing, "updated": r.Updated}, nil
 			}},
 		{Name: "search_music", Title: "找音乐音效", Description: "仅在显式配置的本地索引或洛雪下载中搜索，不读取工具箱共享库，返回 id、名称、时长、BPM。用 import_music 导入后再 add_clip 放进时间线。",
 			InputSchema: obj(map[string]any{"query": str("关键词：名字、风格、情绪，如「轻快」「鼓点」「转场 嗖」"), "kind": str("音乐 | 音效 | lx（洛雪音乐下载），默认音乐")}),
@@ -248,8 +255,11 @@ func mcpTools() []mcpTool {
 		opTool("duplicate_clip", "复制片段", "复制片段并放在它后面。", map[string]any{"clipId": str("片段 ID")}, "clipId"),
 		opTool("create_folder", "新建素材文件夹", "在素材面板里新建文件夹（只是分组，不动磁盘文件）。", map[string]any{"parent": str("上级文件夹，空 = 最外层"), "name": str("文件夹名")}, "name"),
 		opTool("rename_folder", "重命名素材文件夹", "重命名素材面板里的文件夹。", map[string]any{"path": str("文件夹路径，如「外景/第一天」"), "name": str("新名字")}, "path", "name"),
-		opTool("delete_folder", "删除素材文件夹", "删除素材面板里的文件夹，里面的素材移到上一级（不删素材）。", map[string]any{"path": str("文件夹路径")}, "path"),
+		opTool("delete_folder", "删除素材文件夹", "删除素材面板里的文件夹。默认只删分组，里面的素材移到上一级；withMedia=true 时连同素材一起从草稿移除。电脑上的文件不受影响。",
+			map[string]any{"path": str("文件夹路径"), "withMedia": boo("连同里面的素材一起移除"), "removeClips": boo("withMedia 时：时间线上用到这些素材的片段也一起删")}, "path"),
 		opTool("move_media", "移动素材到文件夹", "把素材移到素材面板的某个文件夹。", map[string]any{"mediaIds": arr(str("素材 ID"), "要移动的素材"), "folder": str("目标文件夹，空 = 最外层")}, "mediaIds"),
+		opTool("delete_media", "移除素材", "把素材从草稿里移除，可撤销，电脑上的原文件不受影响。时间线上还在用时默认拒绝并说明用了几处；removeClips=true 才连片段一起删。锁定轨道上在用的不能删。",
+			map[string]any{"mediaIds": arr(str("素材 ID"), "要移除的素材"), "removeClips": boo("时间线上用到这些素材的片段也一起删")}, "mediaIds"),
 		opTool("paste_clips", "粘贴片段", "把几个片段复制一份，保持相对位置，最早的一段落在 atUs。默认放回各自轨道（主轨磁吸时插入），传 trackId 放到指定轨道。",
 			map[string]any{"clipIds": arr(str("片段 ID"), "要复制的片段"), "atUs": us("粘贴位置"), "trackId": str("目标轨道 ID")}, "clipIds", "atUs"),
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",

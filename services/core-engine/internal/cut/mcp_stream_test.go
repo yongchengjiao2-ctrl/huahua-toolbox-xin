@@ -268,7 +268,7 @@ func callTool(t *testing.T, s *MCPServer, name string, args any) (map[string]any
 	return v, nil
 }
 
-func must(t *testing.T) func(map[string]any, error) map[string]any {
+func mustTool(t *testing.T) func(map[string]any, error) map[string]any {
 	return func(v map[string]any, err error) map[string]any {
 		t.Helper()
 		if err != nil {
@@ -290,7 +290,7 @@ func TestMCPBatchAsync(t *testing.T) {
 	watchPlans(t, e)
 	s := NewMCPServer(e)
 	start := time.Now()
-	r := must(t)(callTool(t, s, "batch_edit", map[string]any{"async": true, "ops": slicesRepeat(op("add_clip", map[string]any{"mediaId": "ma", "durationUs": Second}), 10)}))
+	r := mustTool(t)(callTool(t, s, "batch_edit", map[string]any{"async": true, "ops": slicesRepeat(op("add_clip", map[string]any{"mediaId": "ma", "durationUs": Second}), 10)}))
 	if d := time.Since(start); d > 150*time.Millisecond || r["status"] != "running" {
 		t.Fatal("没有马上返回", d, r)
 	}
@@ -310,7 +310,7 @@ func TestMCPStreamBatches(t *testing.T) {
 	quick(e, 5)
 	watchPlans(t, e)
 	s := NewMCPServer(e)
-	call := func(name string, args map[string]any) map[string]any { return must(t)(callTool(t, s, name, args)) }
+	call := func(name string, args map[string]any) map[string]any { return mustTool(t)(callTool(t, s, name, args)) }
 	a := call("submit_edit_plan", map[string]any{"title": "镜头", "steps": []any{planStep("shot", "add_clip", map[string]any{"mediaId": "ma", "durationUs": 5 * Second})}})
 	b := call("submit_edit_plan", map[string]any{"title": "字幕", "continueFrom": a["planId"], "steps": []any{planStep("", "trim_clip", map[string]any{"clipId": "$shot", "side": "right", "toUs": 2 * Second})}})
 	c := call("add_text", map[string]any{"text": "自己的计划还在做，单步排在后面", "startUs": 0})
@@ -340,7 +340,7 @@ func TestMCPStreamApproval(t *testing.T) {
 	watchPlans(t, e)
 	s := NewMCPServer(e)
 	submit := func(title string) *EditPlan {
-		r := must(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": title, "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "ma", "durationUs": Second})}}))
+		r := mustTool(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": title, "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "ma", "durationUs": Second})}}))
 		if r["status"] != "pending" {
 			t.Fatal("绕过了确认", r)
 		}
@@ -388,8 +388,8 @@ func TestMCPStreamStop(t *testing.T) {
 		}
 		return map[string]any{"title": "镜头", "steps": steps}
 	}
-	a := must(t)(callTool(t, s, "submit_edit_plan", shots(6)))["planId"].(string)
-	b := must(t)(callTool(t, s, "submit_edit_plan", shots(6)))["planId"].(string)
+	a := mustTool(t)(callTool(t, s, "submit_edit_plan", shots(6)))["planId"].(string)
+	b := mustTool(t)(callTool(t, s, "submit_edit_plan", shots(6)))["planId"].(string)
 	time.Sleep(1200 * time.Millisecond)
 	if now, _ := e.GetProject(p.ID); now.Rev == p.Rev {
 		t.Fatal("应已放上一部分")
@@ -406,7 +406,7 @@ func TestMCPStreamStop(t *testing.T) {
 	if _, err := callTool(t, s, "submit_edit_plan", shots(1)); err == nil || !strings.Contains(err.Error(), "停止") {
 		t.Fatal("工具不知道用户停止了", err)
 	}
-	c := must(t)(callTool(t, s, "submit_edit_plan", shots(1)))["planId"].(string)
+	c := mustTool(t)(callTool(t, s, "submit_edit_plan", shots(1)))["planId"].(string)
 	waitPlanDone(t, e, c)
 
 	// 批量：正在等的调用直接收到停止
@@ -422,7 +422,7 @@ func TestMCPStreamStop(t *testing.T) {
 	if now, _ := e.GetProject(p.ID); now.Rev != p.Rev {
 		t.Fatal("留下了半成品")
 	}
-	must(t)(callTool(t, s, "add_text", map[string]any{"text": "已经告诉过，可以继续"}))
+	mustTool(t)(callTool(t, s, "add_text", map[string]any{"text": "已经告诉过，可以继续"}))
 }
 
 // 前一批没做成，后面排着的不会落在不完整的时间线上。
@@ -432,7 +432,7 @@ func TestMCPStreamFailure(t *testing.T) {
 	quick(e, 5)
 	watchPlans(t, e)
 	s := NewMCPServer(e)
-	bad := must(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "坏", "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "ma"}), planStep("", "add_clip", map[string]any{"mediaId": "没有"})}}))["planId"].(string)
+	bad := mustTool(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "坏", "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "ma"}), planStep("", "add_clip", map[string]any{"mediaId": "没有"})}}))["planId"].(string)
 	next, err := callTool(t, s, "submit_edit_plan", map[string]any{"title": "后", "continueFrom": bad, "steps": []any{planStep("", "add_text", map[string]any{"text": "字"})}})
 	planEnded(t, e, bad)
 	if err == nil {
@@ -446,7 +446,7 @@ func TestMCPStreamFailure(t *testing.T) {
 	if now, _ := e.GetProject(p.ID); !sameContent(now, p) {
 		t.Fatal("时间线变了")
 	}
-	ok := must(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "重来", "steps": []any{planStep("", "add_text", map[string]any{"text": "字"})}}))
+	ok := mustTool(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "重来", "steps": []any{planStep("", "add_text", map[string]any{"text": "字"})}}))
 	waitPlanDone(t, e, ok["planId"].(string))
 }
 
@@ -520,11 +520,11 @@ func TestMCPKeepsOwnDraft(t *testing.T) {
 	e := testEngine(t)
 	other := draft(t, e, 5)
 	s := NewMCPServer(e)
-	mine := must(t)(callTool(t, s, "create_project", map[string]any{"name": "工具的"}))["id"].(string)
+	mine := mustTool(t)(callTool(t, s, "create_project", map[string]any{"name": "工具的"}))["id"].(string)
 	if err := e.SetActive(other.ID); err != nil {
 		t.Fatal(err)
 	}
-	must(t)(callTool(t, s, "add_text", map[string]any{"text": "字"}))
+	mustTool(t)(callTool(t, s, "add_text", map[string]any{"text": "字"}))
 	a, _ := e.GetProject(mine)
 	b, _ := e.GetProject(other.ID)
 	if a.Rev == 0 || !strings.Contains(string(snapshot(a)), `"字"`) || !sameContent(b, other) {
@@ -580,5 +580,36 @@ func TestMCPSoundOneByOne(t *testing.T) {
 	}
 	if back, _ := e.GetProject(p.ID); !sameContent(back, p) {
 		t.Fatal("撤销没有回到原样")
+	}
+}
+
+// 边剪边导入：自己提交的几批还在做，导入排在后面，不丢、不报错；别人的计划在做时仍然马上说明。
+func TestMCPImportBetweenBatches(t *testing.T) {
+	e := testEngine(t)
+	p := draft(t, e, 30)
+	quick(e, 5)
+	watchPlans(t, e)
+	s := NewMCPServer(e)
+	var last string
+	for i := 0; i < 2; i++ {
+		last = mustTool(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "镜头", "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "ma", "durationUs": Second}), planStep("", "add_clip", map[string]any{"mediaId": "ma", "durationUs": Second})}}))["planId"].(string)
+	}
+	fresh := func(id string) []*Media {
+		return []*Media{{ID: id, Name: id, Path: "/x/" + id + ".mp4", Kind: "video", DurationUs: Second}}
+	}
+	if _, err := e.register(t.Context(), p.ID, Actor{Kind: "mcp", Name: "别的工具"}, fresh("other"), true); err == nil {
+		t.Fatal("别人的计划在做，应马上说明")
+	}
+	if _, err := e.register(t.Context(), p.ID, codex, fresh("mine"), true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.GetPlan(last); got.Status != "done" {
+		t.Fatal("没有等自己的步骤做完", got.Status)
+	}
+	next := mustTool(t)(callTool(t, s, "submit_edit_plan", map[string]any{"title": "接着", "steps": []any{planStep("", "add_clip", map[string]any{"mediaId": "mine"})}}))
+	waitPlanDone(t, e, next["planId"].(string))
+	now, _ := e.GetProject(p.ID)
+	if now.FindMedia("mine") == nil || len(now.MainTrack().Clips) != 5 {
+		t.Fatal("素材或片段丢了")
 	}
 }

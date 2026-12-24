@@ -64,6 +64,7 @@ export function ShortcutsButton() {
           <div className="cut-keys__title">鼠标操作</div>
           <div className="cut-keys__row"><span>缩放时间线</span><kbd>{wheelText(o)}</kbd></div>
           <div className="cut-keys__row"><span>框选多个片段</span><kbd>空白处拖动</kbd></div>
+          <div className="cut-keys__row"><span>多选素材</span><kbd>Ctrl / Shift+点击</kbd></div>
         </div>
       </Popover>
     </>

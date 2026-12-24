@@ -22,6 +22,7 @@ internal static class Program
     [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
 
     [STAThread]
@@ -34,7 +35,7 @@ internal static class Program
         if (!first)
         {
             IntPtr h = FindWindow(null, Title);
-            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+            if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); } // 只有最小化时才还原，最大化的窗口保持不变
             return;
         }
 

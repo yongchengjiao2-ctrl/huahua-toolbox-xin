@@ -142,8 +142,36 @@
 .as p { margin: 5px 0 0; font-size: var(--hh-fs-12); color: color-mix(in srgb, var(--hh-text) 78%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as__add { position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: #f2f2f0; color: #0a0a0a; display: grid; place-items: center; cursor: pointer; opacity: 0; }
 .as__add svg { width: 13px; height: 13px; stroke-width: 2.2; }
-.as:hover .as__add, .as__add:focus-visible { opacity: 1; }
+.as:hover .as__add, .as__add:focus-visible, .as:hover .as__del, .as__del:focus-visible { opacity: 1; }
+.as__del { position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.62); color: #f2f2f0; display: grid; place-items: center; cursor: pointer; opacity: 0; }
+.as__del svg { width: 12px; height: 12px; }
+.as__del:hover { background: var(--hh-danger); color: #fff; }
+.as { outline: 0; }
+.as:focus-visible .as__pic { box-shadow: 0 0 0 1px var(--hh-text-2); }
 .as:hover .as__pic { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hh-text) 40%, transparent); }
+.as.on .as__pic, .as.on:hover .as__pic { box-shadow: 0 0 0 2px var(--hh-accent); }
+.as.flash .as__pic { animation: as-flash 0.6s ease-in-out 4 alternate; }
+@keyframes as-flash { from { box-shadow: 0 0 0 0 var(--hh-go); } to { box-shadow: 0 0 0 3px var(--hh-go-text); } }
+.as.on p { color: var(--hh-text); }
+.menu .menu-more { margin-left: auto; width: 13px; height: 13px; }
+.menu .menu-cut { overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.imp { flex: none; margin: 0 12px 10px; display: grid; gap: 8px; font-size: var(--hh-fs-12); }
+.imp-run, .imp-bad { padding: 8px 10px; border-radius: 8px; background: var(--hh-field); min-width: 0; }
+.imp-run { display: grid; grid-template-columns: 1fr auto; gap: 4px; color: var(--hh-text); }
+.imp-run small, .imp-run progress { grid-column: 1 / -1; }
+.imp-run small { color: var(--hh-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-run progress { width: 100%; height: 4px; accent-color: var(--hh-accent); }
+.imp-bad header { display: flex; align-items: center; justify-content: space-between; color: var(--hh-danger-text); }
+.imp-bad header button, .imp-run button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; background: none; color: var(--hh-text-3); cursor: pointer; }
+.imp-bad header svg, .imp-run button svg { width: 13px; height: 13px; }
+.imp-bad ul { margin: 4px 0 8px; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 168px; overflow: auto; }
+.imp-bad li { min-width: 0; line-height: 1.5; }
+.imp-bad li b { display: block; font-weight: 500; color: var(--hh-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imp-bad li span, .imp-bad footer span { color: var(--hh-text-2); }
+.imp-bad footer { display: flex; gap: 8px; align-items: center; }
+.drop-any { position: fixed; inset: 10px; z-index: 1400; pointer-events: none; display: grid; place-content: center; justify-items: center; gap: 6px; border: 1px dashed var(--hh-text-2); border-radius: 12px; background: color-mix(in srgb, var(--hh-surface) 82%, transparent); color: var(--hh-text); }
+.drop-any b { font-size: 16px; }
+.drop-any span { color: var(--hh-text-2); font-size: var(--hh-fs-13); }
 .mfolder { aspect-ratio: auto; height: 68px; border: 0; border-radius: 6px; background: var(--hh-field); }
 .mfolder:hover { background: var(--hh-surface-3); }
 .mfolder .fic { color: var(--hh-text-2); }

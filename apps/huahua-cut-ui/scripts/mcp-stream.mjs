@@ -103,6 +103,10 @@ try {
   for (const [group, rows] of Object.entries(d.steps)) {
     last = await http.call("submit_edit_plan", { title: `第 1 场 · ${group}`, ...(last ? { continueFrom: last.planId } : {}), steps: toSteps(rows, group) });
     await sleep(500);
+    if (group === "镜头") { // 第一批还在做，接着导入下一批要用的素材
+      const more = await http.call("import_media", { paths: [env.media[0]] });
+      assert.equal(more.existing, 1, "连续提交之间照常能导入");
+    }
   }
   await until("第三批开始", async () => (await plans(d.id)).find((p) => p.id === last.planId && p.status !== "queued"));
   await sleep(500);

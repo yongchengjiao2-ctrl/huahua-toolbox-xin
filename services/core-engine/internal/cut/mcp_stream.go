@@ -168,6 +168,53 @@ func (e *Engine) ownRunLocked(pid, client string) bool {
 	return p != nil && p.stream != nil && p.stream.client == client
 }
 
+// briefRunLocked 队里排着的都是这个工具自己提交的，或者都是单个操作：导入排在后面等一会儿，不用拒绝。
+func (e *Engine) briefRunLocked(pid string, actor Actor) bool {
+	if e.planRun[pid] == nil {
+		return false
+	}
+	some := false
+	for _, p := range e.plans {
+		if p.ProjectID != pid || !p.live() {
+			continue
+		}
+		some = true
+		if p.Kind != "single" && !(actor.Kind == "mcp" && p.stream != nil && p.stream.client == actor.Name) {
+			return false
+		}
+	}
+	return some || e.planBusy[pid] == "" // 都写完了，只是光标还在停留
+}
+
+// awaitTurnLocked 等前面的步骤做完。计划可能被用户暂停着，所以不会一直等：到点说明原因，工具稍后再导入。
+func (e *Engine) awaitTurnLocked(ctx context.Context, pid string, actor Actor) error {
+	limit := time.After(mcpAnswerIn)
+	for {
+		running := e.planRun[pid]
+		if running == nil {
+			return nil
+		}
+		if err := e.importBusyLocked(pid, actor); err != nil {
+			return err
+		}
+		late := false
+		e.mu.Unlock()
+		select {
+		case <-running:
+		case <-limit:
+			late = true
+		case <-ctx.Done():
+		}
+		e.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if late {
+			return errors.New("前面提交的步骤还没有做完（可能被用户暂停了），素材没有登记。用 get_edit_plan_status 等它做完，再重新导入")
+		}
+	}
+}
+
 func streamKey(pid, client string) string { return pid + "\x00" + client }
 
 // joinStreamLocked 这次修改算在哪一次剪辑里。用户刚停止过的，先告诉工具一声，不能装作没停；

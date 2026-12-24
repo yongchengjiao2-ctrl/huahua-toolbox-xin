@@ -36,7 +36,7 @@ func (e *Engine) Waveform(ctx context.Context, projectID, mediaID string, peaksP
 	if peaksPerSec <= 0 || peaksPerSec > 100 {
 		peaksPerSec = 50
 	}
-	out := filepath.Join(e.cacheDir(projectID), "wave", cacheKey(m.Path, fmt.Sprint(peaksPerSec))+".f32")
+	out := filepath.Join(e.cacheDir(projectID), "wave", cacheKey(m.cacheID(), fmt.Sprint(peaksPerSec))+".f32")
 	read := func() []float32 {
 		if b, err := os.ReadFile(out); err == nil && len(b) > 0 && len(b)%4 == 0 {
 			return bytesToF32(b)

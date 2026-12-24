@@ -61,6 +61,12 @@ type Media struct {
 	Note       string `json:"note,omitempty"`
 	// Folder：素材面板里所在的文件夹，「a/b」形式，空 = 最外层
 	Folder string `json:"folder,omitempty"`
+	// Stamp：导入时文件的大小和修改时间，再次导入时用来判断内容换没换过
+	Stamp string `json:"stamp,omitempty"`
+	// Edition：文件内容换过几次。缩略图、波形的缓存跟着它换
+	Edition int `json:"edition,omitempty"`
+	// known、renewed 只在一次导入里用：本来就在草稿里、内容换过
+	known, renewed bool
 	// Scene：看过画面后记下的笔记，只给剪辑参考，不会出现在画面上
 	Scene *MediaNote `json:"scene,omitempty"`
 }

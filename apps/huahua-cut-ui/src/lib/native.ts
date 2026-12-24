@@ -1,5 +1,7 @@
 // 与 .NET 宿主通信（window.chrome.webview）。在普通浏览器里自动降级。
 import { token } from "./api";
+import { receiveFiles, receiveTimeline } from "./drops";
+import { isStaged } from "./imports";
 import { useCut } from "./store";
 
 type Pending = { resolve: (v: any) => void };
@@ -14,8 +16,8 @@ if (wv) {
       pending.get(msg.replyTo)!.resolve(msg.payload);
       pending.delete(msg.replyTo);
     }
-    if(msg?.type==="timeline-files")window.dispatchEvent(new CustomEvent("cut-timeline-files",{detail:msg}));
-    if (msg?.type === "files-dropped") window.dispatchEvent(new CustomEvent("cut-files", { detail: msg.payload }));
+    if (msg?.type === "timeline-files") receiveTimeline({ ...msg, paths: msg.paths || [] });
+    if (msg?.type === "files-dropped") receiveFiles(msg.payload || []);
   });
 }
 
@@ -34,7 +36,7 @@ export const isHost = !!wv;
 interface Picked { file: File; name: string }
 const EXT = {
   audio: ".mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma",
-  media: ".mp4,.mov,.mkv,.avi,.webm,.m4v,.flv,.wmv,.mts,.m2ts,.ts,.3gp,.jpg,.jpeg,.png,.webp,.bmp,.gif,.heic,.tif,.tiff,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma",
+  media: ".mp4,.mov,.mkv,.avi,.webm,.m4v,.flv,.wmv,.mts,.m2ts,.ts,.3gp,.mpg,.mpeg,.jpg,.jpeg,.png,.webp,.bmp,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma",
 };
 const usable = (name: string) => EXT.media.split(",").some((x) => name.toLowerCase().endsWith(x));
 
@@ -93,7 +95,7 @@ async function stage(picked: Picked[], folder: boolean): Promise<string[]> {
 
 /** 选了又不要的：读入的那份立刻删掉。桌面版用的是原文件，不会动 */
 export function discardStaged(paths: string[]) {
-  const mine = paths.filter((p) => /[\\/]uploads[\\/][0-9a-f]{16}[\\/]/.test(p));
+  const mine = paths.filter(isStaged);
   if (mine.length) void fetch("/api/cut/uploads/discard", { method: "POST", keepalive: true, headers: { "X-Cut-Token": token, "Content-Type": "application/json" }, body: JSON.stringify({ paths: mine }) }).catch(() => undefined);
 }
 
@@ -108,7 +110,7 @@ async function readEntry(entry: any, base = ""): Promise<Picked[]> {
   }
 }
 
-/** 从系统里拖进来的文件：桌面版交给宿主换成路径，浏览器里先读入。拿到路径后和桌面版发同样的事件 */
+/** 从系统里拖进来的文件：桌面版交给宿主换成路径，浏览器里先读入。拿到路径后走同一个入口 */
 export function takeDrop(dt: DataTransfer, timeline?: { projectId: string; trackId?: string; at: number }) {
   if (wv?.postMessageWithAdditionalObjects) {
     if (dt.files.length) wv.postMessageWithAdditionalObjects(timeline ? JSON.stringify({ type: "timeline-files", ...timeline }) : "files-dropped", dt.files);
@@ -121,8 +123,8 @@ export function takeDrop(dt: DataTransfer, timeline?: { projectId: string; track
     const picked = entries.length ? (await Promise.all(entries.map((e) => readEntry(e)))).flat() : plain;
     const paths = await stage(picked, entries.some((e: any) => e.isDirectory));
     if (!paths.length) return;
-    const ev = timeline ? new CustomEvent("cut-timeline-files", { cancelable: true, detail: { ...timeline, paths } }) : new CustomEvent("cut-files", { cancelable: true, detail: paths });
-    if (window.dispatchEvent(ev)) discardStaged(paths); // 没有页面接手（窗口已经关了）
+    if (timeline) receiveTimeline({ ...timeline, paths });
+    else receiveFiles(paths);
   })();
 }
 
