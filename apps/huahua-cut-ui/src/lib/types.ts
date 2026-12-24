@@ -139,6 +139,8 @@ export interface Settings {
   /** 导入时复制一份到 mediaDir\草稿名（默认关 = 直接用原位置的文件） */
   mediaCopy?: boolean;
   mediaDir?: string;
+  /** 改过的快捷键，见 lib/keys.ts */
+  shortcuts?: Record<string, string>;
 }
 
 /** 新建向导的选项 */

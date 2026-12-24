@@ -1,6 +1,7 @@
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, eventsUrl, noteEditions } from "./api";
+import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { onImportProgress, queueImport } from "./imports";
@@ -49,6 +50,11 @@ const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: Do
 export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
 
 /** 开机动画开关要在引擎连上之前就知道，存一份到本地 */
+/** 改了还没写进引擎的快捷键：这期间别处来的旧设置不能盖掉它 */
+let keysPending: Record<string, string> | undefined;
+let keysSaving: Promise<void> = Promise.resolve();
+const keepKeys = (s: Settings): Settings => (keysPending ? { ...s, shortcuts: keysPending } : s);
+
 function applyLocalPrefs(s: Settings) {
   localStorage.setItem("cut-splash-off", s.splashOff ? "1" : "");
 }
@@ -137,6 +143,8 @@ interface State {
   setLeftTab(t: LeftTab): void;
   setAgentOpen(v: boolean): void;
   saveSettings(s: Partial<Settings>): Promise<void>;
+  /** 改快捷键：界面马上生效，再依次写进剪辑引擎；写不进去就退回并提示 */
+  saveShortcuts(keys: Record<string, string>): void;
   runAI(capability: string, serviceId: string, input?: unknown): Promise<AITask | undefined>;
   pauseAI(id: string): Promise<void>;
   rerunAI(id: string, input?: AIInput): Promise<void>;
@@ -254,7 +262,8 @@ export const useCut = create<State>((set, get) => ({
     const real = ids.filter((i) => !i.startsWith("tr:"));
     if (!real.length) return;
     set({ clipboard: real });
-    get().toast(`已复制 ${real.length} 个片段，Ctrl+V 粘贴到播放头`, "info");
+    const paste = keyText(get().settings.shortcuts, "paste");
+    get().toast(`已复制 ${real.length} 个片段${paste && `，${paste} 粘贴到播放头`}`, "info");
   },
   async pasteClips(atUs) {
     const p = get().project;
@@ -531,8 +540,26 @@ export const useCut = create<State>((set, get) => ({
   async saveSettings(s) {
     const wanted = { ...get().settings, ...s };
     const next = await api.saveSettings(wanted);
-    set({ settings: next });
+    set({ settings: keepKeys(next) });
     applyLocalPrefs(next);
+  },
+
+  saveShortcuts(keys) {
+    keysPending = keys;
+    set({ settings: keepKeys(get().settings) });
+    keysSaving = keysSaving.then(async () => {
+      if (keysPending !== keys) return; // 又改了，只写最后一次
+      try {
+        await api.saveSettings(get().settings);
+        if (keysPending === keys) keysPending = undefined;
+      } catch (e: any) {
+        const saved = await api.settings().catch(() => null);
+        if (keysPending !== keys) return;
+        keysPending = undefined;
+        if (saved) set({ settings: { ...get().settings, shortcuts: saved.shortcuts } });
+        get().toast(`快捷键没有保存：${e.message || "剪辑引擎没有响应"}，请再改一次`, "err");
+      }
+    });
   },
 
   async runAI(capability, serviceId, input) {
@@ -677,7 +704,7 @@ export const useCut = create<State>((set, get) => ({
         if (ev.projectId && ev.projectId !== cur?.id) st.openProject(ev.projectId);
         return;
       case "settings":
-        set({ settings: ev.data });
+        set({ settings: keepKeys(ev.data) });
         applyLocalPrefs(ev.data);
         return;
       case "mcp.client": {

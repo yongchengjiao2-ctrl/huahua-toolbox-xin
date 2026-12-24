@@ -1,4 +1,5 @@
 import { ContextMenu, MenuKeys } from "./ContextMenu";
+import { Key } from "./Shortcuts";
 import { ImportStatus } from "./ImportStatus";
 import { useImports } from "@/lib/imports";
 import { deleteFolder, deleteMedia } from "./mediaActions";
@@ -167,7 +168,7 @@ function MediaMenu({ x, y, ids, onClose }: { x: number; y: number; ids: string[]
       {/* 换成文件夹列表，不走「选完就关」 */}
       <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderInput /> 移到文件夹<ChevronRight className="menu-more" /></button>
       <hr />
-      <button role="menuitem" className="danger" onClick={() => void deleteMedia(ids)}><Trash2 /> 删除{n}<kbd>Del</kbd></button>
+      <button role="menuitem" className="danger" onClick={() => void deleteMedia(ids)}><Trash2 /> 删除{n}<Key id="delete" /></button>
     </ContextMenu>
   );
 }
