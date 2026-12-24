@@ -33,6 +33,7 @@ type Service struct {
 	now          func() time.Time
 	actionMu     sync.RWMutex
 	onUserAction func(userID, action, reason string) error
+	streams      streamCache
 	digestMu     sync.Mutex
 	digestCache  map[string]cachedFileDigest
 }

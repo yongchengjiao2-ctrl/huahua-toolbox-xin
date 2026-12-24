@@ -1249,6 +1249,11 @@
     file.busy = true;
     const reset = () => { file.parts = []; file.bytes = 0; };
     const total = release.sizeBytes;
+    // Stream directly into a bounded buffer. Keep the chunk path for large
+    // installers and browsers unable to allocate a contiguous region.
+    if (!file.bytes && !file.buffer && total <= 512 * 1024 * 1024 && Number.isSafeInteger(total) && total > 0) {
+      try { file.buffer = new Uint8Array(total); } catch { /* chunk fallback */ }
+    }
     try {
       for (let round = 0; round < 4; round++) {
         const controller = new AbortController();
@@ -1259,11 +1264,21 @@
         }
         try {
           const headers = { ...options.headers };
-          if (file.bytes) headers.Range = 'bytes=' + file.bytes + '-';
+          if (file.bytes) {
+            headers.Range = 'bytes=' + file.bytes + '-';
+            if (file.etag) headers['If-Range'] = file.etag;
+          }
           arm();
           const response = await fetch(url, { ...options, headers, signal: controller.signal });
           if (response.status === 416) { reset(); continue; }
-          if (!response.ok) return { response };
+          if (!response.ok) {
+            if ([408, 502, 503, 504].includes(response.status) && round < 3 &&
+                !response.headers.has('Retry-After') && !headers['X-Human-Pass-Token']) {
+              controller.abort();
+              throw Error('transient');
+            }
+            return { response };
+          }
           const version = response.headers.get('X-Huahua-Release-Version');
           const digest = response.headers.get('X-Huahua-SHA256');
           if ((version && version !== release.version) || (digest && digest.toLowerCase() !== release.sha256.toLowerCase())) {
@@ -1273,13 +1288,16 @@
           else if (response.status !== 206 || !file.bytes || response.headers.get('Content-Range') !== 'bytes ' + file.bytes + '-' + (total - 1) + '/' + total) {
             controller.abort(); reset(); continue;
           }
+          const etag = response.headers.get('ETag');
+          file.etag = etag === '"' + release.sha256 + '"' ? etag : null;
           let sample = Date.now(), prev = file.bytes;
           const read = response.body?.getReader();
           while (true) {
             const {done, value} = read ? await read.read() : {value:new Uint8Array(await response.arrayBuffer())};
             if (done) break;
             if (file.bytes + value.byteLength > total) { reset(); controller.abort(); throw Error('identity'); }
-            file.parts.push(value);
+            if (file.buffer) file.buffer.set(value, file.bytes);
+            else file.parts.push(value);
             file.bytes += value.byteLength;
             arm();
             const elapsed = Date.now() - sample;
@@ -1290,11 +1308,15 @@
             if (!read) break;
           }
           if (file.bytes !== total) continue;
-          const blob = new Blob(file.parts, {type:'application/octet-stream'});
-          const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          clearTimeout(timer);
+          const data = file.buffer || await new Blob(file.parts).arrayBuffer();
+          const hash = await crypto.subtle.digest('SHA-256', data);
           const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
           reset();
-          if (sha === release.sha256.toLowerCase()) return { response, blob };
+          if (sha === release.sha256.toLowerCase()) {
+            const blob = new Blob([data], {type:'application/octet-stream'});
+            return { response, blob };
+          }
           if (round === 3) throw Error('identity');
         } catch (e) {
           if (round === 3 || e.message === 'identity') throw e;
@@ -1302,7 +1324,10 @@
         } finally { clearTimeout(timer); }
       }
       throw Error('incomplete');
-    } finally { file.busy = false; }
+    } finally {
+      file.busy = false;
+      if (!file.bytes) file.buffer = null;
+    }
   }
 
   async function downloadMain(humanPassToken = '') {

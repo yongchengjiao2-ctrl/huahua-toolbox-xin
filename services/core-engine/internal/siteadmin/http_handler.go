@@ -772,7 +772,7 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 	defer f.Close()
-	if err := verifyStream(f, rel); err != nil {
+	if err := s.streams.verify(f, rel); err != nil {
 		writeAnyErr(w, err)
 		return
 	}
