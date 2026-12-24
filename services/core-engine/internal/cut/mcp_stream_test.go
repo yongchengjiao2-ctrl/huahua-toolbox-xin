@@ -334,6 +334,20 @@ func TestMCPStreamBatches(t *testing.T) {
 }
 
 // 需要确认时：几批都先等着，一次点「执行」按先后做完；不点就不会动时间线；别人改过时间线的作废。
+func TestMCPStreamSameTick(t *testing.T) {
+	var s editStream
+	now := time.Now()
+	a := s.createdLocked(now)
+	b := s.createdLocked(now)
+	c := s.createdLocked(now)
+	if !a.Equal(now) || !a.Before(b) || !b.Before(c) {
+		t.Fatal("同刻提交的批次未保持提交顺序")
+	}
+	if later := now.Add(time.Second); !s.createdLocked(later).Equal(later) {
+		t.Fatal("不应改变后续正常的创建时间")
+	}
+}
+
 func TestMCPStreamApproval(t *testing.T) {
 	e := testEngine(t)
 	p := draft(t, e, 30)

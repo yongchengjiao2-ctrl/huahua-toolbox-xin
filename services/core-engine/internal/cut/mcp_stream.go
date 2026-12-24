@@ -51,14 +51,25 @@ func (h *hurry) on() bool {
 
 // editStream 是一次连续的剪辑：同一个工具在同一份草稿上接连提交的计划、批量和单步。字段由 e.mu 保护。
 type editStream struct {
-	id     string
-	last   time.Time
-	client string
-	pace   float64 // 用户在计划卡上调过的速度，后面几批沿用
-	paused bool
-	halted bool // 已停止或中途失败，再来的算新的一次
-	untold bool // 用户停止了，工具还不知道
-	refs   map[string]*OpResult
+	lastCreated time.Time
+	id          string
+	last        time.Time
+	client      string
+	pace        float64 // 用户在计划卡上调过的速度，后面几批沿用
+	paused      bool
+	halted      bool // 已停止或中途失败，再来的算新的一次
+	untold      bool // 用户停止了，工具还不知道
+	refs        map[string]*OpResult
+}
+
+// Windows 时钟可能连续返回相同时间。审批和撤销按创建时间排序，
+// 在引擎锁内让同一剪辑的批次严格递增，保留时间线变化检查。
+func (s *editStream) createdLocked(now time.Time) time.Time {
+	if !now.After(s.lastCreated) {
+		now = s.lastCreated.Add(time.Nanosecond)
+	}
+	s.lastCreated = now
+	return now
 }
 
 func (s *editStream) learn(steps []*PlanStep) {
@@ -458,6 +469,7 @@ func (e *Engine) SubmitMCPPlan(projectID, client, title, summary, follow string,
 		return nil, err
 	}
 	return e.submitPlanAt(projectID, client, title, summary, steps, false, nil, func(p *EditPlan) {
+		p.CreatedAt = stream.createdLocked(p.CreatedAt)
 		p.stream, p.StreamID, p.Pace = stream, stream.id, e.paceLocked(stream)
 	})
 }
@@ -532,7 +544,7 @@ func (e *Engine) startMCP(pid string, actor Actor, label string, ops []Op, ready
 	}
 	j := &mcpJob{actor: actor, label: label, ops: ops, ready: ready, placed: placed, done: make(chan struct{})}
 	p := &EditPlan{hurry: newHurry(), ID: newID("batch"), ProjectID: pid, Title: firstNonEmpty(label, "批量剪辑"), Source: actor.Name, Kind: "batch",
-		Status: "queued", CreatedAt: time.Now(), Cursors: e.Settings.Cursors, Pace: e.paceLocked(stream), stream: stream, StreamID: stream.id}
+		Status: "queued", CreatedAt: stream.createdLocked(time.Now()), Cursors: e.Settings.Cursors, Pace: e.paceLocked(stream), stream: stream, StreamID: stream.id}
 	j.plan = p
 	for _, op := range ops {
 		p.Steps = append(p.Steps, &PlanStep{Op: op, Status: "waiting"})
