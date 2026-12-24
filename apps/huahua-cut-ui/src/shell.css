@@ -182,6 +182,7 @@
 .msel { position: sticky; bottom: 0; z-index: 6; margin-top: auto; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px 0 11px; border-radius: 9px; background: var(--hh-surface-2); border: 1px solid var(--hh-border-strong); box-shadow: var(--hh-shadow-3); font-size: var(--hh-fs-12); }
 .msel.boxing { pointer-events: none; }
 .msel span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+@container (max-width: 206px) { .msel { padding-left: 9px; gap: 0; } .msel .ic.ic { width: 24px; } }
 .msel .ic { flex: none; width: 26px; height: 26px; }
 .msel .ic svg { width: 14px; height: 14px; }
 .media-tab:has(.msel) .gd { padding-bottom: 12px; }

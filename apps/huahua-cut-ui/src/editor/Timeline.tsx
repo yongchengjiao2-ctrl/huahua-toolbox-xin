@@ -601,7 +601,7 @@ export function Timeline() {
       }
       // 全选工具：指着的这一点左边（右边）淡淡铺一层
       const side = s.tool === "left" || s.tool === "right" ? s.tool : undefined;
-      if (side && aim.current && !drag) {
+      if (side && aim.current && !drag && !rowsNow.some((x) => x.track.id === aim.current!.track && x.track.locked)) {
         const r = aim.current.track ? rowsNow.find((x) => x.track.id === aim.current!.track) : undefined;
         const ax = aim.current.x, top = r ? Math.max(RULER, r.y - view.st) : RULER, h = r ? r.y + r.h - view.st - top : H - RULER;
         const from = side === "left" ? Math.max(0, X(0)) : ax;
@@ -761,7 +761,7 @@ export function Timeline() {
       }
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
         s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
-      } else if (!s.selection.includes(h.clip.id)) s.select([h.clip.id]);
+      } else s.select(s.selection.includes(h.clip.id) ? [...s.selection] : [h.clip.id]); // 重点一下也算刚选的，Esc 先取消它
       const ids = new Set(st().selection);
       if (!ids.has(h.clip.id)) return;
       const group = ids.size > 1 ? groupDrag(s.project!, ids) : undefined;

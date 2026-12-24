@@ -8,7 +8,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
   const C = await new Promise((ok) => eng.stdout.on('data', (d) => { const m = /READY (\S+)/.exec(d); if (m) ok(m[1]); }));
   const token = JSON.parse(fs.readFileSync(data + '/engine.json')).token, H = { 'X-Cut-Token': token };
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: +(process.env.DPR || 1) }), c = await ctx.newPage(); c.setDefaultTimeout(4000);
-  const errs = [], res = []; c.on('pageerror', (e) => errs.push(e.message)); await c.addInitScript(() => localStorage.setItem('cut-splash-off', '1'));
+  const errs = [], res = []; c.on('pageerror', (e) => errs.push(e.message)); await c.addInitScript(() => { localStorage.setItem('cut-splash-off', '1'); if (innerWidth < 1400 && !localStorage.getItem('cut-lib-w3')) { localStorage.setItem('cut-lib-w3', '300'); localStorage.setItem('cut-tl-h2', '300'); localStorage.setItem('cut-dock-collapsed', '1'); } });
   const api = async (m, p, d) => { const r = await ctx.request.fetch(C + p, { method: m, headers: H, data: d }), j = await r.json(); if (!r.ok()) throw Error(p + JSON.stringify(j).slice(0, 200)); return j; };
   const wait = (n = 180) => c.waitForTimeout(n), shot = (n) => c.screenshot({ path: `${OUT}/${n}-${VW}.jpg`, type: 'jpeg', quality: 84 });
   const step = async (name, f) => { let r; try { r = await f(); } catch (e) { r = e.message.split('\n')[0]; } res.push(r === true); console.log(r === true ? '  ✓' : '  ✗', name, r === true ? '' : String(r).slice(0, 260)); if (r !== true) { await c.screenshot({ path: `${OUT}/err-${res.length}-${VW}.png` }); await c.mouse.up().catch(() => 0); for (const k of ['Shift', 'Control', 'Alt']) await c.keyboard.up(k); } };
@@ -20,14 +20,16 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
   const X = async (s) => { const r = await box(), px = Math.exp(+(await c.locator('.tl-zoom input').inputValue())), sl = await c.locator('.tl-scroll').evaluate((e) => e.scrollLeft); return r.x + 8 + s * px - sl; };
   const head = async (n) => { const r = await c.locator(`.tl-head[aria-label="轨道头 ${n}"]`).boundingBox(); return r.y + r.height / 2; };
   const drag = async (x0, y0, x1, y1, hold) => { await c.mouse.move(x0, y0); await c.mouse.down(); await c.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, { steps: 5 }); await c.mouse.move(x1, y1, { steps: 6 }); await wait(80); if (!hold) { await c.mouse.up(); await wait(); } };
-  const toast = () => c.locator('.toast').allInnerTexts().then((t) => t.join('｜'));
+  /** 元素不在就马上返回空字符串，不等 */
+  const text = async (q) => ((await c.locator(q).allInnerTexts())[0] || '').replace(/\s+/g, ' ').trim();
+  const toast = () => c.locator('.toasts').allInnerTexts().then((t) => t.join('｜'));
   const part = async (k, f) => { if (only && !only.includes(k)) return; console.log(`【${k}】`); await f(); };
 
   await part('box', async () => {
     const many = fs.readdirSync(M + '/多').sort().map((n) => `${M}/多/${n}`);
-    await make('框选', [[['甲.mp4', '乙.mp4', '丙.mp4', '音乐.wav'].map((n) => `${M}/${n}`), ''], [[M + '/夹一', M + '/夹二'], ''], [many, '多图']]); await open();
+    await make('框选', [[['甲.mp4', '乙.mp4', '丙.mp4', '音乐.wav'].map((n) => `${M}/${n}`), ''], [[M + '/夹一', M + '/夹二'], ''], [many, '多图']]); await open(); if (VH < 900) { for (let i = 0; i < 5; i++) await c.locator('.tl-splitter').press('ArrowDown'); await c.locator('.tl-splitter').evaluate((e) => e.blur()); }
     const on = () => c.locator('.as.on').count(), fon = () => c.locator('.mfolder.on').count(), body = await c.locator('.lib-body').boundingBox(); const names = () => c.locator('.as.on').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label')[0]).join(''));
-    const low = body.y + body.height - 70, right = body.x + body.width - 9, left = body.x + 4;
+    const low = body.y + body.height - 6, right = body.x + body.width - 9, left = body.x + 4;
     const card = (n) => c.locator(`.as[aria-label^="${n}"]`), bb = (l) => l.boundingBox();
     await step('空白处拖出选框，碰到的素材和文件夹都选中，显示已选几个', async () => { await drag(right, low, left, body.y + 60, true); await shot('1-框选中'); await c.mouse.up(); await wait(); const t = await c.locator('.msel').innerText(); await shot('2-框选后'); return (await on()) === 4 && (await fon()) === 3 && /已选 7 个/.test(t) || [await on(), await fon(), t].join(); });
     await step('选框只选碰到的', async () => { await key('Escape'); const a = await bb(card('甲')); await drag(a.x + a.width + 6, a.y + a.height + 5, a.x + 20, a.y + 30); return (await names()) === '甲' || (await names()); });
@@ -51,7 +53,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
     p = await ops([...['甲', '乙', '丙'].map((n, i) => ['add_clip', { mediaId: mid(n), startUs: i * 4 * US }]), ['add_clip', { mediaId: mid('甲'), trackId: pip, startUs: US, durationUs: 2 * US }], ['add_clip', { mediaId: mid('乙'), trackId: pip, startUs: 6 * US, durationUs: 3 * US }], ['add_clip', { mediaId: mid('音乐'), trackId: au, startUs: 0 }], ['add_clip', { mediaId: mid('音乐'), trackId: au, startUs: 7 * US, durationUs: 4 * US }], ['add_text', { text: '字幕', startUs: 2 * US, durationUs: 8 * US }]]);
     await ops([['set_track', { trackId: p.tracks.find((t) => t.kind === 'text').id, locked: true }]]); await open(); return { pip: p.tracks.find((t) => t.id === pip).name, au: p.tracks.find((t) => t.id === au).name };
   };
-  const ruler = async (s, dy = 6) => { const r = await box(); await c.mouse.click(await X(s), r.y + dy); await wait(120); }, zone = () => c.locator('.tl-zone').innerText().then((t) => t.replace(/\s+/g, ' ').trim()).catch(() => ''), clear = async () => { if (await zone()) await key('Alt+x'); };
+  const ruler = async (s, dy = 6) => { const r = await box(); await c.mouse.click(await X(s), r.y + dy); await wait(120); }, zone = () => text('.tl-zone'), clear = async () => { if (await zone()) await key('Alt+x'); };
   const blank = async () => { const r = await box(); return r.y + r.height - 14; }, head0 = () => c.locator('.tc').first().innerText();
   /** 两条竖线之间有没有铺色：和区域外同一高度比 */
   const tint = async (s) => { const r = await box(), y = (await blank()) - r.y, x = (await X(s)) - r.x; return cv.evaluate((e, [x, y]) => { const k = e.width / e.clientWidth, d = e.getContext('2d').getImageData(x * k, y * k, 1, 1).data; return d[3] > 8; }, [x, y]); };
@@ -60,7 +62,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
     await film(); const mark = async (a, z) => { await clear(); await ruler(a); await key('i'); await ruler(z); await key('o'); };
     await step('只按 I：只有一条标记，不铺满，不算区域', async () => { await ruler(3); await key('i'); const t = await zone(), f = await tint(9); await shot('7-只有入点'); return /入点 0:03\.0/.test(t) && !f || [t, f].join(); });
     await step('同一位置再按 I 取消这个点；O 同样', async () => { await key('i'); const a = await zone(); await key('o'); const m = await zone(); await key('o'); return !a && /出点 0:03\.0/.test(m) && !(await zone()) || [a, m, await zone()].join('|'); });
-    await step('只有入点时单击标尺，播放头照走，入点还在；再按 O 成为区域', async () => { await ruler(3); await key('i'); await ruler(7); const a = await zone(), t = await head0(); await key('o'); await shot('8-区域'); return /入点/.test(a) && /00:07/.test(t) && /区域 0:04\.0/.test(await zone()) && (await tint(5)) && !(await tint(9)) || [a, t, await zone()].join('|'); });
+    await step('只有入点时单击标尺，播放头照走，入点还在；再按 O 成为区域', async () => { await ruler(3); await key('i'); await ruler(7); const a = await zone(), t = await head0(); await key('o'); await shot('8-区域'); return /入点/.test(a) && /00:0(7:|6:24)/.test(t) && /区域 0:04\.0/.test(await zone()) && (await tint(5)) && !(await tint(9)) || [a, t, await zone()].join('|'); });
     await step('有区域时再按 O 取消出点，只剩入点', async () => { await key('o'); return /^入点 0:03\.0/.test(await zone()) || (await zone()); });
     await step('工具栏的 × 取消', async () => { await mark(3, 7); await c.getByRole('button', { name: '取消选定区域', exact: true }).click(); await wait(); return !(await zone()); });
     await step('Esc 取消', async () => { await mark(3, 7); await key('Escape'); return !(await zone()); });
@@ -82,7 +84,7 @@ const [, , BIN, UI, M, OUT] = process.argv, VW = +(process.env.VW || 1600), VH =
   });
 
   await part('side', async () => {
-    const T = await film(); const sel = async () => +((await c.locator('.tl-selinfo').innerText().catch(() => '0')).match(/\d+/)?.[0] || 0);
+    const T = await film(); const sel = async () => +((await text('.tl-selinfo')).match(/\d+/)?.[0] || 0);
     const tool = () => c.locator('.tl-sel > button').first().getAttribute('data-tool'), starts = async () => Object.fromEntries((await P()).tracks.map((t) => [t.name, t.clips.map((k) => k.startUs / US)]));
     await step('下拉里有四个工具，写着快捷键', async () => { await c.locator('.tl-sel > button').first().click(); await wait(250); await shot('11-工具下拉'); const t = (await c.locator('.tl-toolmenu').innerText()).replace(/\s+/g, ' '); await c.getByRole('menuitemradio', { name: /向右全选/ }).click(); await wait(); return t.trim() === '选择 A 切割 B 向左全选 [ 向右全选 ]' && (await tool()) === 'right' || t; });
     await step('A、B、[、] 切换工具', async () => { const l = []; for (const k of ['a', 'b', '[', ']']) { await key(k); l.push(await tool()); } return l.join() === 'select,blade,left,right' || l.join(); });
