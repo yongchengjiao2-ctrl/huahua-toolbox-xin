@@ -18,7 +18,7 @@ export function maskAt(c: Clip, local: number): Mask {
 export function pictureBox(c0: Clip, t: number, W: number, H: number, sw: number, sh: number) {
   const c = withAnim(c0), v = (p: string) => animClamped(c, p, t - c.startUs);
   const solid = c.kind === "solid";
-  const s = solid ? (hasKeys(c, "x", "y", "scale", "rotation") ? v("scale") : 1) : v("scale");
+  const s = v("scale");
   const fit = solid || !sw || !sh ? 1 : Math.min(W / sw, H / sh);
   return { cx: W / 2 + (v("x") * W) / 2, cy: H / 2 - (v("y") * H) / 2, rot: v("rotation"), w: (solid || !sw ? W : sw * fit) * s, h: (solid || !sh ? H : sh * fit) * s };
 }

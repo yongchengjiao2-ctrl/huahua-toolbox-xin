@@ -52,7 +52,7 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
   const cx = box.cx + px * Math.cos(turn) - py * Math.sin(turn), cy = box.cy + px * Math.sin(turn) + py * Math.cos(turn);
 
   // 手柄不能跑到播放器外面：沿着自己的方向往中心收
-  const stage = svg.current?.parentElement;
+  const stage = svg.current?.closest<HTMLElement>(".stagebox");
   const gapX = stage ? (stage.clientWidth - w) / 2 : 16, gapY = stage ? (stage.clientHeight - h) / 2 : 16;
   const reach = (x: number, y: number) => {
     const dx = x * Math.cos(all) - y * Math.sin(all), dy = x * Math.sin(all) + y * Math.cos(all);
@@ -123,7 +123,6 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
       if (ev.pointerId !== id) return;
       stop();
       if (moved) void commitDraft(saved, LABEL[kind]);
-      else if (kind === "move") useCut.getState().setPlaying(true); // 点一下画面仍是播放
     };
     const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
     el.setPointerCapture(id);

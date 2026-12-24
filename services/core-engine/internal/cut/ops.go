@@ -1293,6 +1293,9 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if hasRamp {
 		c.Ramp = nil // 整体替换，不与旧曲线合并
 	}
+	if _, ok := probe["keyframes"]; ok {
+		c.Keyframes = nil // 整体替换。留着旧的，新列表里没写的缓动会沿用原来同一位置的
+	}
 	for k, v := range probe {
 		if strings.EqualFold(k, "mask") {
 			delete(probe, k)

@@ -2,7 +2,10 @@ import { Ban, Contrast, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect } from "react";
 import { useCut } from "@/lib/store";
 import type { Clip, Mask } from "@/lib/types";
-import { KeyedSlider, Slider, Toggle } from "../Inspector";
+import { Toggle } from "../Inspector";
+import { Slider } from "../props/controls";
+import { KeyedSlider } from "../props/Picture";
+import { commitLive, setLive } from "../stage/live";
 import { useMaskEdit, withDraft } from "./edit";
 import { MASK_FIELD, MASK_SHAPES } from "./shape";
 import { ShapeIcon } from "./ShapeIcon";
@@ -23,13 +26,13 @@ export function MaskFields({ clip: saved }: { clip: Clip }) {
     useMaskEdit.setState({ clipId: clip.id });
     return () => useMaskEdit.setState({ clipId: undefined, draft: undefined });
   }, [clip.id]);
-  const set = (mask: Partial<Mask> | null, label: string) => void apply([{ type: "set_clip", args: { clipId: clip.id, patch: { mask } } }], label);
+  const set = (mask: Partial<Mask> | null, label: string) => commitLive([{ type: "set_clip", args: { clipId: clip.id, patch: { mask } } }], label);
   const row = (prop: string, label: string, o: { min: number; max: number; step?: number; fmt: (v: number) => string; reset?: number; log?: boolean }) => (
-    <KeyedSlider clip={clip} prop={prop} label={label} {...o} onStatic={(v) => set({ [MASK_FIELD[prop]]: v }, `蒙版${label}`)} />
+    <KeyedSlider clip={clip} prop={prop} label={label} {...o} onStatic={(v) => set({ [MASK_FIELD[prop]]: v }, `蒙版${label}`)} live={(v) => ({ mask: { ...m, [MASK_FIELD[prop]]: v } })} />
   );
   const size = { min: 0.05, max: 4, fmt: pct, reset: 0.5, log: true };
   return (
-    <div className="mask-fields">
+    <div className="mask-fields keyed">
       <div className="mask-shapes" role="group" aria-label="蒙版形状">
         <button type="button" className={m ? "" : "on"} aria-pressed={!m} onClick={() => m && set(null, "清除蒙版")}><Ban /><span>无</span></button>
         {MASK_SHAPES.map((s) => (
@@ -46,7 +49,7 @@ export function MaskFields({ clip: saved }: { clip: Clip }) {
           {m.shape === "mirror" && !!m.w && row("maskW", "宽", size)}
           {m.shape === "mirror" && <Toggle label="两端不限" on={!m.w} onChange={(v) => set({ w: v ? 0 : 0.5 }, v ? "镜面两端不限" : "镜面宽度")} />}
           {row("maskFeather", "羽化", { min: 0, max: 1, fmt: pct })}
-          {m.shape === "rect" && <Slider label="圆角" value={m.round || 0} min={0} max={1} fmt={pct} onCommit={(v) => set({ round: v }, "蒙版圆角")} />}
+          {m.shape === "rect" && <Slider label="圆角" value={m.round || 0} min={0} max={1} fmt={pct} onLive={(v) => setLive({ [clip.id]: { mask: { ...m, round: v } } })} onCommit={(v) => set({ round: v }, "蒙版圆角")} />}
           {row("maskX", "位置 X", { min: -2, max: 2, fmt: signed })}
           {row("maskY", "位置 Y", { min: -2, max: 2, fmt: signed })}
           {row("maskRotation", "旋转", { min: -180, max: 180, step: 1, fmt: deg })}

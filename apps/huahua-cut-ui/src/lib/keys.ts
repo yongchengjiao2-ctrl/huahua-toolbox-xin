@@ -11,7 +11,7 @@
  */
 export interface KeyDef { id: string; name: string; group: string; key: string; /** 按住时连续触发 */ repeat?: boolean; scope?: string }
 
-const PLAY = "播放与定位", TOOL = "时间线工具", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
+const PLAY = "播放与定位", STAGE = "画面", TOOL = "时间线工具", EDIT = "剪辑", RANGE = "选定区域", VIEW = "撤销与视图";
 export const KEYS = [
   { id: "play", name: "播放 / 暂停", group: PLAY, key: "Space" },
   { id: "frame.prev", name: "上一帧", group: PLAY, key: "ArrowLeft", repeat: true },
@@ -27,6 +27,16 @@ export const KEYS = [
   { id: "tool.right", name: "向右全选工具", group: TOOL, key: "]" },
   { id: "select.left", name: "选中播放头左侧全部", group: TOOL, key: "Shift+[" },
   { id: "select.right", name: "选中播放头右侧全部", group: TOOL, key: "Shift+]" },
+
+  { id: "preview.big", name: "放大 / 还原预览", group: STAGE, key: "f" },
+  { id: "stage.left", name: "点选画面后，向左移 1 像素", group: STAGE, key: "ArrowLeft", repeat: true, scope: "stage" },
+  { id: "stage.right", name: "点选画面后，向右移 1 像素", group: STAGE, key: "ArrowRight", repeat: true, scope: "stage" },
+  { id: "stage.up", name: "点选画面后，向上移 1 像素", group: STAGE, key: "ArrowUp", repeat: true, scope: "stage" },
+  { id: "stage.down", name: "点选画面后，向下移 1 像素", group: STAGE, key: "ArrowDown", repeat: true, scope: "stage" },
+  { id: "stage.left.far", name: "点选画面后，向左移 10 像素", group: STAGE, key: "Shift+ArrowLeft", repeat: true, scope: "stage" },
+  { id: "stage.right.far", name: "点选画面后，向右移 10 像素", group: STAGE, key: "Shift+ArrowRight", repeat: true, scope: "stage" },
+  { id: "stage.up.far", name: "点选画面后，向上移 10 像素", group: STAGE, key: "Shift+ArrowUp", repeat: true, scope: "stage" },
+  { id: "stage.down.far", name: "点选画面后，向下移 10 像素", group: STAGE, key: "Shift+ArrowDown", repeat: true, scope: "stage" },
 
   { id: "split", name: "在播放头分割", group: EDIT, key: "Mod+b" },
   { id: "trim.left", name: "裁掉播放头左边", group: EDIT, key: "q" },

@@ -1,0 +1,50 @@
+/* 属性栏：数值框的上下键、关键帧按钮、画面工具、批量字幕样式 */
+.ins .prow { grid-template-columns: 56px minmax(0, 1fr) 76px; gap: 0 10px; }
+.ins .prow.has-tail { grid-template-columns: 56px minmax(0, 1fr) 76px 42px; }
+/* 同一组里有的行带关键帧按钮、有的没有，数值框对齐 */
+.ins .keyed .prow:not(.has-tail) { padding-right: 52px; }
+.ins .prow.is-off { opacity: 0.45; }
+.ins .numbox { width: 76px; padding: 0 0 0 4px; gap: 1px; overflow: hidden; }
+.ins .numbox.is-mixed input { padding-right: 4px; }
+.ins .numbox input::placeholder { color: var(--hh-text-3); font-family: var(--hh-font-sans, inherit); font-weight: 500; opacity: 1; }
+.numbox__s { flex: none; width: 17px; align-self: stretch; margin-left: 3px; display: flex; flex-direction: column; border-left: 1px solid var(--hh-border); }
+.numbox__s button { flex: 1; min-height: 0; padding: 0; border: 0; background: none; color: var(--hh-text-3); display: grid; place-items: center; cursor: pointer; touch-action: none; }
+.numbox__s button:hover:not(:disabled) { color: var(--hh-text); background: color-mix(in srgb, var(--hh-text) 10%, transparent); }
+.numbox__s button:active:not(:disabled) { background: color-mix(in srgb, var(--hh-text) 18%, transparent); }
+.numbox__s svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.ins input[type="range"].is-mixed::-webkit-slider-thumb { background: var(--hh-text-3); }
+
+.kfs { display: flex; align-items: center; justify-content: space-between; width: 42px; }
+.ins .prow .kfs .kf-btn { position: static; width: 16px; height: 22px; opacity: 1; color: var(--hh-text-2); }
+.ins .prow .kfs .kf-btn.on { color: var(--hh-playhead); }
+.ins .prow .kfs .kf-btn svg { width: 11px; height: 11px; }
+.ins .prow .kfs .kf-btn:disabled { opacity: 0.35; }
+.kfs__go { width: 13px; height: 22px; padding: 0; border: 0; background: none; color: var(--hh-text-2); display: grid; place-items: center; cursor: pointer; border-radius: 4px; visibility: hidden; }
+.kfs.has .kfs__go { visibility: visible; }
+.kfs__go:hover:not(:disabled) { color: var(--hh-text); background: color-mix(in srgb, var(--hh-text) 8%, transparent); }
+.kfs__go:disabled { opacity: 0.25; cursor: default; }
+.kfs__go svg { width: 12px; height: 12px; }
+
+.pic-tools { margin: 6px 0 4px; }
+.pic-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.pic-acts button { height: 46px; padding: 0; border: 0; border-radius: 8px; background: var(--hh-field); color: var(--hh-text-2); font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+.pic-acts button svg { width: 15px; height: 15px; }
+.pic-acts button:hover { color: var(--hh-text); background: color-mix(in srgb, var(--hh-text) 12%, transparent); }
+.pic-acts button.on { background: var(--hh-accent); color: var(--hh-on-accent); }
+.pic-align { display: grid; grid-template-columns: 56px auto 1fr; gap: 10px; align-items: center; margin-top: 12px; }
+.pic-align__k { color: var(--hh-text-2); font-size: var(--hh-fs-12); white-space: nowrap; }
+.pic-align__r { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.nine { display: grid; grid-template-columns: repeat(3, 26px); gap: 2px; padding: 2px; border-radius: 7px; background: var(--hh-field); }
+.nine button { height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; display: grid; place-items: center; cursor: pointer; }
+.nine button:hover { background: color-mix(in srgb, var(--hh-text) 14%, transparent); }
+.nine i { width: 5px; height: 5px; border-radius: 50%; background: var(--hh-text-3); }
+.nine button:hover i { background: var(--hh-text); }
+
+.font-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; }
+.insp .btn.mixed { box-shadow: inset 0 0 0 1px var(--hh-text-3); }
+.mixed-note { font-style: normal; font-weight: 400; color: var(--hh-text-3); }
+.scope { margin: 10px 0 14px; padding: 10px; border-radius: 9px; background: var(--hh-field); }
+.scope__h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--hh-fs-12); color: var(--hh-text-2); }
+.scope .hint b { color: var(--hh-text); }
+.insp .scope__copy { width: 100%; margin-top: 8px; justify-content: center; }
+.scope-note { margin: 0 0 4px; }
