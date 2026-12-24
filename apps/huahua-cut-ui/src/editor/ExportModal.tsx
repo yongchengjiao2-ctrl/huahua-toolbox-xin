@@ -1,6 +1,7 @@
 import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2 } from "lucide-react";
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
+import { useKeys } from "./Shortcuts";
 import { burst } from "@/fx/fx";
 import { coverUrl } from "@/lib/api";
 import { native } from "@/lib/native";
@@ -44,6 +45,7 @@ export const openExport = () => window.dispatchEvent(new Event(OPEN_EXPORT));
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const p = useCut((s) => s.project)!;
   const info = useCut((s) => s.exportInfo);
+  const keys = useKeys();
   const settings = useCut((s) => s.settings);
   const { startExport, loadExports, saveSettings } = useCut.getState();
   const saved = useMemo<Partial<ExportOptions>>(() => {
@@ -115,7 +117,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
       title={<><Download className="ex-title-ic" /> 导出</>}
       description={picked ? `${p.name} · 选定区域 ${stamp(picked.startUs)}–${stamp(picked.endUs)}` : `${p.name} · ${shortDur(dur)}`}
       footer={<>
-        <Chip size="sm" mono style={{ marginRight: "auto" }}>Ctrl+E</Chip>
+        {keys.of("export") ? <Chip size="sm" mono style={{ marginRight: "auto" }}>{keys.of("export")}</Chip> : <span style={{ marginRight: "auto" }} />}
         <Button onClick={onClose}>取消</Button>
         {/* 这里是当前窗口唯一的提交操作，用白色主按钮 */}
         <Button variant="primary" icon={<Download />} loading={sending} disabled={dur <= 0 || rootBad} onClick={go}>{dur <= 0 ? "时间线是空的" : "导出"}</Button>
@@ -132,7 +134,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="ex-form">
           <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="范围" hint={region ? undefined : "想只导出一段：在时间线上按 I、O 设入点和出点，或按住 Shift 在标尺上拖"}>
+          <Field label="范围" hint={region ? undefined : [`想只导出一段：按住 Shift 在时间线的标尺上拖`, keys.of("region.in") && keys.of("region.out") && `或按 ${keys.of("region.in")}、${keys.of("region.out")} 设入点和出点`].filter(Boolean).join("，")}>
             <Seg aria-label="导出范围" value={picked ? "part" : "whole"} onChange={(v) => setPart(v === "part")}
               options={[{ value: "whole", label: `整条 ${shortDur(whole)}` }, { value: "part", label: region ? `选定区域 ${stamp(region.endUs - region.startUs)}` : "选定区域", disabled: !region }]} />
           </Field>

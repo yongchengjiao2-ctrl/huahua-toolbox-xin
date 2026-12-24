@@ -11,6 +11,7 @@ import { ColorDials } from "./ColorDials";
 import { DB_MAX, DB_MIN, fmtDb, parseDb, toDb, toGain } from "./db";
 import { useSample } from "./Library";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
+import { useKeys } from "./Shortcuts";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, TEXT_PRESETS } from "./looks";
 
@@ -707,6 +708,7 @@ function ProjectInfo() {
   const apply = useCut((s) => s.apply);
   const [name, setName] = useState(p.name);
   useEffect(() => setName(p.name), [p.name]);
+  const helpKey = useKeys().of("help");
   const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
   const endUs = p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs)), 0);
   const rows: [string, string][] = [
@@ -723,7 +725,7 @@ function ProjectInfo() {
         onBlur={() => (name.trim() ? name !== p.name && apply([{ type: "set_project", args: { name: name.trim() } }], "重命名") : setName(p.name))}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} />
       <dl className="draft-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <p className="hint">选中时间线上的片段，画面、声音、调色等参数会显示在这里。按 <kbd>?</kbd> 看全部快捷键。</p>
+      <p className="hint">选中时间线上的片段，画面、声音、调色等参数会显示在这里。{helpKey ? <>按 <kbd>{helpKey}</kbd></> : "点时间线右上角的「?」"} 看全部快捷键。</p>
     </div>
   );
 }
