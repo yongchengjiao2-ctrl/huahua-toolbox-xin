@@ -7,9 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 const haryaiPackage = "haryai.yingce-plugin"
@@ -18,7 +19,7 @@ const haryaiHappyWan = "haryai-happywan"
 const haryaiKling = "haryai-kling-preview"
 
 func TestHaryAIPackageIdentity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", haryaiPackage))
+	data, err := os.ReadFile(testpaths.Plugin(haryaiPackage))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
+	"yingce/backend/internal/testpaths"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -146,7 +146,7 @@ func TestPrepareOfficialGeminiAgentCacheCreatesAndReusesStablePrefix(t *testing.
 	}
 	// Build the request through the shipped plugin, so the fixture cannot
 	// silently diverge from its versioned endpoint or body mapping.
-	manifest, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "google-gemini-generate-content", "manifest.json"))
+	manifest, err := os.ReadFile(testpaths.Plugin("google-gemini-generate-content", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,17 +3,18 @@ package protocol
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 const seedance25Package = "volcengine-ark-seedance-25.yingce-plugin"
 const seedance25Provider = "volcengine-ark-seedance-25"
 
 func TestOfficialVolcengineArkSeedance25PackageIdentity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", seedance25Package))
+	data, err := os.ReadFile(testpaths.Plugin(seedance25Package))
 	if err != nil {
 		t.Fatal(err)
 	}

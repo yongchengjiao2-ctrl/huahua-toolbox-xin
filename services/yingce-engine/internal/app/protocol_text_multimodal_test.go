@@ -16,6 +16,7 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 // Logical selection and direct system-channel selection must
@@ -216,7 +217,7 @@ func assertProtocolTextMultimodalGeminiContents(t *testing.T, body any, prompt, 
 // Bootstrap must replace the old text=array mapping from the
 // installed official artifact, even when an administrator disabled the plugin.
 func TestProtocolTextMultimodalOfficialPackageRefresh(t *testing.T) {
-	packagePath := filepath.Join("..", "..", "..", "plugin-packages", "google-gemini-generate-content.yingce-plugin")
+	packagePath := testpaths.Plugin("google-gemini-generate-content.yingce-plugin")
 	data, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatal(err)
