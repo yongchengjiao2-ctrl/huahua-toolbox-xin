@@ -79,9 +79,9 @@ export interface Region { inUs?: number; outUs?: number }
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
 
 export interface MCPPreview { batch: string; index: number; total: number; project: Project; clipIds: string[] }
-/** 画面上该显示的时间线：有批量正在演示时是临时的那份，否则就是工程本身 */
-export const shownProject = (s: Pick<State, "project" | "mcpPreview">): Project | undefined => {
-  const v = s.mcpPreview?.project;
+/** 画面上该显示的时间线：有批量正在演示、或在素材面板里点着卡片预览时是临时的那份，否则就是工程本身 */
+export const shownProject = (s: Pick<State, "project" | "mcpPreview"> & { trial?: State["trial"] }): Project | undefined => {
+  const v = s.mcpPreview?.project ?? s.trial?.project;
   return v && v.id === s.project?.id && v.rev === s.project.rev ? v : s.project;
 };
 /** 刚放上去、看得见的那一段（声音不算），跟随执行时播放头跳过去 */
@@ -124,6 +124,8 @@ interface State {
   running: Record<string, boolean>;
   /** 批量操作还没写入的临时时间线：只给时间线、播放器和信息栏看，不进工程、撤销和导出 */
   mcpPreview?: MCPPreview;
+  /** 素材面板里点着的卡片，以及带上它的临时时间线：只给播放器看，见 editor/trial.ts */
+  trial?: { key: string; project: Project };
   /** 外接工具正在剪、但界面没有在看的那份草稿 */
   aiElsewhere?: { id: string; name: string; at: number; stream?: string };
   /** 关掉过提示的那次剪辑，不再弹 */

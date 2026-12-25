@@ -6,7 +6,7 @@ import { useImports } from "@/lib/imports";
 import { deleteFolder, deletePicked, movePicked, pickedMedia } from "./mediaActions";
 import { PublishedPlans } from "./PublishedPlans";
 import {
-  AudioLines, Bot, Captions, ChevronRight, Copy, Folder, FolderPlus, FolderSymlink, Image as ImageIcon, Pencil, Trash2, Play, Plus, Search, X,
+  AudioLines, Bot, Captions, ChevronRight, Copy, Folder, FolderPlus, FolderSymlink, Pencil, Trash2, Play, Plus, Search, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CapIcon, ImportFolderIcon, ImportIcon } from "@/fx/icons";
@@ -14,15 +14,18 @@ import { api, thumbUrl } from "@/lib/api";
 import { mediaDir } from "@/lib/mediaDir";
 import { native, takeDrop } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
-import type { AIInput, Clip, Media, Op } from "@/lib/types";
+import type { AIInput, Clip, Grade, Media, Op } from "@/lib/types";
 import { SpeechInstall } from "./SpeechSetup";
 import { useSpeech } from "@/lib/speech";
 import { CloudCapCard, priceText, TaskList } from "./AIGen";
 import { Button, Popover, Progress } from "@hh/ui";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
+import { addMediaHere, chosen, joinTargets, landed, pictureTargets, place, say } from "./land";
+import { AddButton, LibCard } from "./LibCard";
+import { endTrial, tryEffect, tryGrade, tryText, tryTransition } from "./trial";
 import { MusicTab } from "./MusicTab";
-import { DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
+import { ADJUSTS, DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
 
 /** 左侧五个分页。贴纸、特效、转场、滤镜、调节收在「效果」里 */
 const GROUPS: { id: string; name: string; tabs: LeftTab[] }[] = [
@@ -90,13 +93,14 @@ function ImportMenu() {
   );
 }
 
+const NONE: string[] = [];
 /** 当前操作对象：选中的片段，否则主轨播放头下的片段 */
 function useTargetClip() {
   const project = useCut((s) => s.project);
-  const selection = useCut((s) => s.selection);
+  const selection = useCut((s) => (chosen(s).length ? s.selection : NONE));
   // 播放头只取到「在哪个片段上」这一级，避免每帧重渲染
   const playheadUs = useCut((s) => {
-    if (!s.project || s.selection.length) return 0;
+    if (!s.project || chosen(s).length) return 0;
     const main = s.project.tracks.find((t) => t.main);
     return main?.clips.find((c) => s.playheadUs >= c.startUs && s.playheadUs < c.startUs + c.durationUs)?.startUs ?? -1;
   });
@@ -127,12 +131,14 @@ function dragBadge(e: React.DragEvent, n: Picked) {
   e.dataTransfer.setDragImage(el, -10, -6);
   setTimeout(() => el.remove());
 }
-const addPicked = (n: Picked) => {
-  const s = useCut.getState(), list = pickedMedia(s.project!, n.ids, n.folders);
+const addPicked = (n: Picked) => addMediaHere(pickedMedia(useCut.getState().project!, n.ids, n.folders));
+/** 双击、右键「放进时间线」：接在片尾 */
+const addClips = (ids: string[]) => place(ids.map((mediaId) => ({ type: "add_clip", args: { mediaId } })), "添加素材");
+const appendPicked = (n: Picked) => {
+  const list = pickedMedia(useCut.getState().project!, n.ids, n.folders);
   if (list.length) void addClips(list.map((m) => m.id));
-  else s.toast("选中的文件夹里没有素材", "info");
+  else say("选中的文件夹里没有素材");
 };
-const addClips = (ids: string[]) => useCut.getState().apply(ids.map((mediaId) => ({ type: "add_clip", args: { mediaId } })), "添加素材");
 
 function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
   const pid = useCut((s) => s.project!.id);
@@ -145,7 +151,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
       aria-selected={on}
       aria-label={m.name}
       tabIndex={0}
-      title={`${m.name}（双击或点「＋」放进时间线）`}
+      title={`${m.name}（点「＋」放到播放头处，双击接在片尾）`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(MEDIA_DRAG, m.id);
@@ -164,8 +170,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
           ? <AudioLines className="as__wave" />
           : <img src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 200)} alt="" loading="lazy" draggable={false} />}
         {m.kind !== "image" && <em>{shortDur(m.durationUs)}</em>}
-        <button type="button" className="as__add" aria-label={`把 ${m.name} 放进时间线`} title="放进时间线"
-          onClick={(e) => { e.stopPropagation(); addClips([m.id]); }} onDoubleClick={(e) => e.stopPropagation()}><Plus /></button>
+        <AddButton className="as__add" label={`把 ${m.name} 放进时间线`} title="放到播放头处" onAdd={() => addMediaHere([m])} />
         <button type="button" className="as__del" aria-label={`删除 ${m.name}`} title="从草稿删除（不动原文件）"
           onClick={(e) => { e.stopPropagation(); const n = withMedia(m.id); void deletePicked(n.ids, n.folders); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
       </div>
@@ -191,7 +196,7 @@ function MediaMenu({ x, y, ids, folders: dirs, moving, onClose }: Picked & { x: 
   );
   return (
     <ContextMenu key="main" x={x} y={y} label="素材操作" onClose={onClose}>
-      <button role="menuitem" onClick={() => addPicked({ ids, folders: dirs })}><Plus /> 放进时间线{n}</button>
+      <button role="menuitem" title="接在片尾" onClick={() => appendPicked({ ids, folders: dirs })}><Plus /> 放进时间线{n}</button>
       {/* 换成文件夹列表，不走「选完就关」 */}
       <button role="menuitem" disabled={!folders.length} title={folders.length ? undefined : "还没有文件夹，先在「导入」里新建"} onClick={(e) => { e.stopPropagation(); setMove(true); }}><FolderSymlink /> 移到文件夹<ChevronRight className="menu-more" /></button>
       <hr />
@@ -489,7 +494,7 @@ function MediaTab() {
       {(total > 1 || dirs.length > 0) && (
         <div className={`msel${boxing ? " boxing" : ""}`} role="status">
           <span title={`已选 ${countText({ ids: picked, folders: dirs })}`}>已选 {total} 个</span>
-          <button type="button" className="ic" title="放进时间线" aria-label="把选中的放进时间线" onClick={() => addPicked({ ids: picked, folders: dirs })}><Plus /></button>
+          <button type="button" className="ic" title="放到播放头处" aria-label="把选中的放进时间线" onClick={() => void addPicked({ ids: picked, folders: dirs })}><Plus /></button>
           <button type="button" className="ic" title="移到文件夹" aria-label="把选中的移到文件夹" disabled={!folders.length} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4, ids: picked, folders: dirs, moving: true }); }}><FolderSymlink /></button>
           <button type="button" className="ic" title="从草稿删除（不动原文件）" aria-label="删除选中的" onClick={() => void deletePicked()}><Trash2 /></button>
           <button type="button" className="ic" title="取消选择" aria-label="取消选择素材" onClick={() => selectMedia([])}><X /></button>
@@ -501,19 +506,22 @@ function MediaTab() {
   );
 }
 
+const now = () => useCut.getState().playheadUs;
+
 function TextTab() {
-  const apply = useCut((s) => s.apply);
-  const playheadUs = () => useCut.getState().playheadUs;
   return (
     <>
       <div className="subhead">花字</div>
-      <div className="preset-grid">
-        {TEXT_PRESETS.map((t) => (
-          <div key={t.name} className="preset" onClick={() => { apply([{ type: "add_text", args: { text: t.name === "默认" ? "默认文本" : t.name, startUs: playheadUs(), style: { align: "center", ...t.style } } }], "添加文本"); }}>
-            <div className="sw" style={{ color: t.style.color, WebkitTextStroke: t.style.stroke ? `3px ${t.style.stroke}` : undefined, paintOrder: "stroke fill", background: (t.style as any).background || "rgba(255,255,255,.04)", textShadow: t.name === "霓虹" ? "0 0 10px #ff5fa2" : undefined }}>字</div>
-            {t.name}
-          </div>
-        ))}
+      <div className="preset-grid" role="listbox" aria-label="花字">
+        {TEXT_PRESETS.map((t) => {
+          const text = t.name === "默认" ? "默认文本" : t.name, style = { align: "center", ...t.style };
+          return (
+            <LibCard key={t.name} id={`text:${t.name}`} name={t.name} onPreview={() => tryText(`text:${t.name}`, text, style)}
+              onAdd={() => place([{ type: "add_text", args: { text, startUs: now(), style } }], "添加文本")}>
+              <div className="sw" style={{ color: t.style.color, WebkitTextStroke: t.style.stroke ? `3px ${t.style.stroke}` : undefined, paintOrder: "stroke fill", background: (t.style as any).background || "rgba(255,255,255,.04)", textShadow: t.name === "霓虹" ? "0 0 10px #ff5fa2" : undefined }}>字</div>
+            </LibCard>
+          );
+        })}
       </div>
       <div className="subhead">字幕</div>
       <button className="btn" style={{ width: "100%", justifyContent: "center" }} data-cut-entry="left.text.asr" onClick={() => useCut.getState().setLeftTab("ai")}><Captions /> 识别字幕 / 文稿匹配</button>
@@ -522,55 +530,103 @@ function TextTab() {
 }
 
 function StickerTab() {
-  const apply = useCut((s) => s.apply);
+  const style = { size: 0.12, color: "#FFFFFF", animation: "bounce" };
   return (
     <>
-    <div className="lib-hint">点一下加到播放头处</div>
-    <div className="preset-grid">
-      {STICKERS.map((s) => (
-        <div key={s} className="preset" style={{ fontSize: 30 }} onClick={() => apply([{ type: "add_text", args: { text: s, sticker: true, startUs: useCut.getState().playheadUs, durationUs: 2 * US, y: 0.2, style: { size: 0.12, color: "#FFFFFF", animation: "bounce" } } }], "贴纸")}>
-          {s}
-        </div>
-      ))}
-    </div>
+      <div className="lib-hint">点一下预览，点「＋」加到播放头处</div>
+      <div className="preset-grid" role="listbox" aria-label="贴纸">
+        {STICKERS.map((s) => (
+          <LibCard key={s} id={`sticker:${s}`} name={`贴纸 ${s}`} showName={false} onPreview={() => tryText(`sticker:${s}`, s, style, 0.2, true)}
+            onAdd={() => place([{ type: "add_text", args: { text: s, sticker: true, startUs: now(), durationUs: 2 * US, y: 0.2, style } }], "贴纸")}>
+            <div className="sw stk">{s}</div>
+          </LibCard>
+        ))}
+      </div>
     </>
   );
 }
 
 /** 特效：加到特效轨（作用于下面所有画面）；选中片段时也可只给这一段加 */
 function EffectTab({ target, setClip }: { target?: Clip; setClip: (patch: Record<string, unknown>, label: string) => void }) {
-  const apply = useCut((s) => s.apply);
-  const add = (id: string) => apply([{ type: "add_effect", args: { effect: id, startUs: useCut.getState().playheadUs, durationUs: 2 * US } }], "特效");
   const canClip = target && target.kind !== "effect" && target.kind !== "audio";
   return (
     <>
-      <div className="lib-hint">点一下加到播放头处，作用于整个画面</div>
-      <div className="preset-grid">
+      <div className="lib-hint">点一下预览，点「＋」加到播放头处，作用于整个画面</div>
+      <div className="preset-grid" role="listbox" aria-label="特效">
         {EFFECTS.map((it) => (
-          <div key={it.id} className="preset" onClick={() => add(it.id)}>
+          <LibCard key={it.id} id={`effect:${it.id}`} name={it.name} applied={!!canClip && !!target.effects?.includes(it.id)} onPreview={() => tryEffect(`effect:${it.id}`, it.id)}
+            onAdd={() => place([{ type: "add_effect", args: { effect: it.id, startUs: now(), durationUs: 2 * US } }], "特效")}
+            extra={canClip && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); setClip({ effects: Array.from(new Set([...(target!.effects || []), it.id])) }, "片段特效"); }}>仅此段</button>}>
             <div className={`sw fxsw fx-${it.id}`} />
-            {it.name}
-            {canClip && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); setClip({ effects: Array.from(new Set([...(target!.effects || []), it.id])) }, "片段特效"); }}>仅此段</button>}
-          </div>
+          </LibCard>
         ))}
       </div>
     </>
   );
 }
 
-function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: string }[]; onApply: (id: string) => void; preview?: (id: string) => React.CSSProperties }) {
-  const target = useTargetClip();
+/** 改在片段上的（滤镜、调节、转场）：找到该加给哪几段，加不上就说原因；加上后那几段闪一下并选中 */
+async function applyTo(find: typeof pictureTargets, patch: (c: Clip) => Record<string, unknown>, label: string): Promise<boolean> {
+  const s = useCut.getState();
+  endTrial();
+  const { clips, problem } = find(s.project!, chosen(), useCut.getState().playheadUs);
+  if (problem) { say(problem); return false; }
+  const ids = clips.map((c) => c.id);
+  const ok = await s.apply(clips.map((c) => ({ type: "set_clip", args: { clipId: c.id, patch: patch(c) } })), label);
+  if (ok) landed(ids, ids.map((id) => `tr:${id}`)); // 转场在时间线上另有一行，也一起闪
+  return ok;
+}
+
+function TransitionTab({ target }: { target?: Clip }) {
+  const kindNow = useCut((s) => (s.project ? joinTargets(s.project, chosen(s), s.playheadUs).clips[0]?.transitionIn?.kind : undefined)) ?? target?.transitionIn?.kind;
+  const make = (kind: string) => ({ kind, durationUs: useCut.getState().settings.transitionDurUs || US / 2 });
   return (
     <>
-      {!target && <div className="lib-hint">先在时间线上选中一个片段，再点下面的效果</div>}
-      <div className="preset-grid">
-        {items.map((it) => (
-          <div key={it.id} className="preset" style={{ opacity: target ? 1 : 0.5 }} onClick={() => { if (target) onApply(it.id); }}>
-            <div className={`sw sw-sample smp-${it.id}`} style={{ ...(preview?.(it.id) || {}) }} />
-            {it.name}
-          </div>
+      <div className="lib-hint">加在两段画面之间：选中后一段，或把播放头放到接缝附近</div>
+      <div className="preset-grid" role="listbox" aria-label="转场">
+        {TRANSITIONS.map((it) => (
+          <LibCard key={it.id} id={`transition:${it.id}`} name={it.name} applied={kindNow === it.id} addTitle="加到两段之间" onPreview={() => tryTransition(`transition:${it.id}`, make(it.id))}
+            onAdd={() => applyTo(joinTargets, () => ({ transitionIn: make(it.id) }), "转场")}>
+            <div className={`sw sw-sample smp-${it.id}`} />
+          </LibCard>
         ))}
       </div>
+    </>
+  );
+}
+
+/** 滤镜、调节：叠在原来的调色上，只换自己管的那几项 */
+const addGrade = (patch: Partial<Grade>, label: string) => applyTo(pictureTargets, (c) => ({ grade: { ...DEFAULT_GRADE, ...(c.grade || {}), ...patch } }), label);
+
+function FilterTab({ target }: { target?: Clip }) {
+  return (
+    <>
+      {!target && <div className="lib-hint">先选中一个片段，或把播放头放到画面上</div>}
+      <div className="preset-grid" role="listbox" aria-label="滤镜">
+        {LOOKS.map((it) => (
+          <LibCard key={it.id} id={`filter:${it.id}`} name={it.name} applied={target?.grade?.look === it.id && target.grade.intensity > 0} addTitle="加到当前片段" onPreview={() => tryGrade(`filter:${it.id}`, { look: it.id, intensity: 1 })}
+            onAdd={() => addGrade({ look: it.id, intensity: 1 }, "滤镜")}>
+            <div className={`sw sw-sample smp-${it.id}`} style={{ filter: it.css }} />
+          </LibCard>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function AdjustTab({ target }: { target?: Clip }) {
+  const has = (patch: Partial<Grade>) => !!target?.grade && Object.entries(patch).every(([k, v]) => Math.abs(((target.grade as unknown as Record<string, number>)[k] || 0) - (v as number)) < 1e-6);
+  return (
+    <>
+      <div className="preset-grid" role="listbox" aria-label="常用调节">
+        {ADJUSTS.map((it) => (
+          <LibCard key={it.id} id={`adjust:${it.id}`} name={it.name} applied={has(it.patch)} addTitle="加到当前片段" onPreview={() => tryGrade(`adjust:${it.id}`, it.patch)} onAdd={() => addGrade(it.patch, `调节 · ${it.name}`)}>
+            <div className="sw sw-sample" style={{ filter: it.css }} />
+          </LibCard>
+        ))}
+      </div>
+      <div className="subhead">细调</div>
+      {target && target.kind !== "audio" ? <AdjustFields clip={target} /> : <div className="lib-hint">先选中片段</div>}
     </>
   );
 }
@@ -741,17 +797,9 @@ export function Library() {
         {leftTab === "text" && <TextTab />}
         {leftTab === "sticker" && <StickerTab />}
         {leftTab === "effect" && <EffectTab target={target} setClip={setClip} />}
-        {leftTab === "transition" && (
-          <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />
-        )}
-        {leftTab === "filter" && (
-          <ApplyGrid
-            items={LOOKS}
-            preview={(id) => ({ filter: LOOKS.find((l) => l.id === id)?.css })}
-            onApply={(id) => setClip({ grade: { ...DEFAULT_GRADE, ...(target?.grade || {}), look: id, intensity: 1 } }, "滤镜")}
-          />
-        )}
-        {leftTab === "adjust" && (target ? <AdjustFields clip={target} /> : <div className="placeholder"><ImageIcon /> 先选中片段</div>)}
+        {leftTab === "transition" && <TransitionTab target={target} />}
+        {leftTab === "filter" && <FilterTab target={target} />}
+        {leftTab === "adjust" && <AdjustTab target={target} />}
         {leftTab === "ai" && <AITab />}
       </div>
     </section>

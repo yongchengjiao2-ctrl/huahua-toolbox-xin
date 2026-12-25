@@ -35,6 +35,16 @@ export const EFFECTS = [
   { id: "grain", name: "颗粒" },
 ];
 
+/** 「调节」里的常用几组：只写要改的项，数值和右侧滑杆是同一套 */
+export const ADJUSTS: { id: string; name: string; patch: Partial<Grade>; css: string }[] = [
+  { id: "bright", name: "提亮", patch: { exposure: 0.25, shadows: 0.15 }, css: "brightness(1.2)" },
+  { id: "dim", name: "压暗", patch: { exposure: -0.25, highlights: -0.15 }, css: "brightness(0.8)" },
+  { id: "punch", name: "增强对比", patch: { contrast: 0.3 }, css: "contrast(1.25)" },
+  { id: "soft", name: "柔和", patch: { contrast: -0.2, highlights: -0.1 }, css: "contrast(0.82)" },
+  { id: "vivid", name: "鲜艳", patch: { saturation: 0.3 }, css: "saturate(1.4)" },
+  { id: "pale", name: "素淡", patch: { saturation: -0.35 }, css: "saturate(0.55)" },
+];
+
 export const TEXT_PRESETS = [
   { name: "默认", style: { size: 0.055, color: "#FFFFFF", stroke: "#000000", strokeWidth: 0.12, bold: true } },
   { name: "霓虹", style: { size: 0.065, color: "#FFFFFF", stroke: "#FF5FA2", strokeWidth: 0.16, bold: true, animation: "pop" } },

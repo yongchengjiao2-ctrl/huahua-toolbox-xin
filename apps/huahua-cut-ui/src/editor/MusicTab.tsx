@@ -5,9 +5,10 @@ import { ImportIcon } from "@/fx/icons";
 import { Button, IconButton, Seg } from "@hh/ui";
 
 import { SfxStudio } from "./SfxStudio";
-import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
+import { ExternalLink, Loader2, Music, Pause, Play, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { burst } from "@/fx/fx";
+import { justAdded, landed } from "./land";
+import { AddButton } from "./LibCard";
 import { api, musicUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import type { MusicItem } from "@/lib/types";
@@ -82,7 +83,6 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
   const [meta, setMeta] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState("");
-  const [adding, setAdding] = useState("");
   const audio = useRef<HTMLAudioElement | null>(null);
   const seq = useRef(0);
 
@@ -142,15 +142,13 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
     setPlaying(it.id);
   };
 
-  const add = async (it: MusicItem, e: React.MouseEvent) => {
+  const add = async (it: MusicItem) => {
     const st = useCut.getState();
     const p = st.project;
-    if (!p) return;
-    burst(e.clientX, e.clientY, 10);
-    setAdding(it.id);
+    if (!p) return false;
     try {
       const m = await api.musicImport(p.id, it.id);
-      if(useCut.getState().project?.id!==p.id) return;
+      if(useCut.getState().project?.id!==p.id) return false;
       const tname = it.kind==="音效"?"音效":"音乐";
       let track = p.tracks.find((t) => t.kind === "audio" && t.name === tname && !t.locked);
       if (!track) {
@@ -158,14 +156,13 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
         track = useCut.getState().project?.tracks.find((t) => t.kind === "audio" && t.name === tname && !t.locked);
       }
       if (!track || useCut.getState().project?.id!==p.id) throw Error("请重新选择项目");
-      const scope=p.tracks.filter(t=>t.kind==="video"&&!t.hidden).flatMap(t=>t.clips||[]).filter(c=>st.selection.includes(c.id));
+      const scope=p.tracks.filter(t=>t.kind==="video"&&!t.hidden).flatMap(t=>t.clips||[]).filter(c=>!justAdded(st)&&st.selection.includes(c.id)); // 刚用「＋」加上而选中的不算，仍按播放头
       const startUs=scope.length?Math.min(...scope.map(c=>c.startUs)):Math.round(st.playheadUs);
       const durationUs=scope.length?Math.min(m.durationUs,Math.max(...scope.map(c=>c.startUs+c.durationUs))-startUs):Math.min(m.durationUs,it.kind==="音效"?3000000:12000000);
-      await st.apply([{ type:"add_clip",args:{ mediaId:m.id,trackId:track.id,startUs,durationUs } }],"添加"+tname);
+      return await st.apply([{ type:"add_clip",args:{ mediaId:m.id,trackId:track.id,startUs,durationUs } }],"添加"+tname,r=>landed(r.flatMap(x=>x.clipIds||[])));
     } catch (err: any) {
       st.toast(err.message || String(err), "err");
-    } finally {
-      setAdding("");
+      return false;
     }
   };
 
@@ -205,13 +202,11 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
           {items.map((it) => (
             <div key={it.id} className={`music-row ${playing === it.id ? "on" : ""}`} draggable={false}>
               <button className="btn ghost icon" title="试听" onClick={() => toggle(it)}>{playing === it.id ? <Pause size={14} /> : <Play size={14} />}</button>
-              <div className="nm">
+              <div className="nm" title="点一下试听" onClick={() => toggle(it)}>
                 <b title={it.name}>{it.name}</b>
                 <span>{[it.category, mmss(it.durationSec), it.bpm ? `${it.bpm} BPM` : ""].filter(Boolean).join(" · ")}</span>
               </div>
-              <button className="btn icon" title="加到播放头位置" disabled={adding === it.id} onClick={(e) => add(it, e)}>
-                {adding === it.id ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
-              </button>
+              <AddButton className="always" label={`加上 ${it.name}`} title="加到播放头位置" onAdd={() => add(it)} />
             </div>
           ))}
           {items.length < total && (
