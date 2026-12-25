@@ -55,6 +55,14 @@
   display: grid;
   gap: var(--hh-sp-4);
 }
+.ag-fields {
+  display: grid;
+  gap: var(--hh-sp-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .ag-form h3 {
   margin: 0;
   font-size: var(--hh-fs-14);

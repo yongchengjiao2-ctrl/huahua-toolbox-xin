@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Download, Gift, RefreshCw, 
 import { Button, Card, Chip, DateRange, Dialog, EmptyState, Field, IconButton, Input, SearchInput, Seg, Stat, Table, useToast, type Column, type DateRangeValue } from "@hh/ui";
 import { finance } from "@/api/endpoints";
 import type { CutBillingRow, LedgerReport, LedgerRow } from "@/api/types";
+import { useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { WalletChangeDialog } from "@/components/WalletChangeDialog";
 import { cutOutcome, ROW_STATUS, signedPoints } from "@/lib/billing";
@@ -289,6 +290,7 @@ const short = (s: string) => (s.length > 14 ? s.slice(0, 12) + "…" : s);
 
 /* ---------------- 剪辑结算与对账 ---------------- */
 function CutBilling() {
+  const lock = useCutLock();
   const { users, openTask, financeRev, bumpFinance } = useApp();
   const toast = useToast();
   const [rows, setRows] = useState<CutBillingRow[] | null>(null);
@@ -329,7 +331,7 @@ function CutBilling() {
     <Card
       padding="none"
       title="剪辑结算与对账"
-      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个结算异常` : "正在读取"}
+      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个结算异常${lock ? " · 云端 AI 已关闭，历史账单只能查看" : ""}` : "正在读取"}
       actions={
         <Seg<"open" | "cost" | "all">
           size="sm"
@@ -383,10 +385,10 @@ function CutBilling() {
                 ) : (
                   <span key={i} className="adm-review" onClick={(e) => e.stopPropagation()}>
                     <small className={r.issue === "cost" ? "hh-muted" : "hh-text--danger"}>{v.reason}</small>
-                    <Button size="sm" variant="ghost" icon={<ArrowDownLeft />} disabled={busy} onClick={() => act(r, "retry", v.reason)}>
+                    <Button size="sm" variant="ghost" icon={<ArrowDownLeft />} disabled={!!lock || busy} title={lock || undefined} onClick={() => act(r, "retry", v.reason)}>
                       重试
                     </Button>
-                    <Button size="sm" variant="ghost" icon={<ArrowUpRight />} disabled={busy || !r.bill.ledgerId} title={r.bill.ledgerId ? undefined : "须先完成结算才能核销"} onClick={() => (setNote(""), setResolve({ row: r, reason: v.reason }))}>
+                    <Button size="sm" variant="ghost" icon={<ArrowUpRight />} disabled={!!lock || busy || !r.bill.ledgerId} title={lock || (r.bill.ledgerId ? undefined : "须先完成结算才能核销")} onClick={() => (setNote(""), setResolve({ row: r, reason: v.reason }))}>
                       核销
                     </Button>
                   </span>

@@ -208,7 +208,7 @@ func TestCutLockedAdminIsReadOnly(t *testing.T) {
 		{gw + "/speech", "defaultBase", true, 403},
 		{gw + "/connectors", "items", true, 403},
 		{gw + "/connectors/usage", "items", false, 403},
-		{gw + "/operations", "items", false, 403},
+		{gw + "/operations", "items", true, 403},
 		{gw + "/runtime-mode", `"hardLocked":true`, false, 403},
 		{adminaccess.AgentSkills, task, true, 200},
 		{adminaccess.ConfigRelease, `"Current":[{"FeatureID":"cut.agent"`, true, 403},

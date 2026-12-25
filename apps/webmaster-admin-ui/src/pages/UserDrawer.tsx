@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowUpRight, Ban, CalendarPlus, Copy, LogOut, ReceiptText, RotateCcw, UserRound } from "lucide-react";
+import { ArrowUpRight, Ban, CalendarPlus, Copy, KeyRound, LogOut, ReceiptText, RotateCcw, UserRound } from "lucide-react";
 import { Button, Card, Dialog, Drawer, EmptyState, Field, Tabs, Textarea, Timeline, useToast, type TimelineEvent } from "@hh/ui";
-import { session } from "@/api/client";
-import { api, openCutBills } from "@/api/endpoints";
+import { api } from "@/api/endpoints";
 import type { AdminWallet, BoardUser, ConversationSummary, LedgerDetail, LoginDetail, OrderDetail, WorkspacePage } from "@/api/types";
-import { copy, fmtTime, points, relTime, surfaceName, yuan } from "@/lib/format";
+import { copy, fmtTime, maskEmail, points, relTime, surfaceName, yuan } from "@/lib/format";
+import { openConsole } from "@/lib/console";
 import { WalletChangeDialog } from "@/components/WalletChangeDialog";
+import { ResetPasswordDialog } from "@/components/ResetPasswordDialog";
 import { displayName } from "@/store/app";
+import { useAuth } from "@/store/auth";
 import { legacyUrl } from "@/nav";
 import { convHref } from "@/pages/support/links";
 import { renewText, statusChip, tierChip } from "@/pages/Users";
@@ -78,6 +80,8 @@ export function UserDrawer({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [adjust, setAdjust] = useState(false);
+  const [reset, setReset] = useState(false);
+  const isSuper = useAuth((s) => s.role) === "super";
 
   const loadWallet = () => {
     if (!user) return;
@@ -129,12 +133,17 @@ export function UserDrawer({
   };
 
   const footer = isAdmin ? (
-    <span className="adm-drawer__note">站长账号不能在这里下线、禁用或发放会员。</span>
+    <span className="adm-drawer__note">站长账号不能在这里下线、禁用、重置密码或发放会员。</span>
   ) : (
     <>
       <Button variant="secondary" icon={<LogOut />} onClick={() => setConfirm({ kind: "revoke" })}>
         强制下线
       </Button>
+      {isSuper && (
+        <Button variant="secondary" icon={<KeyRound />} onClick={() => setReset(true)}>
+          重置密码
+        </Button>
+      )}
       {user.status === "active" ? (
         <Button variant="danger" icon={<Ban />} onClick={() => setConfirm({ kind: "disable" })}>
           禁用
@@ -147,7 +156,7 @@ export function UserDrawer({
       <Button variant="secondary" icon={<CalendarPlus />} onClick={() => setConfirm({ kind: "grant" })}>
         手动发放会员
       </Button>
-      <Button variant="ghost" icon={<ReceiptText />} onClick={() => openCutBills(session.token, user.id)}>
+      <Button variant="ghost" icon={<ReceiptText />} onClick={() => openConsole("", user.id).catch((e) => toast.show({ tone: "danger", title: "消费明细没有打开", description: (e as Error).message }))}>
         消费明细
       </Button>
     </>
@@ -157,7 +166,8 @@ export function UserDrawer({
     <>
       <Drawer
         open
-        onClose={onClose}
+        // 重置密码的弹窗在上层时，Esc 只归它处理，否则抽屉连同刚生成的临时密码一起关掉
+        onClose={() => !reset && onClose()}
         width={600}
         className="adm-drawer"
         eyebrow={
@@ -249,6 +259,7 @@ export function UserDrawer({
         userId={user.id}
         userLabel={`${displayName(user)} · @${user.username}`}
       />
+      {reset && <ResetPasswordDialog userId={user.id} label={`${displayName(user)} · @${user.username}`} onClose={() => setReset(false)} onDone={onChanged} />}
       <Dialog
         open={!!confirm}
         onClose={() => !busy && setConfirm(null)}
@@ -294,6 +305,23 @@ function Kv({ k, children }: { k: string; children: ReactNode }) {
 }
 
 function Profile({ u }: { u: BoardUser }) {
+  const [mailOn, setMailOn] = useState<boolean>();
+  useEffect(() => {
+    api.siteInfo().then(
+      (r) => setMailOn(!!r.passwordResetEnabled),
+      () => undefined,
+    );
+  }, []);
+  const recovery =
+    u.role === "admin"
+      ? "站长账号不能用邮箱找回"
+      : !u.email
+        ? "没有绑定邮箱，只能由站长重置"
+        : u.status !== "active"
+          ? "账号恢复后才能自己找回"
+          : mailOn === false
+            ? "还没开通邮件发送，只能由站长重置"
+            : "可以用邮箱自己找回";
   return (
     <div className="adm-kv">
       <Kv k="用户 ID">
@@ -301,7 +329,8 @@ function Profile({ u }: { u: BoardUser }) {
       </Kv>
       <Kv k="用户名">@{u.username}</Kv>
       <Kv k="昵称">{u.displayName || "未设置"}</Kv>
-      <Kv k="邮箱">{u.email || "未绑定（用户在官网绑定邮箱后显示）"}</Kv>
+      <Kv k="邮箱">{u.email ? <span title="已验证">{maskEmail(u.email)} · 已验证</span> : "未绑定"}</Kv>
+      <Kv k="忘记密码">{recovery}</Kv>
       <Kv k="注册时间">{fmtTime(u.createdAt)}</Kv>
       <Kv k="角色">{u.role === "admin" ? "站长" : "普通用户"}</Kv>
       <Kv k="登录次数">

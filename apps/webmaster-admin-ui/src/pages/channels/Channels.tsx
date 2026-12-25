@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Cpu, ExternalLink, Gauge, ReceiptText, RefreshCw, ShieldAlert } from "lucide-react";
 import { Button, Card, Field, Input, Chip, EmptyState, Stat, Table, useToast, type Column } from "@hh/ui";
 import { ApiError, request, session } from "@/api/client";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
+import { consoleReady, openConsole } from "@/lib/console";
 import { fmtTime, num, yuan } from "@/lib/format";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
@@ -54,6 +56,7 @@ export function ChannelsPage() {
   return (
     <div className="adm-page">
       <PageHeader title="渠道、模型与成本" subtitle="接哪家的模型、用哪个密钥，以及今天调用了多少" actions={<SubTabs label="渠道分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
+      {t.allowed && <CutLockBanner />}
       {!t.allowed ? <NoAccess page="channels" sub={t.current} label={TABS.find((x) => x.value === t.current)!.label} /> : t.current === "calls" ? <Calls /> : <ChannelsTab />}
     </div>
   );
@@ -83,6 +86,7 @@ interface Operation {
   payer?: string;
 }
 function Summary({ turn }: { turn: number }) {
+  const lock = useCutLock();
   const role = useAuth((s) => s.role);
   const [data, setData] = useState<{ ch?: Channel[]; locked?: boolean; health?: Health[]; ops?: Operation[]; date?: string; opsErr?: string; err?: string } | null>(null);
   const load = useCallback(async () => {
@@ -106,6 +110,23 @@ function Summary({ turn }: { turn: number }) {
     load();
   }, [load, turn]);
   if (!data) return <p className="hh-muted">正在读取渠道概览…</p>;
+  if (data.err)
+    return (
+      <Card padding="md">
+        <EmptyState
+          size="sm"
+          icon={<Cpu />}
+          tone="warning"
+          title="渠道概览没有读到"
+          reason={data.err}
+          actions={
+            <Button variant="secondary" icon={<RefreshCw />} onClick={load}>
+              重新读取
+            </Button>
+          }
+        />
+      </Card>
+    );
   const ch = data.ch || [];
   const models = ch.flatMap((c) => c.models || []);
   const usable = ch.filter((c) => !c.disabled && c.hasKey).length;
@@ -121,8 +142,8 @@ function Summary({ turn }: { turn: number }) {
         icon={<Cpu />}
         tone={ch.length ? "accent" : "warning"}
         label="渠道"
-        value={data.err ? "读取失败" : `${usable} / ${ch.length}`}
-        hint={data.err || (ch.length ? "能用的 / 全部。能用是指已启用且填了密钥" : "点下面的「新增渠道」添加")}
+        value={`${usable} / ${ch.length}`}
+        hint={ch.length ? (lock ? "配置完整的 / 全部。云端 AI 关闭期间都不会调用" : "能用的 / 全部。能用是指已启用且填了密钥") : lock ? "以前没有添加过渠道" : "点下面的「新增渠道」添加"}
       />
       <Stat size="sm" icon={<Gauge />} tone="info" label="模型" value={num(models.length)} hint={`停用或已移除 ${models.filter((m) => m.disabled || ["missing", "disabled"].includes(m.status || "")).length} 个`} />
       <Stat
@@ -155,6 +176,9 @@ function ChannelsTab() {
   useEffect(() => paintFrame(frame.current), [appearance]);
   const [nonce, setNonce] = useState(0);
   const [blocked, setBlocked] = useState("");
+  /** 嵌入页能不能打开：先探测再挂 iframe，拒绝或出错时显示说明，不让浏览器直接显示返回的内容 */
+  const [page, setPage] = useState<"checking" | "ok" | string>("checking");
+  const lock = useCutLock();
   const [turn, setTurn] = useState(0);
   const toast = useToast();
 
@@ -168,8 +192,14 @@ function ChannelsTab() {
       sessionStorage.setItem("cut.admin.token", session.token);
       setBlocked("");
     } catch {
-      setBlocked("请允许同源会话存储后刷新。");
+      return setBlocked("请允许同源会话存储后刷新。");
     }
+    let off = false;
+    setPage("checking");
+    consoleReady().then((reason) => !off && setPage(reason || "ok"));
+    return () => {
+      off = true;
+    };
   }, [nonce]);
 
   // 嵌入页「功能管理」：postMessage({type:'hh:configure', featureId, routeId, channelId, modelId})
@@ -192,13 +222,7 @@ function ChannelsTab() {
 
   const openBills = () => {
     if (role !== "super") return toast.show({ tone: "warning", title: "请先使用站长管理员账号登录" });
-    try {
-      sessionStorage.setItem("cut.admin.token", session.token);
-      sessionStorage.removeItem("cut.bill.user");
-      location.assign("/api/v1/cut/admin-ui/?view=bills#bills");
-    } catch {
-      toast.show({ tone: "danger", title: "无法打开接口管理，请检查浏览器的会话存储权限" });
-    }
+    openConsole("?view=bills#bills").catch((e) => toast.show({ tone: "danger", title: "接口消费账单没有打开", description: (e as Error).message }));
   };
 
   return (
@@ -207,7 +231,7 @@ function ChannelsTab() {
       <Card
         padding="none"
         title="渠道与模型"
-        subtitle="保存后，到「Agent Skill」和「功能与剪辑方案」里就能选用"
+        subtitle={lock ? "以前接过的渠道和模型，只能查看" : "保存后，到「Agent Skill」和「功能与剪辑方案」里就能选用"}
         actions={
           <>
             {role === "super" && (
@@ -233,6 +257,20 @@ function ChannelsTab() {
               </Button>
             }
           />
+        ) : page === "checking" ? (
+          <p className="hh-muted u6-frame-wait">正在打开渠道管理…</p>
+        ) : page !== "ok" ? (
+          <EmptyState
+            icon={<Cpu />}
+            tone="warning"
+            title="渠道管理暂时打不开"
+            reason={page}
+            actions={
+              <Button variant="secondary" icon={<RefreshCw />} onClick={() => setNonce((n) => n + 1)}>
+                重新载入
+              </Button>
+            }
+          />
         ) : (
           <iframe
             key={nonce}
@@ -246,6 +284,8 @@ function ChannelsTab() {
               } catch {
                 /* 忽略 */
               }
+              // 探测之后又变成别的内容（例如网关报错）时，换成说明
+              if (!frame.current?.contentDocument?.getElementById("channelHead")) return setPage("服务器返回的不是渠道管理页，请稍后重新载入");
               paintFrame(frame.current);
             }}
           />
@@ -265,6 +305,7 @@ interface SpeechFile {
 }
 function SpeechSource() {
   const toast = useToast();
+  const lock = useCutLock();
   const [data, setData] = useState<{ mirror: string; defaultBase: string; files: SpeechFile[] } | null>(null);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -295,7 +336,7 @@ function SpeechSource() {
   return (
     <Card title="本机语音识别" subtitle="用户电脑上识别台词，免费，不用配模型。这里只管从哪里下载">
       <Field label="下载地址" hint="国内访问 GitHub 慢，可以把下面的文件放到自己的服务器或网盘直链，填文件所在的目录。留空就从 GitHub 下载，你的地址连不上时也会改从 GitHub 下载">
-        <Input value={value} placeholder={data?.defaultBase} aria-label="本机语音识别下载地址" onChange={(e) => setValue(e.target.value)} />
+        <Input value={value} disabled={!!lock} title={lock || undefined} placeholder={data?.defaultBase} aria-label="本机语音识别下载地址" onChange={(e) => setValue(e.target.value)} />
       </Field>
       {error && (
         <p className="u6-callout is-danger" role="alert">
@@ -303,7 +344,7 @@ function SpeechSource() {
         </p>
       )}
       <div style={{ marginTop: 12 }}>
-        <Button variant="secondary" loading={busy} disabled={!data || value.trim() === data.mirror} onClick={save}>
+        <Button variant="secondary" loading={busy} disabled={!!lock || !data || value.trim() === data.mirror} title={lock || undefined} onClick={save}>
           保存下载地址
         </Button>
       </div>
@@ -354,6 +395,7 @@ const phaseTone = (e: ProgressEvent) => {
 };
 
 function Calls() {
+  const lock = useCutLock();
   const [tasks, setTasks] = useState<ProgressEvent[]>([]);
   const [status, setStatus] = useState("正在读取…");
   useEffect(() => {
@@ -370,7 +412,8 @@ function Calls() {
         for (const e of page.events || []) if ((map.get(e.taskId)?.seq || 0) < e.seq) map.set(e.taskId, e);
         cursor = page.cursor;
         if (page.more) delay = 0;
-        setStatus(page.more ? "同步中…" : map.size ? `自动更新 · ${map.size} 个任务` : "暂无任务");
+        else if (lock) delay = 30_000; // 锁定后只有历史记录，不会有新进度
+        setStatus(page.more ? "同步中…" : map.size ? `${lock ? "历史记录" : "自动更新"} · ${map.size} 个任务` : "暂无任务");
         if ((page.events || []).length) {
           const pri = (e: ProgressEvent) => (["queued", "running"].includes(e.state || "") ? 1 : 0);
           setTasks([...map.values()].sort((a, b) => pri(b) - pri(a) || b.seq - a.seq));
@@ -391,7 +434,7 @@ function Calls() {
       alive = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [lock]);
 
   const columns: Column<ProgressEvent>[] = [
     {
@@ -448,7 +491,7 @@ function Calls() {
               size="sm"
               icon={<Activity />}
               title="还没有 AI 任务"
-              reason="用户在花花剪辑里确认 AI 任务后，这里会实时列出排队、执行、重试和结算进度。运行模式为「关闭」时不会产生任务。"
+              reason={lock ? "云端 AI 关闭前没有产生过任务，关闭期间也不会有新任务。" : "用户在花花剪辑里确认 AI 任务后，这里会实时列出排队、执行、重试和结算进度。运行模式为「关闭」时不会产生任务。"}
               actions={<span className="hh-muted">{status}</span>}
             />
           }

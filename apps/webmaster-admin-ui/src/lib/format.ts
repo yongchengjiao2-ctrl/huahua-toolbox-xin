@@ -109,3 +109,10 @@ export const channelName = (k?: string) => (k ? CHANNELS[k] || k : "未记录");
 export function copy(text: string) {
   return navigator.clipboard?.writeText(text).catch(() => undefined);
 }
+
+/** 邮箱打码：li***@example.com */
+export function maskEmail(v: string) {
+  const at = v.lastIndexOf("@");
+  if (at < 1) return "***";
+  return v.slice(0, Math.min(2, Math.max(1, at - 1))) + "***" + v.slice(at);
+}

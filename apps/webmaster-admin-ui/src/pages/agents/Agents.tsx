@@ -1,8 +1,9 @@
 /* Agent Skill（AE-02）：列表与编辑 · 发布更新 · 任务与成本 */
 import "./agents.css";
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAlert } from "lucide-react";
+import { ClipboardCheck, Eye, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Table, useToast, type Column } from "@hh/ui";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
 import { AgentSetup } from "./AgentSetup";
@@ -42,6 +43,7 @@ export function AgentsPage() {
   return (
     <div className="adm-page">
       <PageHeader title="Agent Skill" subtitle="花花剪辑 Agent 的 Skill、可用工具、价格与发布" actions={<SubTabs label="Agent Skill 分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
+      {t.allowed && <CutLockBanner />}
       {!t.allowed ? (
         <NoAccess page="agents" sub={t.current} label={label} />
       ) : !data ? (
@@ -76,6 +78,7 @@ export function AgentsPage() {
 function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; reload: () => Promise<void>; openId?: string; open: (id: string) => void; publish: () => void }) {
   const role = useAuth((s) => s.role);
   const go = useApp((s) => s.goSub);
+  const lock = useCutLock();
   const canEdit = role === "super" || role === "ai";
   const canPublish = canSee(role, "agents", "publish");
   const [checking, setChecking] = useState<AgentSkill | null>(null);
@@ -163,8 +166,8 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
           <Button size="sm" variant="ghost" icon={<ClipboardCheck />} onClick={() => setChecking(v)} disabled={!canEdit} title={canEdit ? "只检查配置，不调用模型" : "需要 AI 岗位"}>
             检查
           </Button>
-          <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => open(v.id)} disabled={!canEdit} title={canEdit ? undefined : "需要 AI 岗位"}>
-            编辑
+          <Button size="sm" variant="secondary" icon={lock ? <Eye /> : <Pencil />} onClick={() => open(v.id)} disabled={!canEdit} title={canEdit ? undefined : "需要 AI 岗位"}>
+            {lock ? "查看" : "编辑"}
           </Button>
         </div>
       ),
@@ -173,7 +176,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
 
   return (
     <>
-      {canEdit && !!data.newPresets?.length && (
+      {canEdit && !lock && !!data.newPresets?.length && (
         <div className="ag-banner is-plain" role="status">
           <span>
             <b>新版自带了「{data.newPresets.join("」「")}」。</b>补上以后再选模型和价格，现有的 Skill 不会变。
@@ -183,7 +186,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
           </Button>
         </div>
       )}
-      {canEdit && bare.length > 0 && (
+      {canEdit && !lock && bare.length > 0 && (
         <div className="ag-banner is-plain" role="status">
           <span>
             <b>{bare.length > 1 ? `${bare.length} 个 Skill` : `「${bare[0].name}」`} 还没有选模型。</b>可以一次选好模型、{bare.length > 1 ? "各自" : ""}定价，之后再{bare.length > 1 ? "分别" : ""}改。
@@ -194,7 +197,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
         </div>
       )}
       {setup && <AgentSetup items={bare} close={() => setSetup(false)} saved={reload} goChannels={() => go("channels", "channels")} />}
-      {(pending.length > 0 || pilots.length > 0) && (
+      {!lock && (pending.length > 0 || pilots.length > 0) && (
         <div className="ag-banner" role="status">
           <span>
             {pilots.length > 0 ? `${pilots.map((v) => v.name).join("、")} 正在灰度，只有测试账号能看到。` : `${pending.map((v) => v.name).join("、")} ${pending.some((v) => v.publishedVersion) ? "改过还没发布，剪辑端仍是旧版。" : "还没发布，剪辑端看不到。"}`}
@@ -218,7 +221,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
               刷新
             </Button>
             {canEdit && (
-              <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => open("new")}>
+              <Button size="sm" variant="secondary" icon={<Plus />} disabled={!!lock} title={lock || undefined} onClick={() => open("new")}>
                 新建 Skill
               </Button>
             )}
@@ -237,7 +240,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
               title="没有 Agent Skill"
               reason="预置的 Skill 都删掉了。可以新建一个，写清工作流程并勾选可用工具。"
               actions={
-                <Button variant="secondary" onClick={() => open("new")} disabled={!canEdit}>
+                <Button variant="secondary" onClick={() => open("new")} disabled={!canEdit || !!lock} title={lock || undefined}>
                   新建 Skill
                 </Button>
               }
@@ -245,7 +248,7 @@ function SkillList({ data, reload, openId, open, publish }: { data: AgentPage; r
           }
         />
       </Card>
-      {openId && canEdit && (
+      {openId && canEdit && !(lock && openId === "new") && (
         <AgentEditor
           key={openId}
           id={openId}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BadgeCheck, CheckCheck, ChevronRight, Layers, Link2, ListOrdered, RefreshCw, Trash2 } from "lucide-react";
 import { Button, Card, Chip, EmptyState, SearchInput, Seg, Select, Table, useToast, type Column } from "@hh/ui";
 import { ApiError, request } from "@/api/client";
+import { useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import { type FeatureItem, type ModelChoice } from "@/engines/host";
 import { useAuth } from "@/store/auth";
@@ -108,6 +109,7 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
   const goSub = useApp((s) => s.goSub);
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
+  const lock = useCutLock();
   const canConfigure = role === "super" || role === "ai";
   const modelView = view === "features" && canConfigure;
   const [q, setQ] = useState("");
@@ -397,8 +399,8 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
     }
   };
 
-  const action = role === "finance" ? "定价" : "编辑";
-  const guide = role === "finance" ? "按功能设置价格。" : allowedRelease ? "点击功能名称 → 保存配置 → 发布更新 → 仅发布本功能。" : "保存后由发布岗审核发布。";
+  const action = lock ? "查看" : role === "finance" ? "定价" : "编辑";
+  const guide = lock ? "点击功能名称查看以前的配置。" : role === "finance" ? "按功能设置价格。" : allowedRelease ? "点击功能名称 → 保存配置 → 发布更新 → 仅发布本功能。" : "保存后由发布岗审核发布。";
 
   const columns: Column<FeatureItem>[] = [
     {
@@ -461,8 +463,9 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
                   <Select
                     size="sm"
                     aria-label={"选择模型 · " + f.name}
-                    placeholder={`选择渠道模型（${choices.length}）`}
+                    placeholder={lock ? `可选 ${choices.length} 个` : `选择渠道模型（${choices.length}）`}
                     value=""
+                    disabled={!!lock}
                     onChange={(routeId) => choices.some((r) => r.id === routeId) && open(f, { routeId })}
                     options={choices.map((r) => ({ value: r.id, label: r.label, disabled: r.disabled }))}
                   />
@@ -564,14 +567,14 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
           {modelView && (
             <Card padding="md" className="u6-batch">
               <div className="u6-batch__row">
-                <Button variant="secondary" icon={<BadgeCheck />} onClick={() => check(false)} disabled={checking}>
+                <Button variant="secondary" icon={<BadgeCheck />} onClick={() => check(false)} disabled={!!lock || checking} title={lock || undefined}>
                   检查配置
                 </Button>
-                <Button variant="secondary" icon={<CheckCheck />} onClick={() => check(true)} disabled={checking || !targets.length}>
+                <Button variant="secondary" icon={<CheckCheck />} onClick={() => check(true)} disabled={!!lock || checking || !targets.length} title={lock || undefined}>
                   {targets.length ? `启用已就绪项（${targets.length}）` : "启用已就绪项"}
                 </Button>
                 <span className="hh-muted" role="status">
-                  {batch || "检查会读取客户端能力并逐项编译已保存的方案，不发布、不调用模型、不扣费。"}
+                  {lock ? "云端 AI 关闭期间不能检查或启用。" : batch || "检查会读取客户端能力并逐项编译已保存的方案，不发布、不调用模型、不扣费。"}
                 </span>
               </div>
             </Card>
@@ -605,7 +608,7 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
                 <summary>
                   <Archive /> 旧配置 {info.routes ? `（${legacy.length}）` : ""}
                 </summary>
-                <p className="hh-muted">不再列入模型选择。正在使用的配置需先换绑或解除，再发布更新。</p>
+                <p className="hh-muted">{lock ? "不再列入模型选择，只能查看。" : "不再列入模型选择。正在使用的配置需先换绑或解除，再发布更新。"}</p>
                 {!info.routes ? (
                   <p className="hh-muted">{info.modelStatus === "读取中…" ? "读取中…" : "配置读取失败，请刷新功能"}</p>
                 ) : legacy.length === 0 ? (
@@ -621,11 +624,11 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
                         </div>
                         {f && (
                           <Button size="sm" variant="secondary" icon={<Link2 />} onClick={() => open(f, { routeId: r.id })}>
-                            查看与换绑
+                            {lock ? "查看" : "查看与换绑"}
                           </Button>
                         )}
                         {role === "super" && (
-                          <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={"删除旧配置 " + (r.name || r.id)} onClick={() => removeLegacy(r)}>
+                          <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={"删除旧配置 " + (r.name || r.id)} disabled={!!lock} title={lock || undefined} onClick={() => removeLegacy(r)}>
                             删除
                           </Button>
                         )}

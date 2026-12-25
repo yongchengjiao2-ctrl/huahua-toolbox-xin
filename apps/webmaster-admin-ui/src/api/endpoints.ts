@@ -78,6 +78,7 @@ export const ENDPOINTS: EndpointInfo[] = [
   { path: "/api/v1/webmaster/users/board", methods: "GET", use: "用户列表（档位、到期、登录、设备、版本）", page: "用户与会员、Ctrl K", owner: "UI-04", typed: true },
   { path: "/api/v1/webmaster/users/workspace", methods: "GET", use: "用户抽屉分栏（wallet / orders / ledger / tasks / logins）；lookup 按订单号、任务号找用户", page: "用户抽屉、Ctrl K", owner: "UI-04", typed: true },
   { path: "/api/v1/admin/users/revoke", methods: "POST", use: "强制下线 / 禁用 / 恢复账号", page: "用户抽屉", owner: "UI-04", typed: true },
+  { path: "/api/v1/admin/users/reset-password", methods: "POST", use: "重置用户密码（仅站长）", page: "用户与会员", owner: "UI-04", typed: true },
   { path: "/api/v1/portal/admin/membership/grant", methods: "POST", use: "手动赠送 30 天会员", page: "用户抽屉", owner: "UI-04", typed: true },
   { path: "/api/v1/portal/admin/membership/catalog", methods: "GET PUT", use: "档位与套餐（GET 用于商品分类；PUT 属价格中心）", page: "总览·收入构成、价格中心", owner: "UI-04", typed: true },
   { path: "/api/v1/webmaster/support/sessions", methods: "GET", use: "客服会话列表；summaryUserId 用于用户抽屉", page: "用户抽屉、客服与反馈", owner: "UI-04", typed: true },
@@ -178,6 +179,10 @@ export const api = {
   /** action：rotate_token 强制下线（账号保持正常）· disable 禁用 · restore 恢复 · revoke 撤销（旧版强制下线，需恢复）。reason 与旧版相同 */
   userControl: (userId: string, action: "rotate_token" | "revoke" | "disable" | "restore") =>
     request<Record<string, unknown>>("/api/v1/admin/users/revoke", { json: { userId, action, reason: "站长后台管控操作" } }),
+  /** 站长重置普通用户的密码；不传 password 时由服务器生成临时密码，只在这次响应里返回 */
+  resetPassword: (userId: string, password?: string) =>
+    request<{ ok: boolean; password?: string }>("/api/v1/admin/users/reset-password", { json: password === undefined ? { userId } : { userId, password } }),
+  siteInfo: () => request<{ emailConfigured?: boolean; passwordResetEnabled?: boolean }>("/api/v1/portal/site-info"),
   /** 赠送一个月会员（旧版「手动发放」中的 month） */
   grantMonth: (userId: string, note: string) =>
     request<Record<string, unknown>>("/api/v1/portal/admin/membership/grant", { json: { userId, kind: "month", note } }),
@@ -257,10 +262,3 @@ export const finance = {
   emailConfig: () => request<EmailConfig>("/api/v1/portal/admin/email-config"),
   antibot: () => request<{ config: AntibotConfig | null }>("/api/v1/site-admin/antibot/config").then((r) => r.config),
 };
-
-/** 「查看消费明细」：与旧版 openModelConnections(user) 相同的同标签页交接 */
-export function openCutBills(token: string, userId: string) {
-  sessionStorage.setItem("cut.admin.token", token);
-  sessionStorage.setItem("cut.bill.user", userId);
-  location.assign("/api/v1/cut/admin-ui/");
-}

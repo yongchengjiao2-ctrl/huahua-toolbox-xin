@@ -6,10 +6,11 @@
  */
 import { loadCatalog, priceText as skillPrice } from "./agents/data";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, Coins, Crown, Layers, Package, Pencil, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Coins, Crown, Eye, Layers, Package, Pencil, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { Button, Card, Checkbox, Chip, Dialog, EmptyState, Field, IconButton, Input, Seg, Select, Switch, Table, useToast } from "@hh/ui";
 import { api, finance } from "@/api/endpoints";
 import type { CatalogPlan, CatalogProduct, EntitlementRule, FeatureItem, PriceConfig, PriceRule } from "@/api/types";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { parseFen, parseMicros } from "@/lib/billing";
 import { points, yuan } from "@/lib/format";
@@ -450,6 +451,7 @@ function priceText(c: PriceConfig | null) {
   return m ? `沿用模型价 ${points(m.micros)} / ${m.unit}` : "未定价";
 }
 function FeaturePrices() {
+  const lock = useCutLock();
   const { go } = useApp();
   const role = useAuth((s) => s.role);
   const [items, setItems] = useState<Priced[] | null>(null);
@@ -481,6 +483,7 @@ function FeaturePrices() {
   const schemes = (items || []).flatMap((x) => (x.c?.schemes || []).map((s) => ({ ...x, s })));
   return (
     <>
+      <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭。下面的功能单价和剪辑方案报价只能查看；会员档位、积分套餐和工具收费不受影响。</CutLockBanner>
       <Card
         id="price-features"
         padding="none"
@@ -506,7 +509,7 @@ function FeaturePrices() {
               { key: "promo", title: "活动价", muted: true, render: (x) => (x.c?.rule.promotion ? `${points(x.c.rule.promotion.micros)} 积分` : "无") },
               { key: "tier", title: "工具权限", render: (x) => (x.c ? UNLOCK_LABEL[x.c.toolTier] || x.c.toolTier : "") },
               { key: "rev", title: "草稿版本", mono: true, align: "right", render: (x) => (x.c ? "v" + x.c.rule.revision : "") },
-              { key: "edit", title: "", align: "right", render: (x) => x.c && <IconButton size="sm" label={`编辑 ${x.f.name} 单价`} icon={<Pencil />} onClick={(e) => (e.stopPropagation(), setEdit(x))} /> },
+              { key: "edit", title: "", align: "right", render: (x) => x.c && <IconButton size="sm" label={`${lock ? "查看" : "编辑"} ${x.f.name} 单价`} icon={lock ? <Eye /> : <Pencil />} onClick={(e) => (e.stopPropagation(), setEdit(x))} /> },
             ]}
             empty={<EmptyState size="sm" icon={<Coins />} title="没有需要定价的 AI 功能" reason="已发布应用里没有走网关计费的功能。功能目录在「功能与剪辑方案」管理。" actions={<Button size="sm" variant="ghost" onClick={() => go("features")}>打开功能与剪辑方案</Button>} />}
           />
@@ -514,7 +517,7 @@ function FeaturePrices() {
         <p className="adm-card-foot">
           留空沿用上级价格：方案价 → 模型价 → 功能基础价。价格保存后是草稿，需要在配置发布中心发布。
           <Button size="sm" variant="ghost" iconRight={<ArrowRight />} onClick={() => go("system")}>
-            去配置发布
+            {lock ? "查看发布记录" : "去配置发布"}
           </Button>
         </p>
       </Card>
@@ -537,7 +540,7 @@ function FeaturePrices() {
                 return v != null ? `${points(v)} 积分 / ${x.c!.rule.unit}` : own[x.s.id] ? <span>{own[x.s.id]}<small className="adm-cell-sub">在 Skill 里设的价格</small></span> : <span className="hh-muted">{priceText(x.c).startsWith("沿用") ? priceText(x.c) : `沿用 ${priceText(x.c)}`}</span>;
               },
             },
-            { key: "e", title: "", align: "right", render: (x) => <IconButton size="sm" label={`编辑 ${x.s.name} 报价`} icon={<Pencil />} onClick={(e) => (e.stopPropagation(), setEdit(x))} /> },
+            { key: "e", title: "", align: "right", render: (x) => <IconButton size="sm" label={`${lock ? "查看" : "编辑"} ${x.s.name} 报价`} icon={lock ? <Eye /> : <Pencil />} onClick={(e) => (e.stopPropagation(), setEdit(x))} /> },
           ]}
           empty={
             <EmptyState
@@ -556,6 +559,7 @@ function FeaturePrices() {
 }
 
 function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConfig }; onClose: () => void; onSaved: () => void }) {
+  const lock = useCutLock();
   const toast = useToast();
   const { c, f } = item;
   const r = c.rule;
@@ -633,14 +637,14 @@ function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConf
       open
       onClose={() => !busy && onClose()}
       width={520}
-      title={`编辑单价 · ${f.name}`}
+      title={`${lock ? "查看单价" : "编辑单价"} · ${f.name}`}
       description={`${f.featureId} · 草稿 v${r.revision} · 当前 ${priceText(c)}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {lock ? "关闭" : "取消"}
           </Button>
-          <Button variant="primary" onClick={next} disabled={c.free}>
+          <Button variant="primary" onClick={next} disabled={!!lock || c.free} title={lock || undefined}>
             下一步：看对比
           </Button>
         </>
@@ -649,7 +653,7 @@ function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConf
       {c.free ? (
         <p className="adm-confirm__note">这个功能是免费项目：固定 0 积分，不冻结也不扣费。要收费，先在上面的工具收费规则里改。</p>
       ) : (
-        <div className="adm-form">
+        <fieldset className="adm-form u6-plain" disabled={!!lock}>
           <Field label="计价单位" hint="切换单位并保存会移除不匹配的模型覆盖价">
             <Select aria-label="计价单位" value={unit} onChange={setUnit} options={units.map((u) => ({ value: u, label: u }))} />
           </Field>
@@ -680,7 +684,7 @@ function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConf
               <AlertTriangle /> {err}
             </p>
           )}
-        </div>
+        </fieldset>
       )}
     </Dialog>
   );

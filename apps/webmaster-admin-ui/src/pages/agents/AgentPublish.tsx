@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Rocket, Undo2 } from "lucide-react";
 import { Button, Card, Chip, Input, Steps, useToast } from "@hh/ui";
 import { request } from "@/api/client";
+import { useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import { fmtTime } from "@/lib/format";
 import { useApp } from "@/store/app";
@@ -75,6 +76,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
   const [busy, setBusy] = useState("");
   const [tester, setTester] = useState<Person | null>(null);
   const seq = useRef(0);
+  const lock = useCutLock();
 
   const load = useCallback(async () => {
     const n = ++seq.current;
@@ -93,10 +95,10 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
   const stage = data ? stageOf(data) : "empty";
   // 等同步时每 5 秒看一次回执
   useEffect(() => {
-    if (stage !== "sync") return;
+    if (stage !== "sync" || lock) return;
     const t = setInterval(() => !document.hidden && load(), 5000);
     return () => clearInterval(t);
-  }, [stage, load]);
+  }, [stage, load, lock]);
 
   if (!data) return <Card padding="md">{error ? <p className="adm-error">读取发布状态失败：{error}</p> : <p className="hh-muted">正在读取发布状态…</p>}</Card>;
 
@@ -152,7 +154,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
     full: ["验收已通过，其他用户还看不到", "你", "点「发布给所有用户」"],
     done: ["已经发布完，剪辑端用的就是最新版", "不用再做什么", "以后改了 Skill，再回到这里发布一次"],
   };
-  const [stuck, who, what] = now[stage];
+  const [stuck, who, what] = lock ? ["云端 AI 已关闭，发布已停用", "不用做什么", "下面保留关闭前的发布状态，供查看"] : now[stage];
 
   return (
     <>
@@ -160,7 +162,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
         padding="md"
         title="发布更新"
         icon={<Rocket />}
-        subtitle="保存只改草稿。走完这 5 步，剪辑端才会换成新版。"
+        subtitle={lock ? "云端 AI 关闭期间不能发布" : "保存只改草稿。走完这 5 步，剪辑端才会换成新版。"}
         actions={
           <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => Promise.all([load(), reload()])}>
             刷新
@@ -179,7 +181,7 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
         />
         <div className="ag-now" role="status">
           <div>
-            <small>{stage === "done" ? "现在" : "现在卡在"}</small>
+            <small>{stage === "done" || lock ? "现在" : "现在卡在"}</small>
             <p>
               <b>{stuck}</b>
             </p>
@@ -193,18 +195,18 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
             <p>{what}</p>
           </div>
         </div>
-        {stage === "preview" && <TesterPicker person={person} pick={setTester} canSearch={role === "super"} />}
+        {stage === "preview" && !lock && <TesterPicker person={person} pick={setTester} canSearch={role === "super"} />}
         {stage === "sync" && device.length > 0 && (
           <p className="hh-muted">{device.map((d) => `${d.online ? "在线" : "离线"} · 客户端 ${d.client} · ${d.matched ? "已同步" : d.failure ? "同步失败" : "还是旧版"} · ${fmtTime(d.seen)}`).join("；")}</p>
         )}
         <div className="u6-row u6-mt">
           {stage === "preview" && (
-            <Button variant="primary" loading={busy === "preview"} onClick={() => act("preview")}>
+            <Button variant="primary" loading={busy === "preview"} disabled={!!lock} title={lock || undefined} onClick={() => act("preview")}>
               预览
             </Button>
           )}
           {stage === "pilot" && (
-            <Button variant="primary" loading={busy === "pilot"} onClick={() => act("pilot")}>
+            <Button variant="primary" loading={busy === "pilot"} disabled={!!lock} title={lock || undefined} onClick={() => act("pilot")}>
               开始灰度
             </Button>
           )}
@@ -214,39 +216,39 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
             </Button>
           )}
           {stage === "pass" && (
-            <Button variant="primary" loading={busy === "pass"} onClick={() => act("pass")}>
+            <Button variant="primary" loading={busy === "pass"} disabled={!!lock} title={lock || undefined} onClick={() => act("pass")}>
               验收通过
             </Button>
           )}
           {stage === "full" && (
-            <Button variant="primary" loading={busy === "full"} onClick={() => act("full")}>
+            <Button variant="primary" loading={busy === "full"} disabled={!!lock} title={lock || undefined} onClick={() => act("full")}>
               发布给所有用户
             </Button>
           )}
-          {(stage === "error" || stage === "empty") && (
+          {!lock && (stage === "error" || stage === "empty") && (
             <Button variant="primary" onClick={() => edit(broken[0]?.id || items[0]?.id || "new")}>
               {broken[0] ? `去补全「${broken[0].name}」` : "去设置 Skill"}
             </Button>
           )}
-          {stage === "blocked" && (
+          {!lock && stage === "blocked" && (
             <Button variant="primary" onClick={() => goSub("system", "release")}>
               去配置发布中心
             </Button>
           )}
           {pilot && stage !== "blocked" && (
-            <Button variant={stage === "stale" ? "primary" : "danger"} icon={<Undo2 />} loading={busy === "rollback"} onClick={() => act("rollback")}>
+            <Button variant={stage === "stale" ? "primary" : "danger"} icon={<Undo2 />} loading={busy === "rollback"} disabled={!!lock} title={lock || undefined} onClick={() => act("rollback")}>
               撤回灰度
             </Button>
           )}
           {!pilot && live.CanRestore && (
-            <Button variant="danger" icon={<Undo2 />} loading={busy === "rollback"} onClick={() => act("rollback")}>
+            <Button variant="danger" icon={<Undo2 />} loading={busy === "rollback"} disabled={!!lock} title={lock || undefined} onClick={() => act("rollback")}>
               恢复上一版
             </Button>
           )}
         </div>
       </Card>
       {stage !== "blocked" && impact.length > 0 && (
-        <Card padding="md" title={`这次会变的 ${impact.length} 个 Skill`} subtitle="和剪辑端现在用的版本相比">
+        <Card padding="md" title={lock ? `${impact.length} 个 Skill 有没发布的修改` : `这次会变的 ${impact.length} 个 Skill`} subtitle="和最近一次发布的版本相比">
           <div className="ag-diff">
             {impact.map((p) => {
               const v = items.find((x) => x.id === p.PlanID);
@@ -268,14 +270,14 @@ export function AgentPublish({ items, reload, edit }: { items: AgentSkill[]; rel
           </div>
         </Card>
       )}
-      <Card padding="md" title="剪辑端现在能选的 Skill">
+      <Card padding="md" title={lock ? "关闭前发布过的 Skill" : "剪辑端现在能选的 Skill"}>
         <div className="u6-row">
           {items.filter((v) => v.publishedVersion).map((v) => (
             <Chip key={v.id} tone={STATUS[v.status].tone} dot>
               {v.name} · 第 {v.publishedVersion} 版
             </Chip>
           ))}
-          {!items.some((v) => v.publishedVersion) && <span className="hh-muted">还没有。完成第一次全量发布后，用户才能选用。</span>}
+          {!items.some((v) => v.publishedVersion) && <span className="hh-muted">{lock ? "没有发布过。" : "还没有。完成第一次全量发布后，用户才能选用。"}</span>}
         </div>
         {history.length > 0 && (
           <details className="u6-fold u6-mt">

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Rocket, Save, TriangleAlert } from "lucide-react";
 import { Button, Checkbox, Chip, Drawer, Field, Input, Select, Switch, Textarea, useToast } from "@hh/ui";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import "@/engines/feature-editor.js";
 import { CheckList, useCheck } from "./Checks";
@@ -33,6 +34,7 @@ const bound = (flow: Flow | null, feature: string) => flow?.steps.find((s) => s.
 export function AgentEditor({ id, data, close, saved, publish, goChannels }: { id: string; data: AgentPage; close: () => void; saved: () => Promise<void>; publish?: () => void; goChannels: () => void }) {
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
+  const lock = useCutLock();
   const [src, setSrc] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<SkillRecord | null>(null);
@@ -154,19 +156,19 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
         open
         onClose={leave}
         width={760}
-        title={id === "new" ? "新建 Skill" : `编辑「${src?.record.name || status?.name || ""}」`}
-        description={status?.publishedVersion ? `剪辑端正在用第 ${status.publishedVersion} 版，草稿是第 ${status.version} 版` : "还没有发布过"}
+        title={id === "new" ? "新建 Skill" : `${lock ? "查看" : "编辑"}「${src?.record.name || status?.name || ""}」`}
+        description={status?.publishedVersion ? `${lock ? "关闭前发布到" : "剪辑端正在用"}第 ${status.publishedVersion} 版，草稿是第 ${status.version} 版` : "还没有发布过"}
         footer={
           <>
             <span className="u6-grow hh-muted" role="status">
-              {issue || (dirty ? "有没保存的修改" : done)}
+              {lock || issue || (dirty ? "有没保存的修改" : done)}
             </span>
             {id !== "new" && (
-              <Button variant="ghost" icon={<Copy />} disabled={busy || !!issue || !src} onClick={() => save(true)}>
+              <Button variant="ghost" icon={<Copy />} disabled={!!lock || busy || !!issue || !src} title={lock || undefined} onClick={() => save(true)}>
                 另存为副本
               </Button>
             )}
-            <Button variant="primary" icon={<Save />} loading={busy} disabled={!src || !!issue || !dirty} onClick={() => save()}>
+            <Button variant="primary" icon={<Save />} loading={busy} disabled={!!lock || !src || !!issue || !dirty} title={lock || undefined} onClick={() => save()}>
               保存草稿
             </Button>
           </>
@@ -191,6 +193,8 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
           !error && <p className="hh-muted">正在读取…</p>
         ) : (
           <div className="ag-form">
+            <CutLockBanner />
+            <fieldset className="ag-fields" disabled={!!lock}>
             <section>
               <div className="ag-two">
                 <Field label="名称" required>
@@ -305,9 +309,10 @@ export function AgentEditor({ id, data, close, saved, publish, goChannels }: { i
                 ))}
               </div>
             </section>
+            </fieldset>
             <section>
               <h3>正文</h3>
-              <Textarea rows={16} value={draft.prompt} maxLength={8000} showCount onChange={(e) => set({ prompt: e.target.value })} aria-label="正文" />
+              <Textarea rows={16} value={draft.prompt} maxLength={8000} showCount readOnly={!!lock} onChange={(e) => set({ prompt: e.target.value })} aria-label="正文" />
             </section>
             <section>
               <div className="u6-row">

@@ -85,16 +85,23 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
   const method = opts.method || (body ? "POST" : "GET");
   if (body || method === "DELETE") headers["X-Admin-Reason"] ||= reasonFor(session.role);
-  const res = await fetch(buildUrl(path, opts.query), { method, headers, body, signal: opts.signal, cache: "no-store" });
+  // 读取最多等 30 秒，免得页面一直停在「正在读取」；写入不设时限，避免误报失败后重复提交
+  const signal = opts.signal || (method === "GET" ? AbortSignal.timeout(30_000) : undefined);
+  let res: Response;
   let data: unknown = {};
   try {
-    data = await res.json();
-  } catch {
-    /* 非 JSON 响应 */
+    res = await fetch(buildUrl(path, opts.query), { method, headers, body, signal, cache: "no-store" });
+    data = await res.json().catch((e) => {
+      if ((e as Error).name === "TimeoutError") throw e;
+      return {}; // 非 JSON 响应
+    });
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") throw new ApiError("服务器 30 秒没有响应，请稍后重试", 0, null);
+    throw e;
   }
   if (!res.ok) {
     const d = data as { error?: string | { message?: string }; message?: string };
-    const msg = (typeof d.error === "object" ? d.error?.message : d.error) || d.message || `请求失败（${res.status}）`;
+    const msg = (typeof d.error === "object" ? d.error?.message : d.error) || d.message || (res.status === 404 ? "服务器上没有这个功能，可能还没更新到和后台相同的版本" : `请求失败（${res.status}）`);
     throw new ApiError(msg, res.status, data);
   }
   return data as T;

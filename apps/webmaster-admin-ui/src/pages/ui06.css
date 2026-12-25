@@ -137,6 +137,38 @@
   background: var(--hh-danger-soft);
   color: var(--hh-danger-text);
 }
+.u6-callout.is-locked {
+  align-items: center;
+  margin: 0;
+  background: var(--hh-info-soft);
+  color: var(--hh-info-text);
+}
+.u6-callout.is-locked svg {
+  margin-top: 0;
+}
+.u6-temp > span {
+  color: var(--hh-text-3);
+  font-size: var(--hh-fs-12);
+}
+.u6-temp__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hh-sp-3);
+  align-items: center;
+  margin: 6px 0 var(--hh-sp-3);
+}
+.u6-temp__row code {
+  flex: 1 1 200px;
+  padding: 8px 12px;
+  border: 1px solid var(--hh-border-strong);
+  border-radius: var(--hh-r-sm);
+  background: var(--hh-surface-2);
+  font-family: var(--hh-font-mono);
+  font-size: var(--hh-fs-16);
+  letter-spacing: 0.04em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
 .u6-fold {
   padding: var(--hh-sp-3) var(--hh-sp-4);
   border: 1px solid var(--hh-border);
@@ -1022,4 +1054,15 @@
   .u6-msg {
     max-width: 92%;
   }
+}
+
+/* 只读时用 fieldset 整块禁用，外观与原来的 div 一致 */
+.u6-plain {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.u6-frame-wait {
+  padding: var(--hh-sp-6) var(--hh-sp-4);
 }

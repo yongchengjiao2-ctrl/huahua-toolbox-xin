@@ -183,6 +183,7 @@ body.embed{
 .embed dialog::backdrop{background:var(--hh-overlay)}
 .embed :focus-visible{outline-color:var(--hh-accent)}
 .embed input[type=checkbox]{accent-color:var(--hh-accent)}
+.readOnly #new,.readOnly #all{display:none}
 .probes{display:grid;gap:2px;margin-top:5px}
 .probes small{display:flex;flex-wrap:wrap;gap:0 8px}
 .probe-ok b{color:var(--hh-success-text,#2e9e5b)}.probe-bad b,small.probe-bad{color:var(--hh-danger-text,#d64545)}
@@ -443,7 +444,7 @@ function render(){
   const diag=diagnostic(checks[c.id])
   if(diag){const status=el('span',diag);if(Date.parse(checks[c.id].checkedAt)>0)status.title=when(checks[c.id].checkedAt);meta.append(status)}
   main.append(toggle,meta)
-  actions.append(iconButton('添加模型','plus',()=>{edit(c);picker()},false),
+  if(!readOnly)actions.append(iconButton('添加模型','plus',()=>{edit(c);picker()},false),
    ...(c.directory==='manual'?[]:[iconButton('拉取模型','refresh',()=>{edit(c);pull()})]),
    iconButton('编辑','edit',()=>edit(c)),iconButton('删除','trash',e=>removeChannel(c,e.currentTarget),true,'del'))
   details.append(el('summary','模型列表'))
@@ -454,14 +455,14 @@ function render(){
    const probe=m.kind==='text'?probes[c.id+'/'+m.id]:null
    if(m.kind==='text')text.append(probeView(probe))
    line.append(text)
-   if(m.kind==='text')line.append(btn(probe?'重新测试':'测试',e=>probeModel(c,m,e.currentTarget),'probe'))
-   line.append(iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
+   if(m.kind==='text'&&!readOnly)line.append(btn(probe?'重新测试':'测试',e=>probeModel(c,m,e.currentTarget),'probe'))
+   if(!readOnly)line.append(iconButton('高级设置','settings',()=>{edit(c);configure(draft.models.find(x=>x.id===m.id))}))
    details.append(line)
   }
   row.append(main,actions,details);box.append(row)
   items.push({row,details,term:[channelName(c),c.baseUrl,...c.models.map(m=>m.id)].join(' ').toLowerCase()})
  }
- const blank=el('p',rows.length?'未找到匹配的渠道或模型':'还没有渠道。点右上角「新增渠道」，填供应商给的接口地址和密钥。','blank')
+ const blank=el('p',rows.length?'未找到匹配的渠道或模型':readOnly?'以前没有添加过渠道。':'还没有渠道。点右上角「新增渠道」，填供应商给的接口地址和密钥。','blank')
  box.append(blank)
  function apply(){
   query=search.value.trim().toLowerCase()
@@ -478,11 +479,13 @@ $('intro').prepend(searchField)
 async function load(){
  if(view==='bills'){await report();return render()}
  const [accounts,services]=await Promise.allSettled([api('channels'),api('routes')])
+ readOnly=!!accounts.value?.readOnly
+ document.body.classList.toggle('readOnly',readOnly)
  rows=accounts.value?.items||[];checks=accounts.value?.checks||{};probes=accounts.value?.probes||{}
  routes=services.value?.routes||[]
  $('new').disabled=$('all').disabled=!accounts.value
- lockText(accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
- msg('statusLine',accounts.value?.billingLocked?'付费调用未开放，用户暂时用不了收费功能':'')
+ lockText(readOnly?'只能查看':accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
+ msg('statusLine',readOnly?(embedded?'':'现在只开放本机 MCP 剪辑，云端 AI 已关闭。这里可以查看以前的配置，暂时不能修改。'):accounts.value?.billingLocked?'付费调用未开放，用户暂时用不了收费功能':'')
  if(embedded&&accounts.value)parent.postMessage({type:'hh:channels'},location.origin)
  msg('notice',!accounts.value?'无法读取渠道，请核对登录状态与权限。':services.status==='rejected'?'功能引用详情未加载，可在功能管理核对。':'',!accounts.value)
  render()
@@ -745,7 +748,8 @@ $('protocolSearch').oninput=renderProtocol;$('basic').onclick=()=>tab(false);$('
 $('validate').onclick=validate
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{const d=b.closest('dialog');if(d.id!=='edit'||!dirty||confirm('放弃尚未保存的修改？'))d.close()}
 $('edit').oncancel=e=>{if(dirty&&!confirm('放弃尚未保存的修改？'))e.preventDefault()}
-let checks={},probes={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
+// 云端锁定时服务端只允许查看，改动入口全部收起
+let readOnly=false,checks={},probes={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
 if(!embedded)sessionStorage.removeItem('cut.bill.user')
 if(user||location.hash==='#bills'||new URLSearchParams(location.search).get('view')==='bills'){
  view='bills'
@@ -760,7 +764,7 @@ const yuan=n=>'¥'+(n/100).toFixed(2)
 const root=$('list')
 async function report(){
  try{
- const x=await api('operations?date='+encodeURIComponent(day));day=x.date;logs=x.items;loadError=''
+ const x=await api('operations?date='+encodeURIComponent(day));day=x.date;logs=x.items;readOnly=!!x.readOnly;loadError=''
  for(const r of logs){r.channel=r.channelId||('未绑定 · '+(r.provider||r.route||'未知'));r.billingStatus??='pending';r.capability||='未标记';r.product||='未标记';r.model||='未标记';r.userId||='未标记'}
  }catch(e){logs=[];loadError='无法读取账本 · '+e.message}
 }
@@ -821,7 +825,7 @@ function bills(){
  pair(when(r.time),r.userId),pair(label('product',r.product),label('capability',r.capability)),pair(label('channel',r.channel),r.model),
  pair((r.attempted===false&&r.product==='cut'?'未调用':r.success===true?'成功':r.success===false?'失败':'未知')+' · '+stateName[r.billingStatus],(r.payer==='team'?'团队 ':r.payer==='personal'?'个人 ':r.byok?'自带密钥 ':'')+(r.micros==null?'金额未知':r.points+' 积分')),
  r.money?pair(yuan(r.money.netFen),yuan(r.money.costFen)):'待对账',
- pair(r.receiptId&&r.billingStatus!=='pending'?btn(r.money?'复核':'对账',()=>reconcile(r)):'待核对',r.receiptId||r.route)
+ pair(r.receiptId&&r.billingStatus!=='pending'?readOnly?(r.money?'已对账':'未对账'):btn(r.money?'复核':'对账',()=>reconcile(r)):'待核对',r.receiptId||r.route)
  ])))
 }
 load().catch(e=>msg('notice',e.message,true))

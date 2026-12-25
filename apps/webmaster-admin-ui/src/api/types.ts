@@ -34,6 +34,8 @@ export interface MeResponse {
 export interface AccessResponse {
   role: "super" | "support" | "finance" | "content" | "release" | "ai" | string;
   userId: string;
+  /** 剪辑云端已锁定，云端配置只读（旧服务器没有这个字段） */
+  cutReadOnly?: boolean;
 }
 
 /* ---------------- 总览 ---------------- */

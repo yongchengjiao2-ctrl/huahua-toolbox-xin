@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, CircleStop, RefreshCw } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Stat, Table, useToast, type Column } from "@hh/ui";
+import { useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import { fmtTime, num, points } from "@/lib/format";
 import { displayName, useApp } from "@/store/app";
@@ -14,7 +15,8 @@ export function AgentTasks({ data, reload, canStop }: { data: AgentPage; reload:
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
   const [busy, setBusy] = useState("");
-  const running = data.tasks.some((t) => t.stoppable);
+  const lock = useCutLock();
+  const running = !lock && data.tasks.some((t) => t.stoppable);
   useEffect(() => {
     if (role === "super") loadUsers().catch(() => undefined);
   }, [role, loadUsers]);
@@ -83,7 +85,7 @@ export function AgentTasks({ data, reload, canStop }: { data: AgentPage; reload:
       align: "right",
       render: (t) =>
         t.stoppable && canStop ? (
-          <Button size="sm" variant="danger" icon={<CircleStop />} loading={busy === t.taskId} onClick={() => stop(t)}>
+          <Button size="sm" variant="danger" icon={<CircleStop />} loading={busy === t.taskId} disabled={!!lock} title={lock || undefined} onClick={() => stop(t)}>
             中止
           </Button>
         ) : null,
@@ -105,7 +107,7 @@ export function AgentTasks({ data, reload, canStop }: { data: AgentPage; reload:
         actions={
           <>
             {total.unpriced > 0 && (
-              <Button size="sm" variant="ghost" title="在渠道里点模型右边的「高级设置」，填成本价" onClick={() => goSub("channels", "channels")}>
+              <Button size="sm" variant="ghost" disabled={!!lock} title={lock || "在渠道里点模型右边的「高级设置」，填成本价"} onClick={() => goSub("channels", "channels")}>
                 去填成本价
               </Button>
             )}
@@ -125,7 +127,7 @@ export function AgentTasks({ data, reload, canStop }: { data: AgentPage; reload:
             <EmptyState
               icon={<Activity />}
               title="还没有任务"
-              reason="用户在剪辑端用已发布的 Skill 发起对话后，这里会列出每个任务的调用次数、看图张数和成本。"
+              reason={lock ? "云端 AI 关闭前没有产生过任务，关闭期间也不会有新任务。" : "用户在剪辑端用已发布的 Skill 发起对话后，这里会列出每个任务的调用次数、看图张数和成本。"}
               actions={
                 <Button variant="secondary" onClick={() => goSub("agents", "skills")}>
                   看 Skill 列表

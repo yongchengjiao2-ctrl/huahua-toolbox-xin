@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@hh/ui";
 import { request, session } from "@/api/client";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
 import { EditorDialogs, engineState, useFeatureEditor, type FeatureItem } from "@/engines/host";
@@ -27,6 +28,7 @@ export function FeaturesPage() {
   const [items, setItems] = useState<FeatureItem[] | null>(null);
   const [error, setError] = useState("");
   const [closed, setClosed] = useState(0);
+  const lock = useCutLock();
   const view = t.current === "apps" ? "applications" : "features";
   // 编辑器读 state.tab 判断「跳到应用页 / AI 设置」；随分栏更新
   const state = useRef(engineState(role, view, () => session.token));
@@ -47,6 +49,7 @@ export function FeaturesPage() {
 
   const openEditor = useFeatureEditor({
     state: state.current,
+    lock,
     saved: (list) => setItems(list),
     jump: (tab, id) => {
       const sub = tab === "applications" ? "apps" : "models";
@@ -84,6 +87,11 @@ export function FeaturesPage() {
   return (
     <div className="adm-page">
       <PageHeader title="功能与剪辑方案" subtitle="功能目录、模型与 Skill、提示词、应用登记" actions={<SubTabs label="功能分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
+      {t.allowed && t.current === "apps" ? (
+        <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭。剪辑功能的配置只能查看，应用登记可以照常修改。</CutLockBanner>
+      ) : (
+        t.allowed && t.current !== "lab" && <CutLockBanner />
+      )}
       {!t.allowed ? (
         <NoAccess page="features" sub={t.current} label={label} />
       ) : t.current === "prompts" ? (

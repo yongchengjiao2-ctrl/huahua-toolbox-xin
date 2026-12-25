@@ -2,8 +2,9 @@
  * 预览 {Action:'preview', Revision, Seq, Tester, FeatureID, Plans}，其他动作 {Action, Revision, Seq} 并二次确认 */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { History, RefreshCw, Rocket, Undo2 } from "lucide-react";
-import { Button, Card, Chip, Input, Select, Steps, Textarea, useToast } from "@hh/ui";
+import { Button, Card, Chip, EmptyState, Input, Select, Steps, Textarea, useToast } from "@hh/ui";
 import { request } from "@/api/client";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import { fmtTime } from "@/lib/format";
 import { DeviceSync } from "@/pages/channels/DeviceSync";
@@ -29,6 +30,7 @@ const keyOf = (p: Plan) => p.FeatureID + " " + p.PlanID;
 export function ConfigRelease() {
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
+  const lock = useCutLock();
   const [data, setData] = useState<ReleaseData | null>(null);
   const [err, setErr] = useState("");
   const [tester, setTester] = useState("");
@@ -63,7 +65,26 @@ export function ConfigRelease() {
     load();
   }, [load]);
 
-  if (!data) return <Card padding="md">{err ? <p className="adm-error">读取失败：{err}</p> : <p className="hh-muted">正在读取剪辑配置…</p>}</Card>;
+  if (!data)
+    return (
+      <Card padding="md">
+        {err ? (
+          <EmptyState
+            icon={<Rocket />}
+            tone="warning"
+            title="发布记录没有读到"
+            reason={err}
+            actions={
+              <Button variant="secondary" icon={<RefreshCw />} onClick={load}>
+                重新读取
+              </Button>
+            }
+          />
+        ) : (
+          <p className="hh-muted">正在读取剪辑配置…</p>
+        )}
+      </Card>
+    );
   const { Live: live, History: history, Preview: preview } = data;
   const last = history[0];
   const pilot = ["pilot", "pass"].includes(live.Action);
@@ -105,6 +126,7 @@ export function ConfigRelease() {
 
   return (
     <>
+      <CutLockBanner />
       <Card
         padding="md"
         title={`剪辑配置 · 修订 ${live.Revision}`}
@@ -131,6 +153,7 @@ export function ConfigRelease() {
             <label className="u6-field">
               <span>测试账号用户 ID</span>
               <Input
+                disabled={!!lock}
                 value={tester}
                 onChange={(e) => {
                   setTester(e.target.value);
@@ -140,12 +163,13 @@ export function ConfigRelease() {
             </label>
             <label className="u6-field">
               <span>发布范围</span>
-              <Select value={scope} onChange={switchScope} options={[{ value: "", label: "完整清单" }, ...data.Client.features.map((id) => ({ value: id, label: id }))]} />
+              <Select value={scope} disabled={!!lock} onChange={switchScope} options={[{ value: "", label: "完整清单" }, ...data.Client.features.map((id) => ({ value: id, label: id }))]} />
             </label>
             <label className="u6-field is-wide">
               <span>方案清单</span>
               <Textarea
                 rows={5}
+                readOnly={!!lock}
                 value={plans}
                 placeholder="cut.title talk-clear"
                 onChange={(e) => {
@@ -183,17 +207,17 @@ export function ConfigRelease() {
         )}
         <div className="u6-row u6-mt">
           {!pilot && (
-            <Button variant={next ? "secondary" : "primary"} loading={busy === "preview"} onClick={() => run("preview")}>
+            <Button variant={next ? "secondary" : "primary"} loading={busy === "preview"} disabled={!!lock} title={lock || undefined} onClick={() => run("preview")}>
               {LABELS.preview}
             </Button>
           )}
           {next && (
-            <Button variant="primary" loading={busy === next} disabled={next === "pilot" && edited} onClick={() => run(next)} title={next === "pilot" && edited ? "输入已修改，请重新预览" : undefined}>
+            <Button variant="primary" loading={busy === next} disabled={!!lock || (next === "pilot" && edited)} onClick={() => run(next)} title={lock || (next === "pilot" && edited ? "输入已修改，请重新预览" : undefined)}>
               {LABELS[next]}
             </Button>
           )}
           {(pilot || live.CanRestore) && (
-            <Button variant="danger" icon={<Undo2 />} loading={busy === "rollback"} onClick={() => run("rollback")}>
+            <Button variant="danger" icon={<Undo2 />} loading={busy === "rollback"} disabled={!!lock} title={lock || undefined} onClick={() => run("rollback")}>
               {LABELS.rollback}
             </Button>
           )}

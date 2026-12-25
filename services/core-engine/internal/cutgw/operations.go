@@ -160,5 +160,5 @@ func (g *Gateway) operations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i]["time"].(string) > rows[j]["time"].(string) })
-	writeJSON(w, 200, map[string]any{"items": rows, "date": date})
+	writeJSON(w, 200, map[string]any{"items": rows, "date": date, "readOnly": g.MCPOnly()})
 }

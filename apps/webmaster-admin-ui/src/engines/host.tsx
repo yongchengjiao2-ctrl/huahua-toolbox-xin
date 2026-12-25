@@ -2,6 +2,7 @@
  * 编辑器的读取、校验、绑定、保存、发布逻辑都在 feature-editor.js / pricing.js 里，逐字未改，所以请求体与旧版一致。 */
 import { useEffect, useRef } from "react";
 import { request } from "@/api/client";
+import { CutLockBanner } from "@/components/CutLock";
 import "./engine-base.css";
 import "./feature-editor.css";
 import "./ai-preferences.css";
@@ -73,6 +74,24 @@ export const esc = (val: unknown) =>
 /** 旧版 api(path, opts)：同样的鉴权头、X-Admin-Reason、错误带 status。新版 request 的参数与之相同 */
 export const engineApi: EngineApi = (path, opts = {}) => request(path, opts);
 
+/** 只读时仍可使用的控件：关闭、重新读取、切换要看的方案或标签、按账号试算（只算价，不保存） */
+const READ_CONTROLS = "#featureClose,#featureReload,#featureJump,#closeCanvasPrice,[data-plan-picker],[data-plan-picker] select,.r17-order,[data-skill],#quoteForm *,[data-el=back],[data-el=feature],[data-el=skill],[data-tab]";
+
+/** 云端锁定时把迁入引擎里的改动类控件禁用。引擎随时会重画或重新启用控件，所以持续看着；服务端另行拒绝所有写入 */
+export function keepReadOnly(root: HTMLElement, reason: string) {
+  const apply = () => {
+    for (const el of root.querySelectorAll<HTMLButtonElement>("button,input,select,textarea")) {
+      if (el.disabled || el.matches(READ_CONTROLS)) continue;
+      el.disabled = true;
+      el.title = reason;
+    }
+  };
+  apply();
+  const watch = new MutationObserver(apply);
+  watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+  return () => watch.disconnect();
+}
+
 /** 旧版 duties：岗位能打开的旧版 tab（编辑器用来判断「发布中心」「跳到应用页」等） */
 const DUTY_TABS: Record<string, string[]> = {
   support: ["support", "users", "bugs", "contact"],
@@ -109,6 +128,7 @@ export function EditorDialogs() {
           </div>
           <div id="featureTabs" className="modal-head"></div>
           <div className="modal-body">
+            <CutLockBanner />
             <p className="muted" id="featureIdentity"></p>
             <div id="featureBasic">
               <label className="field">
@@ -154,7 +174,7 @@ export function EditorDialogs() {
 }
 
 /** 只创建一次编辑器（旧版也是页面载入时创建一次） */
-export function useFeatureEditor(deps: { state: EngineState; saved: (items: FeatureItem[]) => void; jump: (tab: string, id: string) => void; onClose: () => void }) {
+export function useFeatureEditor(deps: { state: EngineState; lock?: string; saved: (items: FeatureItem[]) => void; jump: (tab: string, id: string) => void; onClose: () => void }) {
   const editor = useRef<((item: FeatureItem) => void) | null>(null);
   const latest = useRef(deps);
   latest.current = deps;
@@ -172,7 +192,9 @@ export function useFeatureEditor(deps: { state: EngineState; saved: (items: Feat
     });
     const onClose = () => latest.current.onClose();
     dialog.addEventListener("close", onClose);
+    const unlock = deps.lock ? keepReadOnly(dialog, deps.lock) : undefined;
     return () => {
+      unlock?.();
       dialog.removeEventListener("close", onClose);
       if (dialog.open) dialog.close();
       editor.current = null;

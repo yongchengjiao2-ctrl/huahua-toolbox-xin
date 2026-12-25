@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, FlaskConical, Lock, Power, RefreshCw, Rocket, Search, UserCheck } from "lucide-react";
 import { Button, Card, Chip, EmptyState, SearchInput } from "@hh/ui";
 import { ApiError, request } from "@/api/client";
+import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, useConfirm } from "@/components/kit";
 import { useAuth } from "@/store/auth";
@@ -68,6 +69,7 @@ function Runtime() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Member[] | string | null>(null);
   const [confirmNode, ask] = useConfirm();
+  const cloudOff = useCutLock();
   const seq = useRef(0);
   const searchSeq = useRef(0);
 
@@ -187,6 +189,7 @@ function Runtime() {
           </Button>
         }
       />
+      <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭，运行模式固定为「关闭」，不能在后台切换。</CutLockBanner>
       <Card
         padding="md"
         title="AI 运行模式"
@@ -224,7 +227,7 @@ function Runtime() {
                 );
               })}
             </div>
-            {locked && (
+            {locked && !cloudOff && (
               <p className="u6-callout is-warning">
                 <Lock /> 部署策略固定，后台不可切换。这台服务器的运行模式由启动参数或环境配置决定；要改动，请调整部署配置后重启服务。
               </p>
