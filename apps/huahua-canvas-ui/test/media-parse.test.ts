@@ -4,7 +4,7 @@ import { identifyPlatform, matchPlatform, parseCredits, platformCategories, plat
 import type { ParsePlatform } from "../src/services/api/media-parse";
 import { workspacePageTitleKey } from "../src/lib/workspace-page-title";
 
-const catalog: ParsePlatform[] = JSON.parse(readFileSync(new URL("../../backend/internal/mediaparse/platforms.json", import.meta.url), "utf8"));
+const catalog: ParsePlatform[] = JSON.parse(readFileSync(new URL("../../../services/yingce-engine/internal/mediaparse/platforms.json", import.meta.url), "utf8"));
 test("every supported platform has its own local icon and all share domains resolve", () => {
     expect(catalog).toHaveLength(50);
     const icons = new Set<string>();

@@ -7,7 +7,7 @@ import "../src/lib/canvas/node-registry/definitions/index";
 import { writeCanvasNodePrompt } from "../src/lib/canvas/canvas-node-prompt";
 import { canonicalGenerationMetadata } from "../src/lib/canvas/generation-contract";
 import { getNineGridMenuItems } from "../src/components/canvas/canvas-image-toolbar-tools";
-import builtinTools from "../../backend/internal/tools/seed/tools.json";
+import builtinTools from "../../../services/yingce-engine/internal/tools/seed/tools.json";
 
 for (const type of ["style", "nine_grid"]) {
     test(`${type} selection, replacement, removal and clearing persist across prompt panel reads`, () => {
