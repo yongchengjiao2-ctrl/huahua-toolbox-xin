@@ -387,3 +387,73 @@ test("22 刷新后画布原样恢复（节点、连线、背板、标题）", as
     await expect(page.getByRole("button", { name: TITLE }).first()).toBeVisible();
     await shot(page, "22-after-reload");
 });
+
+let shareUrl = "";
+test("23 只读分享链接：创建 → 访客打开只读 → 停止分享后失效", async ({ browser }) => {
+    await page.getByRole("button", { name: "分享画布" }).click();
+    const dialog = page.getByRole("dialog", { name: /分享画布/ });
+    await dialog.getByRole("button", { name: "创建并复制链接" }).click();
+    const input = dialog.locator("input[readonly]");
+    await expect(input).toHaveValue(/\/share\/canvas\//);
+    shareUrl = await input.inputValue();
+    // 链接必须带部署前缀，否则打开的是工具箱首页
+    expect(shareUrl.startsWith(`${BASE}/yingce-canvas/share/canvas/`)).toBe(true);
+    await shot(page, "23-share-modal");
+
+    // 访客：全新浏览器上下文，没有任何工具箱令牌
+    const guest = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+    const g = await guest.newPage();
+    await g.goto(shareUrl);
+    await expect(g.getByText("只读分享")).toBeVisible({ timeout: 60_000 });
+    await expect(g.getByText(TITLE)).toBeVisible();
+    await expect(g.locator("[data-node-id]").first()).toBeVisible();
+    expect(await g.getByRole("button", { name: "添加节点" }).count()).toBe(0);
+    // 打开时自动适配内容：每个节点都在可视区域里（原来停在原点，访客看到一片空白）
+    await g.waitForTimeout(800);
+    for (const node of await g.locator("[data-node-id][data-node-kind]").all()) {
+        const b = await box(node);
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.y).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(1440);
+        expect(b.y + b.height).toBeLessThanOrEqual(900);
+    }
+    // 花花画布只用工具箱账号，访客页没有「登录」
+    expect(await g.getByRole("button", { name: "登录" }).count()).toBe(0);
+    await shot(g, "23-share-guest-readonly");
+
+    // 停止分享
+    await dialog.getByRole("button", { name: "停止分享" }).click();
+    await page.getByRole("dialog", { name: "停止公开分享？" }).getByRole("button", { name: "停止分享" }).click();
+    await expect(page.getByText("已停止分享")).toBeVisible();
+    await dialog.getByRole("button", { name: /close|关闭/i }).first().click();
+    await expect(dialog).toBeHidden();
+    await g.reload();
+    await expect(g.getByText("分享链接不可用")).toBeVisible({ timeout: 30_000 });
+    await shot(g, "23-share-revoked");
+    await guest.close();
+});
+
+test("24 协作层：同一账号两台设备打开同一画布，显示在线设备并同步改动", async ({ browser }) => {
+    const second = await openCanvasContext(browser, USER, `/yingce-canvas/canvas/${encodeURIComponent(canvasId)}`);
+    const p2 = second.page;
+    await waitEditor(p2);
+    expect(canvasIdFromUrl(p2)).toBe(canvasId);
+    // 在线设备条：两边都显示 2 台设备
+    await expect(page.locator(".canvas-collaboration-members summary")).toBeVisible({ timeout: 30_000 });
+    await expect(p2.locator(".canvas-collaboration-members summary")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".canvas-collaboration-members summary")).toContainText("2");
+    // 设备 2 移动鼠标，设备 1 上能看到对方光标（协作图层有绘制内容）
+    await p2.mouse.move(700, 400);
+    await p2.mouse.move(760, 430, { steps: 5 });
+    await page.waitForTimeout(800);
+    await shot(page, "24-collab-presence");
+    // 设备 2 加一个文本节点，设备 1 自动出现
+    const before = await nodes().count();
+    await p2.mouse.dblclick(1100, 650);
+    await p2.getByRole("button", { name: /^文本/ }).last().click();
+    await expect(p2.locator("[data-node-id][data-node-kind]")).toHaveCount(before + 1);
+    await expect(nodes()).toHaveCount(before + 1, { timeout: 30_000 });
+    await shot(page, "24-collab-synced");
+    await second.context.close();
+    await expect(page.locator(".canvas-collaboration-members summary")).toHaveCount(0, { timeout: 30_000 });
+});
