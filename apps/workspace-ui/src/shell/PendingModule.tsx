@@ -3,10 +3,9 @@ import { navigate } from "@/core/router";
 import type { ResolvedTool } from "@/registry/tools";
 import { Badge, Button, EmptyState, Page, PageHeader, Panel } from "@/ui";
 
-/** 占位视图：当模块标记为 comingSoon（花花画布 / 花花剪辑）时展示灰态「敬请期待」基础占位 */
+/** 占位视图：当模块标记为 comingSoon 时展示灰态「敬请期待」基础占位（花花画布已正式开放，不再走这里） */
 export function PendingModule({ tool }: { tool: ResolvedTool }) {
   const Icon = tool.Icon;
-  const isCanvas = tool.id === "yingce-collab-canvas";
 
   if (tool.comingSoon) {
     return (
@@ -54,9 +53,7 @@ export function PendingModule({ tool }: { tool: ResolvedTool }) {
                   </Badge>
                 </div>
                 <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--text-muted, #64748b)", lineHeight: 1.6 }}>
-                  {isCanvas
-                    ? "花花画布（无限节点 AI 分镜与协同工作流）当前正在专项开发中，敬请期待。无需额外安装其他桌面端，开发完成后直接在「花花工具箱」内点击即可弹出独立大窗工作台。"
-                    : "花花剪辑主引擎（多轨道 NLE 与 AI 剪辑工作台）当前正在专项开发中，敬请期待（开发完成后直接在「花花工具箱」内点击即可打开独立窗口，无需多个桌面端）；本分类下其余剪辑工具现已全部上线并首月免费开放！"}
+                  {"花花剪辑主引擎（多轨道 NLE 与 AI 剪辑工作台）当前正在专项开发中，敬请期待（开发完成后直接在「花花工具箱」内点击即可打开独立窗口，无需多个桌面端）；本分类下其余剪辑工具现已全部上线并首月免费开放！"}
                 </p>
               </div>
             </div>
@@ -88,7 +85,7 @@ export function PendingModule({ tool }: { tool: ResolvedTool }) {
                   }}
                 >
                   <div style={{ fontSize: 12, fontWeight: 600, color: "#64748b" }}>
-                    {isCanvas ? "节点组件库（打磨中）" : "素材与技能轨道（打磨中）"}
+                    {"素材与技能轨道（打磨中）"}
                   </div>
                   <div style={{ height: 24, borderRadius: 6, background: "rgba(148, 163, 184, 0.18)" }} />
                   <div style={{ height: 24, borderRadius: 6, background: "rgba(148, 163, 184, 0.14)" }} />
