@@ -309,3 +309,71 @@ func TestSyncDefaultModelsSortFirstAndTagged(t *testing.T) {
 		t.Fatalf("expected no-op, got %+v", third)
 	}
 }
+
+func TestSyncUsesLegacyChannelIDAndAdoptsOldRow(t *testing.T) {
+	e := newTestEngine(t)
+	// 旧版引擎的数据目录里已有 CHANNEL_HUAHUA_OFFICIAL 和它的一个模型（被软删除过也要能恢复）。
+	old := model.ModelChannel{ID: huahua.OfficialChannelID, UserID: "legacy", Scope: model.ChannelScopeSystem, Enabled: true, Name: "旧名字", BaseURL: "http://127.0.0.1:1/v1", APIFormat: "openai"}
+	if err := e.db.Create(&old).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Delete(&old).Error; err != nil {
+		t.Fatal(err)
+	}
+	result := e.sync(sampleSync())
+	if result.ChannelID != huahua.OfficialChannelID || result.ChannelCreated {
+		t.Fatalf("should adopt legacy channel: %+v", result)
+	}
+	var channels []model.ModelChannel
+	e.db.Where("scope = ?", model.ChannelScopeSystem).Find(&channels)
+	official := 0
+	for _, ch := range channels {
+		if ch.Name == huahua.DefaultChannelName {
+			official++
+		}
+	}
+	if official != 1 {
+		t.Fatalf("expected exactly one official channel, got %d", official)
+	}
+	r := e.do(http.MethodGet, "/api/model-catalog", alice.headers(), nil)
+	if !strings.Contains(r.Raw, huahua.OfficialChannelID) || !strings.Contains(r.Raw, "gpt-4.1") {
+		t.Fatalf("catalog should contain CHANNEL_HUAHUA_OFFICIAL and gpt-4.1: %s", r.Raw[:min(len(r.Raw), 300)])
+	}
+}
+
+func TestSyncFreshInstallUsesFixedChannelID(t *testing.T) {
+	e := newTestEngine(t)
+	result := e.sync(sampleSync())
+	if result.ChannelID != huahua.OfficialChannelID || !result.ChannelCreated {
+		t.Fatalf("%+v", result)
+	}
+	channel, err := e.svc.SystemChannel(huahua.OfficialChannelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channel.APIKey != "hhgw_test_gateway_key" || channel.WebsiteID == "" {
+		t.Fatalf("channel should be completed by upstream update path: key=%q website=%q", channel.APIKey, channel.WebsiteID)
+	}
+}
+
+func TestSyncWithoutModelsFieldKeepsModels(t *testing.T) {
+	e := newTestEngine(t)
+	e.sync(sampleSync())
+	r := e.do(http.MethodPost, huahua.SyncPath, secretOnly(), map[string]any{"channelName": huahua.DefaultChannelName, "gatewayBaseUrl": "http://127.0.0.1:18321/api/v1/yingce/official-gateway/v1", "gatewayApiKey": "hhgw_test_gateway_key"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("%d %s", r.Status, r.Raw)
+	}
+	if keys := e.catalog(alice).keysByChannel()[huahua.OfficialChannelID]; len(keys) != 4 {
+		t.Fatalf("models must stay when field absent: %v", keys)
+	}
+	// 空数组 = 全部下架。
+	empty := sampleSync()
+	empty.Models = []huahua.SyncModel{}
+	result := e.sync(empty)
+	if len(result.Disabled) != 4 {
+		t.Fatalf("empty list should disable all: %+v", result)
+	}
+	if keys := e.catalog(alice).keysByChannel()[huahua.OfficialChannelID]; len(keys) != 0 {
+		t.Fatalf("all models should be hidden: %v", keys)
+	}
+}

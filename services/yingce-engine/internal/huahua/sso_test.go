@@ -1,6 +1,7 @@
 package huahua_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -205,5 +206,66 @@ func TestSSODisabledUserStaysDisabled(t *testing.T) {
 	r := e.do(http.MethodGet, "/api/features", alice.headers(), nil)
 	if r.Status != http.StatusForbidden || !strings.Contains(r.Msg, "禁用") {
 		t.Fatalf("disabled user: want 403 禁用, got %d %s", r.Status, r.Raw)
+	}
+}
+
+func TestSSOAdoptsLegacyEngineUsers(t *testing.T) {
+	e := newTestEngine(t)
+	// 旧版引擎：本地用户 ID 就是花花用户 ID；站长是 huahua-admin。没有 user_identities 记录。
+	legacy := model.User{ID: "u_legacy", Username: "u_legacy", DisplayName: "旧用户", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	legacyAdmin := model.User{ID: "legacy-admin-id", Username: huahua.LegacyAdminUsername, DisplayName: "花花系统管理员", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	for _, u := range []*model.User{&legacy, &legacyAdmin} {
+		if err := e.db.Create(u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var payload sessionPayload
+	e.do(http.MethodGet, "/api/auth/session", actor{uid: "u_legacy", username: "legacy", display: "旧用户新名", role: "user"}.headers(), nil).decode(t, &payload)
+	if payload.User == nil || payload.User.ID != "u_legacy" || payload.User.DisplayName != "旧用户新名" {
+		t.Fatalf("legacy user not adopted: %+v", payload.User)
+	}
+	e.do(http.MethodGet, "/api/auth/session", boss.headers(), nil).decode(t, &payload)
+	if payload.User == nil || payload.User.ID != "legacy-admin-id" || payload.User.Role != "admin" {
+		t.Fatalf("legacy admin not adopted: %+v", payload.User)
+	}
+	// 第二个站长不能再认领同一个旧账号。
+	other := actor{uid: "u_boss2", username: "boss2", display: "第二站长", role: "admin"}
+	e.do(http.MethodGet, "/api/auth/session", other.headers(), nil).decode(t, &payload)
+	if payload.User == nil || payload.User.ID == "legacy-admin-id" {
+		t.Fatalf("legacy admin claimed twice: %+v", payload.User)
+	}
+}
+
+func TestSSOConcurrentFirstRequests(t *testing.T) {
+	e := newTestEngine(t)
+	// 与 core-engine 的集成测试一致：同一账号 12 个并发首请求都必须拿到用户。
+	errs := make(chan string, 12)
+	done := make(chan struct{})
+	for i := 0; i < 12; i++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			var payload sessionPayload
+			r := e.do(http.MethodGet, "/api/auth/session", alice.headers(), nil)
+			if r.Status != http.StatusOK {
+				errs <- r.Raw
+				return
+			}
+			_ = json.Unmarshal(r.Data, &payload)
+			if payload.User == nil {
+				errs <- "null user: " + r.Raw
+			}
+		}()
+	}
+	for i := 0; i < 12; i++ {
+		<-done
+	}
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
+	}
+	var users int64
+	e.db.Model(&model.UserIdentity{}).Where("subject = ?", alice.uid).Count(&users)
+	if users != 1 {
+		t.Fatalf("identities = %d", users)
 	}
 }

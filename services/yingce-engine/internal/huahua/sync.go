@@ -150,6 +150,18 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 	}
 	result.ChannelID, result.ChannelCreated, result.ChannelUpdated = channelID, created, updated
 
+	if req.Models == nil {
+		// 请求体没有 models 字段：只更新渠道，不动模型（空数组 [] 则表示全部下架）。
+		if _, err := b.ensureUserGroup(channelID); err != nil {
+			return nil, fmt.Errorf("更新花花用户分组：%w", err)
+		}
+		if err := b.EnforceFeatureLockdown(); err != nil {
+			return nil, err
+		}
+		result.SyncedAt = b.now().UTC()
+		b.lastSync = result
+		return result, nil
+	}
 	var existing []model.ChannelModel
 	if err := b.db.Where("channel_id = ?", channelID).Find(&existing).Error; err != nil {
 		return nil, err
@@ -291,74 +303,81 @@ func dedupeSyncModels(input []SyncModel) []SyncModel {
 	return out
 }
 
-// upsertOfficialChannel 建立或更新花花官方系统渠道，ID 记录在 system_settings 里。
+// upsertOfficialChannel 建立或更新花花官方系统渠道。渠道 ID 固定为 CHANNEL_HUAHUA_OFFICIAL，
+// 与旧版引擎一致：老用户数据目录里的同名渠道直接沿用，core-engine 的集成测试也按这个 ID 断言。
 func (b *Bridge) upsertOfficialChannel(actor *model.User, name, baseURL, apiKey string) (string, bool, bool, error) {
-	channelID, err := b.officialChannelID()
+	created, err := b.ensureOfficialChannelRow(name)
 	if err != nil {
 		return "", false, false, err
 	}
 	enabled := true
-	if channelID == "" {
-		public, err := b.svc.CreateSystemChannel(actor, service.ChannelRequest{Name: name, BaseURL: baseURL, APIKey: apiKey, Enabled: &enabled})
-		if err != nil {
-			return "", false, false, err
-		}
-		if err := b.saveOfficialChannelID(public.ID); err != nil {
-			return "", false, false, err
-		}
-		return public.ID, true, false, nil
-	}
-	current, err := b.svc.SystemChannel(channelID)
+	current, err := b.svc.SystemChannel(OfficialChannelID)
 	if err != nil {
-		// 已停用的渠道 SystemChannel 读不到：直接按管理端视图读取。
+		// 已停用的渠道 SystemChannel 读不到：按原始记录处理，强制走一次更新把它重新启用。
 		var raw model.ModelChannel
-		if dbErr := b.db.Where("id = ?", channelID).First(&raw).Error; dbErr != nil {
+		if dbErr := b.db.Where("id = ?", OfficialChannelID).First(&raw).Error; dbErr != nil {
 			return "", false, false, err
 		}
 		current = &raw
 		current.APIKey = "\x00unknown"
 	}
 	if current.Name == name && current.BaseURL == baseURL && current.APIKey == apiKey && current.Enabled {
-		return channelID, false, false, nil
+		return OfficialChannelID, created, false, nil
 	}
+	// 地址、密钥加密、网站归属、媒体传输等一律走上游的更新逻辑。
 	req := service.ChannelRequest{ExpectedUpdatedAt: current.UpdatedAt, Name: name, BaseURL: baseURL, APIKey: apiKey, Enabled: &enabled}
-	if _, err := b.svc.UpdateSystemChannel(actor, channelID, req); err != nil {
+	if _, err := b.svc.UpdateSystemChannel(actor, OfficialChannelID, req); err != nil {
 		return "", false, false, err
 	}
-	return channelID, false, true, nil
+	return OfficialChannelID, created, !created, nil
 }
 
-type officialChannelSetting struct {
-	ChannelID string `json:"channelId"`
+// ensureOfficialChannelRow 保证固定 ID 的官方渠道记录存在（含被软删除后恢复）。新建时只写占位，
+// 随后由 UpdateSystemChannel 按上游规则填好地址和加密后的密钥。
+func (b *Bridge) ensureOfficialChannelRow(name string) (bool, error) {
+	var existing model.ModelChannel
+	err := b.db.Unscoped().Where("id = ?", OfficialChannelID).First(&existing).Error
+	switch {
+	case err == nil:
+		updates := map[string]any{}
+		if existing.DeletedAt.Valid {
+			updates["deleted_at"] = nil
+		}
+		if existing.Scope != model.ChannelScopeSystem {
+			updates["scope"] = model.ChannelScopeSystem
+		}
+		if len(updates) > 0 {
+			updates["updated_at"] = b.now()
+			if err := b.db.Unscoped().Model(&model.ModelChannel{}).Where("id = ?", OfficialChannelID).Updates(updates).Error; err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	case !errors.Is(err, gorm.ErrRecordNotFound):
+		return false, err
+	}
+	now := b.now()
+	row := model.ModelChannel{
+		ID: OfficialChannelID, UserID: SystemActorID, Scope: model.ChannelScopeSystem, Enabled: false,
+		Name: name, BaseURL: "", APIFormat: "openai", ModelsJSON: "[]", HeadersJSON: "[]",
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := b.db.Create(&row).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-// officialChannelID 返回已登记且仍存在的花花官方渠道 ID；没有时返回空串。
+// officialChannelID 返回花花官方渠道 ID；还没同步过时返回空串。
 func (b *Bridge) officialChannelID() (string, error) {
-	var setting model.SystemSetting
-	err := b.db.Where(&model.SystemSetting{Key: officialChannelSettingKey}).First(&setting).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var value officialChannelSetting
-	if json.Unmarshal([]byte(setting.ValueJSON), &value) != nil || value.ChannelID == "" {
-		return "", nil
-	}
 	var count int64
-	if err := b.db.Model(&model.ModelChannel{}).Where("id = ? AND scope = ?", value.ChannelID, model.ChannelScopeSystem).Count(&count).Error; err != nil {
+	if err := b.db.Model(&model.ModelChannel{}).Where("id = ? AND scope = ?", OfficialChannelID, model.ChannelScopeSystem).Count(&count).Error; err != nil {
 		return "", err
 	}
 	if count == 0 {
 		return "", nil
 	}
-	return value.ChannelID, nil
-}
-
-func (b *Bridge) saveOfficialChannelID(channelID string) error {
-	encoded, _ := json.Marshal(officialChannelSetting{ChannelID: channelID})
-	return b.db.Save(&model.SystemSetting{Key: officialChannelSettingKey, ValueJSON: string(encoded), UpdatedBy: SystemActorID, CreatedAt: b.now(), UpdatedAt: b.now()}).Error
+	return OfficialChannelID, nil
 }
 
 // saveModel 新建或更新一个官方渠道模型；内容不变时不写库，避免每次同步都抬高价格版本。

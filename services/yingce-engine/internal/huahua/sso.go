@@ -212,7 +212,53 @@ func (b *Bridge) ensureUser(ident Identity) (*model.User, error) {
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, err
 	}
+	if adopted, err := b.adoptLegacyUser(ident); err != nil || adopted != nil {
+		return adopted, err
+	}
 	return b.createUser(ident)
+}
+
+// LegacyAdminUsername 是旧版 yingce-engine 给站长用的本地账号用户名（见 HC-02-旧引擎接口.md 第 4 节）。
+const LegacyAdminUsername = "huahua-admin"
+
+// adoptLegacyUser 兼容旧版引擎留下的数据目录：旧引擎没有 user_identities 记录，
+// 本地用户 ID 就是花花用户 ID（站长则是用户名 huahua-admin）。找到尚未被其他花花账号认领的这类用户时，
+// 直接认领，老用户升级后能看到自己原来的画布。没有时返回 (nil, nil)。
+func (b *Bridge) adoptLegacyUser(ident Identity) (*model.User, error) {
+	candidates := []func(*gorm.DB) *gorm.DB{}
+	if ident.UserID != SystemActorID {
+		candidates = append(candidates, func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", ident.UserID) })
+	}
+	if ident.Admin {
+		candidates = append(candidates, func(q *gorm.DB) *gorm.DB { return q.Where("username = ?", LegacyAdminUsername) })
+	}
+	for _, scope := range candidates {
+		var user model.User
+		err := scope(b.db).First(&user).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var claimed int64
+		if err := b.db.Model(&model.UserIdentity{}).Where("provider = ? AND user_id = ?", IdentityProvider, user.ID).Count(&claimed).Error; err != nil {
+			return nil, err
+		}
+		if claimed > 0 {
+			continue
+		}
+		now := b.now()
+		link := model.UserIdentity{
+			ID: kernel.NewID(), UserID: user.ID, Provider: IdentityProvider, Subject: ident.UserID,
+			ProviderUsername: clampRunes(ident.Username, 160), CreatedAt: now, UpdatedAt: now,
+		}
+		if err := b.db.Create(&link).Error; err != nil {
+			return nil, err
+		}
+		return b.syncUserProfile(&user, ident, &link)
+	}
+	return nil, nil
 }
 
 func (b *Bridge) syncUserProfile(user *model.User, ident Identity, link *model.UserIdentity) (*model.User, error) {

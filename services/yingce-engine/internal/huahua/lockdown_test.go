@@ -80,7 +80,7 @@ func TestFeatureFlagsReportedClosed(t *testing.T) {
 			t.Fatalf("%s features: %d %s", label, r.Status, r.Raw)
 		}
 		r.decode(t, &features)
-		for _, key := range []string{"creditsEnabled", "customChannelsEnabled", "frontendModelsEnabled"} {
+		for _, key := range []string{"creditsEnabled", "customChannelsEnabled", "frontendModelsEnabled", "welcomeEnabled"} {
 			if v, ok := features.Features[key].(bool); !ok || v {
 				t.Fatalf("%s: %s should be false: %s", label, key, r.Raw)
 			}

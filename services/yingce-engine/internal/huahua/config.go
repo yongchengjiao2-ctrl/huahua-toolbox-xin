@@ -39,8 +39,8 @@ const (
 	// StatusPath 返回对接层状态（需要密钥），用于排障和端到端测试。
 	StatusPath = "/api/internal/huahua-status"
 
-	// officialChannelSettingKey 在 system_settings 里记录花花官方渠道的 ID。
-	officialChannelSettingKey = "huahua_official_channel"
+	// OfficialChannelID 是花花官方渠道的固定 ID，与旧版 yingce-engine 相同（见 HC-02-旧引擎接口.md）。
+	OfficialChannelID = "CHANNEL_HUAHUA_OFFICIAL"
 	// DefaultChannelName 是官方渠道的默认名称。
 	DefaultChannelName = "花花官方统一算力网关"
 )
