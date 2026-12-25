@@ -80,7 +80,7 @@ plugins/yingce-core/             # 已有目录；放上游 plugin-packages（�
 third_party/open-ai-canvas/      # LICENSE、NOTICE、UPSTREAM_VERSION
 ```
 
-**怎么跟进影策后续更新**：开一条 `upstream/open-ai-canvas` 分支，只放原样的上游代码，每次影策发版先更新这条分支再合并过来。花花的改动集中写在新文件里（`internal/huahua/*`、品牌常量、主题包、Logo、文案覆盖），尽量不改上游原有的函数，这样合并时冲突最少。
+**怎么跟进影策后续更新**：开一条 `claude/upstream-open-ai-canvas` 分支，只放原样的上游代码，每次影策发版先更新这条分支再合并过来。花花的改动集中写在新文件里（`internal/huahua/*`、品牌常量、主题包、Logo、文案覆盖），尽量不改上游原有的函数，这样合并时冲突最少。
 
 ---
 
@@ -90,7 +90,7 @@ third_party/open-ai-canvas/      # LICENSE、NOTICE、UPSTREAM_VERSION
 
 | 编号 | 任务 | 交付 | 验收 |
 | --- | --- | --- | --- |
-| HC-01 | **源码引入** | 按 §1 放入上游 v1.9.2；建 `upstream/open-ai-canvas` 分支；`third_party/open-ai-canvas` | 和上游的差异只有我们的改动 |
+| HC-01 | **源码引入** | 按 §1 放入上游 v1.9.2；建 `claude/upstream-open-ai-canvas` 分支；`third_party/open-ai-canvas` | 和上游的差异只有我们的改动 |
 | HC-02 | **yingce-engine 编译跑通** | 上游后端在 Windows/Linux 纯 Go 编出 `yingce-engine(.exe)`。上游生产构建用的是需要 CGO 的 sqlite，这里评估切到依赖里已有的 `modernc.org/sqlite`，切不了就用 mingw 编译。读取 sidecar 给的 `CANVAS_*` 环境变量启动 | `core-engine` 能找到并拉起它，`/yingce-canvas/api/health` 返回正常 |
 | HC-03 | **花花对接补丁** | 新包 `internal/huahua`：①SSO 中间件（校验密钥头、按 `X-Huahua-*` 建/对应用户、角色映射站长=管理员）②`POST /api/internal/huahua-sync`（写只读官方渠道"花花官方统一算力网关"+ 模型列表）③关闭注册、找回密码、用户自建渠道、上游支付 | 工具箱登录后打开画布不出现登录框；站长后台改模型后画布模型列表同步；普通用户看不到渠道 Key |
 | HC-04 | **前端源码化 + 品牌** | 上游 `web/` 改 `base=/yingce-canvas/`；进入时读 `hh_token` 等参数；名字全改"花花画布"，Logo/favicon/登录与空状态换小猫，加"花花"主题包，关于页放开源许可；构建产物替换 `public/yingce-canvas/` | 界面搜不到"影策/Yingce"（许可页除外）；和上游同一页面截图对照，布局一致；保留 `EmbeddedYingceCanvasHost` 现有的 postMessage 约定 |
