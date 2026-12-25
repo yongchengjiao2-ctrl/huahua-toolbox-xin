@@ -9,3 +9,4 @@
 7. 交付时写报告 `docs/huahua-canvas/reports/HC-XX.md`：做了什么、跑了哪些命令、结果原样贴出、截图路径、没做完或做不到的事（写原因，不许略过）。
 8. 本机是 Linux 容器，没有 Windows 和 .NET 运行环境：Windows 产物用 Go 交叉编译（`GOOS=windows`）；.NET 只要求代码能通过阅读审查，不要求在本机编译。
 9. 做完后用 `send_message` 给总控会话 `session_01W2kuWgxR5vy7o7uE9emRdL` 发一条消息：`HC-XX 完成，分支 <分支名>，提交 <hash>，报告 <路径>`；做不下去也要发消息说明卡在哪里。
+10. 不得自行同步影策上游的新版本（不更新 `claude/upstream-open-ai-canvas`，不把上游新代码合进来）。同步需要用户本人同意，由总控执行。

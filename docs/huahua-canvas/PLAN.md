@@ -130,7 +130,7 @@ third_party/open-ai-canvas/      # LICENSE、NOTICE、UPSTREAM_VERSION
 | HC-19 | 插件精简：只保留站长后台实际接入的模型协议 |
 | HC-20 | 旧版下线：内嵌的影策个人版 v1.3.23（`tools/yingce-host`、`YingceHost.cs`、`YingceNativePanel`、`YingceDocDeployPanel`）；旧画布数据迁移；自研 `workbench` 保留还是删除 |
 | HC-21 | 云端模式：`--mode server` 下 sidecar 多人协作 |
-| HC-22 | 上游同步演练：合并一次影策新版，写成同步手册 |
+| HC-22 | 上游同步手册与只读演练：只在临时分支上试合并、记录冲突点，**不合并进集成分支**；真正同步要等你同意 |
 
 ### 第 5 批 · 总验收与发布
 
@@ -166,4 +166,6 @@ third_party/open-ai-canvas/      # LICENSE、NOTICE、UPSTREAM_VERSION
 2. **分支**：所有花花画布内容放在集成分支 `claude/huahua-canvas`；子窗口各自在 `claude/hc-XX-<简名>` 开发，总控审核后合并进集成分支。
 3. **画布运维页**：第 1 批起在画布里保留只有站长（`X-Huahua-Role` 为管理员）可见的入口；第 4 批 HC-18 迁入花花站长后台。
 4. **电商模块、世界引擎**：第一版保留（功能与上游一致），走查排在第 3 批。
-5. **上游版本**：`ddcat-ai/open-ai-canvas` 提交 `85e2cb91300eb8aa5bdeb808bf5633bc7999afbd`（v1.9.2）。
+5. **跟进影策更新需你同意**：`claude/upstream-open-ai-canvas` 只是原样快照。任何"把影策新版本同步进来"的操作（更新快照分支、合并进 `claude/huahua-canvas`）都要先向你说明影策这次改了什么，等你同意后才执行。子窗口一律不得自行同步。
+6. **并行**：没有文件冲突的任务尽量多开子窗口同时做。
+7. **上游版本**：`ddcat-ai/open-ai-canvas` 提交 `85e2cb91300eb8aa5bdeb808bf5633bc7999afbd`（v1.9.2）。
