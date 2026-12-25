@@ -110,6 +110,11 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     await seek(9.4); await ops(['set_clip', { clipId: z.id, patch: { grade: { look: '', exposure: 0 } } }]); const none = await rgb(); await ops(['set_clip', { clipId: z.id, patch: { grade: { look: 'mono', intensity: 0.5, lookMix: false } } }]); const full = await rgb(); await click('V1', 8.3);
     if (!(await grp('调色').locator('.look-grid').isVisible().catch(() => false))) await grp('调色').getByText('滤镜、锐化、暗角').click(); const shown = await num('调色', '强度').inputValue(); await type('调色', '曝光', 1); const kept = await one(); await type('调色', '强度', 50); await seek(9.4); const half = await rgb(), now = await one(); await shot('片段滤镜强度');
     return /100/.test(shown) && !kept.lookMix && now.lookMix && now.intensity === 0.5 && full < none * 0.1 && half > none * 0.35 && half < none * 0.65 || [shown, kept, now, none, full, half]; });
+  await step('真的拖「强度」滑条：80%、20%，画面颜色跟着变', async () => {
+    const rgb = () => c.evaluate(() => { const k = document.querySelector('.stagebox canvas'), d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let a = 0; for (let i = 0; i < d.length; i += 4) a += Math.abs(d[i] - d[i + 2]); return a / (d.length / 4); }), z = (await main())[2].id, got = [];
+    const r = grp('调色').locator('input[type=range][aria-label="强度"]'); await r.scrollIntoViewIfNeeded();
+    for (const to of [0.8, 0.2]) { const b = await r.boundingBox(), v = +(await r.inputValue()), y = b.y + b.height / 2, X0 = (q) => b.x + 7 + q * (b.width - 14); await drag([X0(v), y], [X0(to), y]); await sleep(300); got.push([(await main()).find((q) => q.id === z).grade.intensity, await rgb()]); }
+    const [[a, ca], [d, cd]] = got; return Math.abs(a - 0.8) < 0.08 && Math.abs(d - 0.2) < 0.08 && cd > ca * 2 || got; });
   // ---------- 声音把手和特效条、转场条不抢鼠标（合并 AE-17 后加） ----------
   await step('带声音的复合片段上有特效条：点条选中特效，条上方的横线调音量，转场条照样能拉', async () => {
     const f = `${data}/带声.mp4`; require('child_process').execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', `${MEDIA}/实拍1.mp4`, '-f', 'lavfi', '-i', 'sine=300:d=8', '-t', '6', '-c:v', 'copy', '-c:a', 'aac', f]);
