@@ -67,6 +67,8 @@ type Media struct {
 	Edition int `json:"edition,omitempty"`
 	// known、renewed 只在一次导入里用：本来就在草稿里、内容换过
 	known, renewed bool
+	// packed：渲染复合片段的中间视频，上半是颜色，下半是透明度
+	packed bool
 	// Scene：看过画面后记下的笔记，只给剪辑参考，不会出现在画面上
 	Scene *MediaNote `json:"scene,omitempty"`
 }
@@ -196,7 +198,7 @@ type Clip struct {
 	SFXMeta    *SFXMeta    `json:"sfxMeta,omitempty"`
 	ID         string      `json:"id"`
 	MediaID    string      `json:"mediaId,omitempty"`
-	Kind       string      `json:"kind"` // video | image | audio | text | caption | solid
+	Kind       string      `json:"kind"` // video | image | audio | text | caption | solid | freeze | effect | compound
 	Name       string      `json:"name,omitempty"`
 	StartUs    int64       `json:"startUs"`    // 在时间线上的起点
 	InUs       int64       `json:"inUs"`       // 素材入点
@@ -225,6 +227,7 @@ type Clip struct {
 	Mask       *Mask       `json:"mask,omitempty"`     // 蒙版，见 mask.go；特效片段上是作用区域
 	Strength   *float64    `json:"strength,omitempty"` // 特效强弱 0..1，不写 = 0.5
 	FX         []*Clip     `json:"fx,omitempty"`       // 附在这一段上的特效，见 fx.go
+	Compound   *Compound   `json:"compound,omitempty"` // 复合片段的内容，见 compound.go
 	Denoise    bool        `json:"denoise,omitempty"`  // 音频降噪
 	Enhance    bool        `json:"enhance,omitempty"`  // 人声增强
 	Voice      string      `json:"voice,omitempty"`    // 变声：chipmunk | deep | robot | echo

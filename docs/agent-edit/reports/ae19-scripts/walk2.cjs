@@ -1,0 +1,48 @@
+// AE-19 第 4 条走查：复合片段。用法 node walk2.cjs <cut-engine> <界面 dist> <素材目录> <输出目录>
+const { execFileSync } = require('child_process'), fs = require('fs');
+require('./lib.cjs')(...process.argv.slice(2)).then(async (w) => {
+  const { c, step, part, US, P, wait, key, shot } = w, near = (a, b, d = 0.06) => Math.abs(a - b) <= d;
+  const FILES = ['甲.mp4', '乙.mp4', '丙.mp4', '图.png', '配乐.wav', '音效 叮.wav'];
+  const setup = async (name) => {
+    const m = await w.make(name, FILES); let p = (await w.ops([['add_track', { kind: 'video', name: '画中画' }]])).project; const pip = p.tracks.find((x) => x.name === '画中画').id;
+    p = (await w.ops([...['甲', '乙', '丙'].map((n) => ['add_clip', { mediaId: m(n) }]), ['add_clip', { mediaId: m('图'), trackId: pip, startUs: 7 * US, durationUs: 3 * US }], ['add_clip', { mediaId: m('配乐'), startUs: 6 * US, durationUs: 6 * US }], ['add_text', { text: '字幕一句', startUs: 8 * US, durationUs: 2 * US }]])).project;
+    const [a, b, d] = p.tracks.find((x) => x.main).clips; await w.ops([['set_clip', { clipId: p.tracks.find((x) => x.id === pip).clips[0].id, patch: { transform: { x: 0.45, y: 0.4, scale: 0.35, opacity: 0.8 } } }]]); await w.open(); return { a, b, d };
+  };
+  const click = async (s, t, o) => { await c.mouse.click(await w.X(s), await w.head(t), o); await wait(150); }, main = async () => (await P()).tracks.find((t) => t.main).clips, crumbs = async () => ((await c.locator('.tl-crumbs').allInnerTexts())[0] || '').replace(/\s+/g, ' ');
+  const menu = async (n) => { await c.getByRole('menuitem', { name: n }).click(); await wait(500); }, comp = async () => (await main()).find((k) => k.kind === 'compound');
+  const frame = () => c.locator('.stagebox canvas').first().evaluate((e) => { const s = document.createElement('canvas'); s.width = 64; s.height = 36; const g = s.getContext('2d'); g.drawImage(e, 0, 0, 64, 36); return [...g.getImageData(0, 0, 64, 36).data]; });
+  const diff = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
+  await part('edit', async () => {
+    await setup('复合片段');
+    await step('跨轨选中，右键新建：主轨上变成一段，画面不变，一步撤销', async () => {
+      await w.at(8.5); await wait(700); const f0 = await frame(), before = JSON.stringify((await P()).tracks);
+      await click(7, '主轨'); await c.keyboard.down('Control'); await click(7.6, '画中画'); await click(9.3, '文本'); await click(11, '音频'); await c.keyboard.up('Control'); await c.mouse.click(await w.X(7), await w.head('主轨'), { button: 'right' }); await wait(); await shot('20-右键菜单'); await menu(/^新建复合片段/);
+      const k = await comp(), f1 = await frame(), n = (await main()).length; await shot('21-合成后'); await key('Control+z', 400); const back = JSON.stringify((await P()).tracks) === before; await key('Control+Shift+z', 400);
+      return k && k.compound.tracks.filter((t) => t.clips.length).length === 4 && k.startUs === 6 * US && k.durationUs === 6 * US && n === 3 && diff(f0, f1) < 1.5 && back && !!(await comp()) || [k && k.startUs, n, diff(f0, f1), back];
+    });
+    await step('双击进去：看到里面的轨道，顶上有返回', async () => { await c.mouse.dblclick(await w.X(9), await w.head('主轨')); await wait(700); const t = await crumbs(), heads = await c.locator('.tl-head').count(); await shot('22-里面'); return /返回 主时间线 复合片段 1/.test(t) && heads === 4 && near(await w.time(), 2.5, 0.1) || [t, heads, await w.time()]; });
+    await step('在里面改字、删一段、加一段，都只改里面', async () => { await click(3.4, '文本'); const box = c.locator('.ins textarea.txt'); await box.fill('改过的字'); await box.blur(); await wait(400); await click(1.5, '画中画'); await key('Delete', 400); await c.locator('[data-lib-group="media"]').click(); await wait(); await key('End'); const card = c.locator('.as[aria-label^="甲"]'); await card.hover(); await card.locator('.card-add').click(); await wait(500); const p = await P(), k = p.tracks.find((t) => t.main).clips.find((x) => x.kind === 'compound'), s = JSON.stringify(k.compound); return /改过的字/.test(s) && !/图\.png/.test(s.replace(/"media".*/, '')) && k.durationUs === 12 * US && p.tracks.find((t) => t.main).clips[2].startUs === 18 * US || [k.durationUs, s.slice(0, 200)]; });
+    await step('返回：回到原来的位置，选中的是它', async () => { await c.locator('.tl-back').click(); await wait(500); return !(await crumbs()) && near(await w.time(), 8.5, 0.05) && (await c.locator('.ins-h h3').innerText()) === '复合片段 1' || [await crumbs(), await w.time()]; });
+    await step('改名、变速、音量、缩放都在属性里改', async () => { const n = c.getByLabel('复合片段的名字'); await n.fill('高潮'); await n.press('Enter'); await wait(300); await c.locator('.ins summary, .ins .grp-h, .ins button').filter({ hasText: /^变速/ }).first().click(); await wait(200); await c.getByRole('button', { name: '2x', exact: true }).click(); await wait(400); const k = await comp(); await shot('23-属性'); return k.name === '高潮' && k.speed === 2 && k.durationUs === 6 * US || [k.name, k.speed, k.durationUs]; });
+    await step('裁剪：拖右边缘变短，再拖回来不超过内容', async () => { const y = await w.head('主轨'); let x = await w.X(12); await c.mouse.move(x - 2, y); await c.mouse.down(); await c.mouse.move(await w.X(10), y, { steps: 6 }); await c.mouse.up(); await wait(400); const a = (await comp()).durationUs; x = await w.X((6 * US + a) / US); await c.mouse.move(x - 2, y); await c.mouse.down(); await c.mouse.move(x + 900, y, { steps: 6 }); await c.mouse.up(); await wait(400); const b = (await comp()).durationUs; return near(a / US, 4, 0.3) && b === 6 * US || [a, b]; });
+    await step('复制一份：改一份不影响另一份', async () => { await click(8, '主轨'); await key('Control+d', 500); const l = (await main()).filter((k) => k.kind === 'compound'); await c.mouse.dblclick(await w.X(l[1].startUs / US + 1), await w.head('主轨')); await wait(600); await click(0.6, '主轨'); await key('Delete', 400); await c.locator('.tl-back').click(); await wait(400); const q = (await main()).filter((k) => k.kind === 'compound').map((k) => k.compound.tracks.find((t) => t.main).clips.length); await key('Control+z', 300); await key('Control+z', 400); return q.join() === '2,1' || q; });
+    await step('嵌套：把它和前一段再合成，进两层，点层级回到中间', async () => { await click(1, '主轨'); await c.keyboard.down('Control'); await click(8, '主轨'); await c.keyboard.up('Control'); await key('Alt+g', 600); await c.mouse.dblclick(await w.X(1), await w.head('主轨')); await wait(600); await c.mouse.dblclick(await w.X(8), await w.head('主轨')); await wait(600); const t = await crumbs(); await shot('24-两层'); await c.locator('.tl-crumbs span button').first().click(); await wait(400); const m = await crumbs(); await c.getByRole('button', { name: '主时间线' }).click(); await wait(400); return /主时间线 .+ 高潮/.test(t) && /返回/.test(m) && !/高潮/.test(m) && !(await crumbs()) || [t, m]; });
+    await step('在里面撤销到它不存在：自动回到外面', async () => { await c.mouse.dblclick(await w.X(1), await w.head('主轨')); await wait(600); const a = await crumbs(); await key('Control+z', 600); return !!a && !(await crumbs()) && (await main()).length === 3 || [a, await crumbs()]; });
+    await step('Alt+Shift+G 解除：里面的片段回到时间线，变速算进去', async () => { await click(8, '主轨'); await key('Alt+Shift+g', 600); const m = await main(); await shot('25-解除后'); return !m.some((k) => k.kind === 'compound') && m.length === 4 && m[1].speed === 2 && m[1].startUs === 6 * US && /字幕|改过/.test(JSON.stringify((await P()).tracks.find((t) => t.kind === 'text').clips)) || m.map((k) => [k.kind, k.startUs, k.speed]); });
+    await step('没选片段按 Alt+G：说明原因', async () => { await key('Escape'); await key('Alt+g'); return /先选中/.test(await w.toast()) || (await w.toast()); });
+  });
+  await part('same', async () => {
+    const { b, d } = await setup('预览和成片'); let p = await P(); const all = p.tracks.flatMap((t) => t.clips.filter((k) => ![p.tracks.find((x) => x.main).clips[0].id, d.id].includes(k.id)).map((k) => k.id));
+    const r = await w.ops([['set_clip', { clipId: d.id, patch: { transitionIn: { kind: 'dissolve', durationUs: US } } }], ['create_compound', { clipIds: all }]]), id = r.results[1].clipIds[0];
+    await w.ops([['set_clip', { clipId: id, patch: { speed: 1.5, transform: { scale: 0.8, rotation: 8, x: 0.1 }, grade: { look: 'film', intensity: 1 }, transitionIn: { kind: 'dissolve', durationUs: US } } }]]); await w.open();
+    const len = Math.max(...(await main()).map((k) => k.startUs + k.durationUs)) / US, dir = w.OUT + '/out-' + w.VW; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    let j = await w.api('POST', '/api/cut/exports', { projectId: w.id, options: { dir: require('path').resolve(dir), resolution: '720', fps: 25, quality: 'max', format: 'mp4', codec: 'h264' } }); for (let i = 0; i < 240 && !['done', 'failed'].includes(j.status); i++) { await wait(500); j = (await w.api('GET', '/api/cut/exports')).jobs.find((x) => x.id === j.id); }
+    await step('导出成功，没有漏掉文字', async () => j.status === 'done' && !(j.warnings || []).length || [j.status, j.error, j.warnings]);
+    for (const s of [1, 6.4, 7.6, 8.4, 9.8, 10.4, 12]) await step(`预览和成片第 ${s} 秒一样`, async () => {
+      await w.at(s); await wait(900); const t = await w.time(), a = await frame(); const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t + 0.001), '-i', j.output, '-frames:v', '1', '-vf', 'scale=64:36:flags=area,format=rgba', '-f', 'rawvideo', '-'], { maxBuffer: 1e7 });
+      const v = diff(a, [...raw]); if (v >= 5) await shot('diff-' + s); return s < len && v < 5 || [t, v];
+    });
+    await step('播放经过复合片段：画面在动，声音按外面的快慢播', async () => { await w.at(5.5); await key('Space', 2200); const a = await frame(); await wait(500); const b2 = await frame(), t = await w.time(); await key('Space'); return diff(a, b2) > 0.3 && t > 6.5 || [diff(a, b2), t]; });
+  });
+  await w.done();
+});

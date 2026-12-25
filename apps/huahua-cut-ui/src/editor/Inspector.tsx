@@ -14,6 +14,8 @@ import { MaskFields } from "./mask/MaskFields";
 import { AreaFields, AttachedList, EffectFields, TransitionFields } from "./fx/FxFields";
 import { clipFx } from "@/lib/fx";
 import { DEFAULT_GRADE, LOOKS, TRANSITIONS } from "./looks";
+import { enterCompound, openUp } from "./compoundOps";
+import { everyClip } from "@/lib/compound";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
 import { KeyButtons, KeyEase, KeyedSlider, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
 import { ScopeBar, StyleFields } from "./props/TextStyle";
@@ -69,7 +71,7 @@ function More({ label, children, open: force }: { label: string; children: React
 /* ───────────── 画面 ───────────── */
 
 const BLENDS: [string, string][] = [["", "正常"], ["multiply", "正片叠底"], ["screen", "滤色"], ["overlay", "叠加"], ["lighten", "变亮"], ["darken", "变暗"], ["add", "线性减淡"]];
-const hasPicture = (c: Clip) => c.kind === "video" || c.kind === "image" || c.kind === "freeze";
+const hasPicture = (c: Clip) => c.kind === "video" || c.kind === "image" || c.kind === "freeze" || c.kind === "compound";
 
 function PictureFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
@@ -84,7 +86,7 @@ function PictureFields({ clip }: { clip: Clip }) {
       {all > 1 && <p className="hint scope-note">这里的改动会同时用到同轨道 {all} 条</p>}
       <div className="keyed">
         <PictureRows clips={[clip]} />
-        {clip.kind === "video" && !normRampPoints(clip.ramp) && <Slider label="速度" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} log fmt={(v) => `${v.toFixed(2)}×`} onCommit={(v) => set({ speed: v }, "变速")} />}
+        {(clip.kind === "video" || clip.kind === "compound") && !normRampPoints(clip.ramp) && <Slider label="速度" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} log fmt={(v) => `${v.toFixed(2)}×`} onCommit={(v) => set({ speed: v }, "变速")} />}
       </div>
       <PictureTools clips={[clip]}>
         {keyed && <button type="button" className="link" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !(VIS_PROPS as string[]).includes(k.property)) }, "清除关键帧")}>清除关键帧</button>}
@@ -220,7 +222,7 @@ function SpeedFields({ clip }: { clip: Clip }) {
   const playhead = useCut((s) => s.playheadUs);
   const pts = normRampPoints(clip.ramp);
   const preset = pts ? clip.ramp?.preset || "custom" : "";
-  const canFreeze = clip.kind === "video";
+  const canFreeze = clip.kind === "video" || clip.kind === "compound";
   const inside = playhead > clip.startUs && playhead < clip.startUs + clip.durationUs;
   return (
     <>
@@ -365,7 +367,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
 /* ───────────── 素材信息 ───────────── */
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
-const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕", effect: "特效", transition: "转场" };
+const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕", effect: "特效", transition: "转场", compound: "复合片段" };
 
 function MediaFields({ clip }: { clip: Clip }) {
   const pid = useCut((s) => s.project?.id);
@@ -464,6 +466,7 @@ const TAB_SETS: Record<string, string[]> = {
   image: ["画面", "蒙版", "调色", "动画", "关键帧", "素材"],
   freeze: ["画面", "蒙版", "调色", "动画", "关键帧", "素材"],
   solid: ["画面", "蒙版", "调色", "动画", "关键帧"],
+  compound: ["复合片段", "画面", "蒙版", "调色", "音频", "变速", "动画", "关键帧"],
   audio: ["音频", "变速", "关键帧", "素材"],
   text: ["文字", "画面", "动画", "关键帧"],
   caption: ["文字", "画面", "动画", "关键帧"],
@@ -490,6 +493,7 @@ function ProjectInfo() {
   const apply = useCut((s) => s.apply);
   const [name, setName] = useState(p.name);
   useEffect(() => setName(p.name), [p.name]);
+  const inside = useCut((s) => s.inside.length > 0);
   const helpKey = useKeys().of("help");
   const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
   const endUs = p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs)), 0);
@@ -503,12 +507,33 @@ function ProjectInfo() {
   ];
   return (
     <div className="panel-body draft-info">
-      <input className="ins-name" aria-label="草稿名称" value={name} onChange={(e) => setName(e.target.value)}
+      {inside ? <header className="ins-h"><h3>复合片段里面</h3></header> : <input className="ins-name" aria-label="草稿名称" value={name} onChange={(e) => setName(e.target.value)}
         onBlur={() => (name.trim() ? name !== p.name && apply([{ type: "set_project", args: { name: name.trim() } }], "重命名") : setName(p.name))}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} />
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} />}
       <dl className="draft-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <p className="hint">选中时间线上的片段，画面、声音、调色等参数会显示在这里。{helpKey ? <>按 <kbd>{helpKey}</kbd></> : "点时间线右上角的「?」"} 看全部快捷键。</p>
     </div>
+  );
+}
+
+/** 复合片段：改名、进去、解除 */
+function CompoundFields({ clip }: { clip: Clip }) {
+  const set = useSetClip(clip);
+  const [name, setName] = useState(clip.name || "");
+  useEffect(() => setName(clip.name || ""), [clip.name]);
+  const n = clip.compound ? [...everyClip(clip.compound.tracks)].filter((x) => x.clip.kind !== "compound").length : 0;
+  return (
+    <>
+      <label className="cmp-name"><span>名字</span>
+        <input aria-label="复合片段的名字" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => (name.trim() ? name.trim() !== clip.name && void set({ name: name.trim() }, "重命名") : setName(clip.name || ""))}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setName(clip.name || ""); requestAnimationFrame(() => (document.activeElement as HTMLElement | null)?.blur()); } }} />
+      </label>
+      <p className="hint">里面有 {n} 段、{clip.compound?.tracks.filter((t) => t.clips.length).length || 0} 条轨道。双击时间线上的它也能进去。</p>
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={() => enterCompound(clip.id)}>进去修改</button>
+        <button type="button" className="btn" onClick={() => void openUp([clip.id])}>解除</button>
+      </div>
+    </>
   );
 }
 
@@ -516,7 +541,7 @@ function MultiInspector({clips}:{clips: Clip[]}) {
   const apply=useCut(s=>s.apply);
   const text=clips.filter(isText);
   const video=clips.filter(c=>onStage(c) && !isText(c));
-  const audio=clips.filter(c=>c.kind==="audio"), sound=clips.filter(c=>c.kind==="video");
+  const audio=clips.filter(c=>c.kind==="audio"), sound=clips.filter(c=>c.kind==="video"||c.kind==="compound");
   const change=(group:Clip[],name:string,patch:(c:Clip)=>Record<string,unknown>)=>
     apply(group.map(c=>({type:"set_clip",args:{clipId:c.id,patch:patch(c)}})),"批量"+name);
   const mixed=(group:Clip[],of:(c:Clip)=>unknown)=>group.some(c=>of(c)!==of(group[0]));
@@ -538,7 +563,7 @@ function MultiInspector({clips}:{clips: Clip[]}) {
 
 /** 分组在界面上的名字；旧标签名还用来判断「改动过」 */
 const GROUP_NAMES: Record<string, string> = { 音频: "声音", 素材: "素材信息" };
-const OPEN_BY_DEFAULT = ["文字", "画面", "音频", "调色", "特效", "区域", "转场", "片段特效"];
+const OPEN_BY_DEFAULT = ["复合片段", "文字", "画面", "音频", "调色", "特效", "区域", "转场", "片段特效"];
 
 export function Inspector() {
   const project = useCut((s) => s.project);
@@ -549,9 +574,10 @@ export function Inspector() {
   const c = useLiveClip(hit?.clip); // 在画面上拖动时，数值跟着走
   const media = c?.mediaId ? project?.media.find((m) => m.id === c.mediaId) : undefined;
   const strip = c?.kind === "effect" ? c.effects?.[0] : undefined, fx = c && c.kind !== "effect" && c.kind !== "transition" ? clipFx(c).length : 0;
-  const has = c ? [...(TAB_SETS[c.kind] || ["画面"]), ...(strip === "adjust" ? ["调色"] : []), ...(fx ? ["片段特效"] : [])] : [];
+  // 纯声音的复合片段放在声音轨，没有画面可调
+  const has = !c ? [] : c.kind === "compound" && hit?.track.kind === "audio" ? ["复合片段", "音频", "变速", "关键帧"] : [...(TAB_SETS[c.kind] || ["画面"]), ...(strip === "adjust" ? ["调色"] : []), ...(fx ? ["片段特效"] : [])];
   // 顺序照样板：文字 → 画面 → 声音 → 调色 → 其余。没有声音的视频不显示「声音」
-  const groups = ["文字", "转场", "特效", "区域", "画面", "片段特效", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
+  const groups = ["复合片段", "文字", "转场", "特效", "区域", "画面", "片段特效", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
   const mark = (t: string) =>
     !!c && ((t === "动画" && !!c.anim) || ((t === "蒙版" || t === "区域") && !!c.mask) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
       (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
@@ -563,6 +589,7 @@ export function Inspector() {
           <div className="panel-body" key={c.id}>
             {groups.map((t) => (
               <Group key={t} title={GROUP_NAMES[t] || t} mark={mark(t)} open={OPEN_BY_DEFAULT.includes(t)}>
+                {t === "复合片段" && <CompoundFields clip={c} />}
                 {t === "画面" && <PictureFields clip={c} />}
                 {t === "蒙版" && <MaskFields clip={c} />}
                 {t === "调色" && <AdjustFields clip={c} />}

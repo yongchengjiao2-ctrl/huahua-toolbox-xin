@@ -376,6 +376,9 @@ type RenderSpec struct {
 	FromUs, ToUs int64
 	// TextSprites：文本轨分组 key → 时间表（覆盖整条时间线）。由界面渲染上传。
 	TextSprites map[string]*SpriteTrack
+	clear       bool            // 底是透明的，输出带透明度：渲染复合片段里面时用
+	single      bool            // 只要一帧图片，图片自己带透明度
+	voices      *voiceMap       // 摊平复合片段之前算好的人声区间
 	ctx         context.Context // prepareRender 填上，取消导出时不再画蒙版
 }
 
@@ -661,7 +664,11 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 	lenSec := float64(seg.b-seg.a) / fpsF
 	g := &graph{}
 	cur := g.lbl("base")
-	g.add(fmt.Sprintf("color=c=black:s=%dx%d:r=%d:d=%s,format=rgba[%s]", W, H, fps, ff(lenSec+1), cur))
+	floor := "black"
+	if spec.clear {
+		floor = "black@0"
+	}
+	g.add(fmt.Sprintf("color=c=%s:s=%dx%d:r=%d:d=%s,format=rgba[%s]", floor, W, H, fps, ff(lenSec+1), cur))
 	for _, l := range layers {
 		if l.textOnly {
 			list := spriteLists[l.textKey]
@@ -676,8 +683,8 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			continue
 		}
 		if l.fx != nil {
-			// 整幅画面特效：做在已经叠好的画面上，只在自己的时间和区域里生效
-			cur = applyFX(g, spec, caps, cur, l.fx, W, H, frameOf(l.startUs, fps)-seg.a, frameOf(l.endUs, fps)-seg.a, seg.b-seg.a, aSec, false)
+			// 整幅画面特效：做在已经叠好的画面上，只在自己的时间和区域里生效。复合片段里面的底是透明的
+			cur = applyFX(g, spec, caps, cur, l.fx, W, H, frameOf(l.startUs, fps)-seg.a, frameOf(l.endUs, fps)-seg.a, seg.b-seg.a, aSec, spec.clear)
 			continue
 		}
 		v := l.vis
@@ -763,6 +770,9 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 				chain = append(chain, fmt.Sprintf("trim=end_pts=%d", fb-fa))
 			}
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
+			if v.media != nil && v.media.packed {
+				chain, srcH = unpack(g, chain), srcH/2
+			}
 		}
 		if srcW <= 0 || srcH <= 0 {
 			srcW, srcH = W, H
@@ -797,7 +807,12 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			if kind == "" {
 				kind = "fade"
 			}
-			g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			if spec.clear { // 底是透明的：先乘上透明度再过渡，边上才不会发黑
+				pp, cc = premul(g, pp), premul(g, cc)
+				g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s,unpremultiply=inplace=1,format=rgba[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			} else {
+				g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			}
 			cur = nx
 		}
 		if l.joined {
@@ -964,6 +979,16 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		nx := g.lbl("c")
 		g.add(fmt.Sprintf("[%s]trim=start_frame=%d,setpts=PTS-STARTPTS[%s]", cur, seg.skip, nx))
 		cur = nx
+	}
+	if spec.clear {
+		if spec.single {
+			g.add(fmt.Sprintf("[%s]trim=end_frame=1,format=rgba[vout]", cur))
+			return g.String()
+		}
+		nx := g.lbl("c")
+		g.add(fmt.Sprintf("[%s]trim=end_frame=%d,format=rgba[%s]", cur, seg.b-seg.a-seg.skip, nx))
+		pack(g, nx)
+		return g.String()
 	}
 	g.add(fmt.Sprintf("[%s]trim=end_frame=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]", cur, seg.b-seg.a-seg.skip))
 	return g.String()
@@ -1254,8 +1279,11 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 	if err != nil {
 		return nil, err
 	}
-	if note := roughNote(rough); note != "" {
+	if note := roughNote(rough); note != "" && spec.voices == nil {
 		out.warns = append(out.warns, note)
+	}
+	if spec.voices != nil {
+		spans = *spec.voices
 	}
 	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
 		t := p.Tracks[ti]
@@ -1302,6 +1330,10 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			}
 			isVisual := t.Kind == TrackVideo && !t.Hidden && (c.Kind == "video" || c.Kind == "image" || c.Kind == "freeze") && (info.HasVideo || c.Kind == "image")
 			if isVisual {
+				if m.packed {
+					i := *info
+					i.Alpha, info = true, &i
+				}
 				out.vis[c.ID] = &visClip{clip: withAnim(c), media: m, info: info, path: path, inUs: inUs, rev: rev}
 			}
 			hearable := !trackSilent(p, t) && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&

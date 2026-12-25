@@ -16,7 +16,7 @@ export interface Hit { clip: Clip; track: Track; box: Box }
 export const drawnSize = new Map<string, readonly [number, number]>();
 
 export const isText = (c: Clip) => c.kind === "text" || c.kind === "caption";
-export const onStage = (c: Clip) => isText(c) || c.kind === "video" || c.kind === "image" || c.kind === "freeze" || c.kind === "solid";
+export const onStage = (c: Clip) => isText(c) || c.kind === "video" || c.kind === "image" || c.kind === "freeze" || c.kind === "solid" || c.kind === "compound";
 
 /** 播放器此刻画的是哪一刻：停在结尾时画最后一帧 */
 export function shownAt(p: Project, t: number) {

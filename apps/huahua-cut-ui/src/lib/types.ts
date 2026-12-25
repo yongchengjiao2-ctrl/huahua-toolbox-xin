@@ -59,7 +59,11 @@ export interface Clip {
   /** 特效强弱 0..1，不写 = 0.5 */ strength?: number;
   /** 只在界面里有：附着的特效、转场所在的片段 */ host?: Clip;
   /** 只在界面里有：写在 effects 列表里的特效 */ old?: boolean;
+  /** 复合片段（kind 是 compound）的内容 */
+  compound?: Compound;
 }
+/** 复合片段里面的几条轨道，时间从它的开头算 */
+export interface Compound { width: number; height: number; tracks: Track[] }
 export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {

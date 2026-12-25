@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -527,6 +528,22 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	totalSec := float64(total) / 1e6
 	spec := &RenderSpec{Project: p, W: j.Width, H: j.Height, FPS: o.FPS, WorkDir: work, FromUs: fromUs, ToUs: toUs}
 
+	if hasCompound(p.Tracks) {
+		err := e.flatten(ctx, spec, func(stage string, _ float64) {
+			x.update(j, false, func(j *ExportJob) { j.Stage = stage })
+		}, func(s string) {
+			x.update(j, true, func(j *ExportJob) {
+				if !slices.Contains(j.Warnings, s) {
+					j.Warnings = append(j.Warnings, s)
+				}
+			})
+		})
+		if err != nil {
+			return err
+		}
+		p = spec.Project
+	}
+
 	// 阶段权重：准备 4%，字幕 6%，画面 78%，声音 8%，封装 4%
 	const wPrep, wText, wVideo, wAudio = 0.04, 0.06, 0.78, 0.08
 	prep, err := e.prepareRender(ctx, spec, func(stage string, f float64) {
@@ -605,16 +622,7 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	totalFrames := toFrame - fromFrame
 	segs, skip := planRange(layers, fromFrame, toFrame, allFrames, o.FPS)
 	segs[0].skip = skip
-	for _, l := range layers { // 从中间切开的视频，先量出它第一帧的时间
-		if v := l.vis; v != nil && v.clip.Kind == "video" && v.path != "" {
-			for _, sg := range segs {
-				if f := frameOf(v.clip.StartUs, o.FPS); sg.a > f && sg.a < frameOf(l.endUs, o.FPS) {
-					v.first, v.measured = e.firstFrameAt(ctx, v.path, float64(v.inUs)/1e6+v.info.Start), true
-					break
-				}
-			}
-		}
-	}
+	e.measureCuts(ctx, layers, segs, o.FPS)
 
 	enc := pickEncoder(caps, o)
 	x.update(j, true, func(j *ExportJob) { j.Encoder = enc })
@@ -1067,6 +1075,9 @@ func (e *Engine) ExtractAudio(ctx context.Context, projectID, mediaID string, st
 		}
 		defer os.RemoveAll(work)
 		spec := &RenderSpec{Project: p, W: 2, H: 2, FPS: 30, WorkDir: work}
+		if err := e.flatten(ctx, spec, func(string, float64) {}, func(string) {}); err != nil {
+			return "", 0, err
+		}
 		prep, err := e.prepareRender(ctx, spec, func(string, float64) {})
 		if err != nil {
 			return "", 0, err

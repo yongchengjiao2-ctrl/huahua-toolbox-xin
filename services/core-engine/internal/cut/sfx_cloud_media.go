@@ -59,6 +59,10 @@ func (e *Engine) sfxInputMedia(ctx context.Context, p *Project, a sfxInput) ([]b
 			scale = math.Max(scale, math.Max(300/math.Min(float64(p.Width), float64(p.Height)), math.Sqrt(173000/(float64(p.Width)*float64(p.Height)))))
 		}
 		spec := &RenderSpec{Project: p, W: even(float64(p.Width) * scale), H: even(float64(p.Height) * scale), FPS: p.FPS, WorkDir: dir}
+		if err := e.flatten(ctx, spec, func(string, float64) {}, func(string) {}); err != nil {
+			return nil, "", err
+		}
+		p = spec.Project
 		prep, err := e.prepareRender(ctx, spec, func(string, float64) {})
 		if err != nil {
 			return nil, "", err

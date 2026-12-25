@@ -67,7 +67,9 @@ func newFX(kind, look string, grade *Grade) (*Clip, error) {
 }
 
 // canFX：这种片段能不能附特效。
-func canFX(t *Track, c *Clip) bool { return t.Kind == TrackVideo && canMask(c) && c.Kind != "effect" }
+func canFX(t *Track, c *Clip) bool {
+	return t.Kind == TrackVideo && c.Kind != "effect" && (canMask(c) || c.Kind == "compound")
+}
 
 func fxWhole(f *Clip) bool { return f.DurationUs <= 0 }
 
@@ -77,6 +79,13 @@ func fxSpan(host, f *Clip) (a, b int64) {
 		return 0, host.DurationUs
 	}
 	return max(0, f.StartUs), min(host.DurationUs, f.EndUs())
+}
+
+// renewFX 复制出来的一份：附着的特效换新编号。
+func renewFX(c *Clip) {
+	for _, f := range c.FX {
+		f.ID = newID("c")
+	}
 }
 
 // fxAbs 把附着的特效写成时间线上的一段：时间是时间线时间，关键帧相对它的起点。
@@ -270,7 +279,7 @@ func normalizeAttached(t *Track, c *Clip) error {
 		return nil
 	}
 	if !canFX(t, c) {
-		return errors.New("只有视频、图片和纯色片段可以加特效")
+		return errors.New("只有画面片段可以加特效")
 	}
 	seen := map[string]bool{}
 	for _, f := range c.FX {
@@ -334,7 +343,7 @@ func opAddEffect(p *Project, raw json.RawMessage) (*OpResult, error) {
 		case t.Locked:
 			return nil, errors.New("轨道已锁定")
 		case !canFX(t, host):
-			return nil, errors.New("特效只能加到视频、图片或纯色片段上")
+			return nil, errors.New("特效只能加到画面片段上")
 		}
 		if a.StartUs != nil || a.DurationUs > 0 {
 			from := max(0, start-host.StartUs)
@@ -418,7 +427,7 @@ func opAttachEffect(p *Project, raw json.RawMessage) (*OpResult, error) {
 	case t.Locked:
 		return nil, errors.New("目标轨道已锁定")
 	case !canFX(t, to):
-		return nil, errors.New("特效只能加到视频、图片或纯色片段上")
+		return nil, errors.New("特效只能加到画面片段上")
 	}
 	f, from, err := takeFX(p, a.ClipID, a.DropEmpty)
 	if err != nil {
@@ -552,8 +561,12 @@ func boxAt(p *Project, host *Clip, local int64) picBox {
 	c := withAnim(host)
 	v := func(prop string) float64 { return clampProp(prop, AnimValue(c, prop, local)) }
 	w, h := W, H
-	if m := p.FindMedia(c.MediaID); m != nil && m.Width > 0 && m.Height > 0 && c.Kind != "solid" {
+	if c.Compound != nil && c.Compound.Width > 0 && c.Compound.Height > 0 {
+		w, h = float64(c.Compound.Width), float64(c.Compound.Height)
+	} else if m := p.FindMedia(c.MediaID); m != nil && m.Width > 0 && m.Height > 0 && c.Kind != "solid" {
 		w, h = float64(m.Width), float64(m.Height)
+	}
+	if c.Kind != "solid" {
 		if cr := c.Crop; cr != nil {
 			w, h = w*(1-cr.L-cr.R), h*(1-cr.T-cr.B)
 		}

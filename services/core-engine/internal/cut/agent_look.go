@@ -289,12 +289,14 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 				}
 				continue
 			}
-			if c.Kind == "video" && t.Kind == TrackVideo {
+			if (c.Kind == "video" || c.Kind == "compound") && t.Kind == TrackVideo {
 				// 只要一帧：取这一刻对应的素材画面，不解码整段
 				local := float64(max(0, min(atUs, end-1)-c.StartUs))
 				at := int64(math.Round(srcAt(c, local)))
 				if m := still.FindMedia(c.MediaID); m != nil {
 					at = max(0, min(at, m.DurationUs-frameUs*2))
+				} else if c.Compound != nil {
+					at = max(0, min(at, c.Compound.endUs()-frameUs))
 				}
 				c.Kind, c.InUs, c.Speed, c.Reversed, c.Ramp = "freeze", at, 1, false, nil
 			}
@@ -318,6 +320,10 @@ func (e *Engine) renderStill(ctx context.Context, p *Project, atUs int64) (pictu
 		W = max(2, even(float64(H)*float64(p.Width)/float64(p.Height)))
 	}
 	spec := &RenderSpec{Project: still, W: W, H: H, FPS: fps, WorkDir: work}
+	if err := e.flatten(ctx, spec, func(string, float64) {}, func(string) {}); err != nil {
+		return nil, "", err
+	}
+	still = spec.Project
 	prep, err := e.prepareRender(ctx, spec, func(string, float64) {})
 	if err != nil {
 		return nil, "", err

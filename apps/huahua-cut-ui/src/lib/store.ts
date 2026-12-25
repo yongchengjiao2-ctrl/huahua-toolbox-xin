@@ -1,13 +1,15 @@
 import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
-import { api, eventsUrl, noteEditions } from "./api";
+import { api, editing, eventsUrl, noteEditions } from "./api";
+import { descend, isCompound } from "./compound";
 import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { flushLater, hasLater } from "./later";
 import { loadWorkspace, saveWorkspace, useLayout } from "./workspace";
 import { onImportProgress, queueImport } from "./imports";
+import { srcAt } from "@/editor/anim";
 import { clearCrew, follow as crewFollow, onDirectEdit, onPlanStep, userScrolled } from "@/editor/crew/state";
 
 /** 没有同步到账号时的统一提示 */
@@ -43,7 +45,7 @@ function keepTabs(tabs: OpenTab[], last?: string) {
 /** 打开软件时自动带上来、用户还没点开过的那一份。外接工具打开别的草稿时把它收走 */
 let brought = "";
 /** 每个草稿离开时的播放头和缩放，切回来时还原（只在本次打开内有效） */
-const views = new Map<string, { playheadUs: number; pxPerSec: number }>();
+const places = new Map<string, { playheadUs: number; pxPerSec: number }>();
 
 /** 还没落盘的编辑请求。切换或关闭草稿前要等它们写完 */
 const pendingOps = new Set<Promise<unknown>>();
@@ -80,9 +82,9 @@ export interface Region { inUs?: number; outUs?: number }
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
 
 export interface MCPPreview { batch: string; index: number; total: number; project: Project; clipIds: string[] }
-/** 画面上该显示的时间线：有批量正在演示时是临时的那份，否则就是工程本身 */
-export const shownProject = (s: Pick<State, "project" | "mcpPreview">): Project | undefined => {
-  const v = s.mcpPreview?.project;
+/** 画面上该显示的时间线：有批量正在演示、或在素材面板里点着卡片预览时是临时的那份，否则就是工程本身 */
+export const shownProject = (s: Pick<State, "project" | "mcpPreview"> & { trial?: State["trial"]; inside?: string[] }): Project | undefined => {
+  const v = s.mcpPreview?.project ? (s.inside?.length ? descend(s.mcpPreview.project, s.inside).project : s.mcpPreview.project) : s.trial?.project;
   return v && v.id === s.project?.id && v.rev === s.project.rev ? v : s.project;
 };
 /** 刚放上去、看得见的那一段（声音不算），跟随执行时播放头跳过去 */
@@ -97,7 +99,15 @@ interface State {
   info?: EngineInfo;
   view: "home" | "editor";
   projects: ProjectSummary[];
+  /** 正在编辑的时间线。在复合片段里面时是里面那几条轨道，其余和草稿一样 */
   project?: Project;
+  /** 整个草稿，由 setState 自动维护，不用自己写 */
+  whole?: Project;
+  /** 从外到里进了哪几个复合片段 */
+  inside: string[];
+  enter(id: string): Promise<void>;
+  /** 回到第几层，0 是主时间线；不给就退一层 */
+  leave(depth?: number): void;
   history: HistoryInfo;
   /** 这个草稿的 Agent 任务 */
   agentRuns: AgentRun[];
@@ -125,6 +135,8 @@ interface State {
   running: Record<string, boolean>;
   /** 批量操作还没写入的临时时间线：只给时间线、播放器和信息栏看，不进工程、撤销和导出 */
   mcpPreview?: MCPPreview;
+  /** 素材面板里点着的卡片，以及带上它的临时时间线：只给播放器看，见 editor/trial.ts */
+  trial?: { key: string; project: Project };
   /** 外接工具正在剪、但界面没有在看的那份草稿 */
   aiElsewhere?: { id: string; name: string; at: number; stream?: string };
   /** 关掉过提示的那次剪辑，不再弹 */
@@ -304,8 +316,45 @@ export async function syncAgentRuns() {
   if (r && useCut.getState().project?.id === id) useCut.setState({ agentRuns: r.runs });
 }
 
-export const useCut = create<State>((set, get) => ({
+/** 进复合片段之前外面的样子，返回时还原 */
+let outside: { playheadUs: number; pxPerSec: number; selection: string[]; region?: Region }[] = [];
+
+/** 引擎给的总是整个草稿。这里存成 whole，再按 inside 换成正在编辑的那一层，别处不用关心 */
+const views = new WeakSet<Project>();
+function layered(s: State, n: Partial<State>): Partial<State> {
+  if (!("project" in n) && !("inside" in n)) return n;
+  const given = n.project;
+  const whole = "project" in n ? (given && views.has(given) ? s.whole : given) : s.whole;
+  const path = n.inside ?? (whole?.id === s.whole?.id ? s.inside : []);
+  if (!whole) { editing.compound = ""; return { ...n, whole, project: whole, inside: [] }; }
+  const { project, path: inside } = descend(whole, path);
+  if (project !== whole) views.add(project);
+  editing.project = whole.id;
+  editing.compound = inside.at(-1) || "";
+  if (inside.length < outside.length) outside.length = inside.length; // 撤销以后那一层没有了
+  return { ...n, whole, project, inside };
+}
+
+export const useCut = create<State>((put, get) => {
+  const set: typeof put = (partial) => put((s) => layered(s, typeof partial === "function" ? partial(s) : partial));
+  return {
   view: "home",
+  inside: [],
+  async enter(id) {
+    await flushLater();
+    const s = get(), c = findClip(s.project, id)?.clip;
+    if (!s.project || !isCompound(c)) return;
+    const local = s.playheadUs - c.startUs, on = local >= 0 && local < c.durationUs;
+    outside.push({ playheadUs: s.playheadUs, pxPerSec: s.pxPerSec, selection: [id], region: s.regions[s.project.id] });
+    set({ inside: [...s.inside, id], selection: [], playing: false, trial: undefined, playheadUs: on ? Math.max(0, srcAt(c, local)) : 0, regions: { ...s.regions, [s.project.id]: {} } });
+  },
+  leave(depth) {
+    const s = get(), to = Math.max(0, depth ?? s.inside.length - 1);
+    if (!s.project || to >= s.inside.length) return;
+    const back = outside[to];
+    set({ inside: s.inside.slice(0, to), selection: back?.selection ?? [], playing: false, trial: undefined, ...(back ? { playheadUs: back.playheadUs, pxPerSec: back.pxPerSec, regions: { ...s.regions, [s.project.id]: back.region || {} } } : { playheadUs: 0 }) });
+    window.dispatchEvent(new Event("cut-show-playhead"));
+  },
   projects: [],
   history: { canUndo: false, canRedo: false },
   selection: [],
@@ -465,7 +514,7 @@ export const useCut = create<State>((set, get) => ({
     es.onopen = () => {
       const p = get().project;
       // 断线期间引擎可能重启过：草稿以引擎为准（版本号可能更小），执行中的计划也可能已经没了
-      if (disconnected && p) set({ project: { ...p, rev: -1 } });
+      if (disconnected && p) set({ project: { ...get().whole!, rev: -1 } });
       disconnected = false;
       if (p) {
         get().reloadProject().catch(() => undefined);
@@ -485,8 +534,9 @@ export const useCut = create<State>((set, get) => ({
   },
 
   goHome() {
+    get().leave(0);
     const cur = get().project;
-    if (cur) views.set(cur.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
+    if (cur) places.set(cur.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
     set({ storyboardOpen: false, view: "home", playing: false, selection: [], mediaSel: [], folderSel: [] });
     void settleEdits().then(() => get().refreshProjects());
   },
@@ -527,8 +577,9 @@ export const useCut = create<State>((set, get) => ({
 
   async openProject(id) {
     const seq = ++openSeq;
+    get().leave(0); // 换草稿或重新打开，都从主时间线开始
     const from = get().project;
-    if (from && from.id !== id) views.set(from.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
+    if (from && from.id !== id) places.set(from.id, { playheadUs: get().playheadUs, pxPerSec: get().pxPerSec });
     set({ playing: false });
     await settleEdits();
     const r = await api.project(id);
@@ -544,12 +595,12 @@ export const useCut = create<State>((set, get) => ({
     const openTabs = known.some((t) => t.id === id) ? known.map((t) => (t.id === id ? { id, name: r.project.name } : t)) : [...known, { id, name: r.project.name }];
     keepTabs(openTabs, id);
     if (brought === id) brought = "";
-    const at = views.get(id);
+    const at = places.get(id);
     const running = { ...get().running, [id]: plans.plans.some((p) => ["running", "queued", "paused"].includes(p.status)) };
     set({ openTabs, running, ...(at ? { pxPerSec: at.pxPerSec } : timelineEnd(r.project) ? {} : { pxPerSec: 80 }) }); // 空草稿不沿用上一份的缩放
     if (get().aiElsewhere?.id === id) set({ aiElsewhere: undefined });
     crewFollow.to = undefined;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], mediaSel: [], folderSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
+    set({ view: "editor", project: r.project, history: r.history, inside: [], selection: [], mediaSel: [], folderSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
@@ -577,8 +628,9 @@ export const useCut = create<State>((set, get) => ({
     if (!current || current.id !== cur.id || current.rev > r.project.rev ||
         (current.rev === r.project.rev && seq !== reloadSeq)) return;
     const ids = new Set<string>();
-    r.project.tracks.forEach((t) => t.clips.forEach((c) => ids.add(c.id)));
-    set({ project: r.project, history: r.history, selection: get().selection.filter((s) => ids.has(s)) });
+    set({ project: r.project, history: r.history });
+    get().project!.tracks.forEach((t) => t.clips.forEach((c) => ids.add(c.id))); // 在复合片段里面时，看的是里面
+    if (get().selection.some((s) => !ids.has(s))) set({ selection: get().selection.filter((s) => ids.has(s)) });
   },
 
   async apply(ops, label, onDone) {
@@ -647,7 +699,8 @@ export const useCut = create<State>((set, get) => ({
     if (v && working(get())) userScrolled(true);
     set({ playing: v });
   },
-  setRegion: (id, r) => set((s) => ({ regions: { ...s.regions, [id]: r || {} } })),
+  // 选定区域是给导出用的，只在主时间线上有
+  setRegion: (id, r) => set((s) => (s.inside.length ? {} : { regions: { ...s.regions, [id]: r || {} } })),
   // 执行中用户自己缩放也算接手，不再自动缩放滚动；auto 是跟随和自动看全用的
   setZoom: (px, auto) => {
     if (!auto && working(get())) userScrolled(true);
@@ -688,6 +741,7 @@ export const useCut = create<State>((set, get) => ({
   async runAI(capability, serviceId, input) {
     const p = get().project;
     if (!p) return;
+    if (get().inside.length) return void get().toast("这个功能处理整条时间线，先返回主时间线再用", "info");
     try {
       const t = await api.runAI(p.id, capability, serviceId, input);
       set({ tasks: mergeTask(get().tasks, t), ...(t.cloud ? {} : reveal(get().agentOpen, get().agentTab)) });
@@ -942,6 +996,10 @@ export const useCut = create<State>((set, get) => ({
         if (cur && plan.projectId !== cur.id) return; // 别的草稿在后台继续执行，只更新标签上的状态点
         const rest = st.plans.filter((p) => p.id !== plan.id);
         const before = st.plans.find((p) => p.id === plan.id);
+        if (plan.status === "running" && before?.status !== "running" && plan.kind !== "single" && st.inside.length) {
+          st.leave(0); // 计划改的是整条时间线，回到外面才看得见
+          st.toast("开始执行剪辑计划，已回到主时间线", "info");
+        }
         set({ plans: [plan, ...rest], ...(plan.status === "pending" ? reveal(st.agentOpen, st.agentTab) : {}) });
         if (plan.status === "done" && before?.status !== "done" && !plan.streamId) { // 外接工具一批接一批，进度看计划卡，不连着弹提示
           st.toast(`「${plan.title}」完成`, "ok");
@@ -959,20 +1017,21 @@ export const useCut = create<State>((set, get) => ({
       }
       case "plan.patch": {
         if (!cur || ev.projectId !== cur.id || !ev.rev || ev.rev <= cur.rev) return;
-        const patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string };
+        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string };
         if (cur.rev !== patch.base) {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
         }
-        const old = new Map(cur.tracks.map(t => [t.id, t]));
+        const old = new Map(base.tracks.map(t => [t.id, t]));
         const tracks = patch.order.map(id => patch.tracks[id] || old.get(id)!);
         if (tracks.some(t => !t)) {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
         }
-        const project = { ...cur, tracks, rev: ev.rev, updatedAt: patch.updatedAt };
-        const selection = st.selection.filter(id => findClip(project, id));
-        if (!st.settings.followOff) crewFollow.to = landedAt(cur, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;
+        const project = { ...base, tracks, rev: ev.rev, updatedAt: patch.updatedAt };
+        const view = descend(project, st.inside).project;
+        const selection = st.selection.filter(id => findClip(view, id));
+        if (!st.settings.followOff && !st.inside.length) crewFollow.to = landedAt(base, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;
         const history = ev.actor?.kind === "mcp" ? { canUndo: true, canRedo: false, undoLabel: ev.label } : st.history;
         set({ project, selection, history });
         return;
@@ -1000,7 +1059,11 @@ export const useCut = create<State>((set, get) => ({
       }
     }
   },
-}));
+  };
+});
+// 组件里直接用 useCut.setState 写入草稿的，也走同一套
+const plainSet = useCut.setState;
+useCut.setState = ((partial: Partial<State> | ((s: State) => Partial<State>)) => plainSet((s) => layered(s, typeof partial === "function" ? partial(s) : partial))) as typeof useCut.setState;
 
 // 比界面先知道文件换过，重画时地址已经是新的
 useCut.subscribe((s, old) => { if (s.project && s.project.media !== old.project?.media) noteEditions(s.project.media); });

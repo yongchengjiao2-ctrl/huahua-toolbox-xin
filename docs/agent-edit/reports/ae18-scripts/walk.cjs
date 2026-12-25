@@ -34,7 +34,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   const toast = () => c.locator('.toast, [role=alert], .toasts').allInnerTexts().then((l) => l.join('|'));
   const pix = (u, v) => c.evaluate(([u, v]) => { const k = document.querySelector('.stagebox canvas'), d = k.getContext('2d').getImageData(Math.round(k.width * u) - 12, Math.round(k.height * v) - 12, 24, 24).data; let rough = 0; for (let y = 0; y < 24; y++) for (let x = 1; x < 24; x++) rough += Math.abs(d[(y * 24 + x) * 4] - d[(y * 24 + x - 1) * 4]); return rough / 552; }, [u, v]); // 一小块的细节多少
   const card = (n) => c.locator('.lib .preset', { hasText: n }).first(), tab = async (n) => { await c.locator('[data-lib-group="fx"]').click(); await c.locator(`[data-cut-entry="left.tab.${n}"]`).click(); await sleep(200); };
-  const off = await toast(); void off;
+  const add = async (n) => { await card(n).hover(); await card(n).locator('.card-add').click(); };
 
   // ---------- 转场 ----------
   await step('点「闪白」：选中的是转场，右侧是转场的属性', async () => { await click('转场', 4.2); const t = await title(), s = await sub(), g = await c.locator('.grp__h').allInnerTexts(); return t === '闪白' && s.startsWith('转场') && g.join() === '转场' || [t, s, g]; });
@@ -49,7 +49,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   // ---------- 局部模糊 ----------
   await seek(1);
   const before = [await pix(0.35, 0.35), await pix(0.5, 0.45)]; void before;
-  await step('点一下「马赛克」：特效轨上多一条并选中，整个画面都打上', async () => { await tab('effect'); await card('马赛克').click(); await sleep(400); const f = await fxt(); return f.length === 1 && f[0].effects[0] === 'mosaic' && (await title()) === '马赛克' || [f, await title()]; });
+  await step('点一下「马赛克」：特效轨上多一条并选中，整个画面都打上', async () => { await tab('effect'); await add('马赛克'); await sleep(400); const f = await fxt(); return f.length === 1 && f[0].effects[0] === 'mosaic' && (await title()) === '马赛克' || [f, await title()]; });
   await step('换成模糊，选「矩形」：只有框里变模糊，框外不变', async () => { await grp('特效').locator('.preset', { hasText: '模糊' }).click(); await sleep(300); const out = [0.1, 0.8]; const all = await pix(...out); await grp('区域').getByRole('button', { name: '矩形' }).click(); await sleep(500); const f = (await fxt())[0]; const edge = await pix(...out); return f.mask.shape === 'rect' && edge > all * 1.5 || [f, all, edge]; });
   const box = async () => (await c.locator('.mask-dot .hit').boundingBox()), mid2 = (r) => [r.x + r.width / 2, r.y + r.height / 2], H = (n) => c.locator(`[data-mask-handle="${n}"] .hit`).first();
   await step('画面上拖框：移动、改大小、转角度；一步撤销', async () => {
@@ -89,7 +89,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   // ---------- 滤镜条、调节条 ----------
   await step('没选片段时点滤镜：放一条独立滤镜，能设时长和强度', async () => { await tab('filter'); await seek(4.6); await c.keyboard.press('Escape'); await click('V1', 6); await card('黑白').hover(); await card('黑白').locator('.mini').click(); await sleep(400); const f = (await fxt())[0], t = await title(); await type('特效', '时长', 1.5); await type('特效', '强度', 50); const g = (await fxt())[0]; return f.effects[0] === 'filter' && t === '黑白' && g.durationUs === 1.5 * US && g.grade.intensity === 0.5 && !(await main())[1].grade || [f, t, g]; });
   await shot('滤镜条');
-  await step('滤镜照旧能直接加在片段上', async () => { await click('V1', 9); await card('胶片').click(); await sleep(400); return (await main())[2].grade?.look === 'film' || (await main())[2].grade; });
+  await step('滤镜照旧能直接加在片段上', async () => { await click('V1', 9); await add('胶片'); await sleep(400); return (await main())[2].grade?.look === 'film' || (await main())[2].grade; });
   await step('新建调节条，调曝光', async () => { await tab('adjust'); await seek(8); await c.getByRole('button', { name: '新建调节条' }).click(); await sleep(400); const n = num('调色', '曝光'); await n.scrollIntoViewIfNeeded(); await type('调色', '曝光', 30); const f = (await fxt()).find((x) => x.effects[0] === 'adjust'); return f?.grade.exposure === 0.3 || await fxt(); });
   await step('滤镜条能切开', async () => { await click('特效', 5.3); await seek(5.3); await click('特效', 5.6); await c.keyboard.press('Control+b'); await sleep(350); const f = (await fxt()).filter((x) => x.effects[0] === 'filter'); return f.length === 2 || f; });
 

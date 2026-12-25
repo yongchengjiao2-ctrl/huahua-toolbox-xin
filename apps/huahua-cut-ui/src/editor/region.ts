@@ -1,6 +1,7 @@
 import type { Op, Project } from "@/lib/types";
 import { timelineEnd, useCut, type Region } from "@/lib/store";
 import { US } from "@/lib/util";
+import { isCompound } from "@/lib/compound";
 import { clipsAt, pickedClips } from "./ops";
 import { openExport } from "./ExportModal";
 
@@ -30,7 +31,15 @@ const here = () => {
 };
 
 /** 设入点；落在原来的出点之后时，出点作废。在同一位置再按一次就取消（右键指定位置时只设不取消） */
+/** 选定区域是给导出用的，在复合片段里面没有 */
+const nested = () => {
+  if (!useCut.getState().inside.length) return false;
+  useCut.getState().toast("选定区域在主时间线上设", "info");
+  return true;
+};
+
 export function markIn(atUs?: number) {
+  if (nested()) return;
   const { s, p, r, set } = here();
   const at = snapFrame(atUs ?? s.playheadUs, p.fps || 30);
   if (atUs === undefined && r.inUs === at) return set({ outUs: r.outUs });
@@ -39,6 +48,7 @@ export function markIn(atUs?: number) {
 }
 
 export function markOut(atUs?: number) {
+  if (nested()) return;
   const { s, p, r, set } = here();
   const at = Math.min(timelineEnd(p), snapFrame(atUs ?? s.playheadUs, p.fps || 30));
   if (atUs === undefined && r.outUs === at) return set({ inUs: r.inUs });
@@ -50,6 +60,7 @@ export const clearRegion = () => here().set(undefined);
 
 /** 把这些片段从头到尾设为区域 */
 export function regionFrom(ids: string[]) {
+  if (nested()) return false;
   const { s, p, set } = here();
   const list = pickedClips(p, ids);
   if (!list.length) { s.toast("先选中片段，再设为区域", "info"); return false; }
@@ -87,7 +98,7 @@ export function duplicateOps(p: Project, ids: string[]): Op[] {
 
 /** 定格：播放头下选中的每一段；播放头不在它们上面时，只定格 fallback 那一段的中间 */
 export function freezeOps(p: Project, ids: string[], at: number, fallback?: string): Op[] {
-  const list = clipsAt(p).filter((c) => ids.includes(c.id) && c.mediaId && c.kind !== "audio");
+  const list = clipsAt(p).filter((c) => ids.includes(c.id) && (c.mediaId || isCompound(c)) && c.kind !== "audio");
   const under = list.filter((c) => at > c.startUs && at < c.startUs + c.durationUs);
   const todo = under.length ? under : list.filter((c) => c.id === (fallback ?? (list.length === 1 ? list[0].id : "")));
   return todo.map((c) => ({ type: "freeze_frame", args: { clipId: c.id, atUs: at } }));
@@ -95,7 +106,7 @@ export function freezeOps(p: Project, ids: string[], at: number, fallback?: stri
 
 /** 倒放：全都已经倒放时一起取消，否则一起倒放 */
 export function reverseOps(p: Project, ids: string[]): Op[] {
-  const list = clipsAt(p).filter((c) => ids.includes(c.id) && (c.kind === "video" || c.kind === "audio"));
+  const list = clipsAt(p).filter((c) => ids.includes(c.id) && (c.kind === "video" || c.kind === "audio" || c.kind === "compound"));
   const reversed = !list.every((c) => c.reversed);
   return list.filter((c) => !!c.reversed !== reversed).map((c) => ({ type: "set_clip", args: { clipId: c.id, patch: { reversed } } }));
 }

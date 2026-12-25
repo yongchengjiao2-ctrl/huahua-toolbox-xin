@@ -1,5 +1,5 @@
 // 预览和成片逐帧比对：同一帧取播放器画布和成片，交给 compare.py 按颜色差比较。
-// 用法 node compare.cjs <cut-engine> <界面 dist> <素材目录（ae16-scripts/media.sh 生成）> <输出目录> <fx|pic>
+// 用法 node compare.cjs <cut-engine> <界面 dist> <素材目录（ae16-scripts/media.sh 生成）> <输出目录> <fx|pic|nest>（nest：每一项连同底片合成复合片段再比）
 const { chromium } = require('playwright'), fs = require('fs'), os = require('os'), { spawn, execFileSync, spawnSync } = require('child_process');
 (async () => {
   const [, , BIN, UI, MEDIA, OUT, SET = 'fx'] = process.argv, US = 1e6, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -42,7 +42,13 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     ['背景填充 缩小', '竖', { ...tr(0, 0, 0.8, 0), background: { kind: 'blur', blur: 0.5 } }, [], { tol: 2.2 }], ['变速 倒放 放大', '实拍0', { speed: 2, reversed: true, ...tr(0, 0, 1.6, 0) }, []], ['转场中 缩放', '实拍1', { ...tr(0, 0, 0.6, 0), transitionIn: { kind: 'wipe_left', durationUs: US } }, []],
     ['入场动画 缩放', '实拍0', { ...tr(0, 0, 0.7, 0), anim: { combo: 'zoom_slow' } }, []],
   ];
-  const only = process.env.ONLY?.split(',').map(Number), CASES = (SET === 'pic' ? PIC : FX).filter((_, i) => !only || only.includes(i)); // ONLY=3,7 只跑这几项
+  const small = tr(0.1, -0.1, 0.6, 15), NEST = [
+    ['里面 模糊 区域', '实拍1', small, [{ effect: 'blur', strength: 0.8, mask: box }]], ['里面 模糊 整个画面', '实拍0', small, [{ effect: 'blur' }]], ['里面 模糊 羽化反选', '实拍1', small, [{ effect: 'blur', mask: { ...ring, feather: 0.2, invert: true } }]],
+    ['里面 马赛克 区域', '实拍0', small, [{ effect: 'mosaic', mask: box }]], ['里面 马赛克 整个画面', '实拍1', small, [{ effect: 'mosaic' }]], ['里面 滤镜条', '实拍0', small, [{ effect: 'filter', look: 'warm' }]], ['里面 调节条 区域', '实拍1', small, [{ effect: 'adjust', grade: { intensity: 1, exposure: 0.4 }, mask: box }]],
+    ['里面 心跳', '实拍0', small, [{ effect: 'pulse', strength: 1 }]], ['里面 抖动 区域', '实拍1', small, [{ effect: 'shake', mask: box }]], ['里面 暗角', '实拍1', small, [{ effect: 'vignette' }]], ['里面 RGB 分离', '实拍0', small, [{ effect: 'rgb' }]],
+    ['里面 透明图片 模糊', '透', {}, [{ effect: 'blur', strength: 0.8 }]], ['里面 附着 马赛克', '实拍0', small, [{ on: 1, effect: 'mosaic', mask: ring }]], ['里面 特效和转场', '实拍1', { ...small, transitionIn: { kind: 'dissolve', durationUs: US } }, [{ effect: 'mosaic', mask: box }]],
+  ];
+  const only = process.env.ONLY?.split(',').map(Number), CASES = (SET === 'pic' ? PIC : SET === 'nest' ? NEST : FX).filter((_, i) => !only || only.includes(i)); // ONLY=3,7 只跑这几项
   await ops([['add_solid', { durationUs: CASES.length * US, color: '#406080' }], ['add_track', { kind: 'video', name: '上' }]]); const top = (await P()).tracks.find((t) => t.name === '上').id;
   await ops([['add_track', { kind: 'effect', name: '效' }]]); await ops([['move_track', { trackId: (await P()).tracks.find((t) => t.name === '效').id, aboveTrackId: top }]]); // 特效轨放到最上面
   for (let i = 0; i < CASES.length; i++) {
@@ -52,6 +58,10 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     const key = (c, property, a, b, ease) => ops([['add_keyframe', { clipId: c, property, atUs: 0, value: a, ease }], ['add_keyframe', { clipId: c, property, atUs: US, value: b }]]);
     if (o.keys) { await key(clipId, 'scale', 0.5, 1.3, 'inout'); await key(clipId, 'rotation', 0, 40); await key(clipId, 'x', -0.3, 0.3); }
     for (const { on, ...f } of fx) { const [e] = await ops([['add_effect', { ...f, ...(on ? { clipId } : { startUs: i * US, durationUs: US }) }]]); if (o.area) { await key(e.clipIds[0], 'maskX', -0.6, 0.6, 'inout'); await key(e.clipIds[0], 'maskH', 0.3, 0.7); } }
+  }
+  if (SET === 'nest') { // 特效和画面一起合成复合片段：里面的底是透明的，下面垫着蓝色，透明处要露出来
+    const p = await P(), fxOf = (i) => p.tracks.flatMap((t) => (t.main ? [] : t.clips)).filter((c) => c.startUs === i * US).map((c) => c.id);
+    for (let i = 0; i < CASES.length; i++) await ops([['create_compound', { clipIds: fxOf(i) }]]);
   }
   const wait = async (o) => { const j = await api('/exports', { projectId: id, options: { dir: O, resolution: 'source', quality: 'max', format: 'mp4', codec: 'h264', ...o } }), jid = (j.job || j).id; for (;;) { const l = await api('/exports'), x = (l.jobs || l).find((v) => v.id === jid); if (x.status === 'done') return x.output; if (x.status === 'failed') throw Error(x.error); await sleep(300); } };
   const b = await chromium.launch(), c = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage(), errs = []; c.on('pageerror', (e) => errs.push(e.message)); await c.addInitScript(() => {

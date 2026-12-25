@@ -5,7 +5,7 @@ import { US } from "@/lib/util";
 
 export const FX_DRAG = "application/x-cut-fx";
 /** 从素材面板拖出来的东西 */
-export interface FxCard { effect?: string; look?: string; transition?: string; name: string }
+export interface FxCard { effect?: string; look?: string; grade?: object; transition?: string; name: string }
 
 const BAR = 14, GAP = 2, ROWS = 2;
 export interface FxBar { fx: Clip; /** 相对片段顶边 */ y: number; h: number }

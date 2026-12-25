@@ -35,7 +35,7 @@ var OpTypes = []string{
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
-	"place_sfx", "paste_clips", "add_effect", "attach_effect", "detach_effect", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
+	"place_sfx", "paste_clips", "add_effect", "attach_effect", "detach_effect", "create_compound", "dissolve_compound", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -112,7 +112,14 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 }
 
 func apply(p *Project, op Op) (*OpResult, error) {
+	if id := scopeOf(op.Args); id != "" {
+		return applyInside(p, id, op)
+	}
 	switch op.Type {
+	case "create_compound":
+		return opCreateCompound(p, op.Args)
+	case "dissolve_compound":
+		return opDissolveCompound(p, op.Args)
 	case "add_track":
 		return opAddTrack(p, op.Args)
 	case "delete_track":
@@ -885,6 +892,12 @@ func opTrimClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	m := p.FindMedia(c.MediaID)
 	minDur := Second / 30
 	bounded := m != nil && m.Kind != "image" && c.MediaID != ""
+	var length int64
+	if bounded {
+		length = m.DurationUs
+	} else if c.Kind == "compound" && c.Compound != nil {
+		bounded, length = true, c.Compound.endUs()
+	}
 	span := float64(sourceSpan(c))
 	in := float64(c.InUs)
 	// 新范围 [l0,l1]（原片段内时间）对应的素材区间不能超出素材本身
@@ -897,7 +910,7 @@ func opTrimClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		if c.Reversed {
 			lo, hi = in+span-o1, in+span-o0
 		}
-		return lo >= -0.5 && hi <= float64(m.DurationUs)+0.5
+		return lo >= -0.5 && hi <= float64(length)+0.5
 	}
 	switch a.Side {
 	case "left":
@@ -933,9 +946,8 @@ func cloneClip(c *Clip) *Clip {
 	var n Clip
 	_ = json.Unmarshal(b, &n)
 	n.ID = newID("c")
-	for _, f := range n.FX {
-		f.ID = newID("c")
-	}
+	renewFX(&n)
+	renewCompound(&n)
 	return &n
 }
 
@@ -1248,7 +1260,7 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 		return nil, err
 	}
 	t, idx, c := p.FindClip(a.ClipID)
-	if c == nil || c.MediaID == "" {
+	if c == nil || c.MediaID == "" && c.Compound == nil {
 		return nil, errors.New("只能对视频片段定格")
 	}
 	if a.DurationUs <= 0 {
@@ -1326,7 +1338,7 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if err := json.Unmarshal(a.Patch, &probe); err != nil {
 		return nil, fmt.Errorf("patch 格式错误: %w", err)
 	}
-	for _, forbidden := range []string{"id", "mediaId", "startUs", "inUs", "durationUs"} {
+	for _, forbidden := range []string{"id", "mediaId", "startUs", "inUs", "durationUs", "compound"} {
 		delete(probe, forbidden)
 	}
 	if c.Kind == "effect" { // 特效没有速度，时长用 trim_clip 改
@@ -1336,6 +1348,9 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	if _, ok := probe["fx"]; ok {
 		c.FX = nil // 整体替换
+	}
+	if c.Compound != nil {
+		delete(probe, "kind")
 	}
 	oldSpan := sourceSpan(c)
 	oldSpeed := c.Speed
@@ -1365,7 +1380,7 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	retimed := false
 	if c.Ramp != nil {
-		if c.Kind != "video" && c.Kind != "audio" {
+		if c.Kind != "video" && c.Kind != "audio" && c.Kind != "compound" {
 			c.Ramp = nil
 		} else if pts := normRampPoints(c.Ramp); pts == nil {
 			c.Ramp = nil

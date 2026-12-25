@@ -538,13 +538,11 @@ func (e *Engine) findShots(p *Project, query, mediaID string, limit int) []shotH
 		limit = 8
 	}
 	used := map[string]int{}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			if c.MediaID != "" {
-				used[c.MediaID]++
-			}
+	p.eachClip(func(_ *Track, c *Clip) {
+		if c.MediaID != "" {
+			used[c.MediaID]++
 		}
-	}
+	})
 	var hits []shotHit
 	for oi, m := range p.Media {
 		if m.Kind == "audio" || (mediaID != "" && m.ID != mediaID) {

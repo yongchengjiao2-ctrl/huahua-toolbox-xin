@@ -94,8 +94,13 @@ func lookFilters(chain []string, g *Grade, spec *RenderSpec, caps *ffCaps) []str
 	return chain
 }
 
+// fxSpatial：会把画面挪动、混合的特效，透明度要跟着一起变；其余只改颜色，透明的地方照旧透明。
+func fxSpatial(kind string) bool {
+	return kind == "blur" || kind == "mosaic" || kind == "shake" || kind == "pulse"
+}
+
 // applyFX 把特效做在 in 这一路画面上，返回新的一路。这一路共 total 帧，特效从第 a 帧到第 b 帧生效（可以超出这一路）；
-// segT 是第一帧的全局秒数。see 为真表示画面自带透明度，这时只改颜色，不动透明度。
+// segT 是第一帧的全局秒数。see 为真表示画面有透明的地方：只改颜色的特效不动透明度，会挪动画面的连透明度一起算。
 func applyFX(g *graph, spec *RenderSpec, caps *ffCaps, in string, f *Clip, w, h int, a, b, total int64, segT float64, see bool) string {
 	first := max(0, -a) // 从特效自己的第几帧开始画
 	a, b = max(0, a), min(b, total)
@@ -113,6 +118,17 @@ func applyFX(g *graph, spec *RenderSpec, caps *ffCaps, in string, f *Clip, w, h 
 	}
 	out := g.lbl("fo")
 	do := strings.Join(chain, ",")
+	planes, end := 7, "format=rgba"
+	if see && fxSpatial(fxKind(f)) { // 先乘上透明度再算，边上才不会发黑
+		planes, end = 15, "unpremultiply=inplace=1,format=rgba"
+		p := g.lbl("fp")
+		g.add(fmt.Sprintf("[%s]format=gbrap,premultiply=inplace=1[%s]", in, p))
+		in = p
+		if f.Mask == nil && whole {
+			g.add(fmt.Sprintf("[%s]%s,format=gbrap,%s[%s]", in, do, end, out))
+			return out
+		}
+	}
 	if f.Mask == nil && whole && !see {
 		g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", in, do, out))
 		return out
@@ -139,7 +155,7 @@ func applyFX(g *graph, spec *RenderSpec, caps *ffCaps, in string, f *Clip, w, h 
 	g.add(fmt.Sprintf("[%s]format=gbrap[%s]", s1, base))
 	g.add(fmt.Sprintf("[%s]%s,format=gbrap[%s]", s2, do, over))
 	g.add(fmt.Sprintf("[%s]mergeplanes=0x00000000:gbrap[%s]", m, mask)) // 灰度原样铺到每个通道，不经过颜色换算
-	g.add(fmt.Sprintf("[%s][%s][%s]maskedmerge=planes=7%s,format=rgba[%s]", base, over, mask, enable, out))
+	g.add(fmt.Sprintf("[%s][%s][%s]maskedmerge=planes=%d%s,%s[%s]", base, over, mask, planes, enable, end, out))
 	return out
 }
 

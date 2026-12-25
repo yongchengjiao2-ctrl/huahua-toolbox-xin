@@ -9,7 +9,7 @@ export const FX_NAMES: Record<string, string> = {
 /** effects 列表里的特效换成可调的以后，最接近原来样子的强弱 */
 const OLD_LEVEL: Record<string, number> = { blur: 0.387, rgb: 0.375, glitch: 0.375, grain: 0.3, pulse: 0.4 };
 
-export const canFx = (t: Track, c: Clip) => t.kind === "video" && ["video", "image", "freeze", "solid"].includes(c.kind);
+export const canFx = (t: Track, c: Clip) => t.kind === "video" && ["video", "image", "freeze", "solid", "compound"].includes(c.kind);
 /** 附着的特效从头到尾 */
 export const fxWhole = (f: Clip) => f.durationUs <= 0;
 export function fxSpan(host: Clip, f: Clip): [number, number] {
@@ -49,7 +49,7 @@ export function withFx(host: Clip, to: Clip): Clip {
 export function transClip(c: Clip, name = "转场"): Clip | undefined {
   const tr = c.transitionIn;
   if (!tr || !(tr.durationUs > 0)) return undefined;
-  return { ...c, id: `tr:${c.id}`, kind: "transition", name, durationUs: Math.min(tr.durationUs, c.durationUs), mediaId: undefined, fx: undefined, effects: undefined, mask: undefined, keyframes: undefined, transitionIn: undefined,
+  return { ...c, id: `tr:${c.id}`, kind: "transition", name, durationUs: Math.min(tr.durationUs, c.durationUs), mediaId: undefined, fx: undefined, effects: undefined, mask: undefined, keyframes: undefined, transitionIn: undefined, compound: undefined,
     grade: undefined, speed: 1, ramp: undefined, reversed: false, fadeInUs: 0, fadeOutUs: 0, host: c };
 }
 

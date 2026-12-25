@@ -487,7 +487,7 @@ func applyOperations(work *Project, ops []Op, progress func(int, Op, *OpResult) 
 			return nil, fmt.Errorf("第 %d 步 %s 失败: %w", i+1, op.Type, err)
 		}
 		if op.Type == "place_sfx" {
-			_, _, c := work.FindClip(r.ClipIDs[0])
+			_, _, c := work.scoped(op.Args).FindClip(r.ClipIDs[0])
 			id := c.SFXMeta.EventID
 			if id != "" && seen[id] {
 				return nil, fmt.Errorf("第 %d 步音效事件重复: %s", i+1, id)

@@ -80,6 +80,8 @@ function splitOnto(g: CanvasRenderingContext2D, src: HTMLCanvasElement, w: numbe
   g.fillRect(0, 0, w, h);
   for (const [color, dx] of [["#f00", -d], ["#0f0", 0], ["#00f", d]] as const) {
     const ch = sheet(3, w, h);
+    ch.g.fillStyle = "#000"; // 先垫黑，不然透明的地方会被下面的纯色填满
+    ch.g.fillRect(0, 0, w, h);
     ch.g.drawImage(from, dx - pad, -pad);
     ch.g.globalCompositeOperation = "multiply";
     ch.g.fillStyle = color;
@@ -184,21 +186,26 @@ function corners(g: CanvasRenderingContext2D, w: number, h: number, ang: number)
   g.restore();
 }
 
-/** 在 cv 上原地加一段特效；有区域时只改区域里面 */
-export function applyFx(cv: HTMLCanvasElement, f0: Clip, t: number, H: number, full: number) {
+/** 在 cv 上原地加一段特效；有区域时只改区域里面。clear：画面有透明的地方，区域边上按比例混合，不能叠上去 */
+export function applyFx(cv: HTMLCanvasElement, f0: Clip, t: number, H: number, full: number, clear = false) {
   const f = withDraft(f0), w = cv.width, h = cv.height, src = sheet(0, w, h), out = sheet(1, w, h), g = cv.getContext("2d")!;
   src.g.drawImage(cv, 0, 0);
   if (!paint(out.g, src.cv, f, t / US, w, h, H, full)) return;
-  if (f.mask) {
+  const mask = f.mask && maskCanvas(f, maskAt(f, t - f.startUs), w, h);
+  if (mask) {
     out.g.globalCompositeOperation = "destination-in";
-    out.g.drawImage(maskCanvas(f, maskAt(f, t - f.startUs), w, h), 0, 0, w, h);
+    out.g.drawImage(mask, 0, 0, w, h);
     out.g.globalCompositeOperation = "source-over";
   }
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalAlpha = 1;
   g.filter = "none";
-  g.globalCompositeOperation = f.mask ? "source-over" : "copy";
+  if (mask && clear) {
+    g.globalCompositeOperation = "destination-out";
+    g.drawImage(mask, 0, 0, w, h);
+  }
+  g.globalCompositeOperation = !mask ? "copy" : clear ? "lighter" : "source-over";
   g.drawImage(out.cv, 0, 0);
   g.restore();
 }
@@ -261,7 +268,7 @@ export function pictureWithFx(list: Clip[], t: number, w: number, h: number, H: 
   g.restore();
   const old = list.filter((f) => f.old).map((f) => f.effects![0]);
   for (const name of OLD_ORDER) if (old.includes(name)) applyOld(pic, name, t, H, full);
-  for (const f of list) if (!f.old) applyFx(pic, f, t, H, full);
+  for (const f of list) if (!f.old) applyFx(pic, f, t, H, full, true);
   if (old.includes("glow")) applyOld(pic, "glow", t, H, full);
   return pic;
 }

@@ -26,14 +26,14 @@ export function useMCPPreview(project: Project) {
       if (ev.type !== "mcp.step") return;
       const step = ev.data as Step | undefined;
       const state = useCut.getState();
-      const base = state.project;
+      const base = state.whole;
       if (!base || base.id !== project.id || step?.patch?.base !== base.rev) return;
       const { batch, index, total, patch } = step;
       const old = new Map(base.tracks.map(t => [t.id, t]));
       const tracks = patch.order.map(id => patch.tracks[id] ?? old.get(id));
       if (!tracks.every((t): t is Track => !!t)) return;
       const clipIds = ev.results?.[0]?.clipIds ?? [], next = { ...base, tracks };
-      if (!state.settings.followOff) follow.to = landedAt(shownProject(state) ?? base, next, clipIds) ?? follow.to;
+      if (!state.settings.followOff && !state.inside.length) follow.to = landedAt(shownProject(state) ?? base, next, clipIds) ?? follow.to;
       useCut.setState({ mcpPreview: { clipIds, batch, index, total, project: next } });
       // A dropped cancellation or disconnected event stream cannot leave
       // the timeline stuck in preview mode.
@@ -53,5 +53,6 @@ export function useMCPPreview(project: Project) {
       if (useCut.getState().onEvent === onEvent) useCut.setState({ onEvent: forward });
     };
   }, [project.id]);
-  return preview?.project.id === project.id && preview.project.rev === project.rev ? preview : undefined;
+  const inside = useCut((s) => s.inside.length > 0);
+  return !inside && preview?.project.id === project.id && preview.project.rev === project.rev ? preview : undefined;
 }
