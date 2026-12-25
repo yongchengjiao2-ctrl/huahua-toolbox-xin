@@ -20,6 +20,7 @@ import {
   Sparkles,
   Users,
   Wallet,
+  Waypoints,
 } from "lucide-react";
 
 export type PageKey =
@@ -36,6 +37,7 @@ export type PageKey =
   | "features"
   | "agents"
   | "channels"
+  | "canvas"
   | "website"
   | "system";
 
@@ -44,7 +46,7 @@ export interface NavPage {
   label: string;
   subtitle: string;
   icon: LucideIcon;
-  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02";
+  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02" | "HC-07";
   /** 旧版页面：/admin/#<hash> */
   legacy: { hash: string; label: string }[];
   keywords?: string[];
@@ -145,6 +147,16 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
           { hash: "cutProgress", label: "调用记录" },
         ],
         keywords: ["qdmxycb"],
+      },
+      // HC-07：花花画布的模型、渠道、售价与同步（图标与工具箱里的花花画布一致）
+      {
+        key: "canvas",
+        label: "花花画布",
+        subtitle: "画布模型上下架、默认模型、渠道与同步",
+        icon: Waypoints,
+        owner: "HC-07",
+        legacy: [{ hash: "channels", label: "渠道与模型" }],
+        keywords: ["hhhb", "huabu", "canvas", "yingce"],
       },
     ],
   },

@@ -223,7 +223,13 @@ func (cs *ChannelStore) ensureDefaultSystemChannel() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	const defaultID = "sys-yingce-studio"
-	if _, ok := cs.channels[defaultID]; ok {
+	// 用户看得到的名字一律叫「花花画布」（HC-07）；旧版本存下的名字顺手改掉
+	const defaultName = "花花画布内置多模态演练算力网关"
+	if rec, ok := cs.channels[defaultID]; ok {
+		if rec.Name == "花花·影策内置多模态演练算力网关" {
+			rec.Name = defaultName
+			_ = cs.saveLocked()
+		}
 		return
 	}
 	cipherText, digest, _ := payment.EncryptConfigMap(cs.masterKey, "yingce_ch_"+defaultID, payment.Config{
@@ -232,7 +238,7 @@ func (cs *ChannelStore) ensureDefaultSystemChannel() {
 	cs.channels[defaultID] = &ChannelRecord{
 		ID:            defaultID,
 		Scope:         ScopeSystem,
-		Name:          "花花·影策内置多模态演练算力网关",
+		Name:          defaultName,
 		ProviderID:    "*",
 		BaseURL:       "local://yingce-synth",
 		ExecutionMode: "local_synth",
