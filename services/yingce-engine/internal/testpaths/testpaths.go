@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"testing"
 )
 
 const (
@@ -146,5 +147,17 @@ func SetupOfficialPluginEnv() {
 	dir := PluginDir()
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
 		_ = os.Setenv(officialPluginDirEnv, dir)
+	}
+}
+
+// EnvOnline 设为 1 时运行依赖外网 DNS 的用例；默认跳过。
+const EnvOnline = "YINGCE_TEST_ONLINE"
+
+// RequireOnline 用于依赖外网 DNS 的上游用例（业务代码会真实解析渠道域名）：
+// 默认跳过，设置 YINGCE_TEST_ONLINE=1 才运行。只加跳过，不改用例断言。
+func RequireOnline(t testing.TB, hosts ...string) {
+	t.Helper()
+	if os.Getenv(EnvOnline) != "1" {
+		t.Skipf("依赖外网 DNS（%s），默认跳过；设置 %s=1 运行", strings.Join(hosts, "、"), EnvOnline)
 	}
 }

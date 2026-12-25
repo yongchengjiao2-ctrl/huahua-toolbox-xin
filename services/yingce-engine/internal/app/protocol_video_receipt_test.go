@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
@@ -161,6 +161,7 @@ func TestProviderTaskWaitBoundary(t *testing.T) {
 }
 
 func TestKlingChannelExampleImportsDisabled(t *testing.T) {
+	testpaths.RequireOnline(t, "api-beijing.klingai.com")
 	service, _ := newChannelModelTestService(t)
 	service.dataDir = channelTestDataDir(t)
 	data, err := os.ReadFile(testpaths.Plugin("kling-v4-official", "config", "kling-v4-channels-CN.json"))

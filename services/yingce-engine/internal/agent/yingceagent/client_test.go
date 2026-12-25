@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	agentruntime "yingce/backend/internal/agent/runtime"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestRemoteRunCallsBridgeAndRejectsBadToken(t *testing.T) {

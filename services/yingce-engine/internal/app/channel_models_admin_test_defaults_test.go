@@ -6,11 +6,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestAdminChannelModelSendsDeclaredVideoDefaults(t *testing.T) {

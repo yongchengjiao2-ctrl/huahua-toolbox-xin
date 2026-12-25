@@ -11,11 +11,11 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
+	"yingce/backend/internal/testpaths"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"

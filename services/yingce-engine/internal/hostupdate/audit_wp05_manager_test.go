@@ -166,6 +166,10 @@ func TestCheckHealthOnceReturnsErrorForInvalidURL(t *testing.T) {
 
 // go-ops-02-007：回滚记录写不进 state.json 时，更新必须停在迁移之前。
 func TestRecordBackupForRollbackRejectsUnwritableState(t *testing.T) {
+	if os.Geteuid() == 0 {
+		// 花花画布（HC-02b）：root 不受目录权限限制，chmod 0500 拦不住写入，用例前提不成立。
+		t.Skip("以 root 运行时目录权限不生效，跳过")
+	}
 	manager := newStatefulManager(t)
 	manager.state = persistedState{Operation: Operation{Phase: PhaseBackingUp, Logs: []LogEntry{}}}
 	if err := os.Chmod(manager.config.StateDir, 0o500); err != nil {

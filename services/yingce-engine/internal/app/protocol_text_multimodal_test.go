@@ -11,12 +11,12 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 // Logical selection and direct system-channel selection must

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 // 上游以 HTTP 200 返回明确的失败/取消终态时，任务、调用日志和账单必须得到同一个结论：

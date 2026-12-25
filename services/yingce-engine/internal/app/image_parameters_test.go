@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func imageParameterTestAdapter(t *testing.T, packageID, providerID string) protocol.Adapter {

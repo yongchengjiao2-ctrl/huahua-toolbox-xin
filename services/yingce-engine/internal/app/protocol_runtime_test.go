@@ -16,9 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {

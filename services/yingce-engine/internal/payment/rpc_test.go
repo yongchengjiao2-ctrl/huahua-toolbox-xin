@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestRPCProviderUsesPaymentV1Contract(t *testing.T) {
