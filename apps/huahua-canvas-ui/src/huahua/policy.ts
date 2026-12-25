@@ -1,7 +1,5 @@
 // 花花画布对上游行为的集中覆盖：功能开关兜底、品牌外观、充值入口。
 // 以后端 /features 为准；这里是前端兜底，后端忘了关的入口前端也不显示。
-import { message } from "antd";
-
 import type { PublicAppearance } from "@/services/api/appearance";
 import type { FeatureAvailability } from "@/stores/use-user-store";
 import { HUAHUA_BRAND, HUAHUA_LOGO } from "./brand";
@@ -34,13 +32,12 @@ function isUpstreamLogo(url: string) {
  */
 export function applyHuahuaAppearance(appearance: PublicAppearance): PublicAppearance {
     const next = { ...appearance };
-    if (!next.configured || UPSTREAM_BRAND_NAMES.has(next.brandName.trim())) {
-        next.brandName = HUAHUA_BRAND.name;
-        if (UPSTREAM_BRAND_NAMES.has(next.seoTitle.trim()) || /影策/.test(next.seoTitle)) next.seoTitle = HUAHUA_BRAND.name;
-        if (!next.seoDescription || /影策/.test(next.seoDescription)) next.seoDescription = HUAHUA_BRAND.description;
-        if (/影策/.test(next.footerCopyright)) next.footerCopyright = HUAHUA_BRAND.copyright();
-    }
-    if (!next.configured || UPSTREAM_BRAND_SLUGS.has(next.brandSlug)) next.brandSlug = HUAHUA_BRAND.slug;
+    // 只替换上游默认值：站长自己填的品牌名、slug、Logo 不动（不看 configured，后端没配置时返回的就是上游默认值）。
+    if (UPSTREAM_BRAND_NAMES.has(next.brandName.trim())) next.brandName = HUAHUA_BRAND.name;
+    if (UPSTREAM_BRAND_NAMES.has(next.seoTitle.trim()) || /影策/.test(next.seoTitle)) next.seoTitle = next.brandName;
+    if (!next.seoDescription || /影策/.test(next.seoDescription)) next.seoDescription = next.brandName === HUAHUA_BRAND.name ? HUAHUA_BRAND.description : `${next.brandName}，面向 AI 影视与短剧创作的工作台。`;
+    if (/影策/.test(next.footerCopyright)) next.footerCopyright = next.brandName === HUAHUA_BRAND.name ? HUAHUA_BRAND.copyright() : next.footerCopyright.replace(/影策/g, next.brandName);
+    if (UPSTREAM_BRAND_SLUGS.has(next.brandSlug)) next.brandSlug = HUAHUA_BRAND.slug;
     if (!next.logoConfigured || isUpstreamLogo(next.logoUrl)) {
         next.logoUrl = HUAHUA_LOGO.medium;
         next.darkLogoUrl = HUAHUA_LOGO.medium;
@@ -61,6 +58,7 @@ export function applyHuahuaAppearance(appearance: PublicAppearance): PublicAppea
  */
 export function interceptWorkspaceWallet(detail: { category?: "all" | "credits" | "storage" } = {}): boolean {
     postToHost({ type: "huahua:open-recharge", category: detail.category ?? "all" });
-    void message.info(`积分与充值请在${HUAHUA_BRAND.hostName}的「充值中心」办理`);
+    // 动态加载：本模块被 use-user-store 引用，静态引入 antd 会把它拉进所有 store 的依赖里。
+    void import("antd").then(({ message }) => message.info(`积分与充值请在${HUAHUA_BRAND.hostName}的「充值中心」办理`)).catch(() => undefined);
     return true;
 }

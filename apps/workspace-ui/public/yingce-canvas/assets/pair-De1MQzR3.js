@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-DAXXjFlN.js";import{D as t,M as n,N as r,q as i}from"./vendor-react-CCTwUQC-.js";function a(){let[e]=n(),t=(e.get(`code`)||``).trim();return(0,o.jsx)(r,{to:t?`/bridge?pair=${encodeURIComponent(t)}`:`/bridge?pair=1`,replace:!0})}var o;e((()=>{t(),o=i()}))();export{a as default};
