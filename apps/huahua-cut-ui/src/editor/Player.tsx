@@ -44,8 +44,8 @@ class Pool {
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     return cv;
   }
-  /** 提前读好、还没有主人的视频：地址 → 元素，最多留几个 */
-  spare = new Map<string, El>();
+  /** 提前读好、还没有主人的视频。浏览器对引擎最多同时开 6 条连接，留多了正要看的反而读不进来：最多 3 个，3 秒没用上就放掉 */
+  spare = new Map<string, { el: El; born: number }>();
   ready(src: string, at: number) {
     if (this.spare.has(src)) return;
     const el = document.createElement("video");
@@ -54,15 +54,18 @@ class Pool {
     el.playsInline = true;
     el.src = src;
     el.addEventListener("loadedmetadata", () => { if (Math.abs(el.currentTime - at) > 0.02) el.currentTime = at; }, { once: true });
-    this.spare.set(src, el);
-    for (const [k, old] of this.spare) { if (this.spare.size <= 6) break; this.spare.delete(k); drop(old); }
+    this.spare.set(src, { el, born: performance.now() });
+    this.trim();
+  }
+  trim(keep = 3) {
+    for (const [k, old] of this.spare) if (this.spare.size > keep || performance.now() - old.born > 3000) { this.spare.delete(k); drop(old.el); }
   }
   get(pid: string, clip: Clip, kind: "video" | "audio", file?: string): El {
     let el = this.els.get(clip.id);
     const src = file || mediaUrl(pid, clip.mediaId!);
     if (!el || el.getAttribute("src") !== src) {
       el?.pause();
-      const kept = kind === "video" ? this.spare.get(src) : undefined;
+      const kept = kind === "video" ? this.spare.get(src)?.el : undefined;
       if (kept) this.spare.delete(src);
       el = kept || document.createElement(kind);
       el.preload = "auto";
@@ -495,12 +498,19 @@ export function Player() {
       const shown = shownProject(st), p = shown && withLive(shown); // 正在拖的改动先叠上去看
       const cv = canvasRef.current;
       if (p && cv) {
+        // 光标在路上：先读好它要放的那段，正好停在播放头会停的那一帧。第一步来得最早，素材可能还没到，到了再读
+        if (ahead.want.length) ahead.want = ahead.want.filter((w) => {
+          const m = p.media.find((x) => x.id === w.mediaId);
+          if (m?.kind === "video" && !st.settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), (w.inUs + landIn(w.durationUs || m.durationUs || US)) / US);
+          return !m && now - w.at < 2000;
+        });
         // 跟随执行：跳到刚放上去的画面。上一帧还没解出来就先等等，最多等 1 秒
         if (follow.held || st.playing) follow.to = undefined;
         else if (follow.to !== undefined && (!stuckAt || now - stuckAt > 1000) && follow.allow(now, "playhead")) {
           useCut.setState({ playheadUs: follow.to });
           follow.to = undefined;
           stuckAt = 0;
+          sweepAt = 0; // 刚看过的那段用不着了，马上让出连接
         }
         let t = useCut.getState().playheadUs;
         if (st.playing) {
@@ -543,6 +553,7 @@ export function Player() {
         }
         if (now - sweepAt > 2000) {
           poolRef.current.sweep(alive);
+          poolRef.current.trim();
           sweepAt = now;
         }
       }
@@ -553,17 +564,8 @@ export function Player() {
     return () => {
       cancelAnimationFrame(raf);
       poolRef.current.sweep(new Set());
-      for (const el of poolRef.current.spare.values()) drop(el);
-      poolRef.current.spare.clear();
+      poolRef.current.trim(0);
     };
-  }, []);
-
-  useEffect(() => {
-    ahead.load = (mediaId, inUs, durationUs) => {
-      const p = useCut.getState().project, m = p?.media.find((x) => x.id === mediaId);
-      if (p && m?.kind === "video" && !useCut.getState().settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), (inUs + landIn(durationUs || m.durationUs || US)) / US); // 正好是播放头要停的那一帧，落下后不用再跳;
-    };
-    return () => { ahead.load = undefined; };
   }, []);
 
   useEffect(() => {

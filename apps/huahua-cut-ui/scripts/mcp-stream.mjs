@@ -68,6 +68,7 @@ async function check(title, id, t0, returned) {
   console.log(`\n== ${title}：返回 ${returned} 毫秒，最多 ${most} 个光标同时在移动，三个以上共 ${three} 毫秒，画面上先后出现 ${names.length} 段`);
   console.table(perSecond(rec, t0));
   console.log("时间线缩放和位置：", rec.views.map(([t, v]) => `${t - t0}ms ${v}`).join("，"));
+  if (process.env.TRACE) console.log("细账：\n", (await ui.page.evaluate(() => window.vt || [])).filter(([t]) => t >= t0 && t < t0 + 4500).map(([t, ...r]) => `${t - t0} ${r.join(" ")}`).join("\n"));
   assert.ok(most >= 3 && three > 1500, "应有三个以上光标同时在动");
   assert.equal(burst(rec), 1, "不能有两段在同一帧冒出来");
   assert.ok(rec.lands.length >= 30 && closest(rec) >= 45, `引擎要一段一段地写：写了 ${rec.lands.length} 次，最近的两次只隔 ${closest(rec)} 毫秒`);
@@ -77,6 +78,8 @@ async function check(title, id, t0, returned) {
   const first = rec.stage.find(([t, c]) => t >= rec.paints["镜01"] - 50 && near(c, 0))?.[0] - rec.paints["镜01"];
   const seen = new Set(rec.stage.flatMap(([, c]) => Array.from({ length: 16 }, (_, i) => i).filter((i) => near(c, i))));
   console.log(`播放器：第一个镜头落下 ${first} 毫秒后看到它，执行中一共看到 ${seen.size} 个画面`);
+  const who = (c) => { const i = Array.from({ length: 16 }, (_, k) => k).find((k) => near(c, k)); return i === undefined ? c : [...SHOTS, ...OVERLAYS][i]; };
+  console.log("播放器先后显示：", rec.stage.slice(0, 14).map(([t, c]) => `${who(c)}@${t - t0}`).join(" "));
   assert.ok(first <= 1000, "第一个镜头落下 1 秒内播放器要出现它的画面");
   assert.ok(seen.size >= 5, "播放器要跟着换画面");
   const now = await project(id);

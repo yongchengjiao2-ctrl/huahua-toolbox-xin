@@ -1,3 +1,4 @@
+import { landings, line } from "./landings";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, editing, eventsUrl, noteEditions } from "./api";
@@ -237,12 +238,13 @@ function scheduleRefresh(get: () => State, id: string, rev?: number) {
   if (reloadTimer) return;
   reloadTimer = window.setTimeout(() => {
     reloadTimer = 0;
+    if (line.waiting && pendingRefresh) return scheduleRefresh(get, pendingRefresh.id, pendingRefresh.rev);
     const wanted = pendingRefresh;
     const state = get();
     if (wanted && state.project?.id === wanted.id &&
         (wanted.rev === undefined || state.project.rev < wanted.rev))
       state.reloadProject().catch(() => undefined);
-  }, 40);
+  }, livePlan(get()) ? 250 : 40); // 执行计划时每一段随后就到（plan.patch），等不到才整份重读
 }
 
 /** 时间字段（…Us，微秒）必须是整数；播放头在播放时是小数，发给引擎前统一取整 */
@@ -526,9 +528,16 @@ export const useCut = create<State>((put, get) => {
       void get().loadCloud().catch(() => undefined);
       void get().refreshCatalog(true);
     };
+    const flow = landings<EngineEvent>((ev) => {
+      try {
+        get().onEvent(ev);
+      } catch {
+        /* 一条处理不了，不连累后面的 */
+      }
+    }, (ev) => get().view === "editor" && ev.projectId === get().project?.id);
     es.onmessage = (m) => {
       try {
-        get().onEvent(JSON.parse(m.data));
+        flow.push(JSON.parse(m.data));
       } catch {
         /* 忽略坏消息 */
       }
@@ -1023,7 +1032,7 @@ export const useCut = create<State>((put, get) => {
       }
       case "plan.patch": {
         if (!cur || ev.projectId !== cur.id || !ev.rev || ev.rev <= cur.rev) return;
-        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string };
+        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string; markers?: Project["markers"] };
         if (cur.rev !== patch.base) {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
@@ -1034,7 +1043,7 @@ export const useCut = create<State>((put, get) => {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
         }
-        const project = { ...base, tracks, rev: ev.rev, updatedAt: patch.updatedAt };
+        const project = { ...base, tracks, markers: patch.markers ?? base.markers, rev: ev.rev, updatedAt: patch.updatedAt };
         const view = descend(project, st.inside).project;
         const selection = st.selection.filter(id => findClip(view, id));
         if (!st.settings.followOff && !st.inside.length) crewFollow.to = landedAt(base, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;

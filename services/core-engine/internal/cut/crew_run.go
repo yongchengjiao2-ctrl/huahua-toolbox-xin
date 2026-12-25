@@ -94,7 +94,9 @@ type crewRun struct {
 	marks []stepMark
 	clock sync.Mutex
 	next  time.Time // 下一个光标最早什么时候出发
-	fell  time.Time // 最近一次写入排在什么时候
+
+	landing sync.Mutex // 一次只有一步在落下，先于 e.mu
+	fell    time.Time  // landing：最近一次写完是什么时候
 }
 
 // stepMark 记录一步什么时候出发、什么时候写完，后面同一条轨道上的步骤据此错开。
@@ -226,19 +228,32 @@ func (r *crewRun) follow(i int, total time.Duration) {
 // crewApart：任何两次写入至少隔这么久。各步时长不同，错开出发以后仍可能撞在一起落下，画面上就是两段同时冒出来。
 const crewApart = 60 * time.Millisecond
 
-// apart 排队等到自己落下的时刻。
-func (r *crewRun) apart(total time.Duration) {
-	if total <= 0 || !r.visible() {
-		return
+// turn 等到可以写入、又离上一次写完够久，返回时握着轮次，写完必须调用 wrote。已停止返回 false，不握轮次。
+// 间隔从实际写完算起：只排时刻的话，前一次写晚了，后一次照原定时刻写，还是会挤在一起。
+func (r *crewRun) turn(i int, total time.Duration) bool {
+	for {
+		if !r.gate(i) {
+			return false
+		}
+		r.landing.Lock()
+		if total > 0 && r.visible() {
+			r.wait(time.Until(r.fell.Add(min(crewApart, total/6))))
+		}
+		id, _ := r.at(i)
+		r.e.mu.Lock()
+		p := r.e.plans[id]
+		paused := p != nil && p.paused
+		r.e.mu.Unlock()
+		if !paused {
+			return true
+		}
+		r.landing.Unlock() // 等的时候按了暂停：先让别的步骤走，继续以后重新排
 	}
-	r.clock.Lock()
-	at := time.Now()
-	if t := r.fell.Add(min(crewApart, total/6)); t.After(at) {
-		at = t
-	}
-	r.fell = at
-	r.clock.Unlock()
-	r.wait(time.Until(at))
+}
+
+func (r *crewRun) wrote() {
+	r.fell = time.Now()
+	r.landing.Unlock()
 }
 
 // gate 没有被停止才返回 true；暂停时在这里等。
@@ -297,8 +312,7 @@ func (r *crewRun) step(i int, cursors []int) (out stepOutcome) {
 	}
 	r.wait(travel - time.Since(started))
 	r.follow(i, total)
-	r.apart(total)
-	if !r.gate(i) {
+	if !r.turn(i, total) {
 		return
 	}
 
@@ -306,6 +320,7 @@ func (r *crewRun) step(i int, cursors []int) (out stepOutcome) {
 	// 停止标记也在这把锁里设置：停止之后不会再有任何写入。
 	if r.stoppedLocked(i) {
 		e.mu.Unlock()
+		r.wrote()
 		return
 	}
 	var res *OpResult
@@ -314,12 +329,14 @@ func (r *crewRun) step(i int, cursors []int) (out stepOutcome) {
 	}
 	if err != nil {
 		e.mu.Unlock()
+		r.wrote()
 		r.fail(i, cursor, target, total, err)
 		out.err = err
 		return
 	}
 	target = r.doneLocked(i, res)
 	e.mu.Unlock()
+	r.wrote()
 	out.applied = true
 	r.publish(i, cursor, "done", crewLanded, target, total, nil)
 	if r.settled != nil {
@@ -402,8 +419,7 @@ func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total 
 		if landed == 0 {
 			r.follow(i, total)
 		}
-		r.apart(total)
-		if !r.gate(i) {
+		if !r.turn(i, total) {
 			return false, nil
 		}
 		if late := time.Since(landAt); late > 0 { // 暂停过，或前面的写得慢：后面的顺延，不会一起冒出来
@@ -417,6 +433,7 @@ func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total 
 		e.mu.Lock()
 		if r.stoppedLocked(i) {
 			e.mu.Unlock()
+			r.wrote()
 			return false, nil
 		}
 		var err error
@@ -430,6 +447,7 @@ func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total 
 		}
 		if err != nil {
 			e.mu.Unlock()
+			r.wrote()
 			r.fail(i, cursor, nil, total, err)
 			return false, err
 		}
@@ -440,6 +458,7 @@ func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total 
 			status = "done"
 		}
 		e.mu.Unlock()
+		r.wrote()
 		r.publish(i, cursor, status, crewLanded, target, total, nil)
 	}
 	if r.settled != nil {
