@@ -69,6 +69,9 @@ async function waitCanvas(p) {
 async function openSkillHub(p, query) {
   await p.mouse.click(5, 5);
   await p.getByText('资产与 Skill', { exact: true }).first().click(); await p.waitForTimeout(3000);
+  // 工具箱的「资产与 Skill 库」切走再回来时保留旧列表，点「刷新」重新读取
+  const refresh = p.getByRole('button', { name: /刷新/ }).first();
+  if (await refresh.count()) { await refresh.click(); await p.waitForTimeout(1500); }
   const search = p.locator('input[placeholder*="搜索"]:visible').first();
   if (query && await search.count()) { await search.fill(query); await p.waitForTimeout(1500); }
 }
