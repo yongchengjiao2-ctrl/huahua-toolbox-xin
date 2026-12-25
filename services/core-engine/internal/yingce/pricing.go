@@ -76,8 +76,11 @@ type PricingConfig struct {
 	CategoryFallbacks []ModelPricingRule `json:"categoryFallbacks"`
 	ModelRules        []ModelPricingRule `json:"modelRules"`
 	CurrencyUnitName  string             `json:"currencyUnitName"`
-	UpdatedBy         string             `json:"updatedBy,omitempty"`
-	UpdatedAt         time.Time          `json:"updatedAt"`
+	// HC-07：花花画布模型上下架与默认模型（站长后台「花花画布」页维护，经 huahua-sync 下发）
+	CanvasDelisted      []string          `json:"canvasDelisted,omitempty"`      // 已下架的模型 modelKey（小写比较）
+	CanvasDefaultModels map[string]string `json:"canvasDefaultModels,omitempty"` // 能力 image/video/audio/text → modelKey
+	UpdatedBy           string            `json:"updatedBy,omitempty"`
+	UpdatedAt           time.Time         `json:"updatedAt"`
 }
 
 type NodeConnectionStatus struct {
@@ -565,7 +568,10 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 		actor = "admin"
 	}
 	if in.ResetDefaults {
+		// 恢复默认售价时保留画布模型的上下架与默认模型设置
+		keepDelisted, keepDefaults := ps.config.CanvasDelisted, ps.config.CanvasDefaultModels
 		ps.config = DefaultPricingConfig()
+		ps.config.CanvasDelisted, ps.config.CanvasDefaultModels = keepDelisted, keepDefaults
 		ps.config.UpdatedBy = actor
 		ps.config.UpdatedAt = time.Now()
 		if err := ps.saveLocked(); err != nil {
