@@ -65,7 +65,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     for (let i = 0; i < CASES.length; i++) await ops([['create_compound', { clipIds: fxOf(i) }]]);
   }
   const wait = async (o) => { const j = await api('/exports', { projectId: id, options: { dir: O, resolution: 'source', quality: 'max', format: 'mp4', codec: 'h264', ...o } }), jid = (j.job || j).id; for (;;) { const l = await api('/exports'), x = (l.jobs || l).find((v) => v.id === jid); if (x.status === 'done') return x.output; if (x.status === 'failed') throw Error(x.error); await sleep(300); } };
-  const b = await chromium.launch(), c = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage(), errs = []; c.on('pageerror', (e) => errs.push(e.message)); await c.addInitScript(() => {
+  const b = await chromium.launch(), c = await (await b.newContext({ viewport: { width: 1288, height: 808 } })).newPage(), errs = []; c.on('pageerror', (e) => errs.push(e.message)); await c.addInitScript(() => {
     localStorage.setItem('cut-splash-off', '1');
     const make = document.createElement.bind(document), list = []; document.createElement = (n, ...a) => { const el = make(n, ...a); if (n === 'video') list.push(el); return el; };
     const raf = () => new Promise(requestAnimationFrame), done = () => list.every((v) => !v.getAttribute('src') || (!v.seeking && v.readyState >= 2));
