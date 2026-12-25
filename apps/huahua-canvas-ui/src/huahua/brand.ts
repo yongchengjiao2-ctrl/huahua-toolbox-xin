@@ -47,3 +47,14 @@ export const UPSTREAM_ATTRIBUTION = {
     commit: "85e2cb91300eb8aa5bdeb808bf5633bc7999afbd",
     license: "MIT + No Capture License (MITNC-1.1)",
 } as const;
+
+/**
+ * 引擎返回的站内接口地址是 /api/...（签名资源地址 /api/public/resources/...、/api/resources/...）。
+ * 花花画布的接口挂在 /yingce-canvas/api 下（VITE_CANVAS_BACKEND_URL），这里把 /api/ 开头的地址换成接口前缀；
+ * 绝对地址、已带前缀的地址原样返回。
+ */
+export function withHuahuaApiPrefix(url: string, apiBase: string = String(import.meta.env.VITE_CANVAS_BACKEND_URL || "/api")): string {
+    const base = apiBase.replace(/\/+$/, "");
+    if (!url || !url.startsWith("/api/") || !base || base === "/api" || /^https?:\/\//i.test(base)) return url;
+    return base + url.slice("/api".length);
+}

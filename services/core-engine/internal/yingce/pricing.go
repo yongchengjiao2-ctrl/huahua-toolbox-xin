@@ -787,41 +787,34 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 			Detail: fmt.Sprintf("%s %s / %s", fmtPtsFloat(rule.BasePoints), cfg.CurrencyUnitName, defaultStr(rule.UnitLabel, "次")),
 		})
 
-		// 1. Video duration scaling
+		// 1. Video duration scaling（HC-06：视频单价 = 5 秒 / 720P 基准价，按 时长/5 线性折算）
 		if capKind == CapabilityVideo {
 			dur := in.DurationSec
 			if dur <= 0 {
-				dur = rule.BaseDurationSec
+				dur = VideoBaseDurationSec
 			}
-			if dur <= 0 {
-				dur = 5
-			}
-			baseDur := rule.BaseDurationSec
-			if baseDur <= 0 {
-				baseDur = 5
-			}
-			if dur != baseDur {
-				if rule.PerExtraSecPts > 0 && dur > baseDur {
-					extra := float64(dur-baseDur) * rule.PerExtraSecPts
-					points += extra
-					items = append(items, QuoteLineItem{
-						Label:  fmt.Sprintf("视频时长 (%d秒)", dur),
-						Detail: fmt.Sprintf("+%s %s", fmtPtsFloat(extra), cfg.CurrencyUnitName),
-					})
-				} else {
-					ratio := float64(dur) / float64(baseDur)
-					prev := points
-					points = points * ratio
-					items = append(items, QuoteLineItem{
-						Label:  fmt.Sprintf("视频时长折算 (%d秒 / %d秒基准 ×%.2g)", dur, baseDur, ratio),
-						Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
-					})
-				}
+			if dur != VideoBaseDurationSec {
+				ratio := float64(dur) / float64(VideoBaseDurationSec)
+				prev := points
+				points = points * ratio
+				items = append(items, QuoteLineItem{
+					Label:  fmt.Sprintf("视频时长折算 (%d秒 / %d秒基准 ×%.3g)", dur, VideoBaseDurationSec, ratio),
+					Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
+				})
 			}
 		}
 
-		// 2. Resolution multiplier (Image 1K/2K/4K or Video 720P/1080P/2K)
-		if resKey := normalizeResKey(in.Resolution); resKey != "" && len(rule.ResMultipliers) > 0 {
+		// 2. Resolution multiplier（视频用代码常量 VideoResolutionCoefficients；图片仍按规则 1K/2K/4K 倍率）
+		if capKind == CapabilityVideo {
+			if resKey, mult := VideoResolutionCoefficient(in.Resolution); math.Abs(mult-1.0) > 1e-6 {
+				prev := points
+				points = points * mult
+				items = append(items, QuoteLineItem{
+					Label:  fmt.Sprintf("分辨率系数 (%s ×%.2g)", strings.ToUpper(resKey), mult),
+					Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
+				})
+			}
+		} else if resKey := normalizeResKey(in.Resolution); resKey != "" && len(rule.ResMultipliers) > 0 {
 			if mult, ok := lookupCaseInsensitiveFloat(rule.ResMultipliers, resKey); ok && mult > 0 && math.Abs(mult-1.0) > 1e-6 {
 				prev := points
 				points = points * mult
@@ -1335,6 +1328,8 @@ func normalizeResKey(res string) string {
 		return "1080p"
 	case strings.Contains(s, "720"):
 		return "720p"
+	case strings.Contains(s, "480"):
+		return "480p"
 	case strings.Contains(s, "1k") || strings.Contains(s, "1024"):
 		return "1k"
 	default:
