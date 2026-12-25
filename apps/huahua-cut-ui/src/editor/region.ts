@@ -1,7 +1,7 @@
 import type { Op, Project } from "@/lib/types";
 import { timelineEnd, useCut, type Region } from "@/lib/store";
 import { US } from "@/lib/util";
-import { clipsAt } from "./ops";
+import { clipsAt, pickedClips } from "./ops";
 import { openExport } from "./ExportModal";
 
 // 选定区域：时间线上的入点、出点。只存在界面里，不写进草稿；出点这一刻不包含在内。
@@ -51,7 +51,7 @@ export const clearRegion = () => here().set(undefined);
 /** 把这些片段从头到尾设为区域 */
 export function regionFrom(ids: string[]) {
   const { s, p, set } = here();
-  const list = clipsAt(p).filter((c) => ids.includes(c.id));
+  const list = pickedClips(p, ids);
   if (!list.length) { s.toast("先选中片段，再设为区域", "info"); return false; }
   set({ inUs: Math.min(...list.map((c) => c.startUs)), outUs: Math.max(...list.map((c) => c.startUs + c.durationUs)) });
   return true;
@@ -79,7 +79,7 @@ export function exportRegionOf(ids: string[]) {
 
 /** 复制一份放在后面：几段时整组复制，保持先后和间隔 */
 export function duplicateOps(p: Project, ids: string[]): Op[] {
-  const list = clipsAt(p).filter((c) => ids.includes(c.id));
+  const list = pickedClips(p, ids);
   if (!list.length) return [];
   if (list.length === 1) return [{ type: "duplicate_clip", args: { clipId: list[0].id } }];
   return [{ type: "paste_clips", args: { clipIds: list.map((c) => c.id), atUs: Math.max(...list.map((c) => c.startUs + c.durationUs)) } }];

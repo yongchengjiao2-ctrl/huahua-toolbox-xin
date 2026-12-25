@@ -22,6 +22,7 @@ import { Button, Popover, Progress } from "@hh/ui";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
 import { MusicTab } from "./MusicTab";
+import { FX_DRAG, type FxCard } from "./fx/lane";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
 
 /** 左侧五个分页。贴纸、特效、转场、滤镜、调节收在「效果」里 */
@@ -101,7 +102,7 @@ function useTargetClip() {
     return main?.clips.find((c) => s.playheadUs >= c.startUs && s.playheadUs < c.startUs + c.durationUs)?.startUs ?? -1;
   });
   if (!project) return undefined;
-  if (selection.length) return findClip(project, selection[0])?.clip;
+  if (selection.length) { const c = findClip(project, selection[0])?.clip; return c?.kind === "transition" ? c.host : c; }
   const main = project.tracks.find((t) => t.main);
   return main?.clips.find((c) => playheadUs >= c.startUs && playheadUs < c.startUs + c.durationUs);
 }
@@ -537,20 +538,26 @@ function StickerTab() {
   );
 }
 
+/** 卡片可以直接拖到时间线：放在片段上只作用于那一段，放在空白处是独立的一条 */
+const dragCard = (card: FxCard) => ({
+  draggable: true,
+  onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData(FX_DRAG, JSON.stringify(card)); e.dataTransfer.effectAllowed = "copy"; },
+});
+const selectNew = (r: { clipIds?: string[] }[]) => { if (r[0]?.clipIds) useCut.getState().select(r[0].clipIds); };
+const addStrip = (args: Record<string, unknown>, label: string) => void useCut.getState().apply([{ type: "add_effect", args: { startUs: useCut.getState().playheadUs, durationUs: 2 * US, ...args } }], label, selectNew);
+const canCarry = (c?: Clip) => !!c && ["video", "image", "freeze", "solid"].includes(c.kind);
+
 /** 特效：加到特效轨（作用于下面所有画面）；选中片段时也可只给这一段加 */
-function EffectTab({ target, setClip }: { target?: Clip; setClip: (patch: Record<string, unknown>, label: string) => void }) {
-  const apply = useCut((s) => s.apply);
-  const add = (id: string) => apply([{ type: "add_effect", args: { effect: id, startUs: useCut.getState().playheadUs, durationUs: 2 * US } }], "特效");
-  const canClip = target && target.kind !== "effect" && target.kind !== "audio";
+function EffectTab({ target }: { target?: Clip }) {
   return (
     <>
-      <div className="lib-hint">点一下加到播放头处，作用于整个画面</div>
+      <div className="lib-hint">点一下加到播放头处，作用于整个画面；拖到片段上，只作用于那一段</div>
       <div className="preset-grid">
         {EFFECTS.map((it) => (
-          <div key={it.id} className="preset" onClick={() => add(it.id)}>
+          <div key={it.id} className="preset" onClick={() => addStrip({ effect: it.id }, "特效")} {...dragCard({ effect: it.id, name: it.name })}>
             <div className={`sw fxsw fx-${it.id}`} />
             {it.name}
-            {canClip && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); setClip({ effects: Array.from(new Set([...(target!.effects || []), it.id])) }, "片段特效"); }}>仅此段</button>}
+            {canCarry(target) && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); void useCut.getState().apply([{ type: "add_effect", args: { effect: it.id, clipId: target!.id } }], "片段特效", selectNew); }}>仅此段</button>}
           </div>
         ))}
       </div>
@@ -558,15 +565,44 @@ function EffectTab({ target, setClip }: { target?: Clip; setClip: (patch: Record
   );
 }
 
-function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: string }[]; onApply: (id: string) => void; preview?: (id: string) => React.CSSProperties }) {
-  const target = useTargetClip();
+/** 滤镜：选着片段时加给它；没选时在播放头处放一条独立的滤镜条 */
+function FilterTab({ target, setClip }: { target?: Clip; setClip: (patch: Record<string, unknown>, label: string) => void }) {
+  const strip = target?.effects?.[0] === "filter" && target.kind === "effect", direct = strip || canCarry(target);
+  const lone = (id: string, name: string) => addStrip({ effect: "filter", look: id }, `滤镜条·${name}`);
   return (
     <>
-      {!target && <div className="lib-hint">先在时间线上选中一个片段，再点下面的效果</div>}
+      <div className="lib-hint">{strip ? "点一下换掉选中的滤镜条" : direct ? "点一下加给选中的片段；「独立一条」可以单独设起止" : "点一下在播放头处加一条滤镜"}</div>
       <div className="preset-grid">
-        {items.map((it) => (
-          <div key={it.id} className="preset" style={{ opacity: target ? 1 : 0.5 }} onClick={() => { if (target) onApply(it.id); }}>
-            <div className={`sw sw-sample smp-${it.id}`} style={{ ...(preview?.(it.id) || {}) }} />
+        {LOOKS.map((it) => (
+          <div key={it.id} className="preset" onClick={() => (strip ? setClip({ grade: { look: it.id }, name: it.name }, "滤镜") : direct ? setClip({ grade: { ...DEFAULT_GRADE, ...(target?.grade || {}), look: it.id, intensity: 1 } }, "滤镜") : lone(it.id, it.name))} {...dragCard({ effect: "filter", look: it.id, name: it.name })}>
+            <div className={`sw sw-sample smp-${it.id}`} style={{ filter: it.css }} />
+            {it.name}
+            {direct && !strip && <button className="mini" title="在播放头处放一条独立的滤镜，作用于下面所有画面" onClick={(e) => { e.stopPropagation(); lone(it.id, it.name); }}>独立一条</button>}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function AdjustTab({ target }: { target?: Clip }) {
+  const able = canCarry(target) || (target?.kind === "effect" && target.effects?.[0] === "adjust");
+  return (
+    <>
+      <button type="button" className="btn fx-new" title="在播放头处放一条调节，作用于它下面的所有画面，可以设起止" onClick={() => addStrip({ effect: "adjust" }, "调节条")} {...dragCard({ effect: "adjust", name: "调节" })}><Plus /> 新建调节条</button>
+      {able ? <AdjustFields clip={target!} /> : <div className="placeholder"><ImageIcon /> 选中片段可以直接调它的颜色</div>}
+    </>
+  );
+}
+
+function TransitionTab({ target, onApply }: { target?: Clip; onApply: (id: string) => void }) {
+  return (
+    <>
+      <div className="lib-hint">{target ? "点一下加到选中片段的开头，也可以拖到片段上" : "拖到时间线的片段上，或先选中一个片段再点"}</div>
+      <div className="preset-grid">
+        {TRANSITIONS.map((it) => (
+          <div key={it.id} className="preset" onClick={() => { if (target) onApply(it.id); }} {...dragCard({ transition: it.id, name: it.name })}>
+            <div className={`sw sw-sample smp-${it.id}`} />
             {it.name}
           </div>
         ))}
@@ -740,18 +776,11 @@ export function Library() {
         {leftTab === "music" && <MusicTab />}
         {leftTab === "text" && <TextTab />}
         {leftTab === "sticker" && <StickerTab />}
-        {leftTab === "effect" && <EffectTab target={target} setClip={setClip} />}
-        {leftTab === "transition" && (
-          <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />
-        )}
-        {leftTab === "filter" && (
-          <ApplyGrid
-            items={LOOKS}
-            preview={(id) => ({ filter: LOOKS.find((l) => l.id === id)?.css })}
-            onApply={(id) => setClip({ grade: { ...DEFAULT_GRADE, ...(target?.grade || {}), look: id, intensity: 1 } }, "滤镜")}
-          />
-        )}
-        {leftTab === "adjust" && (target ? <AdjustFields clip={target} /> : <div className="placeholder"><ImageIcon /> 先选中片段</div>)}
+        {leftTab === "effect" && <EffectTab target={target} />}
+        {leftTab === "transition" && <TransitionTab target={canCarry(target) ? target : undefined}
+          onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: target?.transitionIn?.durationUs || useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />}
+        {leftTab === "filter" && <FilterTab target={target} setClip={setClip} />}
+        {leftTab === "adjust" && <AdjustTab target={target} />}
         {leftTab === "ai" && <AITab />}
       </div>
     </section>

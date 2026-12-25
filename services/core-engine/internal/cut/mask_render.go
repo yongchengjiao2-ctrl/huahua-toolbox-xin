@@ -28,22 +28,9 @@ func maskFilters(g *graph, spec *RenderSpec, v *visClip, chain []string, cw, ch 
 		g.add(fmt.Sprintf("[%s]gblur=sigma=%s[%s]", b, ff(float64(spec.H)/60), c))
 		chain = []string{fmt.Sprintf("[%s][%s]blend=all_mode=screen:all_opacity=0.55", a, c)}
 	}
-	path := maskFile(spec.WorkDir, v.clip.ID, from)
-	lead, tail, k, err := writeMask(spec.ctx, path, v.clip, cw, ch, from, n, spec.FPS)
-	if err != nil {
-		_ = os.Remove(path) // 文件不在，FFmpeg 会报错停下，不会悄悄导出没有蒙版的画面
-	}
-	pic, mask := g.lbl("mv"), g.lbl("mk")
+	pic := g.lbl("mv")
 	g.add(strings.Join(chain, ",") + "[" + pic + "]")
-	load := []string{fmt.Sprintf("movie=filename=%s:f=png_pipe", fq(path)), fmt.Sprintf("settb=1/%d", spec.FPS), "setpts=N"}
-	if lead > 0 || tail > 0 {
-		load = append(load, fmt.Sprintf("tpad=start_mode=clone:start=%d:stop_mode=clone:stop=%d", lead, tail))
-	}
-	load = append(load, "format=gray")
-	if k > 1 {
-		load = append(load, fmt.Sprintf("scale=%d:%d:flags=bilinear", cw, ch))
-	}
-	g.add(strings.Join(load, ",") + "[" + mask + "]")
+	mask := maskStream(g, spec, v.clip, cw, ch, from, n, 0, n)
 	if !v.info.Alpha { // 画面本来不透明，直接换上
 		return []string{fmt.Sprintf("[%s][%s]alphamerge", pic, mask)}
 	}

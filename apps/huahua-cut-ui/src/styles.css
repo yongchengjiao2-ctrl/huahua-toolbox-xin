@@ -928,7 +928,6 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 .fxsw.fx-glow { filter: brightness(1.3) saturate(1.4); box-shadow: none; }
 .fxsw.fx-vignette { box-shadow: inset 0 0 18px 8px rgba(0, 0, 0, 0.85); }
 .fxsw.fx-rgb, .fxsw.fx-glitch { box-shadow: -3px 0 0 rgba(255, 0, 0, 0.7), 3px 0 0 rgba(0, 120, 255, 0.7); }
-.fxsw.fx-grain { background-image: repeating-radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--hh-text) 25%, transparent) 0 1px, transparent 1px 3px), linear-gradient(var(--hh-accent), var(--hh-accent)) !important; }
 .fxsw.fx-shake { transform: rotate(-4deg); }
 .fxsw.fx-pulse { transform: scale(0.9); }
 .tl-head.lane { opacity: 0.75; }

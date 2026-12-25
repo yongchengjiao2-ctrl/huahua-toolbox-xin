@@ -69,11 +69,16 @@ var jyVideoEffects = map[string]jyEffectMeta{
 	"glitch":   {name: "故障", resourceID: "6707050322696606222", effectID: "634797", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}, {"effects_adjust_filter", 1, 0, 1}, {"effects_adjust_range", 1, 0, 1}}},
 	"vignette": {name: "暗角", resourceID: "6723086142658318860", effectID: "634057", params: []jyParam{{"effects_adjust_texture", 1, 0, 1}}},
 	"pulse":    {name: "心跳", resourceID: "6723068356821258764", effectID: "634753", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}}},
+	"grain":    {name: "噪点", resourceID: "6706773498510971404", effectID: "634061", params: []jyParam{{"effects_adjust_noise", 0.5, 0, 1}}},
+	"mosaic":   {name: "马赛克", resourceID: "6770564289074827784", effectID: "639477", params: []jyParam{{"effects_adjust_blur", 0.5, 0, 1}}},
 	"rgb":      {name: "色差", resourceID: "6706773498561303044", effectID: "634059", params: []jyParam{{"effects_adjust_horizontal_chromatic", 0.6, 0, 1}, {"effects_adjust_vertical_chromatic", 0.5, 0, 1}}},
 }
 
 // videoEffect 写一个作用于片段的剪映特效，返回素材 ID；first >= 0 时覆盖第一个参数。
-func (w *jyWriter) videoEffect(fx string, first float64) string {
+func (w *jyWriter) videoEffect(fx string, first float64) string { return w.videoEffectOn(fx, first, 0) }
+
+// videoEffectOn：target 0 = 作用于片段，2 = 放在特效轨上，作用于整个画面。
+func (w *jyWriter) videoEffectOn(fx string, first float64, target int) string {
 	v, ok := jyVideoEffects[fx]
 	if !ok {
 		return ""
@@ -88,7 +93,7 @@ func (w *jyWriter) videoEffect(fx string, first float64) string {
 			"parameterIndex": i, "portIndex": 0, "value": val})
 	}
 	id := jyHexID()
-	w.addMat("video_effects", map[string]any{"adjust_params": ps, "apply_target_type": 0, "apply_time_range": nil, "category_id": "",
+	w.addMat("video_effects", map[string]any{"adjust_params": ps, "apply_target_type": target, "apply_time_range": nil, "category_id": "",
 		"category_name": "", "common_keyframes": []any{}, "disable_effect_faces": []any{}, "effect_id": v.effectID, "formula_id": "",
 		"id": id, "name": v.name, "platform": "all", "render_index": 11000, "resource_id": v.resourceID, "source_platform": 0,
 		"time_range": nil, "track_render_index": 0, "type": "video_effect", "value": 1.0, "version": ""})
@@ -139,6 +144,7 @@ type jyWriter struct {
 	segs    int
 	done    int
 	total   int
+	timedFX []*Clip // 附在片段上、只占一段时间的特效
 }
 
 func jyUUID() string {
@@ -680,21 +686,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		}
 		if g.Look != "" {
 			if f, ok := jyFilters[g.Look]; ok {
-				id := jyHexID()
-				inten := g.Intensity
-				if inten <= 0 {
-					inten = 1
-				}
-				w.addMat("effects", map[string]any{
-					"adjust_params": []any{}, "algorithm_artifact_path": "", "apply_target_type": 0, "bloom_params": nil,
-					"category_id": "", "category_name": "", "color_match_info": map[string]any{"source_feature_path": "", "target_feature_path": "", "target_image_path": ""},
-					"effect_id": f.id, "enable_skin_tone_correction": false, "exclusion_group": []any{}, "face_adjust_params": []any{},
-					"formula_id": "", "id": id, "intensity_key": "", "multi_language_current": "", "name": f.name, "panel_id": "",
-					"platform": "all", "resource_id": f.id, "source_platform": 1, "sub_type": "none", "time_range": nil,
-					"type": "filter", "value": inten, "version": "",
-				})
-				refs(seg, id)
-				w.note("滤镜已换成剪映里风格相近的免费滤镜（如「" + f.name + "」），效果会有差别")
+				refs(seg, w.filterMat(f.name, f.id, g.Intensity))
 			} else {
 				w.note("滤镜「" + g.Look + "」在剪映里没有对应，已略过")
 			}
@@ -737,6 +729,14 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		} else {
 			w.note("特效「" + firstNonEmpty(jyEffectNames[fx], fx) + "」在剪映里没有对应，可在剪映里重新添加")
 		}
+	}
+	for _, f := range c.FX {
+		if a, b := fxSpan(c, f); b <= a {
+			continue
+		} else if fxKind(f) == "vignette" && f.Mask == nil {
+			vignette = true
+		}
+		w.attachedFX(seg, c, f)
 	}
 	if g := c.Grade; g != nil {
 		if g.Vignette > 0 && !vignette {
@@ -981,11 +981,6 @@ func (w *jyWriter) build() error {
 			order = append(order, t)
 		}
 	}
-	for _, t := range w.p.Tracks {
-		if t.Kind == TrackEffect && len(t.Clips) > 0 {
-			w.note("特效轨没有带进剪映草稿（剪映的特效素材需要在剪映里重新添加）")
-		}
-	}
 	// 画面类（画中画、文字、贴纸）按时间线上的上下顺序写，和预览、成片一致；声音轨放最后
 	for _, sound := range []bool{false, true} {
 		for i := len(w.p.Tracks) - 1; i >= 0; i-- {
@@ -1048,6 +1043,7 @@ func (w *jyWriter) build() error {
 		w.tracks = append(w.tracks, map[string]any{"attribute": attr, "flag": 0, "id": jyUUID(), "is_default_name": false,
 			"name": t.Name, "segments": segs, "type": typ})
 	}
+	w.effectTracks()
 	return nil
 }
 

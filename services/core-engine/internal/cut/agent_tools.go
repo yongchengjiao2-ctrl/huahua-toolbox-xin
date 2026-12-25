@@ -412,6 +412,14 @@ func agentClip(p *Project, t *Track, c *Clip) map[string]any {
 	if c.Transition != nil {
 		v["transition"] = map[string]any{"kind": c.Transition.Kind, "duration": sec(c.Transition.DurationUs)}
 	}
+	if len(c.FX) > 0 {
+		list := []any{}
+		for _, f := range c.FX {
+			a, b := fxSpan(c, f)
+			list = append(list, map[string]any{"id": f.ID, "effect": fxKind(f), "start": sec(c.StartUs + a), "end": sec(c.StartUs + b), "area": f.Mask != nil})
+		}
+		v["effects"] = list
+	}
 	if c.LinkedTo != "" {
 		v["linkedTo"] = c.LinkedTo
 	}

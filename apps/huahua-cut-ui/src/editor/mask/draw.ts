@@ -15,7 +15,8 @@ export function maskAt(c: Clip, local: number): Mask {
 }
 
 /** 片段画面在画布上的位置：中心、旋转、宽高（和导出一致） */
-export function pictureBox(c0: Clip, t: number, W: number, H: number, sw: number, sh: number) {
+export function pictureBox(c0: Clip, t: number, W: number, H: number, sw: number, sh: number): { cx: number; cy: number; rot: number; w: number; h: number } {
+  if (c0.kind === "effect") return c0.host ? pictureBox(c0.host, t, W, H, sw, sh) : { cx: W / 2, cy: H / 2, rot: 0, w: W, h: H }; // 特效的区域贴着整幅画面，或它所在的片段
   const c = withAnim(c0), v = (p: string) => animClamped(c, p, t - c.startUs);
   const solid = c.kind === "solid";
   const s = v("scale");
@@ -29,7 +30,7 @@ export const sourceSize = new Map<string, [number, number]>();
 interface Cached { cv: HTMLCanvasElement; key: string; w: number }
 const cache = new Map<string, Cached>();
 const MAX = 3072;
-function maskCanvas(c: Clip, m: Mask, w: number, h: number): HTMLCanvasElement {
+export function maskCanvas(c: Clip, m: Mask, w: number, h: number): HTMLCanvasElement {
   const shrink = Math.min(1, MAX / Math.max(w, h));
   w = Math.max(1, Math.round(w * shrink));
   h = Math.max(1, Math.round(h * shrink));

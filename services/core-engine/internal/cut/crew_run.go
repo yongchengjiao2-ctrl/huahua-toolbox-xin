@@ -158,7 +158,7 @@ func (r *crewRun) realTargetLocked(t *CrewTarget) *CrewTarget {
 		out.TrackID = ""
 	}
 	if p != nil {
-		if _, _, c := p.FindClip(out.ClipID); c == nil {
+		if _, c := p.locate(out.ClipID); c == nil {
 			out.ClipID = "" // 还没放上去
 		}
 	}

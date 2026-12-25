@@ -222,10 +222,12 @@ type Clip struct {
 	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
 	Background *Background `json:"background,omitempty"`
 	Anim       *ClipAnim   `json:"anim,omitempty"`
-	Mask       *Mask       `json:"mask,omitempty"`    // 蒙版，见 mask.go
-	Denoise    bool        `json:"denoise,omitempty"` // 音频降噪
-	Enhance    bool        `json:"enhance,omitempty"` // 人声增强
-	Voice      string      `json:"voice,omitempty"`   // 变声：chipmunk | deep | robot | echo
+	Mask       *Mask       `json:"mask,omitempty"`     // 蒙版，见 mask.go；特效片段上是作用区域
+	Strength   *float64    `json:"strength,omitempty"` // 特效强弱 0..1，不写 = 0.5
+	FX         []*Clip     `json:"fx,omitempty"`       // 附在这一段上的特效，见 fx.go
+	Denoise    bool        `json:"denoise,omitempty"`  // 音频降噪
+	Enhance    bool        `json:"enhance,omitempty"`  // 人声增强
+	Voice      string      `json:"voice,omitempty"`    // 变声：chipmunk | deep | robot | echo
 }
 
 func (c *Clip) EndUs() int64 { return c.StartUs + c.DurationUs }
@@ -415,4 +417,5 @@ func textLike(k TrackKind) bool { return k == TrackText || k == TrackSticker }
 // EffectNames：特效轨 / 片段特效可用的特效。
 var EffectNames = map[string]string{
 	"shake": "抖动", "blur": "模糊", "glow": "光晕", "glitch": "故障", "vignette": "暗角", "pulse": "心跳", "rgb": "RGB 分离", "grain": "颗粒",
+	"mosaic": "马赛克", fxFilter: "滤镜", fxAdjust: "调节",
 }

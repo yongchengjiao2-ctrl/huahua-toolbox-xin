@@ -11,7 +11,9 @@ import { EASES, normEase, normRampPoints, RAMP_NAMES, RAMP_PRESETS } from "./ani
 import { useKeys } from "./Shortcuts";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { MaskFields } from "./mask/MaskFields";
-import { DEFAULT_GRADE, EFFECTS, LOOKS } from "./looks";
+import { AreaFields, AttachedList, EffectFields, TransitionFields } from "./fx/FxFields";
+import { clipFx } from "@/lib/fx";
+import { DEFAULT_GRADE, LOOKS, TRANSITIONS } from "./looks";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
 import { KeyButtons, KeyEase, KeyedSlider, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
 import { ScopeBar, StyleFields } from "./props/TextStyle";
@@ -314,6 +316,7 @@ function AnimFields({ clip }: { clip: Clip }) {
 
 const PROP_NAMES: Record<string, string> = { x: "位置 X", y: "位置 Y", scale: "缩放", rotation: "旋转", opacity: "不透明度", volume: "音量",
   maskX: "蒙版 X", maskY: "蒙版 Y", maskW: "蒙版宽", maskH: "蒙版大小", maskRotation: "蒙版旋转", maskFeather: "蒙版羽化" };
+const propName = (c: Clip, p: string) => (c.kind === "effect" ? (PROP_NAMES[p] || p).replace("蒙版", "区域") : PROP_NAMES[p] || p);
 const fmtProp = (p: string, v: number) => (p === "rotation" || p === "maskRotation" ? `${Math.round(v)}°` : p === "x" || p === "y" || p === "maskX" || p === "maskY" ? signed(v) : pct(v));
 
 function KeyframeFields({ clip }: { clip: Clip }) {
@@ -328,7 +331,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
       <div className="empty-note">
         <Diamond />
         <p>这个片段还没有关键帧</p>
-        <small>在「画面」或「声音」里点参数后面的 ◆，就会在播放头位置打一个关键帧。</small>
+        <small>在{clip.kind === "effect" ? "「区域」" : "「画面」或「声音」"}里点参数后面的 ◆，就会在播放头位置打一个关键帧。</small>
       </div>
     );
   }
@@ -338,8 +341,8 @@ function KeyframeFields({ clip }: { clip: Clip }) {
       {props.map((p) => {
         const ks = keys.filter((k) => k.property === p).sort((a, b) => a.atUs - b.atUs);
         return (
-          <Section key={p} title={`${PROP_NAMES[p] || p} · ${ks.length}`}
-            right={<button className="link" onClick={() => apply([{ type: "delete_keyframes", args: { clipId: clip.id, property: p } }], `清除${PROP_NAMES[p] || p}关键帧`)}>全部删除</button>}>
+          <Section key={p} title={`${propName(clip, p)} · ${ks.length}`}
+            right={<button className="link" onClick={() => apply([{ type: "delete_keyframes", args: { clipId: clip.id, property: p } }], `清除${propName(clip, p)}关键帧`)}>全部删除</button>}>
             <div className="kf-list">
               {ks.map((k) => (
                 <div key={k.atUs} className={`kf-item ${Math.abs(k.atUs - local) <= US / fps / 2 ? "on" : ""}`} onClick={() => seek(clip.startUs + k.atUs)}>
@@ -362,7 +365,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
 /* ───────────── 素材信息 ───────────── */
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
-const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕", effect: "特效" };
+const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕", effect: "特效", transition: "转场" };
 
 function MediaFields({ clip }: { clip: Clip }) {
   const pid = useCut((s) => s.project?.id);
@@ -464,13 +467,15 @@ const TAB_SETS: Record<string, string[]> = {
   audio: ["音频", "变速", "关键帧", "素材"],
   text: ["文字", "画面", "动画", "关键帧"],
   caption: ["文字", "画面", "动画", "关键帧"],
-  effect: ["特效"],
+  effect: ["特效", "区域", "关键帧"],
+  transition: ["转场"],
 };
 
 function ClipHead({ clip }: { clip: Clip }) {
   const fps = useCut((s) => s.project?.fps || 30);
   const media = useCut((s) => (clip.mediaId ? s.project?.media.find((m) => m.id === clip.mediaId) : undefined));
-  const name = clip.name || media?.name || (clip.kind === "text" || clip.kind === "caption" ? (clip.text || "").slice(0, 16) : "") || KIND_NAMES[clip.kind] || clip.kind;
+  const lead = clip.kind === "transition" ? TRANSITIONS.find((x) => x.id === clip.host?.transitionIn?.kind)?.name : undefined;
+  const name = lead || clip.name || media?.name || (clip.kind === "text" || clip.kind === "caption" ? (clip.text || "").slice(0, 16) : "") || KIND_NAMES[clip.kind] || clip.kind;
   return (
     <header className="ins-h">
       <h3 title={name}>{name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</h3>
@@ -507,24 +512,6 @@ function ProjectInfo() {
   );
 }
 
-/** 特效轨上的特效片段：换特效（作用于它下面整个画面，时长在时间线上拖） */
-function EffectFields({ clip }: { clip: Clip }) {
-  const set = useSetClip(clip);
-  const cur = clip.effects?.[0];
-  return (
-    <>
-      <div className="lib-hint" style={{ marginBottom: 10 }}>作用于时间线上它下面的所有画面；拖两端改时长</div>
-      <div className="preset-grid">
-        {EFFECTS.map((f) => (
-          <div key={f.id} className={`preset ${cur === f.id ? "on" : ""}`} onClick={() => cur !== f.id && set({ effects: [f.id], name: f.name }, "换特效")}>
-            <div className={`sw fxsw fx-${f.id}`} />{f.name}
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
-
 function MultiInspector({clips}:{clips: Clip[]}) {
   const apply=useCut(s=>s.apply);
   const text=clips.filter(isText);
@@ -551,7 +538,7 @@ function MultiInspector({clips}:{clips: Clip[]}) {
 
 /** 分组在界面上的名字；旧标签名还用来判断「改动过」 */
 const GROUP_NAMES: Record<string, string> = { 音频: "声音", 素材: "素材信息" };
-const OPEN_BY_DEFAULT = ["文字", "画面", "音频", "调色", "特效"];
+const OPEN_BY_DEFAULT = ["文字", "画面", "音频", "调色", "特效", "区域", "转场", "片段特效"];
 
 export function Inspector() {
   const project = useCut((s) => s.project);
@@ -561,11 +548,12 @@ export function Inspector() {
   const hit = project && selection.length === 1 ? findClip(project, selection[0]) : undefined;
   const c = useLiveClip(hit?.clip); // 在画面上拖动时，数值跟着走
   const media = c?.mediaId ? project?.media.find((m) => m.id === c.mediaId) : undefined;
-  const has = c ? TAB_SETS[c.kind] || ["画面"] : [];
+  const strip = c?.kind === "effect" ? c.effects?.[0] : undefined, fx = c && c.kind !== "effect" && c.kind !== "transition" ? clipFx(c).length : 0;
+  const has = c ? [...(TAB_SETS[c.kind] || ["画面"]), ...(strip === "adjust" ? ["调色"] : []), ...(fx ? ["片段特效"] : [])] : [];
   // 顺序照样板：文字 → 画面 → 声音 → 调色 → 其余。没有声音的视频不显示「声音」
-  const groups = ["文字", "特效", "画面", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
+  const groups = ["文字", "转场", "特效", "区域", "画面", "片段特效", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
   const mark = (t: string) =>
-    !!c && ((t === "动画" && !!c.anim) || (t === "蒙版" && !!c.mask) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
+    !!c && ((t === "动画" && !!c.anim) || ((t === "蒙版" || t === "区域") && !!c.mask) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
       (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
   return (
     <section className="ins insp" aria-label="属性" style={sample}>
@@ -584,7 +572,10 @@ export function Inspector() {
                 {t === "关键帧" && <KeyframeFields clip={c} />}
                 {t === "素材" && <MediaFields clip={c} />}
                 {t === "文字" && <TextFields clip={c} />}
-                {t === "特效" && <EffectFields clip={c} />}
+                {t === "特效" && <EffectFields clip={c} track={hit!.track} />}
+                {t === "区域" && <AreaFields clip={c} />}
+                {t === "转场" && <TransitionFields clip={c} />}
+                {t === "片段特效" && <AttachedList clip={c} />}
               </Group>
             ))}
           </div>

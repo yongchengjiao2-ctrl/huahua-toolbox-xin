@@ -1,3 +1,4 @@
+import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, eventsUrl, noteEditions } from "./api";
@@ -351,7 +352,7 @@ export const useCut = create<State>((set, get) => ({
   },
   async pasteClips(atUs) {
     const p = get().project;
-    const ids = get().clipboard.filter((id) => p?.tracks.some((t) => t.clips.some((c) => c.id === id)));
+    const ids = get().clipboard.filter((id) => findClip(p, id));
     if (!p || !ids.length) {
       if (get().clipboard.length) get().toast("复制的片段已经不在了", "info");
       return;
@@ -1016,8 +1017,7 @@ export const timelineEnd = (p?: Project) =>
 
 export const findClip = (p: Project | undefined, id: string) => {
   if (!p) return undefined;
-  for (const t of p.tracks) for (const c of t.clips) if (c.id === id) return { track: t, clip: c };
-  return undefined;
+  return locate(p, id); // 附在片段上的特效、转场也能按编号找到
 };
 
 export const secToUs = (s: number) => Math.round(s * US);

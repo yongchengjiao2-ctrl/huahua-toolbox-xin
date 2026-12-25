@@ -1,5 +1,6 @@
 // 拖动过程中的临时改动：只给播放器、选框和属性栏看，不进草稿。松手后提交一次 = 一步撤销，引擎写完再撤掉临时改动，画面不闪。
 import { create } from "zustand";
+import { clipFx, withFx } from "@/lib/fx";
 import { useCut } from "@/lib/store";
 import type { Clip, Keyframe, Op, Project, TextStyle, Transform } from "@/lib/types";
 
@@ -28,8 +29,11 @@ export async function commitLive(ops: Op[], label: string): Promise<boolean> {
 }
 
 export function liveClip(c: Clip, s: Live = useLive.getState()): Clip {
-  for (const x of s.sent) c = merge(c, x.patches[c.id]);
-  return merge(c, s.cur?.[c.id]);
+  for (const patches of [...s.sent.map((x) => x.patches), s.cur || {}]) {
+    c = merge(c, patches[c.id]);
+    if (c.kind !== "effect") for (const f of clipFx(c)) if (patches[f.id]) c = withFx(c, merge(f, patches[f.id])); // 附在片段上的特效
+  }
+  return c;
 }
 export function useLiveClip(c: Clip | undefined): Clip | undefined {
   const s = useLive();
@@ -43,7 +47,8 @@ export function withLive(p: Project): Project {
   if (!s.cur && !s.sent.length) return p;
   if (last?.p === p && last.s === s) return last.out;
   const ids = new Set([...s.sent.map((x) => x.patches), s.cur || {}].flatMap((x) => Object.keys(x)));
-  const out = { ...p, tracks: p.tracks.map((t) => (t.clips.some((c) => ids.has(c.id)) ? { ...t, clips: t.clips.map((c) => (ids.has(c.id) ? liveClip(c, s) : c)) } : t)) };
+  const touched = (c: Clip) => ids.has(c.id) || clipFx(c).some((f) => ids.has(f.id));
+  const out = { ...p, tracks: p.tracks.map((t) => (t.clips.some(touched) ? { ...t, clips: t.clips.map((c) => (touched(c) ? liveClip(c, s) : c)) } : t)) };
   last = { p, s, out };
   return out;
 }

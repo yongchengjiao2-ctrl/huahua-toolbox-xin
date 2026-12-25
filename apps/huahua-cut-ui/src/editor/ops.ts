@@ -1,4 +1,5 @@
 import type { AnalysisState, Clip, Op, Project, Track } from "@/lib/types";
+import { findClip } from "@/lib/store";
 import { srcAt } from "./anim";
 
 export const clipsAt = (p: Project) => p.tracks.flatMap((t) => t.clips);
@@ -27,15 +28,18 @@ export function sideClips(p: Project, at: number, side: "left" | "right", trackI
     .flatMap((t) => t.clips.filter((c) => (side === "left" ? c.startUs < at : c.startUs + c.durationUs > at)).map((c) => c.id));
 }
 
+/** 选中的片段，附在片段上的特效也算（转场不能切） */
+export const pickedClips = (p: Project, sel: string[]): Clip[] => sel.flatMap((id) => { const c = findClip(p, id)?.clip; return c && c.kind !== "transition" ? [c] : []; });
+
 export const keyOps = {
   /** Ctrl+B：有选中就切选中的，否则切播放头下所有片段 */
   split(p: Project, sel: string[], at: number): Op[] {
-    const targets = sel.length ? clipsAt(p).filter((c) => sel.includes(c.id)) : underPlayhead(p, at);
+    const targets = sel.length ? pickedClips(p, sel) : underPlayhead(p, at);
     return targets.filter((c) => at > c.startUs && at < c.startUs + c.durationUs).map((c) => ({ type: "split_clip", args: { clipId: c.id, atUs: at } }));
   },
   /** Q / W：把选中（或主轨播放头下）的片段左/右边裁到播放头 */
   trimTo(p: Project, sel: string[], at: number, side: "left" | "right"): Op[] {
-    let targets = sel.length ? clipsAt(p).filter((c) => sel.includes(c.id)) : [];
+    let targets = pickedClips(p, sel);
     if (!targets.length) {
       const main = p.tracks.find((t) => t.main);
       targets = (main?.clips || []).filter((c) => at > c.startUs && at < c.startUs + c.durationUs);
