@@ -1603,6 +1603,8 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .auth-tabs-line button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .auth-panel .field label { color: var(--ink); font-weight: 700; }
 .auth-panel .field label .req { color: var(--danger); font-style: normal; margin-left: 2px; }
+.auth-pass { position: relative; }
+.auth-pass .link { position: absolute; top: 0; right: 0; font-size: 12.5px; }
 .auth-panel .auth-hint { font-size: 12px; }
 .auth-panel #doLoginBtn, .auth-panel .btn-accent { border-radius: 10px; height: 42px; }
 

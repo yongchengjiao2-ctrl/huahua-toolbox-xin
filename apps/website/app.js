@@ -1659,9 +1659,15 @@
     authUI.err = '';
     authUI.okMsg = '';
 
+    // 刚在找回页重置完：把邮箱填回登录框
+    let resetEmail = '';
+    try { resetEmail = sessionStorage.getItem('hh-login-email') || ''; sessionStorage.removeItem('hh-login-email'); } catch (e) { /* ignore */ }
+    if (resetEmail) authUI.account = resetEmail;
+
     renderAuthModal();
     authModal.classList.add('show');
     syncBodyLock();
+    if (resetEmail) $('#loginPassword')?.focus();
     if (auth.user && auth.token && backend.connected) loadAccountOrders();
   }
 
@@ -1880,8 +1886,8 @@
           <button type="button" class="oauth-btn oauth-btn-google" id="quickGoogleLoginBtn">${GOOGLE_G_SVG}使用 Google 登录</button>
           <div class="google-note">首次登录自动创建账号，无需单独注册</div>
         </div>
-        <div class="field"><label for="loginAccount">邮箱或用户名</label><input id="loginAccount" placeholder="请输入邮箱或用户名" autocomplete="username" /></div>
-        <div class="field"><label for="loginPassword">登录密码</label><input id="loginPassword" type="password" placeholder="请输入密码" autocomplete="current-password" /></div>
+        <div class="field"><label for="loginAccount">邮箱或用户名</label><input id="loginAccount" value="${esc(authUI.account || '')}" placeholder="请输入邮箱或用户名" autocomplete="username" /></div>
+        <div class="field auth-pass"><label for="loginPassword">登录密码</label><input id="loginPassword" type="password" placeholder="请输入密码" autocomplete="current-password" /><a class="link" id="forgotPassword" href="reset.html">忘记密码？</a></div>
         <button type="button" id="doLoginBtn" class="btn btn-accent" style="width:100%">登录</button>
         <div style="display:flex;justify-content:space-between;margin-top:18px"><a class="link" href="register.html?bind=1">老账号绑定邮箱</a><a class="link" href="register.html">注册新账号</a></div>`;
     authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
@@ -2029,6 +2035,12 @@
     }
 
     if (e.target.closest('#quickGoogleLoginBtn')) { startGoogleLogin(); return; }
+    if (e.target.closest('#forgotPassword')) {
+      // 已填的邮箱带过去；只走本标签页的临时存储，不进网址
+      const typed = ($('#loginAccount')?.value || '').trim();
+      try { typed.includes('@') ? sessionStorage.setItem('hh-reset-email', typed) : sessionStorage.removeItem('hh-reset-email'); } catch (err) { /* ignore */ }
+      return;
+    }
     if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout(getCheckoutItems().find(x => x.kind === 'pack')?.key || 'pro_m_auto', null); return; }
 
     if (e.target.closest('#authLogoutBtn')) {
@@ -2048,6 +2060,7 @@
     if (e.target.closest('#doLoginBtn')) {
       if (!backend.connected) { authUI.err = '登录服务暂时不可用，请稍后刷新页面重试'; renderAuthModal(); return; }
       const payload = { loginType: 'password', account: ($('#loginAccount')?.value || '').trim(), password: $('#loginPassword')?.value || '' };
+      authUI.account = payload.account;
       let res = await apiFetch('/api/v1/portal/auth/login', { json: payload });
       if (!res.ok && res.status === 404) {
         res = await apiFetch('/api/v1/auth/login', { json: { username: payload.account, password: payload.password } });
@@ -2061,6 +2074,9 @@
       return;
     }
 
+  });
+  authModal.addEventListener('input', e => {
+    if (e.target.id === 'loginAccount') authUI.account = e.target.value;
   });
   authModal.addEventListener('keydown', e => {
     if (e.key === 'Enter' && ['loginAccount','loginPassword'].includes(e.target.id)) {e.preventDefault();$('#doLoginBtn')?.click();}

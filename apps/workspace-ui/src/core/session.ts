@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, setAfterMutationHook } from "./api";
+import { api, ApiError, setAfterMutationHook } from "./api";
 import {
   useConn,
   apiBase,
@@ -8,6 +8,7 @@ import {
   setKnownMachineIds,
   setServerModeKnown,
   STORAGE_CLOUD_LEASE_KEY,
+  AUTH_EXPIRED_MESSAGE,
 } from "./conn";
 import { useUi } from "./ui-store";
 import { setHuahuaCutSessionProvider, setYingceSessionContextProvider, syncYingceSession } from "./desktop";
@@ -99,9 +100,13 @@ export const useSession = create<SessionStore>((set, get) => ({
           return;
         }
         useConn.getState().setConn({ user: me.user });
-      } catch {
+      } catch (e) {
         useConn.getState().clearAuth();
         useUi.getState().closeLogin();
+        // 登录页据此说明为什么要重新登录
+        if (e instanceof ApiError && e.status === 401) {
+          useUi.getState().openLogin(e.errorCode === "SESSION_REPLACED" ? e.message : AUTH_EXPIRED_MESSAGE);
+        }
         set({ phase: "needs-login", bootError: "" });
         return;
       }

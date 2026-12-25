@@ -32,6 +32,7 @@ export function AuthBrand() {
 /** 紧凑统一登录 / 注册卡片（最大宽度 420px，可供 BootScreen 与 LoginDialog 复用） */
 export function AuthCard({ notice, onSuccess, showCurrentUser = false, brand = false }: AuthCardProps) {
   const conn = useConn();
+  const storeNotice = useUi((st) => st.login.notice);
   const closeLogin = useUi((st) => st.closeLogin);
   const [googleError, setGoogleError] = useState("");
 
@@ -46,7 +47,7 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false, brand = f
   return (
     <div className={s.compactCardBody}>
       {brand && <AuthBrand />}
-      {notice && <Alert tone="accent">{notice}</Alert>}
+      {(notice || storeNotice) && <Alert tone="accent">{notice || storeNotice}</Alert>}
 
       {showCurrentUser && isLoggedIn && conn.user && (
         <div className={s.userCard}>

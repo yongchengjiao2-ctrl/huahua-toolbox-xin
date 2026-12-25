@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errMsg, saveBlob } from "@/core/api";
-import { buildWsUrl, useConn } from "@/core/conn";
+import { AUTH_EXPIRED_MESSAGE, buildWsUrl, useConn } from "@/core/conn";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { useIsActiveWindow } from "@/core/window";
@@ -411,7 +411,7 @@ export function useCanvasController() {
             disposed = true;
             closeCurrentSocket();
             setWsStatus("closed");
-            const reason = msg.message || "账号权限已被撤销";
+            const reason = AUTH_EXPIRED_MESSAGE;
             toast.error(reason);
             useConn.getState().clearAuth();
             useUi.getState().openLogin(reason);

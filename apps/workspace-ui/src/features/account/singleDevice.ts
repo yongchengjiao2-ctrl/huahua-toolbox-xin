@@ -1,3 +1,4 @@
+import { ApiError } from "@/core/api";
 import { passwordChangePending, CLOUD_SESSION_EVENT, DEFAULT_OFFICIAL_CLOUD_URL, STORAGE_CLOUD_SESSION_KEY, cloudChatRoute, setChatLoginReason, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
 import { useUi } from "@/core/ui-store";
 
@@ -28,6 +29,7 @@ export function saveCloudSession(base: string, token: string, user?: AuthUser | 
   if (!b || !token) return;
   try {
     setChatLoginReason("");
+    localStorage.removeItem(REJECTED_KEY);
     localStorage.setItem(KEY, JSON.stringify({ base: b, token, user: user || null }));
   } catch {
     /* ignore */
@@ -109,12 +111,34 @@ export function startSingleDeviceWatch() {
   window.setTimeout(() => void checkSingleDeviceSession(), 5_000);
 }
 
+/**
+ * 本机密码和云端密码不一致时（例如刚在官网重置过），每次本机登录都会拿旧密码去试一次云端，
+ * 试多了云端账号会被限制登录。被拒后 15 分钟内（与服务器的失败计数窗口一致）不再自动试。
+ */
+const REJECTED_KEY = "huahua_cloud_password_rejected";
+const REJECTED_MS = 15 * 60_000;
+const CLOUD_PASSWORD_MISMATCH = "本机密码和云端密码不一样，可能在官网重置过。请退出登录，再用新密码登录。";
+
+function recentlyRejected(account: string): boolean {
+  try {
+    const v = JSON.parse(localStorage.getItem(REJECTED_KEY) || "null");
+    return v?.account === account.toLowerCase() && Date.now() - Number(v.at) < REJECTED_MS;
+  } catch {
+    return false;
+  }
+}
+
 export const OFFICIAL_CLOUD_URL = DEFAULT_OFFICIAL_CLOUD_URL;
 
 /** 仅恢复当前桌面用户的官网会话，不改变本机内核连接或保存密码。 */
 export async function connectDesktopChat(account: string, password: string) {
   const local = useConn.getState();
   if (local.mode !== "local" || !local.token || cloudChatRoute()) return;
+  if (recentlyRejected(account.trim())) {
+    setChatLoginReason(CLOUD_PASSWORD_MISMATCH);
+    announce();
+    return;
+  }
   try {
     const signal = AbortSignal.timeout(20000);
     const { loginAgainstBase, extractAuthToken } = await import("./portal");
@@ -135,7 +159,16 @@ export async function connectDesktopChat(account: string, password: string) {
   } catch (err) {
     const current = useConn.getState();
     if (current.mode !== "local" || current.token !== local.token || cloudChatRoute()) return;
-    const reason = err instanceof DOMException && /Timeout|Abort/.test(err.name)
+    const rejected = err instanceof ApiError && err.status === 401;
+    if (rejected) {
+      try {
+        localStorage.setItem(REJECTED_KEY, JSON.stringify({ account: account.trim().toLowerCase(), at: Date.now() }));
+      } catch {
+        /* ignore */
+      }
+    }
+    const reason = rejected ? CLOUD_PASSWORD_MISMATCH
+      : err instanceof DOMException && /Timeout|Abort/.test(err.name)
       ? "连接云端聊天服务超时"
       : err instanceof TypeError ? "无法连接云端聊天服务，请检查网络"
       : err instanceof Error && err.message || "云端聊天登录失败";

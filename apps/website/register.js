@@ -11,6 +11,11 @@ if (bind) {
   el('passLabel').textContent = '原登录密码';
   el('password').autocomplete = 'current-password';
   el('submit').textContent = '确认绑定';
+  el('forgot').hidden = false;
+  el('forgot').onclick = () => {
+    // 邮箱只放在本标签页的临时存储里，不进网址
+    try { if (el('email').value.trim()) sessionStorage.setItem('hh-reset-email', el('email').value.trim()); } catch(e) { /* 存不了就在找回页重填 */ }
+  };
   el('switch').href = 'register.html';
   el('switch').textContent = '注册新账号';
 }

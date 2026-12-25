@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errMsg, qs } from "@/core/api";
-import { passwordChangePending, STORAGE_CONN_KEY, chatMediaUrl, chatEndpoint, chatNeedsCloudLogin, chatUser, chatUserId, useConn } from "@/core/conn";
+import { passwordChangePending, STORAGE_CONN_KEY, chatMediaUrl, chatEndpoint, chatNeedsCloudLogin, chatUser, chatUserId, useConn, AUTH_EXPIRED_MESSAGE } from "@/core/conn";
 import { archiveMessages, archiveQuery, archiveRecall, mergeMessages } from "./chatArchive";
 import { isInDesktopShell, openStandaloneChat, postDesktopShellMessage } from "@/core/desktop";
 import { createSocket } from "@/core/hooks";
@@ -615,10 +615,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
               return;
             }
           }
-          toast.warning(data.message || "账号权限已被撤销");
+          toast.warning(AUTH_EXPIRED_MESSAGE);
           get().disconnectRealtime();
           useConn.getState().clearAuth();
-          useUi.getState().openLogin(data.message || "账号权限已被撤销，请重新登录");
+          useUi.getState().openLogin(AUTH_EXPIRED_MESSAGE);
           return;
         }
 

@@ -1,4 +1,4 @@
-import { useConn, apiBase, chatEndpoint, chatNeedsCloudLogin, chatLoginReason, dropCloudChatSession, isChatPath, resolveClientMachineId } from "./conn";
+import { useConn, apiBase, chatEndpoint, chatNeedsCloudLogin, chatLoginReason, dropCloudChatSession, isChatPath, resolveClientMachineId, AUTH_EXPIRED_MESSAGE, CLOUD_EXPIRED_MESSAGE } from "./conn";
 import { useUi } from "./ui-store";
 
 export interface ApiOptions extends Omit<RequestInit, "body"> {
@@ -146,7 +146,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   }
   if (res.status === 401 && cloudChat && data.errorCode !== "SESSION_REPLACED") {
     // 官网聊天令牌过期：不影响本机登录，聊天界面改为提示重新登录
-    dropCloudChatSession(typeof data.error === "string" && data.error || "好友聊天登录已过期");
+    dropCloudChatSession(CLOUD_EXPIRED_MESSAGE);
     throw new ApiError(chatLoginReason(), 401, data.errorCode || "CHAT_CLOUD_EXPIRED", data);
   }
 
@@ -155,7 +155,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     useUi.getState().openLogin(
       data.errorCode === "SESSION_REPLACED"
         ? "该账号已在另一台电脑登录，本机已自动退出。如需继续使用请重新登录。"
-        : "当前未登录，或登录令牌已过期 / 已被管理员撤销，请重新登录"
+        : AUTH_EXPIRED_MESSAGE
     );
     throw new ApiError(data.error || "未登录或访问令牌已失效", 401, data.errorCode || "", data);
   }

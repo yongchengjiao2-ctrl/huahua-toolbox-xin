@@ -269,6 +269,10 @@ export function resolveClientMachineId(): string {
   }
 }
 
+/** 令牌失效的原因服务器不细分：过期、别处改了密码、账号被停用都会走到这里。 */
+export const AUTH_EXPIRED_MESSAGE = "登录已失效，可能是登录过期，或密码在别处修改过。请用最新的密码重新登录。";
+export const CLOUD_EXPIRED_MESSAGE = "云端登录已失效，可能是登录过期，或密码在别处修改过。请退出登录，再用最新的密码重新登录。";
+
 const CHAT_REASON_KEY = "huahua_chat_login_reason";
 
 export function setChatLoginReason(reason: string) {
