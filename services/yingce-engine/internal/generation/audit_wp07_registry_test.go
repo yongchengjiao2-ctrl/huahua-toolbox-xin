@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 func resetWP07OfficialFallback() {
@@ -15,7 +17,7 @@ func resetWP07OfficialFallback() {
 
 func TestLoadOfficialFallbackRegistrySkipsCorruptPackageAndCaches(t *testing.T) {
 	dir := t.TempDir()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "a6api.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("a6api.yingce-plugin"))
 	if err != nil {
 		t.Skipf("official plugin fixture unavailable: %v", err)
 	}

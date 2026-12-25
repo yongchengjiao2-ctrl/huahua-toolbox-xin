@@ -4,18 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func imageParameterTestAdapter(t *testing.T, packageID, providerID string) protocol.Adapter {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", packageID+".yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin(packageID + ".yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

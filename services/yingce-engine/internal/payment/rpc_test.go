@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestRPCProviderUsesPaymentV1Contract(t *testing.T) {
@@ -138,7 +139,7 @@ func TestResolveRPCBackendPathPrefersHostTaggedBinary(t *testing.T) {
 
 func officialHostPackage(t *testing.T) protocol.PluginPackage {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "official-payment-xunhupay.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("official-payment-xunhupay.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

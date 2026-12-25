@@ -10,6 +10,7 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestAdminChannelModelSendsDeclaredVideoDefaults(t *testing.T) {
@@ -98,7 +99,7 @@ func TestAdminManchuangUpgradeAndManualModelRequests(t *testing.T) {
 	if err != nil || previousModel.ProtocolRelease != previousDigest {
 		t.Fatalf("could not save original release: %v, %v", previousModel, err)
 	}
-	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", filepath.Join("..", "..", "..", "plugin-packages"))
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", testpaths.PluginDir())
 	service.pluginRuntime, err = newPluginRuntime(service.dataDir)
 	if err != nil {
 		t.Fatal(err)

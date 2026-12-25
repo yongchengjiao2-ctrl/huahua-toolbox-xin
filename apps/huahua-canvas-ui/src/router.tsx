@@ -97,8 +97,9 @@ const AdminReferralPage = lazyAdminPage(() => import("@/pages/admin/referral/ref
 const UserLayout = preloadableLazy(() => import("@/layouts/user-layout"));
 const TeamsPage = preloadableLazy(() => import("@/pages/teams"));
 const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").then((module) => ({ default: module.TeamWorkspacePage })));
-const TeamMembersPage = preloadableLazy<object>(() => import("@/pages/teams/members").then((module) => ({ default: module.TeamMembersPane })));
-const TeamWalletPage = preloadableLazy<object>(() => import("@/pages/teams/wallet").then((module) => ({ default: module.TeamWalletPane })));
+// HC-09：团队成员与团队钱包用花花版（名单只读、钱包显示花花团队积分池），管理操作跳工具箱。
+const TeamMembersPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamMembersPane })));
+const TeamWalletPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamWalletPane })));
 
 /** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
 const HUAHUA_SSO_ONLY = true;
@@ -224,7 +225,7 @@ const routes: RouteObject[] = [
                     { path: "assets", element: deferred(<AssetsPage />) },
                     { path: "create", element: <RequireFeature feature="creditsEnabled">{deferred(<CreatePage />)}</RequireFeature> },
                     { path: "members", element: deferred(<TeamMembersPage />) },
-                    { path: "wallet", element: <RequireFeature feature="creditsEnabled">{deferred(<TeamWalletPage />)}</RequireFeature> },
+                    { path: "wallet", element: deferred(<TeamWalletPage />) },
                     { path: "*", element: deferred(<NotFound />) },
                 ],
             },
