@@ -270,3 +270,42 @@ func containsString(list []string, value string) bool {
 	}
 	return false
 }
+
+func TestSyncDefaultModelsSortFirstAndTagged(t *testing.T) {
+	e := newTestEngine(t)
+	req := sampleSync()
+	req.Models = append(req.Models, huahua.SyncModel{ModelKey: "deepseek-v3", DisplayName: "DeepSeek-V3", Capability: "text", BillingMode: "token", InputTokenPriceMicrocredits: 1_000_000, OutputTokenPriceMicrocredits: 2_000_000, IsDefault: true})
+	req.Models[1].IsDefault = true // gpt-image-1
+	req.DefaultModels = map[string]string{"text": "deepseek-v3", "image": "gpt-image-1", "video": "not-synced"}
+	result := e.sync(req)
+	if result.Defaults["text"] != "deepseek-v3" || result.Defaults["image"] != "gpt-image-1" || result.Defaults["video"] != "" {
+		t.Fatalf("defaults %v", result.Defaults)
+	}
+	check := func(wantDefault map[string]string) {
+		t.Helper()
+		var items []model.ChannelModel
+		e.db.Where("channel_id = ? AND enabled = ?", result.ChannelID, true).Find(&items)
+		for _, item := range items {
+			isDefault := wantDefault[item.Capability] == item.ModelKey
+			tagged := len(item.Tags) == 1 && item.Tags[0].Text == "默认"
+			if isDefault != (item.SortOrder == 0) || isDefault != tagged {
+				t.Fatalf("%s: default=%v sortOrder=%d tags=%v", item.ModelKey, isDefault, item.SortOrder, item.Tags)
+			}
+		}
+	}
+	check(map[string]string{"text": "deepseek-v3", "image": "gpt-image-1"})
+	// 站长改默认模型：旧默认去掉标签、排到后面，新默认排第一。
+	req.Models[len(req.Models)-1].IsDefault = false
+	req.DefaultModels = map[string]string{"text": "gpt-4.1"}
+	req.Models[1].IsDefault = false
+	second := e.sync(req)
+	if second.Defaults["text"] != "gpt-4.1" || len(second.Defaults) != 1 {
+		t.Fatalf("defaults %v", second.Defaults)
+	}
+	check(map[string]string{"text": "gpt-4.1"})
+	// 再同步一次完全不变。
+	third := e.sync(req)
+	if len(third.Updated) != 0 || len(third.Created) != 0 {
+		t.Fatalf("expected no-op, got %+v", third)
+	}
+}

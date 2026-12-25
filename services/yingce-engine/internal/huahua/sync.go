@@ -24,6 +24,8 @@ type SyncRequest struct {
 	GatewayBaseURL string      `json:"gatewayBaseUrl"`
 	GatewayAPIKey  string      `json:"gatewayApiKey"`
 	Models         []SyncModel `json:"models"`
+	// DefaultModels 是 能力 → 默认 modelKey（HC-07 起下发），与 models[].isDefault 表达同一件事。
+	DefaultModels map[string]string `json:"defaultModels,omitempty"`
 }
 
 // SyncModel 是一个花花官方模型。价格单位是微积分，仅作展示：实际扣费在花花官方算力网关。
@@ -35,22 +37,25 @@ type SyncModel struct {
 	UnitPriceMicrocredits        int64  `json:"unitPriceMicrocredits"`
 	InputTokenPriceMicrocredits  int64  `json:"inputTokenPriceMicrocredits"`
 	OutputTokenPriceMicrocredits int64  `json:"outputTokenPriceMicrocredits"`
+	// IsDefault 表示该能力的默认模型（每种能力最多一个）。
+	IsDefault bool `json:"isDefault"`
 }
 
 // SyncResult 是一次同步的结果。
 type SyncResult struct {
-	ChannelID      string    `json:"channelId"`
-	ChannelName    string    `json:"channelName"`
-	ChannelCreated bool      `json:"channelCreated"`
-	ChannelUpdated bool      `json:"channelUpdated"`
-	Created        []string  `json:"created"`
-	Updated        []string  `json:"updated"`
-	Unchanged      []string  `json:"unchanged"`
-	Disabled       []string  `json:"disabled"`
-	Failed         []string  `json:"failed"`
-	LogicalModels  int       `json:"logicalModels"`
-	UserGroup      string    `json:"userGroup"`
-	SyncedAt       time.Time `json:"syncedAt"`
+	ChannelID      string            `json:"channelId"`
+	ChannelName    string            `json:"channelName"`
+	ChannelCreated bool              `json:"channelCreated"`
+	ChannelUpdated bool              `json:"channelUpdated"`
+	Created        []string          `json:"created"`
+	Updated        []string          `json:"updated"`
+	Unchanged      []string          `json:"unchanged"`
+	Disabled       []string          `json:"disabled"`
+	Failed         []string          `json:"failed"`
+	LogicalModels  int               `json:"logicalModels"`
+	Defaults       map[string]string `json:"defaults"`
+	UserGroup      string            `json:"userGroup"`
+	SyncedAt       time.Time         `json:"syncedAt"`
 }
 
 // ProtocolForCapability 把花花能力映射到上游请求协议。花花官方算力网关是 OpenAI 兼容接口：
@@ -129,6 +134,7 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 	}
 	apiKey := strings.TrimSpace(req.GatewayAPIKey)
 	models := dedupeSyncModels(req.Models)
+	defaults := resolveDefaults(models, req.DefaultModels)
 
 	b.syncMu.Lock()
 	defer b.syncMu.Unlock()
@@ -136,7 +142,7 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &SyncResult{ChannelName: name, UserGroup: UserGroupCode, Created: []string{}, Updated: []string{}, Unchanged: []string{}, Disabled: []string{}, Failed: []string{}}
+	result := &SyncResult{ChannelName: name, UserGroup: UserGroupCode, Defaults: defaults, Created: []string{}, Updated: []string{}, Unchanged: []string{}, Disabled: []string{}, Failed: []string{}}
 
 	channelID, created, updated, err := b.upsertOfficialChannel(actor, name, baseURL, apiKey)
 	if err != nil {
@@ -154,7 +160,8 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 	}
 	wanted := make(map[string]bool, len(models))
 	synced := make([]model.ChannelModel, 0, len(models))
-	for _, m := range models {
+	for index, m := range models {
+		m.IsDefault = defaults[m.Capability] == m.ModelKey
 		wanted[m.ModelKey] = true
 		current, exists := byKey[m.ModelKey]
 		var currentPtr *model.ChannelModel
@@ -166,6 +173,17 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 			slog.Warn("huahua sync model failed", "model", m.ModelKey, "error", saveErr)
 			result.Failed = append(result.Failed, m.ModelKey+"："+saveErr.Error())
 			continue
+		}
+		// 排序：默认模型排在最前（上游创作端按 sortOrder 排列并默认选第一个），其余保持花花下发的顺序。
+		if want := desiredSortOrder(m, index); item.SortOrder != want {
+			if err := b.svc.UpdateAdminChannelModelSort(actor, channelID, item.ID, service.ChannelModelSortRequest{SortOrder: &want}); err != nil {
+				result.Failed = append(result.Failed, m.ModelKey+"：排序 "+err.Error())
+			} else {
+				item.SortOrder = want
+				if action == "unchanged" {
+					action = "updated"
+				}
+			}
 		}
 		switch action {
 		case "created":
@@ -199,6 +217,59 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 	result.SyncedAt = b.now().UTC()
 	b.lastSync = result
 	return result, nil
+}
+
+// resolveDefaults 合并 models[].isDefault 与顶层 defaultModels，得到每种能力至多一个默认模型。
+// 顶层 defaultModels 优先；它指向的模型不在本次下发里时忽略。
+func resolveDefaults(models []SyncModel, explicit map[string]string) map[string]string {
+	present := make(map[string]string, len(models))
+	for _, m := range models {
+		present[m.ModelKey] = m.Capability
+	}
+	out := map[string]string{}
+	for capability, key := range explicit {
+		capability = normalizeSyncCapability(capability)
+		key = strings.TrimSpace(key)
+		if present[key] == capability {
+			out[capability] = key
+		}
+	}
+	for _, m := range models {
+		if m.IsDefault {
+			if _, taken := out[m.Capability]; !taken {
+				out[m.Capability] = m.ModelKey
+			}
+		}
+	}
+	return out
+}
+
+func desiredSortOrder(m SyncModel, index int) int {
+	if m.IsDefault {
+		return 0
+	}
+	return (index + 1) * 10
+}
+
+var defaultModelTag = model.ChannelModelTag{Text: "默认", Color: "gold"}
+
+func tagsFor(m SyncModel) []model.ChannelModelTag {
+	if m.IsDefault {
+		return []model.ChannelModelTag{defaultModelTag}
+	}
+	return []model.ChannelModelTag{}
+}
+
+func sameTags(a, b []model.ChannelModelTag) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func dedupeSyncModels(input []SyncModel) []SyncModel {
@@ -294,7 +365,7 @@ func (b *Bridge) saveOfficialChannelID(channelID string) error {
 func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.ChannelModel, m SyncModel) (*model.ChannelModel, string, error) {
 	protocol := ProtocolForCapability(m.Capability)
 	if current != nil && current.Enabled && current.DisplayName == m.DisplayName && current.Capability == m.Capability &&
-		current.Protocol == protocol && b.pricesMatch(current, m) {
+		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) {
 		return current, "unchanged", nil
 	}
 	enabled := true
@@ -310,6 +381,7 @@ func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.C
 			ModelKey:                  m.ModelKey,
 			ProviderModelKey:          m.ModelKey,
 			DisplayName:               m.DisplayName,
+			Tags:                      tagsFor(m),
 			Description:               "花花官方统一算力网关提供，按花花积分计费",
 			Capability:                m.Capability,
 			Protocol:                  string(protocol),
