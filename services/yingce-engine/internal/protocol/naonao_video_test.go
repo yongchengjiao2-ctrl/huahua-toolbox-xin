@@ -3,15 +3,16 @@ package protocol
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 const naonaoVideoPackage = "naonao.yingce-plugin"
 
 func TestNaonaoVideoPackageUsesChannelURL(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", naonaoVideoPackage))
+	data, err := os.ReadFile(testpaths.Plugin(naonaoVideoPackage))
 	if err != nil {
 		t.Fatal(err)
 	}

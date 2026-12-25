@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 func TestAutoDLPluginArtifact(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "autodl-comfyui.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("autodl-comfyui.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

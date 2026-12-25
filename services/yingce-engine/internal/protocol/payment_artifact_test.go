@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 var officialPaymentPackageIDs = []string{
@@ -32,7 +34,7 @@ var officialPaymentTaggedArtifacts = []string{
 func TestOfficialPaymentArtifactsAreCanonicalLinuxAMD64(t *testing.T) {
 	for _, packageID := range officialPaymentPackageIDs {
 		t.Run(packageID, func(t *testing.T) {
-			root := filepath.Join("..", "..", "..", "plugin-packages")
+			root := testpaths.PluginDir()
 			packageData, err := os.ReadFile(filepath.Join(root, packageID+".yingce-plugin"))
 			if err != nil {
 				t.Fatal(err)

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 func TestDoubaoStreamingTTSPackageBuildsOfficialRequest(t *testing.T) {
@@ -82,7 +84,7 @@ func TestStreamedJSONAudioCreateResultRejectsBusinessError(t *testing.T) {
 }
 
 func TestDoubaoSeedAudioCreateUsesTextPromptWithoutResourceHeader(t *testing.T) {
-	manifest, err := os.ReadFile("../../../plugin-packages/doubao-streaming-tts/manifest.json")
+	manifest, err := os.ReadFile(testpaths.Plugin("doubao-streaming-tts", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func TestDoubaoSeedAudioCreateUsesTextPromptWithoutResourceHeader(t *testing.T) 
 }
 
 func TestDoubaoSeedAudioCreateSendsReferenceAudioAndImage(t *testing.T) {
-	manifest, err := os.ReadFile("../../../plugin-packages/doubao-streaming-tts/manifest.json")
+	manifest, err := os.ReadFile(testpaths.Plugin("doubao-streaming-tts", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +159,7 @@ func TestDoubaoSeedAudioCreateSendsReferenceAudioAndImage(t *testing.T) {
 }
 
 func TestDoubaoSeedAudioMapsModeAndReferenceCount(t *testing.T) {
-	manifest, err := os.ReadFile("../../../plugin-packages/doubao-streaming-tts/manifest.json")
+	manifest, err := os.ReadFile(testpaths.Plugin("doubao-streaming-tts", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 func TestTextWireForPath(t *testing.T) {
@@ -37,7 +39,7 @@ func TestTextWireForPath(t *testing.T) {
 // 官方文本插件的 ID 大多不是 chat-completion；宿主必须按声明路径识别线格式，
 // 而不是按协议 ID。识别不出的非标准路径保持空值，继续完全按插件映射执行。
 func TestOfficialTextProvidersDeclareTextWireByPath(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.yingce-plugin"))
+	paths, err := filepath.Glob(testpaths.Plugin("*.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
