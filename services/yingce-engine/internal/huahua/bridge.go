@@ -61,7 +61,42 @@ func (b *Bridge) Bootstrap() error {
 	if err := b.EnforceFeatureLockdown(); err != nil {
 		return fmt.Errorf("锁定功能开关失败：%w", err)
 	}
+	if err := b.seedBrand(); err != nil {
+		// 品牌只影响展示，失败不阻止启动。
+		slog.Warn("huahua brand seed failed", "error", err)
+	}
 	return nil
+}
+
+// BrandName / BrandSlug 是用户可见的产品名（内部名 yingce-* 不变）。
+const (
+	BrandName = "花花画布"
+	BrandSlug = "huahua-canvas"
+)
+
+// seedBrand 在外观从未配置过时，把上游默认品牌（影策 / open-ai-canvas）换成花花画布。
+// 站长之后在画布后台改过外观的，以站长的设置为准，不再覆盖。
+func (b *Bridge) seedBrand() error {
+	var count int64
+	if err := b.db.Model(&model.SystemSetting{}).Where(&model.SystemSetting{Key: "appearance"}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	actor, err := b.systemActor()
+	if err != nil {
+		return err
+	}
+	current, err := b.svc.AdminAppearance(actor)
+	if err != nil {
+		return err
+	}
+	value := current.AppearanceSetting
+	value.BrandName = BrandName
+	value.BrandSlug = BrandSlug
+	_, err = b.svc.UpdateAppearance(actor, value)
+	return err
 }
 
 // Install 把中间件和内部路由挂到引擎上。必须在注册任何业务路由之前调用：

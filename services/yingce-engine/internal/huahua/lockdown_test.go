@@ -187,3 +187,26 @@ func TestParseIdentityDecodesURLEncodedHeaders(t *testing.T) {
 		t.Fatal("missing uid must fail")
 	}
 }
+
+func TestBrandSeededAsHuahuaCanvas(t *testing.T) {
+	e := newTestEngine(t)
+	r := e.do(http.MethodGet, "/api/public/appearance", alice.headers(), nil)
+	if r.Status != http.StatusOK || !strings.Contains(r.Raw, `"brandName":"花花画布"`) || strings.Contains(r.Raw, `"brandName":"影策"`) {
+		t.Fatalf("appearance: %d %s", r.Status, r.Raw[:min(len(r.Raw), 400)])
+	}
+	// 站长改过的品牌不会被再次覆盖。
+	var setting model.SystemSetting
+	if err := e.db.Where("key = ?", "appearance").First(&setting).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Model(&setting).Update("value_json", strings.Replace(setting.ValueJSON, "花花画布", "站长自定义", 1)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.bridge.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	r = e.do(http.MethodGet, "/api/public/appearance", alice.headers(), nil)
+	if !strings.Contains(r.Raw, "站长自定义") {
+		t.Fatalf("admin brand overwritten: %s", r.Raw[:min(len(r.Raw), 400)])
+	}
+}
