@@ -32,7 +32,7 @@ var ErrUnknownOp = errors.New("未知操作")
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
 	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
-	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
+	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "fix_echoes", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
 	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
@@ -103,7 +103,7 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return nil, errTooLong
 	}
 	before := timelineEnd(p)
-	res, err := apply(p, op)
+	res, err := applyPlaced(p, op)
 	// 每个参数都不大，叠起来也可能过长；旧草稿本来就过长的，允许往短里改
 	if after := timelineEnd(p); err == nil && after > float64(maxTimeUs) && after > before {
 		return nil, errTooLong
@@ -143,6 +143,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opTrimClip(p, op.Args)
 	case "detach_audio":
 		return opDetachAudio(p, op.Args)
+	case "fix_echoes":
+		return opFixEchoes(p, op.Args)
 	case "split_clip":
 		return opSplitClip(p, op.Args)
 	case "delete_clips":

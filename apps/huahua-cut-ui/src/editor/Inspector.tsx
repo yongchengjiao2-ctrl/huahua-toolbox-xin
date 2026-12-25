@@ -18,6 +18,7 @@ import { ScopeBar, StyleFields } from "./props/TextStyle";
 import { keyAt, targetsOf, useTextScope, valueAt } from "./stage/edit";
 import { isText, onStage } from "./stage/geometry";
 import { useLiveClip } from "./stage/live";
+import { clipSilent, mutePatch } from "./sound/clips";
 
 /** 蒙版等分组共用的控件 */
 export { KeyedSlider, Slider };
@@ -181,8 +182,8 @@ function AudioFields({ clip }: { clip: Clip }) {
       <VolumeRow clip={clip} />
       <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
       <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
-      <More label="静音、降噪、变声">
-        <Toggle label="静音" on={clip.volume === 0} onChange={(v) => set({ volume: v ? 0 : 1 }, v ? "静音" : "取消静音")} />
+      <Toggle label="静音" on={clipSilent(clip)} onChange={(v) => set(mutePatch(clip, v), v ? "静音" : "取消静音")} />
+      <More label="降噪、变声">
         <Toggle label="降噪" hint="去掉底噪、电流声" on={!!clip.denoise} onChange={(v) => set({ denoise: v }, "降噪")} />
         <Toggle label="人声增强" hint="人声更清晰、更饱满" on={!!clip.enhance} onChange={(v) => set({ enhance: v }, "人声增强")} />
         <div className="field">

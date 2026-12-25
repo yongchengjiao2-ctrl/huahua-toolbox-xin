@@ -153,6 +153,8 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("sound", "切开原声")
 	case "detach_audio":
 		return do("sound", "分离原声")
+	case "fix_echoes":
+		return do("sound", "去掉重复的原声")
 	case "mix_audio":
 		switch a.Action {
 		case "unduck":
@@ -679,7 +681,7 @@ func layoutPlan(work *Project, steps []*PlanStep, refs map[string]*OpResult) (*s
 	lastBarrier := -1
 	preds, at, err := previewPlanFrom(work, steps, refs, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
 		out.crew[i] = crewAction(work, op)
-		finish := stepFootprint(work, op)
+		finish := echoFootprint(work, op, stepFootprint(work, op))
 		r, err := apply()
 		if err != nil {
 			return nil, err

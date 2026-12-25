@@ -281,8 +281,8 @@ func opMixAudio(p *Project, raw json.RawMessage) (*OpResult, error) {
 			c.DuckDB, c.DuckUnder = 0, nil
 		case "normalize":
 			db, ok := a.Gains[c.ID]
-			if !ok {
-				continue // 几乎无声，不放大
+			if !ok || !audible(c) {
+				continue // 几乎无声的不放大；已经静音的（例如分离过原声的视频）不能因此又响起来
 			}
 			setLoudness(c, dbGain(db))
 		}

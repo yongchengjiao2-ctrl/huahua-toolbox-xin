@@ -14,6 +14,7 @@ import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
+import { clockWait, followClock } from "./sound/follow";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -97,9 +98,7 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix:
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
-    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs))); // 曲线变速逐帧调速
-    if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
-    if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
+    followClock(el, want, speedAt(c, t - c.startUs)); // 曲线变速逐帧调速
     if (el.paused) el.play().catch(() => undefined);
   } else {
     if (!el.paused) el.pause();
@@ -430,7 +429,8 @@ export function Player() {
         }
         let t = useCut.getState().playheadUs;
         if (st.playing) {
-          if (!buffering) t += Math.min(now - last, 100) * 1000;
+          const wait = clockWait() * US, step = Math.min(now - last, 100) * 1000;
+          if (!buffering) t += Math.max(step * 0.2, step - wait);
           const e = timelineEnd(p);
           if (t >= e) {
             t = e;

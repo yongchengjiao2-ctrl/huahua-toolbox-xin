@@ -155,6 +155,8 @@ export const api = {
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
+  /** 视频自带的声音和声音轨上的同一段原声同时响 */
+  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),
   voiceSpans: (id: string, wait: boolean) => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans${wait ? "?wait=1" : ""}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),

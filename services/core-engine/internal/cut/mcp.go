@@ -225,7 +225,7 @@ func mcpTools() []mcpTool {
 			}},
 
 		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",
-			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音")}, "mediaId"),
+			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音。同一段视频已在时间线上时，视频自带的原声会自动静音，不会响两遍")}, "mediaId"),
 		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。",
 			map[string]any{"sticker": boo("贴纸：放进贴纸轨"), "text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
 		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。",
@@ -247,7 +247,8 @@ func mcpTools() []mcpTool {
 			map[string]any{"clipId": str("片段 ID"), "startUs": us("新起点"), "trackId": str("目标轨道 ID"), "newTrack": boo("放到新建的同类轨道（视频 = 画中画轨）"), "removeEmptyTrack": boo("原来的轨道空了就一起删掉（主轨除外），默认不删")}, "clipId", "startUs"),
 		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。",
 			map[string]any{"clipId": str("片段 ID"), "side": str("left | right"), "toUs": us("新边界（时间线时间）")}, "clipId", "side", "toUs"),
-		opTool("detach_audio", "分离原声", "将视频原声独立到对白轨，保留时间、变速和音量关键帧，原视频静音。可以一次分离多段：传 clipIds，或传 trackId 分离整条视频轨；没有声音的自动跳过。", map[string]any{"clipId": str("视频片段 ID"), "clipIds": arr(str("片段 ID"), "一次分离多段"), "trackId": str("分离这条视频轨上的全部片段")}),
+		opTool("detach_audio", "分离原声", "将视频原声独立到对白轨，保留时间、变速和音量关键帧，原视频静音。用它，不要用 add_clip asAudio 再放一份。可以一次分离多段：传 clipIds，或传 trackId 分离整条视频轨；没有声音的自动跳过。", map[string]any{"clipId": str("视频片段 ID"), "clipIds": arr(str("片段 ID"), "一次分离多段"), "trackId": str("分离这条视频轨上的全部片段")}),
+		opTool("fix_echoes", "去掉重复的原声", "视频自带的声音和声音轨上同一段原声同时响时，把视频那份静音，声音轨那份保留。不传 clipIds 时处理全部。", map[string]any{"clipIds": arr(str("视频片段 ID"), "只处理这些视频片段")}),
 		opTool("split_clip", "分割", "在时间线某点分割。传 clipId 只切该片段；传 trackId 只切该轨；都不传则切所有轨上该点的片段。",
 			map[string]any{"atUs": us("分割点"), "clipId": str("片段 ID"), "trackId": str("轨道 ID")}, "atUs"),
 		opTool("delete_clips", "删除", "删除片段。主轨自动补位；ripple=true 时其它轨也向前补位。",
