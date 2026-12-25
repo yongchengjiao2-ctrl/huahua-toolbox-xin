@@ -1,0 +1,14 @@
+// 复合片段导出剪映草稿，再用公开的 pyJianYingDraft 读回；顺便量 1080p 导出时间。用法 PYTHONPATH=<pyJianYingDraft> node jianying.cjs <cut-engine> <界面 dist> <素材目录> <输出目录>
+const { execFileSync } = require('child_process'), path = require('path'), fs = require('fs');
+require('./lib.cjs')(...process.argv.slice(2)).then(async (w) => {
+  const { US, step, P, wait } = w, m = await w.make('剪映复合', ['甲.mp4', '乙.mp4', '丙.mp4', '配乐.wav']), dir = path.resolve(w.OUT, 'jy'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  const out = async (o) => { let j = await w.api('POST', '/api/cut/exports', { projectId: w.id, options: { dir, resolution: '1080', fps: 25, quality: 'standard', codec: 'h264', ...o } }); const t = Date.now(); while (!['done', 'failed'].includes(j.status)) { await wait(150); j = (await w.api('GET', '/api/cut/exports')).jobs.find((x) => x.id === j.id); } if (j.status !== 'done') throw Error(j.error); j.took = (Date.now() - t) / 1000; return j; };
+  let p = (await w.ops([...['甲', '乙', '丙'].map((n) => ['add_clip', { mediaId: m(n) }]), ['add_clip', { mediaId: m('配乐'), startUs: 0 }], ['add_text', { text: '标题', startUs: US }]])).project; const main = p.tracks.find((t) => t.main).clips; await w.open();
+  const before = await out({ name: '原样', format: 'mp4' });
+  const ids = (await w.ops([['create_compound', { clipIds: [main[0].id, p.tracks.find((t) => t.kind === 'text').clips[0].id], name: '开场' }], ['create_compound', { clipIds: [main[2].id], name: '结尾' }]])).results.map((r) => r.clipIds[0]);
+  const plain = await out({ name: '合成没改过', format: 'mp4' }); await w.ops([['set_clip', { clipId: ids[1], patch: { speed: 1.5, transform: { scale: 0.8 } } }], ['set_clip', { clipId: ids[0], patch: { grade: { look: 'film', intensity: 1 } } }]]); const baked = await out({ name: '合成又改过', format: 'mp4' });
+  await w.ops([['set_clip', { clipId: ids[0], patch: { grade: null } }]]); const jy = await out({ name: '草稿', format: 'jianying' }); console.log('  说明：', jy.warnings.join('；'));
+  await step('一个拆成普通轨道，一个合成一段视频，逐个说明', async () => /「开场」.*拆成了/.test(jy.warnings.join()) && /「结尾」.*合成了一段视频/.test(jy.warnings.join()) || jy.warnings);
+  await step('pyJianYingDraft 能读回，素材文件都在', async () => { execFileSync('python3', ['-c', `import sys, json, os, pyJianYingDraft as d\nd.DraftFolder(sys.argv[1]).load_template(sys.argv[2])\nj = json.load(open(os.path.join(sys.argv[1], sys.argv[2], 'draft_content.json')))\nms = j['materials']['videos'] + j['materials']['audios']\nassert ms and all(os.path.exists(m['path']) for m in ms)\nids = {m['id'] for v in j['materials'].values() if isinstance(v, list) for m in v}\nassert all(s['material_id'] in ids for t in j['tracks'] for s in t['segments'])`, dir, path.basename(jy.output)], { stdio: 'pipe' }); return true; });
+  console.log(`  1080p、25 帧、18 秒导出：原样 ${before.took.toFixed(1)} 秒，合成没改过 ${plain.took.toFixed(1)} 秒，两段都改过 ${baked.took.toFixed(1)} 秒`); await P(); await w.done();
+});

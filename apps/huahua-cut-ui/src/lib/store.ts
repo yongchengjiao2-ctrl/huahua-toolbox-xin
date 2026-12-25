@@ -427,6 +427,7 @@ export const useCut = create<State>((put, get) => {
   setHoverPlan: (id) => set({ hoverPlan: id }),
 
   async sendChat(text) {
+    get().leave(0); // 对话改的是整条时间线
     const st = get();
     const p = st.project;
     if (!p) return false;
