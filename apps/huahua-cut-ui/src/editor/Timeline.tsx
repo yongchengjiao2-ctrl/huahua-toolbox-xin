@@ -1647,10 +1647,13 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     for (let q = x - h + 9 * Math.max(0, Math.floor(-x / 9)); q < Math.min(x + w, ctx.canvas.width); q += 9) { ctx.moveTo(q, y + h); ctx.lineTo(q + h, y); }
     ctx.stroke();
   }
-  // 分类：左侧色条，宽一点的再加小图标
+  // 分类：左侧色条，宽一点的再加小图标；只差图标这点地方名字就写得全时，让给名字
+  const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : c.kind === "effect" || c.kind === "transition" ? c.name || "" : (c.name || m?.name || "").replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "");
+  ctx.font = '600 11px "Inter Variable","Noto Sans SC Variable","Microsoft YaHei UI",sans-serif';
   ctx.fillStyle = dim ? P.wave : color;
   ctx.fillRect(x, y, Math.min(3, w * 0.35), h);
-  const icon = h >= 16 && w > 40, tx0 = icon ? 24 : 9;
+  const nameW = ctx.measureText(label).width, free = w - 14 - (h > 30 ? marks.length * 17 : 0);
+  const icon = h >= 16 && w > 40 && (nameW <= free - 15 || nameW > free), tx0 = icon ? 24 : 9;
   if (icon) {
     const ic = h > 30 ? y + 5 : y + (h - 11) / 2;
     if (pictured) { ctx.fillStyle = "rgba(0,0,0,0.6)"; rr(ctx, x + 6.5, ic - 2, 15, 15, 3.5); ctx.fill(); }
@@ -1664,13 +1667,11 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     ctx.fillRect(x + 3, y + 2, w - 3, 1);
   }
   // 名称
-  const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : c.kind === "effect" || c.kind === "transition" ? c.name || "" : (c.name || m?.name || "").replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "");
-  ctx.font = '600 11px "Inter Variable","Noto Sans SC Variable","Microsoft YaHei UI",sans-serif';
   ctx.textBaseline = "top";
   if (h >= 16 && w > 20 && label) {
     let t = label;
-    const room = w - tx0 - 6 - (h > 30 ? marks.length * 17 : 0);
-    if (ctx.measureText(t).width > room) {
+    const room = icon ? free - 15 : free;
+    if (nameW > room) {
       while (t && ctx.measureText(t + "…").width > room) t = t.slice(0, -1);
       t = t ? t + "…" : "";
     }
