@@ -2246,3 +2246,23 @@ func newID(prefix string) string {
 	}
 	return prefix + "_" + hex.EncodeToString(b)
 }
+
+// BoundSeatRole 只读查询：ownerUserID 名下（已开启的）团队里，绑定到 boundUserID 的启用席位角色
+// （owner / admin / member）；没有时返回空串。花花画布（HC-09）用它把席位上的“管理员”带进画布团队。
+func (s *Service) BoundSeatRole(ownerUserID, boundUserID string) string {
+	owner, bound := strings.TrimSpace(ownerUserID), strings.TrimSpace(boundUserID)
+	if s == nil || s.db == nil || owner == "" || bound == "" {
+		return ""
+	}
+	var role string
+	err := s.db.QueryRow(`
+		SELECT tm.role FROM team_members tm
+		INNER JOIN teams t ON t.id = tm.team_id
+		WHERE t.owner_user_id = ? AND t.enabled = 1 AND tm.bound_user_id = ? AND tm.status = 'active'
+		ORDER BY CASE tm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END
+		LIMIT 1`, owner, bound).Scan(&role)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(role)
+}
