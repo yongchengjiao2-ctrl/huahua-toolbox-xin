@@ -547,3 +547,134 @@ test("28 画布内「导入画布 ZIP」：加入当前画布", async () => {
     await expect.poll(async () => nodes().count(), { timeout: 30_000 }).toBeGreaterThan(before);
     await shot(page, "28-import-zip-merge");
 });
+
+test("29 导入第三方画布（LibTV / TapNow / 即梦）：本机无外网时给出可读的失败原因", async () => {
+    const cases: Array<[string, string, RegExp]> = [
+        // LibTV 需要站长先在「画布运维 → LibTV」连接账号，否则提示未配置
+        ["导入 LibTV 画布", "https://www.liblib.tv/canvas?projectId=0123456789abcdef0123456789abcdef", /LibTV/],
+        ["导入 TapNow 画布", "https://app.tapnow.media/tapflow/view/hc10demo", /TapNow/],
+        ["导入即梦画布", "https://jimeng.jianying.com/ai-tool/ai-canvas/01234567-89ab-cdef-0123-456789abcdef", /即梦/],
+    ];
+    for (const [item, url, reason] of cases) {
+        await page.getByRole("button", { name: "导入第三方画布" }).click();
+        await page.getByRole("menuitem", { name: item }).click();
+        const dialog = page.getByRole("dialog", { name: item.replace("导入", "导入") });
+        await dialog.locator("input").first().fill(url);
+        const response = page.waitForResponse((r) => r.url().includes("/import/") && r.request().method() === "POST", { timeout: 60_000 });
+        await dialog.getByRole("button", { name: "读取画布" }).click();
+        const r = await response;
+        const body = (await r.json()) as { msg?: string };
+        // 容器里不能访问这些外部服务：必须是可读原因，不能是笼统的「系统处理失败」
+        expect(body.msg, `${item}：HTTP ${r.status()} ${body.msg}`).toMatch(reason);
+        await expect(page.locator(".ant-message").getByText(reason).first()).toBeVisible();
+        await shot(page, `29-import-${item.replace(/^导入\s*/, "").replace(/\s*画布$/, "")}`);
+        await dialog.getByRole("button", { name: /close|关闭/i }).first().click();
+        await expect(dialog).toBeHidden();
+    }
+});
+
+test("30 节点：各类型（图片上传、视频、音频、绘图、分镜脚本、背板、文件夹、转换、批量创作表、世界引擎、角色卡）", async () => {
+    await page.goto("/yingce-canvas/canvas");
+    await page.getByRole("button", { name: "新建画布" }).first().click();
+    await waitEditor(page);
+    const id = canvasIdFromUrl(page);
+    await setZoom("25%");
+    // 上传文件 → 图片节点（带真实图片）
+    const png = path.join(zipDir, "hc10.png");
+    fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAACsRJ6uAAAAPklEQVR42u3PMQEAAAgDoK1/aGfg4QMR6KoOwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgcWBFgAB9hlAtwAAAABJRU5ErkJggg==", "base64"));
+    await page.mouse.dblclick(250, 200);
+    await page.getByRole("button", { name: "上传文件" }).click();
+    const upload = page.getByRole("dialog").filter({ hasText: "批量导入图片、视频、音频和文本到当前画布" });
+    const chooser = page.waitForEvent("filechooser");
+    await upload.getByText("拖动文件到这里，或点击选择").click();
+    await (await chooser).setFiles(png);
+    await expect(upload.getByText("已选 1 项")).toBeVisible();
+    await shot(page, "30-upload-dialog");
+    await upload.getByRole("button", { name: "添加到画布" }).click();
+    await expect(nodesOfKind("image")).toHaveCount(1, { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    const layout: Array<[number, number, string]> = [
+        [550, 200, "视频"],
+        [850, 200, "音频"],
+        [1150, 200, "绘图"],
+        [300, 420, "分镜脚本"],
+        [700, 420, "转换"],
+        [1100, 420, "背板"],
+        [250, 650, "批量创作表"],
+        [700, 650, "世界引擎"],
+        [1050, 650, "文件夹"],
+    ];
+    for (const [x, y, label] of layout) {
+        await page.mouse.dblclick(x, y);
+        await page.getByRole("button", { name: new RegExp(`^${label}`) }).last().click();
+        await page.waitForTimeout(600);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
+    }
+    // 角色卡：弹窗里新建一张角色卡，画布上出现角色节点
+    await page.mouse.dblclick(1300, 780);
+    await page.getByRole("button", { name: /^角色卡/ }).last().click();
+    const roleDialog = page.getByRole("dialog", { name: "角色卡" });
+    await roleDialog.getByPlaceholder("角色名称").fill("小花");
+    await roleDialog.getByRole("button", { name: "创建" }).click();
+    await expect(roleDialog.getByText("小花").first()).toBeVisible();
+    await shot(page, "30-node-character-card");
+    await roleDialog.getByRole("button", { name: "关闭", exact: true }).click();
+
+    await page.getByRole("button", { name: "精确缩放" }).click();
+    await page.getByRole("button", { name: "适应画布" }).click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(800);
+    await shot(page, "30-node-types");
+    const saved = await waitServer(page, id, (c) => c.nodes.length >= 10, 30_000);
+    const types = new Set(saved.nodes.map((n) => n.type));
+    for (const type of ["image", "video", "audio", "drawing", "script", "media-conversion", "frame", "batch-table"]) expect(types, `缺少节点类型 ${type}：${[...types].join(",")}`).toContain(type);
+    const image = saved.nodes.find((n) => n.type === "image")!;
+    expect(String(image.metadata?.content ?? "")).not.toBe("");
+});
+
+test("31 文件夹节点：展开、切换样式", async () => {
+    const folder = page.getByRole("button", { name: "展开文件夹并添加内容" }).first();
+    await expect(folder).toBeVisible();
+    await page.getByRole("button", { name: "切换文件夹样式与主题" }).first().click();
+    await page.waitForTimeout(500);
+    await shot(page, "31-folder-style");
+    await page.keyboard.press("Escape");
+    await folder.click();
+    await page.waitForTimeout(800);
+    await shot(page, "31-folder-expanded");
+});
+
+test("32 画布列表：搜索、排序、重命名、删除", async () => {
+    await page.goto("/yingce-canvas/canvas");
+    const search = page.getByPlaceholder("搜索画布");
+    await search.fill(TITLE);
+    await expect(page.getByRole("button", { name: new RegExp(`^打开画布 ${TITLE}`) }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: /^打开画布 自由画布/ })).toHaveCount(0);
+    await shot(page, "32-list-search");
+    await page.getByRole("button", { name: "画布排序" }).click();
+    await page.getByText("按名称", { exact: true }).click();
+    await search.fill("");
+    // 重命名导入的副本（第二张同名卡片）
+    const copies = page.getByRole("button", { name: `${TITLE} 画布操作` });
+    await expect(copies).toHaveCount(2);
+    await copies.nth(1).click();
+    await page.getByText("重命名", { exact: true }).click();
+    const input = page.locator("input:focus");
+    await input.fill(`${TITLE} 副本`);
+    await input.press("Enter");
+    await expect(page.getByRole("button", { name: `打开画布 ${TITLE} 副本` })).toBeVisible();
+    await shot(page, "32-list-renamed");
+    // 删除副本
+    await page.getByRole("button", { name: `${TITLE} 副本 画布操作` }).click();
+    await page.getByText("删除", { exact: true }).click();
+    const confirm = page.getByRole("dialog");
+    await shot(page, "32-list-delete-confirm");
+    await confirm.getByRole("button", { name: /删除/ }).last().click();
+    await expect(page.getByRole("button", { name: `打开画布 ${TITLE} 副本` })).toHaveCount(0, { timeout: 30_000 });
+    await shot(page, "32-list-after-delete");
+});
+
+test("33 整个走查过程没有页面脚本错误", async () => {
+    expect(errors).toEqual([]);
+});
