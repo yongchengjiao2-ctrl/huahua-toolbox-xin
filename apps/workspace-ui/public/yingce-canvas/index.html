@@ -3,8 +3,11 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <!-- 花花画布：页面由 core-engine 在 /yingce-canvas/ 下直接托管，不经过上游后端的站点元数据渲染；
+             这里就是最终的标题、描述和图标（图标是花花剪辑的小猫）。 -->
+        <!--site-metadata:start-->
         <meta name="description" content="花花画布，面向 AI 影视与短剧创作的无限画布工作台。" />
-        <meta name="robots" content="index,follow" />
+        <meta name="robots" content="noindex,nofollow" />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="花花画布" />
         <meta property="og:description" content="花花画布，面向 AI 影视与短剧创作的无限画布工作台。" />
@@ -12,8 +15,15 @@
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content="花花画布" />
         <meta name="twitter:description" content="花花画布，面向 AI 影视与短剧创作的无限画布工作台。" />
-        <link rel="icon" href="/brand/huahua-face-64.png" />
+        <link rel="icon" href="/yingce-canvas/favicon.ico" sizes="32x32" />
+        <link rel="icon" href="/yingce-canvas/favicon-16x16.png" type="image/png" sizes="16x16" />
+        <link rel="icon" href="/yingce-canvas/favicon-32x32.png" type="image/png" sizes="32x32" />
+        <link rel="apple-touch-icon" href="/yingce-canvas/apple-touch-icon.png" />
+        <link rel="manifest" href="/yingce-canvas/site.webmanifest" />
+        <meta name="application-name" content="花花画布" />
+        <meta name="apple-mobile-web-app-title" content="花花画布" />
         <title>花花画布</title>
+        <!--site-metadata:end-->
         <style>
             /* Fix layer order before production chunks can register utilities ahead of base. */
             @layer theme, base, components, utilities;
@@ -106,25 +116,33 @@
                 document.documentElement.style.colorScheme = t;
             } catch (e) {}
         </script>
-      <script type="module" crossorigin src="/yingce-canvas/assets/index-CJnhvRiE.js"></script>
+      <script type="module" crossorigin src="/yingce-canvas/assets/index-BlvxwPdj.js"></script>
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/rolldown-runtime-DAXXjFlN.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/brand-ByEsmQoC.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/preload-helper-BjzQDys_.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-react-CZ21c_UE.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/es-Ce7hc_UB.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/i18n-ELUyGJ2j.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/workspace-routes-DGuIsbxz.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/user-scope-CvsQma0V.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/request-BZyiDXxe.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/appearance-BgjhDVP5.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-react-CCTwUQC-.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/esm-fEl_fizL.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/clsx-DtTNkXd0.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-babel-runtime-BfMuG27V.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/stylis-GghFqLuf.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-icons~index~index~index~index~welcome-application~application~wallet~members~index~u~jqq6hfb0-BxA-aFEA.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-antd~index~index~index~index~welcome-application~application~wallet~members~index~us~lemdvpov-CdXxSSLo.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/policy-Co5CuhTz.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/es-CojLBsqV.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/i18n-Di_gh35W.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/workspace-routes-C2Djq9IR.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/user-scope-D1-Wqvtn.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/request-D5R7VZHA.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/appearance-BlUdzaFB.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-theme-zdWrsM-C.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-appearance-DjA7dFJO.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/use-appearance-store-B0w3pe6A.js">
-      <link rel="stylesheet" crossorigin href="/yingce-canvas/assets/index-D6Jaex1a.css">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-appearance-D--bVrQS.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/use-appearance-store-Dpf15AGm.js">
+      <link rel="stylesheet" crossorigin href="/yingce-canvas/assets/index-YGSWs86T.css">
     </head>
     <body class="bg-background text-foreground antialiased">
         <div id="root"></div>
         <section id="boot-recovery" role="status" aria-live="polite">
-            <p>正在打开创作空间</p>
+            <p>正在打开花花画布</p>
             <button type="button" hidden>重新加载</button>
         </section>
         <script>
@@ -148,7 +166,7 @@
 
                 function updateMessage() {
                     const offline = navigator.onLine === false;
-                    message.textContent = offline ? "网络连接中断，请检查连接。" : failed ? "启动资源加载失败，请重试。" : slow ? "加载较慢，仍在继续…" : "正在打开创作空间";
+                    message.textContent = offline ? "网络连接中断，请检查连接。" : failed ? "启动资源加载失败，请重试。" : slow ? "加载较慢，仍在继续…" : "正在打开花花画布";
                     retry.hidden = !offline && !failed;
                 }
 
@@ -166,7 +184,7 @@
                         const latest = new DOMParser().parseFromString(await response.text(), "text/html").querySelector(entrySelector);
                         if (!latest) return;
                         const entry = new URL(latest.getAttribute("src"), response.url || location.href);
-                        if (!bootRoot.childNodes.length && entry.origin === new URL(location.href).origin && /^\/assets\/[^/]+\.js$/.test(entry.pathname) && entry.href !== current.src) reload();
+                        if (!bootRoot.childNodes.length && entry.origin === new URL(location.href).origin && /^(?:\/[^/]+)?\/assets\/[^/]+\.js$/.test(entry.pathname) && entry.href !== current.src) reload();
                     } catch {
                         // 版本检查失败时保留手动恢复入口。
                     }
