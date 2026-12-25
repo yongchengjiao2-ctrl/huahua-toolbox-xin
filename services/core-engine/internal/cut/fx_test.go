@@ -409,3 +409,37 @@ func TestFXInCompound(t *testing.T) {
 		t.Fatal("删一份不影响另一份")
 	}
 }
+
+// 有透明处的画面加只改颜色的特效：要做足，不能只做九成；透明的地方照旧透明。
+func TestFXFullOnAlpha(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available || e.FFmpeg.FFprobePath == "" {
+		t.Skip("no ffmpeg")
+	}
+	pic := filepath.Join(t.TempDir(), "a.png")
+	synth(t, e, pic, "-f", "lavfi", "-i", "color=red@0:s=640x360,format=rgba,drawbox=x=160:y=90:w=320:h=180:color=orange@1:t=fill:replace=1", "-frames:v", "1")
+	pr, _ := e.CreateProject("透明", "16:9")
+	pr, _, _, err := e.ImportPaths(context.Background(), pr.ID, Actor{Kind: "ui"}, []string{pic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := fxBench{t, pr}
+	x := b.do("add_clip", map[string]any{"mediaId": pr.Media[0].ID}).ClipIDs[0]
+	b.do("add_effect", map[string]any{"effect": "filter", "look": "mono", "clipId": x})
+	raw, _, err := e.renderStill(context.Background(), b.p, Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	B := im.Bounds()
+	r, g, bl, _ := im.At(B.Dx()/2, B.Dy()/2).RGBA()
+	if hi, lo := max(r, g, bl)>>8, min(r, g, bl)>>8; hi-lo > 4 || lo < 100 {
+		t.Errorf("黑白没做足：%d %d %d", r>>8, g>>8, bl>>8)
+	}
+	if r, g, bl, _ = im.At(B.Dx()/20, B.Dy()/20).RGBA(); max(r, g, bl)>>8 > 4 {
+		t.Errorf("透明的地方变了：%d %d %d", r>>8, g>>8, bl>>8)
+	}
+}

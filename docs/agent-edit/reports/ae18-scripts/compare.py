@@ -16,7 +16,8 @@ for i, (name, o) in enumerate(json.load(open(f"{O}/cases.json"))):
     n = 16 if o.get("noise") else 4
     d = np.abs(soft(p, n) - soft(e, n))
     mean, far = d.mean(), (d.max(2) > 24).mean() * 100
-    text, ok = f"平均差 {mean:.2f}，差得多的小块 {far:.2f}%", mean <= o.get("tol", 1.6) and far <= 1.3
+    tint = np.abs(soft(p, 40) - soft(e, 40)).max()  # 按 40×40 大块取平均再找最大：整块轻微偏色，全画面平均会摊薄看不出来。不加特效的原片就有 3.7～4.9（解码取色不同，多在蓝色）
+    text, ok = f"平均差 {mean:.2f}，差得多的小块 {far:.2f}%，最大一块偏色 {tint:.1f}", tint <= o.get("tint", 7.5) and mean <= o.get("tol", 1.6) and far <= 1.3
     if o.get("noise"):  # 颗粒每帧随机，只比轻重：相邻像素的起伏
         r = lambda a: np.abs(np.diff(a, axis=1)).mean()
         text += f"，颗粒轻重 {r(p):.1f} / {r(e):.1f}"; ok = ok and 0.6 < r(p) / r(e) < 2.3  # 成片压缩会磨掉一部分颗粒

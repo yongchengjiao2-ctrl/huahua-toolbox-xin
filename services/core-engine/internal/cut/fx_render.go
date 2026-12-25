@@ -147,7 +147,7 @@ func applyFX(g *graph, spec *RenderSpec, caps *ffCaps, in string, f *Clip, w, h 
 	var m string
 	if f.Mask == nil {
 		m = g.lbl("mk")
-		g.add(fmt.Sprintf("color=c=white:s=%dx%d:r=%d,trim=end_frame=1,tpad=stop_mode=clone:stop=%d,format=gray[%s]", w, h, spec.FPS, total-1, m))
+		g.add(fmt.Sprintf("color=c=white:s=%dx%d:r=%d,trim=end_frame=1,tpad=stop_mode=clone:stop=%d,format=gray,lut=c0=255[%s]", w, h, spec.FPS, total-1, m))
 	} else {
 		m = maskStream(g, spec, f, w, h, first, b-a, a, total)
 	}

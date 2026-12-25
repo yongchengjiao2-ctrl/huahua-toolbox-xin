@@ -20,7 +20,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   const ops = async (l) => (await api(`/projects/${id}/ops`, { label: '准备', ops: l.map(([type, args]) => ({ type, args })) })).results;
   const tr = (x, y, scale, rotation, o) => ({ transform: { x, y, scale, rotation, opacity: 1, ...o } });
   const box = { shape: 'rect', w: 0.4, h: 0.5, x: -0.2, y: 0.1, rotation: 12 }, ring = { shape: 'circle', h: 0.5, x: 0.2 };
-  // 名称、底片、片段属性、特效（on = 附在片段上）、选项：keys 片段关键帧，area 区域关键帧，noise 有随机颗粒，tol 放宽的平均差（缩放、模糊的算法两边不完全相同）
+  // 名称、底片、片段属性、特效（on = 附在片段上）、选项：keys 片段关键帧，area 区域关键帧，noise 有随机颗粒，tol 放宽的平均差，tint 放宽的大块偏色（缩放、模糊的算法两边不完全相同）
   const FX = [
     ['模糊 矩形', '实拍0', {}, [{ effect: 'blur', strength: 0.7, mask: box }]], ['模糊 圆形羽化 反选', '实拍1', {}, [{ effect: 'blur', mask: { ...ring, feather: 0.2, invert: true } }]],
     ['模糊 整个画面', '实拍0', {}, [{ effect: 'blur' }]], ['马赛克 矩形', '实拍1', {}, [{ effect: 'mosaic', mask: box }]], ['马赛克 最强 整个画面', '实拍0', {}, [{ effect: 'mosaic', strength: 1 }], { tol: 2.4 }],
@@ -30,16 +30,17 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     ['区域打了关键帧', '实拍0', {}, [{ effect: 'mosaic', strength: 0.4, mask: { shape: 'circle', h: 0.4 } }], { area: 1 }],
     ['附着 模糊 片段缩放旋转', '实拍1', tr(0.2, -0.1, 0.7, 20), [{ on: 1, effect: 'blur', strength: 0.8, mask: box }]], ['附着 马赛克 竖拍', '竖', {}, [{ on: 1, effect: 'mosaic', strength: 0.4 }]],
     ['附着 马赛克 片段在动', '实拍0', {}, [{ on: 1, effect: 'mosaic', strength: 0.4, mask: ring }], { keys: 1 }], ['附着 两个叠加 裁剪 镜像', '实拍1', { crop: { l: 0.2, t: 0.1, r: 0, b: 0.1 }, ...tr(0, 0, 1, 0, { flipX: true }) }, [{ on: 1, effect: 'blur', mask: box }, { on: 1, effect: 'filter', look: 'warm' }]],
-    ['附着 模糊 透明图片', '透', {}, [{ on: 1, effect: 'filter', look: 'mono' }], { tol: 2 }], ['附着 带蒙版', '实拍0', { mask: { shape: 'heart', h: 0.9 } }, [{ on: 1, effect: 'mosaic' }]], ['附着 纯色', null, tr(0.1, 0, 0.6, 0), [{ on: 1, effect: 'vignette', strength: 1 }]],
+    ['附着 黑白 透明图片', '透', {}, [{ on: 1, effect: 'filter', look: 'mono' }]], ['附着 带蒙版', '实拍0', { mask: { shape: 'heart', h: 0.9 } }, [{ on: 1, effect: 'mosaic' }]], ['附着 纯色', null, tr(0.1, 0, 0.6, 0), [{ on: 1, effect: 'vignette', strength: 1 }]],
     ['附着 转场中', '实拍1', { transitionIn: { kind: 'dissolve', durationUs: US } }, [{ on: 1, effect: 'blur', mask: ring }]],
     ['老写法 模糊 暗角', '实拍0', { effects: ['blur', 'vignette'] }, []], ['老写法 光晕 色差', '实拍1', { effects: ['glow', 'rgb'] }, [], { tol: 2 }], ['老写法 心跳', '实拍0', { effects: ['pulse'] }, [], { tol: 2.6 }],
   ];
   const PIC = [
-    ['16:9 缩小', '实拍0', tr(0, 0, 0.66, 0), []], ['16:9 放大', '实拍1', tr(0, 0, 1.5, 0), []], ['放到 6 倍', '实拍0', tr(0.3, 0.2, 6, 0), [], { tol: 2.6 }], ['竖拍 放大 移动', '竖', tr(-0.4, 0.2, 1.8, 0), []], ['竖拍 右转', '竖', tr(0, 0, 1, 90), []], ['方图 左转 缩小', '方', tr(0.5, -0.3, 0.7, -90), []],
+    ['原片 不加特效 0', '实拍0', {}, []], ['原片 不加特效 1', '实拍1', {}, []],
+    ['16:9 缩小', '实拍0', tr(0, 0, 0.66, 0), []], ['16:9 放大', '实拍1', tr(0, 0, 1.5, 0), []], ['放到 6 倍', '实拍0', tr(0.3, 0.2, 6, 0), [], { tol: 2.6, tint: 12 }], ['竖拍 放大 移动', '竖', tr(-0.4, 0.2, 1.8, 0), []], ['竖拍 右转', '竖', tr(0, 0, 1, 90), []], ['方图 左转 缩小', '方', tr(0.5, -0.3, 0.7, -90), []],
     ['画中画 旋转', '实拍1', tr(0.5, 0.5, 0.35, 15), []], ['画中画 对齐左上', '方', tr(-0.6, 0.4, 0.5, 0), []], ['带蒙版 缩放 旋转', '实拍0', { ...tr(0.1, 0, 1.4, 30), mask: { shape: 'rect', w: 0.6, h: 0.6, round: 0.3 } }, []],
     ['关键帧 缩放 移动 转动', '实拍1', {}, [], { keys: 1 }], ['关键帧加蒙版', '实拍0', { mask: { shape: 'star', h: 0.8 } }, [], { keys: 1 }], ['裁剪 缩放', '实拍1', { crop: { l: 0.3, t: 0, r: 0.2, b: 0.2 }, ...tr(0, 0, 1.3, 0) }, []],
     ['纯色 缩小', null, tr(0.3, 0.3, 0.4, 0), []], ['镜像 缩放', '实拍0', tr(0, 0, 1.2, 0, { flipX: true, flipY: true }), []], ['调色 缩放', '实拍1', { ...tr(0, 0, 0.8, 0), grade: { intensity: 0.5, look: 'retro', contrast: 0.3 } }, []],
-    ['背景填充 缩小', '竖', { ...tr(0, 0, 0.8, 0), background: { kind: 'blur', blur: 0.5 } }, [], { tol: 2.2 }], ['变速 倒放 放大', '实拍0', { speed: 2, reversed: true, ...tr(0, 0, 1.6, 0) }, []], ['转场中 缩放', '实拍1', { ...tr(0, 0, 0.6, 0), transitionIn: { kind: 'wipe_left', durationUs: US } }, []],
+    ['背景填充 缩小', '竖', { ...tr(0, 0, 0.8, 0), background: { kind: 'blur', blur: 0.5 } }, [], { tol: 2.2, tint: 10 }], ['变速 倒放 放大', '实拍0', { speed: 2, reversed: true, ...tr(0, 0, 1.6, 0) }, []], ['转场中 缩放', '实拍1', { ...tr(0, 0, 0.6, 0), transitionIn: { kind: 'wipe_left', durationUs: US } }, []],
     ['入场动画 缩放', '实拍0', { ...tr(0, 0, 0.7, 0), anim: { combo: 'zoom_slow' } }, []],
   ];
   const small = tr(0.1, -0.1, 0.6, 15), NEST = [
