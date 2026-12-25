@@ -17,7 +17,7 @@ import { KeyButtons, KeyEase, KeyedSlider, OUT_OF_CLIP, PictureRows, PictureTool
 import { ScopeBar, StyleFields } from "./props/TextStyle";
 import { keyAt, targetsOf, useTextScope, valueAt } from "./stage/edit";
 import { isText, onStage } from "./stage/geometry";
-import { useLiveClip } from "./stage/live";
+import { liveClip, useLive, useLiveClip } from "./stage/live";
 import { CaptionShift } from "./sound/CaptionShift";
 import { clipSilent, mutePatch } from "./sound/clips";
 
@@ -528,7 +528,8 @@ function EffectFields({ clip }: { clip: Clip }) {
   );
 }
 
-function MultiInspector({clips}:{clips: Clip[]}) {
+function MultiInspector({clips: saved}:{clips: Clip[]}) {
+  const now=useLive(), clips=saved.map(c=>liveClip(c,now)); // 在时间线上一起拖时，数值跟着走
   const apply=useCut(s=>s.apply);
   const text=clips.filter(isText);
   const video=clips.filter(c=>onStage(c) && !isText(c));

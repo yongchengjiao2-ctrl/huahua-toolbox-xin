@@ -425,9 +425,9 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .tl-head.snd b { grid-row: 1 / 3; align-self: center; }
 .tl-head.snd button { height: 22px; }
 .tl-head.snd .tl-db { grid-area: 2 / 2 / 3 / 4; justify-self: end; }
-/* 静音：按钮换成橙色底，轨道头左边一条橙线 */
+/* 静音：按钮换成橙色底，轨道头淡橙底 */
 .tl-head button.mute.on { color: var(--hh-warning-text); background: color-mix(in srgb, var(--hh-warning-text) 16%, transparent); }
-.tl-head.muted { box-shadow: inset 2px 0 0 var(--hh-warning-text); }
+.tl-head.muted { background: color-mix(in srgb, var(--hh-warning-text) 8%, transparent); }
 .cap-shift { display: grid; gap: 8px; }
 .cap-shift-row { display: flex; align-items: center; gap: 6px; }
 .cap-shift-row .btn { flex: 1; min-width: 0; padding: 0 6px; }

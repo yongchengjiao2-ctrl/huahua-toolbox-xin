@@ -16,6 +16,7 @@ import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
 import { clockWait, followClock } from "./sound/follow";
 import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
+import { levelAt, setLoud } from "./sound/level";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -71,15 +72,6 @@ function srcTime(c: Clip, t: number, at?: At): number {
   return srcAt(c, t - c.startUs) / US;
 }
 
-function envelope(c: Clip, t: number, mix: number): number {
-  const local = t - c.startUs;
-  let v = animClamped(c, "volume", local);
-  if (c.fadeInUs && local < c.fadeInUs) v *= local / c.fadeInUs;
-  const left = c.startUs + c.durationUs - t;
-  if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
-  return Math.max(0, Math.min(1, v * mix));
-}
-
 /** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
 function syncTail(el: El, c: Clip, t: number, playing: boolean, at?: At) {
   const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
@@ -97,7 +89,7 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix:
   const want = srcTime(c, t, at);
   const canPlay = playing && c.kind !== "freeze" && (!c.reversed || !!at);
   el.muted = muted;
-  el.volume = envelope(c, t, mix);
+  setLoud(el, levelAt(c, t - c.startUs) * mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
