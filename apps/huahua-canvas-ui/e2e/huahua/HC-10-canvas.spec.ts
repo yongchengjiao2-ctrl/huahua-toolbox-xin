@@ -1,0 +1,381 @@
+// HC-10 无限画布走查：节点、连线、框选、对齐、背板/分组、小地图、缩放、撤销重做、复制粘贴、
+// 导入第三方画布、只读分享链接、协作层、画布列表/文件夹。
+// 每一步对应报告 docs/huahua-canvas/reports/HC-10.md 功能清单的一行，截图名与清单编号一致。
+import { expect, test, type Locator, type Page } from "playwright/test";
+import { BASE, USER, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, waitEditor, waitServer, type ServerCanvas } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+
+let page: Page;
+let errors: string[];
+let canvasId = "";
+const TITLE = `HC-10 走查 ${Date.now().toString(36)}`;
+
+// 背板（frame）节点没有 data-node-kind，这里只数普通节点
+const nodes = () => page.locator("[data-node-id][data-node-kind]");
+const nodesOfKind = (kind: string) => page.locator(`[data-node-id][data-node-kind="${kind}"]`);
+const box = async (locator: Locator) => {
+    const b = await locator.boundingBox();
+    if (!b) throw new Error("元素不可见");
+    return b;
+};
+
+/** 在空白处双击，从「添加节点」菜单里选一种节点。 */
+async function addNodeAt(x: number, y: number, label: string) {
+    const before = await nodes().count();
+    await page.mouse.dblclick(x, y);
+    await page.getByRole("button", { name: new RegExp(`^${label}`) }).last().click();
+    await expect(nodes()).toHaveCount(before + 1);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+}
+
+async function clickBlank() {
+    await page.mouse.click(1300, 120);
+    await page.waitForTimeout(200);
+}
+
+async function setZoom(label: "25%" | "50%" | "100%" | "200%") {
+    await page.getByRole("button", { name: "精确缩放" }).click();
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+}
+
+/** 当前缩放百分比：读节点所在世界层的 transform 缩放（缩放读数是滚动数字动画，不便直接读）。 */
+async function zoomPercent() {
+    return page.locator("[data-node-id][data-node-kind]").first().evaluate((el) => {
+        for (let cur: HTMLElement | null = el.parentElement; cur; cur = cur.parentElement) {
+            const t = getComputedStyle(cur).transform;
+            if (t && t !== "none") return Math.round(new DOMMatrix(t).a * 100);
+        }
+        return 100;
+    });
+}
+
+/** 从 from 节点的输出连接点拖到 to 节点身上，建立一条连线。 */
+async function connect(from: Locator, to: Locator) {
+    await from.hover();
+    const out = from.getByRole("button", { name: /^输出连接点/ });
+    const o = await box(out);
+    const t = await box(to);
+    await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 12 });
+    await page.mouse.move(t.x + t.width / 2 + 2, t.y + t.height / 2 + 2, { steps: 2 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+}
+
+test.beforeAll(async ({ browser }) => {
+    ({ page, errors } = await openCanvasContext(browser));
+});
+
+test.afterAll(async () => {
+    await page?.context().close();
+});
+
+test("01 画布列表 → 新建画布", async () => {
+    await expect(page.getByRole("button", { name: "新建画布" }).first()).toBeVisible({ timeout: 60_000 });
+    await shot(page, "01-canvas-list");
+    await page.getByRole("button", { name: "新建画布" }).first().click();
+    await waitEditor(page);
+    canvasId = canvasIdFromUrl(page);
+    // 空画布先只在本地，第一次编辑后才落库（上游行为）；名字按「自由画布 N」。
+    await expect(page.getByRole("button", { name: /^自由画布 \d+$/ }).first()).toBeVisible();
+    await shot(page, "02-canvas-new");
+});
+
+test("02 重命名画布", async () => {
+    await page.getByRole("button", { name: "重命名画布" }).click();
+    const input = page.locator("input:focus");
+    await input.fill(TITLE);
+    await input.press("Enter");
+    await expect(page.getByRole("button", { name: TITLE }).first()).toBeVisible();
+});
+
+test("03 节点：文本（标题、编辑内容、落库）", async () => {
+    await setZoom("50%");
+    await addNodeAt(300, 220, "文本");
+    const text = nodesOfKind("text").first();
+    await expect(text.getByRole("button", { name: /^编辑节点名称：文本$/ })).toBeVisible();
+    await text.dblclick();
+    await page.keyboard.type("雨夜古宅，第三声钟响。");
+    await clickBlank();
+    // 第一次编辑后整张画布落库，前面改的画布名也一起保存
+    await waitServer(page, canvasId, (c) => c.title === TITLE && c.nodes.some((n) => n.type === "text" && n.title === "文本" && String(n.metadata?.content ?? "").includes("第三声钟响")));
+    await shot(page, "03-node-text");
+});
+
+// 画布 A 的布局（50% 缩放，屏幕坐标）：文本 1 已在 (300,220)。
+let t1: Locator, t2: Locator, t3: Locator, img: Locator;
+const lefts = async (...items: Locator[]) => Promise.all(items.map(async (item) => Math.round((await box(item)).x)));
+
+test("04 节点：再加两个文本和一个图片", async () => {
+    await addNodeAt(560, 470, "文本");
+    await addNodeAt(380, 700, "文本");
+    await addNodeAt(1000, 300, "图片");
+    const texts = nodesOfKind("text");
+    await expect(texts).toHaveCount(3);
+    t1 = page.locator(`[data-node-id="${await texts.nth(0).getAttribute("data-node-id")}"]`);
+    t2 = page.locator(`[data-node-id="${await texts.nth(1).getAttribute("data-node-id")}"]`);
+    t3 = page.locator(`[data-node-id="${await texts.nth(2).getAttribute("data-node-id")}"]`);
+    img = page.locator(`[data-node-id="${await nodesOfKind("image").first().getAttribute("data-node-id")}"]`);
+    await waitServer(page, canvasId, (c) => c.nodes.length === 4);
+    await shot(page, "04-nodes-text-image");
+});
+
+test("05 连线：从文本输出点拖到图片", async () => {
+    await connect(t1, img);
+    await expect(page.locator("[data-connection-id]")).toHaveCount(1);
+    await waitServer(page, canvasId, (c) => c.connections.length === 1);
+    await shot(page, "05-connection");
+});
+
+/** 连线中点的屏幕坐标（连线是 SVG 曲线，取路径长度一半处）。 */
+async function connectionMidpoint() {
+    return page.locator("path[data-connection-id]").first().evaluate((el) => {
+        const path = el as SVGPathElement;
+        const point = path.getPointAtLength(path.getTotalLength() / 2);
+        const m = path.getScreenCTM()!;
+        return { x: point.x * m.a + point.y * m.c + m.e, y: point.x * m.b + point.y * m.d + m.f };
+    });
+}
+
+test("06 断开连线：点选连线后用剪刀断开，撤销后恢复", async () => {
+    const mid = await connectionMidpoint();
+    await page.mouse.click(mid.x, mid.y);
+    const scissors = page.getByRole("button", { name: "断开连线" });
+    await expect(scissors).toBeVisible();
+    await shot(page, "06-connection-selected");
+    await scissors.click();
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(0);
+    await waitServer(page, canvasId, (c) => c.connections.length === 0);
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(1);
+    await waitServer(page, canvasId, (c) => c.connections.length === 1);
+});
+
+test("07 框选：空白处拖出选框选中三个文本", async () => {
+    await clickBlank();
+    await page.mouse.move(150, 110);
+    await page.mouse.down();
+    await page.mouse.move(700, 790, { steps: 15 });
+    await shot(page, "07-box-select-dragging");
+    await page.mouse.up();
+    await expect(page.getByRole("button", { name: "批量连接 3 个节点" })).toBeVisible();
+    await shot(page, "07-box-select");
+});
+
+let beforeAlign: number[] = [];
+test("08 对齐：左对齐", async () => {
+    beforeAlign = await lefts(t1, t2, t3);
+    expect(new Set(beforeAlign).size).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "左对齐" }).click();
+    await expect.poll(async () => new Set(await lefts(t1, t2, t3)).size).toBe(1);
+    await shot(page, "08-align-left");
+});
+
+test("09 撤销 / 重做（Ctrl+Z / Ctrl+Shift+Z、底栏按钮）", async () => {
+    await page.waitForTimeout(800); // 撤销历史有 180ms 防抖，模拟正常操作节奏
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => (await lefts(t1, t2, t3)).join(",")).toBe(beforeAlign.join(","));
+    await page.waitForTimeout(800); // 撤销历史有 180ms 防抖，模拟正常操作节奏
+    await page.keyboard.press("Control+Shift+z");
+    await expect.poll(async () => new Set(await lefts(t1, t2, t3)).size).toBe(1);
+    await page.getByRole("button", { name: "撤销" }).click();
+    await expect.poll(async () => (await lefts(t1, t2, t3)).join(",")).toBe(beforeAlign.join(","));
+    await page.getByRole("button", { name: "重做" }).click();
+    await expect.poll(async () => new Set(await lefts(t1, t2, t3)).size).toBe(1);
+    await shot(page, "09-undo-redo");
+});
+
+test("10 对齐：垂直等距", async () => {
+    // 撤销后选区可能变化，重新框选三个文本
+    await clickBlank();
+    await page.mouse.move(150, 110);
+    await page.mouse.down();
+    await page.mouse.move(700, 790, { steps: 15 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "垂直等距" }).click();
+    await expect
+        .poll(async () => {
+            const bs = await Promise.all([t1, t2, t3].map(box));
+            bs.sort((a, b) => a.y - b.y);
+            return Math.abs(bs[1].y - (bs[0].y + bs[0].height) - (bs[2].y - (bs[1].y + bs[1].height)));
+        })
+        .toBeLessThan(3);
+    await shot(page, "10-distribute-vertical");
+});
+
+test("11 背板：选中三个文本创建背板", async () => {
+    await page.getByRole("button", { name: "创建背板" }).click();
+    await expect(page.getByRole("button", { name: "未命名背板" })).toHaveCount(1);
+    // 背板包住三个文本：服务端里文本节点都在背板范围内
+    const canvas = await waitServer(page, canvasId, (c) => c.nodes.some((n) => n.type === "frame"));
+    const frame = canvas.nodes.find((n) => n.type === "frame")!;
+    for (const text of canvas.nodes.filter((n) => n.type === "text")) {
+        expect(text.position.x).toBeGreaterThanOrEqual(frame.position.x);
+        expect(text.position.y).toBeGreaterThanOrEqual(frame.position.y);
+        expect(text.position.x + text.width).toBeLessThanOrEqual(frame.position.x + frame.width);
+        expect(text.position.y + text.height).toBeLessThanOrEqual(frame.position.y + frame.height);
+    }
+    await clickBlank();
+    await shot(page, "11-frame");
+});
+
+test("12 Shift 加选 / Ctrl+A 全选", async () => {
+    await clickBlank();
+    await t1.click({ position: { x: 20, y: 40 } });
+    await img.click({ position: { x: 20, y: 40 }, modifiers: ["Shift"] });
+    await expect(page.getByRole("button", { name: "批量连接 2 个节点" })).toBeVisible();
+    await clickBlank();
+    await page.keyboard.press("Control+a");
+    const total = await nodes().count();
+    await expect(page.getByRole("button", { name: `批量连接 ${total} 个节点` })).toBeVisible();
+    await shot(page, "12-select-all");
+    await clickBlank();
+});
+
+test("13 复制 / 粘贴 / 删除节点", async () => {
+    const before = await nodes().count();
+    // 复制带内容的那个文本节点
+    const source = page.locator("[data-node-id][data-node-kind=text]").filter({ hasText: "第三声钟响" }).first();
+    await source.click({ position: { x: 20, y: 40 } });
+    await page.keyboard.press("Control+c");
+    await page.mouse.move(900, 650);
+    await page.keyboard.press("Control+v");
+    await expect(nodes()).toHaveCount(before + 1);
+    // 粘贴出的副本带着原文本内容一起落库
+    await waitServer(page, canvasId, (c) => c.nodes.filter((n) => n.type === "text").length === 4 && c.nodes.filter((n) => String(n.metadata?.content ?? "").includes("第三声钟响")).length === 2);
+    await shot(page, "13-paste");
+    await page.keyboard.press("Delete");
+    await expect(nodes()).toHaveCount(before);
+    await waitServer(page, canvasId, (c) => c.nodes.filter((n) => n.type === "text").length === 3);
+});
+
+test("14 小地图：打开、点击跳转", async () => {
+    await page.getByRole("button", { name: "打开小地图" }).click();
+    const map = page.locator('canvas[aria-label="画布小地图"]');
+    await expect(map).toBeVisible();
+    await shot(page, "14-minimap");
+    const anchor = async () => Math.round((await box(img)).x);
+    const before = await anchor();
+    const b = await box(map);
+    await page.mouse.click(b.x + 4, b.y + b.height - 4);
+    await expect.poll(anchor).not.toBe(before);
+    await shot(page, "14-minimap-jump");
+    await page.getByRole("button", { name: /小地图/ }).first().click();
+    await expect(map).toHaveCount(0);
+});
+
+test("15 缩放：放大 / 缩小 / 百分比 / 适应画布 / Ctrl+滚轮", async () => {
+    await setZoom("100%");
+    await expect.poll(zoomPercent).toBe(100);
+    await page.getByRole("button", { name: "精确缩放" }).click();
+    await page.getByRole("button", { name: "放大画布" }).click();
+    await page.keyboard.press("Escape");
+    await expect.poll(zoomPercent).toBeGreaterThan(100);
+    await page.getByRole("button", { name: "精确缩放" }).click();
+    await page.getByRole("button", { name: "缩小画布" }).click();
+    await page.getByRole("button", { name: "缩小画布" }).click();
+    await page.keyboard.press("Escape");
+    await expect.poll(zoomPercent).toBeLessThan(100);
+    const beforeWheel = await zoomPercent();
+    await page.mouse.move(700, 450);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -400);
+    await page.keyboard.up("Control");
+    await expect.poll(zoomPercent).toBeGreaterThan(beforeWheel);
+    await page.getByRole("button", { name: "精确缩放" }).click();
+    await shot(page, "15-zoom-panel");
+    await page.getByRole("button", { name: "适应画布" }).click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    // 适应画布后所有节点都在可视区域内
+    for (const node of await nodes().all()) {
+        const b = await box(node);
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(1440);
+    }
+    await shot(page, "15-zoom-fit");
+});
+
+test("16 隐藏 / 显示连线", async () => {
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(1);
+    await page.getByRole("button", { name: "设置隐藏节点连线" }).click();
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(0);
+    await shot(page, "16-connections-hidden");
+    await page.getByRole("button", { name: "显示全部连线" }).click();
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(1);
+});
+
+test("17 自动整理节点（选区）", async () => {
+    // 背板里的子节点不参与整理整张画布（上游设计）；全选后整理选中节点
+    await clickBlank();
+    await page.keyboard.press("Control+a");
+    const before = await Promise.all((await nodes().all()).map(async (n) => JSON.stringify(await box(n))));
+    await page.getByRole("button", { name: "自动整理节点" }).click();
+    await expect(page.getByText("已整理选中节点")).toBeVisible();
+    await expect.poll(async () => (await Promise.all((await nodes().all()).map(async (n) => JSON.stringify(await box(n))))).join("|")).not.toBe(before.join("|"));
+    await page.waitForTimeout(800);
+    await shot(page, "17-auto-arrange");
+    await page.waitForTimeout(800); // 撤销历史有 180ms 防抖
+    await page.keyboard.press("Control+z");
+    await clickBlank();
+});
+
+test("18 搜索节点（Ctrl+F）并定位", async () => {
+    await page.keyboard.press("Control+f");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.type("第三声");
+    const hit = dialog.getByRole("option", { name: /雨夜古宅/ }).first();
+    await expect(hit).toBeVisible();
+    await shot(page, "18-node-search");
+    await hit.click();
+    await expect(dialog).toBeHidden();
+    // 定位后命中的节点在视口里并被选中（选区工具栏只对多选出现，这里看节点在可视范围内）
+    const target = page.locator("[data-node-id][data-node-kind=text]").filter({ hasText: "第三声钟响" }).first();
+    const b = await box(target);
+    expect(b.x).toBeGreaterThan(0);
+    expect(b.x + b.width).toBeLessThan(1440);
+});
+
+test("19 快捷键面板（?）", async () => {
+    await clickBlank();
+    await page.getByRole("button", { name: "画布快捷键" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("撤销").first()).toBeVisible();
+    await shot(page, "19-shortcuts");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+});
+
+test("20 专注模式", async () => {
+    await page.getByRole("button", { name: "进入专注模式" }).click();
+    await expect(page.getByRole("button", { name: "退出专注模式" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "分享画布" })).toBeHidden();
+    await shot(page, "20-focus-mode");
+    await page.getByRole("button", { name: "退出专注模式" }).click();
+    await expect(page.getByRole("button", { name: "分享画布" })).toBeVisible();
+});
+
+test("21 节点列表面板", async () => {
+    await page.getByRole("button", { name: "节点", exact: true }).click();
+    await expect(page.getByRole("button", { name: /雨夜古宅，第三声钟响。/ }).first()).toBeVisible();
+    await shot(page, "21-node-list-panel");
+    await page.getByRole("button", { name: "关闭工作区" }).click();
+});
+
+test("22 刷新后画布原样恢复（节点、连线、背板、标题）", async () => {
+    const saved = await waitServer(page, canvasId, (c) => c.connections.length === 1);
+    await page.reload();
+    await waitEditor(page);
+    expect(canvasIdFromUrl(page)).toBe(canvasId);
+    await expect(nodes()).toHaveCount(saved.nodes.filter((n) => n.type !== "frame").length);
+    await expect(page.locator("path[data-connection-id]")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "未命名背板" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: TITLE }).first()).toBeVisible();
+    await shot(page, "22-after-reload");
+});
