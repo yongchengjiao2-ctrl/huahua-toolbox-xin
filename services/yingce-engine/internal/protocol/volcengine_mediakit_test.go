@@ -3,8 +3,8 @@ package protocol
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
+	"yingce/backend/internal/testpaths"
 )
 
 const mediaKitEnhanceProvider = "volcengine-mediakit-enhance-video"
@@ -39,7 +39,7 @@ func TestVolcengineMediaKitEnhanceVideoBuildsCreateRequest(t *testing.T) {
 }
 
 func TestVolcengineMediaKitDepthPackage(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "volcengine-mediakit-depth.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("volcengine-mediakit-depth.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"yingce/backend/internal/testpaths"
 )
 
 func dashscopeMiniMaxRequest() GenerationRequest {
@@ -15,7 +15,7 @@ func dashscopeMiniMaxRequest() GenerationRequest {
 }
 
 func TestDashscopeMiniMaxVideoCreate(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "dashscope-minimax-video.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("dashscope-minimax-video.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,10 +3,10 @@ package protocol
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"yingce/backend/internal/testpaths"
 )
 
 func seedanceMini1Request() GenerationRequest {
@@ -18,7 +18,7 @@ func seedanceMini1Request() GenerationRequest {
 }
 
 func TestSeedanceMini1PackageIdentity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "seedance-mini1.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("seedance-mini1.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"yingce/backend/internal/testpaths"
 )
 
 const (
@@ -17,7 +18,7 @@ const (
 )
 
 func TestOfficialProtocolPackagesAreSelfContainedDeclarativePlugins(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.yingce-plugin"))
+	paths, err := filepath.Glob(testpaths.Plugin("*.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestOfficialProtocolPackagesAreSelfContainedDeclarativePlugins(t *testing.T
 }
 
 func TestOfficialAtlasCloudChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "atlascloud-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("atlascloud-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestOfficialAtlasCloudChatProfile(t *testing.T) {
 }
 
 func TestOfficialCheaperInferenceChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "cheaperinference-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("cheaperinference-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestOfficialCheaperInferenceChatProfile(t *testing.T) {
 }
 
 func TestOfficialRuncrateChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "runcrate-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("runcrate-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestOfficialRuncrateChatProfile(t *testing.T) {
 }
 
 func TestOfficialUberLLMChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "uberllm-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("uberllm-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestOfficialUberLLMChatProfile(t *testing.T) {
 }
 
 func TestOfficialLLMTRChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "llmtr-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("llmtr-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestOfficialLLMTRChatProfile(t *testing.T) {
 }
 
 func TestOfficialWorldRouterChatProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "worldrouter-chat.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("worldrouter-chat.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,7 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 }
 
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("minimax-h3-image.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -915,7 +916,7 @@ func TestOfficialTextProtocolsDeliverInstructions(t *testing.T) {
 
 func officialPackageAdapter(t *testing.T, packageName, providerID string) Adapter {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", packageName))
+	data, err := os.ReadFile(testpaths.Plugin(packageName))
 	if err != nil {
 		t.Fatal(err)
 	}

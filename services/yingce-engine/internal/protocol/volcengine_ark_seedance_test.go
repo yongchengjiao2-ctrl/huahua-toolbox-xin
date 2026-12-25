@@ -3,10 +3,10 @@ package protocol
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"yingce/backend/internal/testpaths"
 )
 
 const (
@@ -26,7 +26,7 @@ func TestOfficialVolcengineArkSeedance20PackagesIdentity(t *testing.T) {
 		{seedance20Package, "volcengine-ark-seedance", seedance20Provider, "/api/v3/contents/generations/tasks"},
 		{seedance20AgentPlanPackage, "volcengine-ark-agent-plan-seedance", seedance20AgentPlanID, "/api/plan/v3/contents/generations/tasks"},
 	} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", tc.pkgFile))
+		data, err := os.ReadFile(testpaths.Plugin(tc.pkgFile))
 		if err != nil {
 			t.Fatal(err)
 		}

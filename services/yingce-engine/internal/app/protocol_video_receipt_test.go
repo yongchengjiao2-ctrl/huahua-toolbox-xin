@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
@@ -163,7 +163,7 @@ func TestProviderTaskWaitBoundary(t *testing.T) {
 func TestKlingChannelExampleImportsDisabled(t *testing.T) {
 	service, _ := newChannelModelTestService(t)
 	service.dataDir = channelTestDataDir(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "kling-v4-official", "config", "kling-v4-channels-CN.json"))
+	data, err := os.ReadFile(testpaths.Plugin("kling-v4-official", "config", "kling-v4-channels-CN.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

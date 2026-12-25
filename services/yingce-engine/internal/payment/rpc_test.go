@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/protocol"
 )
@@ -138,7 +139,7 @@ func TestResolveRPCBackendPathPrefersHostTaggedBinary(t *testing.T) {
 
 func officialHostPackage(t *testing.T) protocol.PluginPackage {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "official-payment-xunhupay.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("official-payment-xunhupay.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

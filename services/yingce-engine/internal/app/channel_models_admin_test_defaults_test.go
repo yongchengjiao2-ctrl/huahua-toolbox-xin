@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"yingce/backend/internal/testpaths"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
@@ -98,7 +99,7 @@ func TestAdminManchuangUpgradeAndManualModelRequests(t *testing.T) {
 	if err != nil || previousModel.ProtocolRelease != previousDigest {
 		t.Fatalf("could not save original release: %v, %v", previousModel, err)
 	}
-	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", filepath.Join("..", "..", "..", "plugin-packages"))
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", testpaths.PluginDir())
 	service.pluginRuntime, err = newPluginRuntime(service.dataDir)
 	if err != nil {
 		t.Fatal(err)
