@@ -32,6 +32,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     ['附着 马赛克 片段在动', '实拍0', {}, [{ on: 1, effect: 'mosaic', strength: 0.4, mask: ring }], { keys: 1 }], ['附着 两个叠加 裁剪 镜像', '实拍1', { crop: { l: 0.2, t: 0.1, r: 0, b: 0.1 }, ...tr(0, 0, 1, 0, { flipX: true }) }, [{ on: 1, effect: 'blur', mask: box }, { on: 1, effect: 'filter', look: 'warm' }]],
     ['附着 黑白 透明图片', '透', {}, [{ on: 1, effect: 'filter', look: 'mono' }]], ['附着 带蒙版', '实拍0', { mask: { shape: 'heart', h: 0.9 } }, [{ on: 1, effect: 'mosaic' }]], ['附着 纯色', null, tr(0.1, 0, 0.6, 0), [{ on: 1, effect: 'vignette', strength: 1 }]],
     ['附着 转场中', '实拍1', { transitionIn: { kind: 'dissolve', durationUs: US } }, [{ on: 1, effect: 'blur', mask: ring }]],
+    ['片段滤镜 50%', '实拍0', { grade: { look: 'cyber', intensity: 0.5 } }, []], ['片段滤镜 30% 透明图片', '透', { grade: { look: 'mono', intensity: 0.3 } }, []], ['老数据的滤镜 全强度', '实拍1', { grade: { look: 'retro', intensity: 0.4, lookMix: false } }, []],
     ['老写法 模糊 暗角', '实拍0', { effects: ['blur', 'vignette'] }, []], ['老写法 光晕 色差', '实拍1', { effects: ['glow', 'rgb'] }, [], { tol: 2 }], ['老写法 心跳', '实拍0', { effects: ['pulse'] }, [], { tol: 2.6 }],
   ];
   const PIC = [
@@ -47,6 +48,7 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     ['里面 模糊 区域', '实拍1', small, [{ effect: 'blur', strength: 0.8, mask: box }]], ['里面 模糊 整个画面', '实拍0', small, [{ effect: 'blur' }]], ['里面 模糊 羽化反选', '实拍1', small, [{ effect: 'blur', mask: { ...ring, feather: 0.2, invert: true } }]],
     ['里面 马赛克 区域', '实拍0', small, [{ effect: 'mosaic', mask: box }]], ['里面 马赛克 整个画面', '实拍1', small, [{ effect: 'mosaic' }]], ['里面 滤镜条', '实拍0', small, [{ effect: 'filter', look: 'warm' }]], ['里面 调节条 区域', '实拍1', small, [{ effect: 'adjust', grade: { intensity: 1, exposure: 0.4 }, mask: box }]],
     ['里面 心跳', '实拍0', small, [{ effect: 'pulse', strength: 1 }]], ['里面 抖动 区域', '实拍1', small, [{ effect: 'shake', mask: box }]], ['里面 暗角', '实拍1', small, [{ effect: 'vignette' }]], ['里面 RGB 分离', '实拍0', small, [{ effect: 'rgb' }]],
+    ['里面 片段滤镜 40%', '实拍1', { ...small, grade: { look: 'mono', intensity: 0.4 } }, []],
     ['里面 透明图片 模糊', '透', {}, [{ effect: 'blur', strength: 0.8 }]], ['里面 附着 马赛克', '实拍0', small, [{ on: 1, effect: 'mosaic', mask: ring }]], ['里面 特效和转场', '实拍1', { ...small, transitionIn: { kind: 'dissolve', durationUs: US } }, [{ effect: 'mosaic', mask: box }]],
   ];
   const only = process.env.ONLY?.split(',').map(Number), CASES = (SET === 'pic' ? PIC : SET === 'nest' ? NEST : FX).filter((_, i) => !only || only.includes(i)); // ONLY=3,7 只跑这几项

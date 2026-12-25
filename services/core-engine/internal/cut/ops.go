@@ -1388,9 +1388,19 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 			}
 		}
 	}
+	var oldGrade *Grade // 合并会直接改在原来那份上，先留一份
+	if c.Grade != nil {
+		g := *c.Grade
+		oldGrade = &g
+	}
 	cleaned, _ := json.Marshal(probe)
 	if err := json.Unmarshal(cleaned, c); err != nil {
 		return nil, fmt.Errorf("patch 字段错误: %w", err)
+	}
+	for k, v := range probe {
+		if strings.EqualFold(k, "grade") && c.Kind != "effect" {
+			markLook(c.Grade, oldGrade, v)
+		}
 	}
 	if hasSpeed && !hasRamp {
 		c.Ramp = nil // 改常规变速即取消曲线

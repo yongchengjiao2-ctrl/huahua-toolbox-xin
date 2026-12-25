@@ -237,27 +237,31 @@ func gradeOps(g *Grade) []cssOp {
 		return nil
 	}
 	var ops []cssOp
-	if l, ok := lookOps[g.Look]; ok && g.Intensity > 0 {
-		ops = append(ops, l...)
-	}
-	return append(ops, dialOps(g)...)
+	return append(append(ops, mixLook(g.Look, lookLevel(g))...), dialOps(g)...)
 }
 
-// stripOps 是滤镜条、调节条的调色。滤镜按强度打折，每一项都往「不变」退；片段上的老滤镜不看强度，保持原样。
+// stripOps 是滤镜条、调节条的调色，滤镜一直按强度打折。
 func stripOps(g *Grade) []cssOp {
+	return append(mixLook(g.Look, math.Min(1, g.Intensity)), dialOps(g)...)
+}
+
+// mixLook 是打了折的滤镜，每一项都往「不变」退。
+func mixLook(look string, k float64) []cssOp {
 	var ops []cssOp
-	if k := math.Min(1, g.Intensity); k > 0 {
-		for _, op := range lookOps[g.Look] {
+	if k > 0 {
+		for _, op := range lookOps[look] {
 			switch op.fn {
 			case "sepia", "grayscale", "hue":
 				op.v *= k
 			default:
-				op.v = 1 + (op.v-1)*k
+				if k < 1 { // 满强度时用原值，不留下浮点误差
+					op.v = 1 + (op.v-1)*k
+				}
 			}
 			ops = append(ops, op)
 		}
 	}
-	return append(ops, dialOps(g)...)
+	return ops
 }
 
 func dialOps(g *Grade) []cssOp {

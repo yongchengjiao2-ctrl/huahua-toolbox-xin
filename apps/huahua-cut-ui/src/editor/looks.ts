@@ -70,11 +70,14 @@ export function lookCss(id: string | undefined, k: number): string {
   });
 }
 
-/** strip：滤镜条看强度；片段上的滤镜照旧不看，老草稿的画面不变 */
+/** 片段上的滤镜实际生效的强度。老数据没有 lookMix 标记，大于 0 就是全强度，和引擎 look.go 一致 */
+export const lookLevel = (g: Grade) => (g.intensity <= 0 ? 0 : g.lookMix ? Math.min(1, g.intensity) : 1);
+
+/** strip：滤镜条一直按数值打折 */
 export function gradeCss(g?: Grade, strip = false): string {
   if (!g) return "";
   const parts: string[] = [];
-  const look = lookCss(g.look, strip ? g.intensity : g.intensity > 0 ? 1 : 0);
+  const look = lookCss(g.look, strip ? g.intensity : lookLevel(g));
   if (look) parts.push(look);
   if (g.exposure) parts.push(`brightness(${1 + g.exposure * 0.6})`);
   const tone = toneFilter(g); // 三段调色，顺序与引擎 gradeOps 相同

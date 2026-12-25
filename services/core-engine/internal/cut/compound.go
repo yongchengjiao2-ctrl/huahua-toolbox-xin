@@ -452,7 +452,7 @@ func sameTiming(c *Clip) bool {
 
 func plainLook(c *Clip) bool {
 	tr := c.Transform
-	g := c.Grade == nil || *c.Grade == (Grade{}) || *c.Grade == (Grade{Intensity: 1})
+	g := c.Grade == nil || *c.Grade == (Grade{Intensity: c.Grade.Intensity}) // 没有滤镜时强度不起作用
 	return g && tr == defaultTransform() && len(c.Effects) == 0 && len(c.FX) == 0 && c.Crop == nil && c.Blend == "" && c.Background == nil && c.Anim == nil && c.Mask == nil && len(c.Keyframes) == 0
 }
 

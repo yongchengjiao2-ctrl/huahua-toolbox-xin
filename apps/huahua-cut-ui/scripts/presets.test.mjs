@@ -34,6 +34,9 @@ assert.equal(patchFor(look, { id: "a", kind: "audio", durationUs: 1e6, transform
 assert.ok(!fits("grade", { kind: "compound" }, { kind: "audio" }) && fits("sound", { kind: "compound" }, { kind: "audio" }));
 const r = applyOps(all, [{ clip: rich, track: V }, { clip: plain, track: { ...V, locked: true } }, { clip: { ...plain, id: "q" }, track: V }]);
 assert.deepEqual(r.ids, ["r", "q"]); assert.deepEqual(r.ops.map((o) => o.args.clipId), ["r", "r", "q"], "已有蒙版的先清掉");
+// 滤镜强度的标记：新数据带着走；老数据、老预设写明 false，套上去还是全强度
+const mixed = (g) => patchFor({ id: "7", name: "滤镜", parts: { grade: take("grade", { ...plain, grade: g }) } }, { ...plain, grade: { look: "cool", intensity: 0.2, lookMix: true } }, V).grade;
+assert.equal(mixed({ look: "warm", intensity: 0.5, lookMix: true }).lookMix, true); assert.equal(mixed({ look: "warm", intensity: 0.5 }).lookMix, false); assert.equal(mixed({ look: "warm", intensity: 0.5 }).intensity, 0.5);
 // 附在片段上的特效：一起存；每套一次换新编号，套到短的片段上时间同比例压缩
 const mosaic = { id: "c_1", kind: "effect", effects: ["mosaic"], strength: 0.7, startUs: 1e6, durationUs: 2e6, mask: { shape: "circle", h: 0.4 }, keyframes: [{ atUs: 1e6, property: "maskX", value: 0.5 }] }, whole = { id: "c_2", kind: "effect", effects: ["blur"], startUs: 0, durationUs: 0 };
 const boxed = { ...plain, durationUs: 4e6, fx: [mosaic, whole] }, hide = { id: "5", name: "打码", durationUs: 4e6, parts: { effects: take("effects", boxed) } };
@@ -41,5 +44,7 @@ assert.ok(touched("effects", boxed));
 const [f1, f2] = patchFor(hide, { ...plain, durationUs: 2e6 }, V).fx, again = patchFor(hide, { ...plain, durationUs: 8e6 }, V).fx;
 assert.deepEqual([f1.startUs, f1.durationUs, f1.keyframes[0].atUs, f1.strength, f1.mask.h, f2.durationUs], [5e5, 1e6, 5e5, 0.7, 0.4, 0]);
 assert.equal(new Set([f1.id, f2.id, again[0].id, "c_1", "c_2"]).size, 5); assert.equal(again[0].startUs, 1e6); assert.equal(mosaic.keyframes[0].atUs, 1e6);
+const both = applyOps(hide, ["m", "n"].map((id) => ({ clip: { ...plain, id }, track: V }))).ops.flatMap((o) => o.args.patch.fx.map((f) => f.id));
+assert.equal(both.length, 4); assert.equal(new Set(both).size, 4, "一次用到两段，编号不重复");
 assert.deepEqual(patchFor({ id: "6", name: "老预设", parts: { effects: { effects: ["grain"] } } }, boxed, V), { effects: ["grain"], fx: [] }, "老预设照样整套替换");
 console.log("预设规则通过");

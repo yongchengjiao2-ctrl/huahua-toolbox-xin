@@ -57,7 +57,7 @@ export function touched(part: Part, c: Clip): boolean {
   return !!v.keyframes || Object.entries(spec(part).fields).some(([k, d]) => !same(v[k], d));
 }
 
-const GRADE0 = { look: "", intensity: 1, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, midtones: 0, shadows: 0, shadowWheel: null, midtoneWheel: null, highlightWheel: null, sharpen: 0, vignette: 0 };
+const GRADE0 = { look: "", intensity: 1, lookMix: false, /* 老预设没有这个标记，要写明 false，画面才和存的时候一样 */ exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, midtones: 0, shadows: 0, shadowWheel: null, midtoneWheel: null, highlightWheel: null, sharpen: 0, vignette: 0 };
 const ANIM0 = { in: "", inUs: 0, out: "", outUs: 0, combo: "" };
 const STYLE0 = { font: "", size: 0.055, color: "#FFFFFF", stroke: "", strokeWidth: 0, background: "", bold: false, align: "center", animation: "", highlight: "", italic: false, shadow: "", shadowBlur: 0, lineHeight: 0, letterSpacing: 0 };
 const BASE: Fields = { grade: GRADE0, anim: ANIM0, style: STYLE0, background: { kind: "", color: "", blur: 0 }, crop: { l: 0, t: 0, r: 0, b: 0 } };

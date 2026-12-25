@@ -28,7 +28,7 @@ export interface ClipAnim { in?: string; inUs?: number; out?: string; outUs?: nu
 /** 色轮位置：x 向右、y 向下，半径不超过 1；红 0°、绿 120°、蓝 240° */
 export interface WheelPoint { x: number; y: number }
 export interface Grade {
-  look?: string; intensity: number; exposure: number; contrast: number; saturation: number;
+  look?: string; intensity: number; /** 滤镜按 intensity 打折；没有的是老数据，照旧全强度。用 looks.ts 的 lookLevel 读 */ lookMix?: boolean; exposure: number; contrast: number; saturation: number;
   temperature: number; tint: number; highlights: number; midtones?: number; shadows: number;
   shadowWheel?: WheelPoint | null; midtoneWheel?: WheelPoint | null; highlightWheel?: WheelPoint | null;
   sharpen?: number; vignette?: number;

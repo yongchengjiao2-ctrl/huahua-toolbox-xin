@@ -443,3 +443,44 @@ func TestFXFullOnAlpha(t *testing.T) {
 		t.Errorf("透明的地方变了：%d %d %d", r>>8, g>>8, bl>>8)
 	}
 }
+
+// 复合片段里面的滤镜条只管里面：外面垫着的画面颜色不变。
+func TestStripInsideCompoundStaysInside(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available || e.FFmpeg.FFprobePath == "" {
+		t.Skip("no ffmpeg")
+	}
+	pr, _ := e.CreateProject("里外", "16:9")
+	b := fxBench{t, pr}
+	b.do("add_solid", map[string]any{"durationUs": 2 * Second, "color": "#4060C0"})
+	b.do("add_track", map[string]any{"kind": "video", "name": "上"})
+	var up string
+	for _, tr := range b.p.Tracks {
+		if tr.Name == "上" {
+			up = tr.ID
+		}
+	}
+	s := b.do("add_solid", map[string]any{"trackId": up, "durationUs": 2 * Second, "color": "#FF8800"}).ClipIDs[0]
+	b.do("set_clip", map[string]any{"clipId": s, "patch": map[string]any{"transform": map[string]any{"scale": 0.4}}})
+	f := b.do("add_effect", map[string]any{"effect": "filter", "look": "mono", "startUs": 0, "durationUs": 2 * Second}).ClipIDs[0]
+	b.do("create_compound", map[string]any{"clipIds": []string{s, f}})
+	raw, _, err := e.renderStill(context.Background(), b.p, Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	B := im.Bounds()
+	at := func(x, y int) (int, int, int) {
+		r, g, bl, _ := im.At(x, y).RGBA()
+		return int(r >> 8), int(g >> 8), int(bl >> 8)
+	}
+	if r, g, bl := at(B.Dx()/2, B.Dy()/2); max(r, g, bl)-min(r, g, bl) > 6 {
+		t.Errorf("里面没变黑白：%d %d %d", r, g, bl)
+	}
+	if r, _, bl := at(B.Dx()/20, B.Dy()/20); bl-r < 110 {
+		t.Errorf("外面的蓝色被带着变了：%d %d", r, bl)
+	}
+}

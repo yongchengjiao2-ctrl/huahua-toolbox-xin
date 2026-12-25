@@ -105,6 +105,11 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
     await c.locator('[data-lib-group="preset"]').click(); await click('V1', 8.3); await card('打码').hover(); await card('打码').locator('.card-add').click(); await sleep(600);
     const now = await main(), f = now.find((q) => q.id === a.id).fx.find((q) => q.effects[0] === 'mosaic'), g = (now.find((q) => q.id === z.id).fx || []).find((q) => q.effects[0] === 'mosaic'); await undo(); await undo();
     return !!g && g.id !== f.id && g.strength === 0.8 && g.mask.shape === 'circle' && g.mask.h === 0.3 || [f, g]; });
+  await step('片段滤镜的强度：老数据显示 100%、调曝光画面不变淡；拖到 50% 才真的变淡', async () => {
+    const [, , z] = await main(), one = async () => (await main()).find((q) => q.id === z.id).grade, rgb = () => c.evaluate(() => { const k = document.querySelector('.stagebox canvas'), d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let a = 0; for (let i = 0; i < d.length; i += 4) a += Math.abs(d[i] - d[i + 2]); return a / (d.length / 4); });
+    await seek(9.4); await ops(['set_clip', { clipId: z.id, patch: { grade: { look: '', exposure: 0 } } }]); const none = await rgb(); await ops(['set_clip', { clipId: z.id, patch: { grade: { look: 'mono', intensity: 0.5, lookMix: false } } }]); const full = await rgb(); await click('V1', 8.3);
+    if (!(await grp('调色').locator('.look-grid').isVisible().catch(() => false))) await grp('调色').getByText('滤镜、锐化、暗角').click(); const shown = await num('调色', '强度').inputValue(); await type('调色', '曝光', 1); const kept = await one(); await type('调色', '强度', 50); await seek(9.4); const half = await rgb(), now = await one(); await shot('片段滤镜强度');
+    return /100/.test(shown) && !kept.lookMix && now.lookMix && now.intensity === 0.5 && full < none * 0.1 && half > none * 0.35 && half < none * 0.65 || [shown, kept, now, none, full, half]; });
   // ---------- 声音把手和特效条、转场条不抢鼠标（合并 AE-17 后加） ----------
   await step('带声音的复合片段上有特效条：点条选中特效，条上方的横线调音量，转场条照样能拉', async () => {
     const f = `${data}/带声.mp4`; require('child_process').execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', `${MEDIA}/实拍1.mp4`, '-f', 'lavfi', '-i', 'sine=300:d=8', '-t', '6', '-c:v', 'copy', '-c:a', 'aac', f]);

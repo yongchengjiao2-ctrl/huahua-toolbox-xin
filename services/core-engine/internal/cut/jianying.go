@@ -686,7 +686,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		}
 		if g.Look != "" {
 			if f, ok := jyFilters[g.Look]; ok {
-				refs(seg, w.filterMat(f.name, f.id, g.Intensity))
+				refs(seg, w.filterMat(f.name, f.id, lookLevel(g)))
 			} else {
 				w.note("滤镜「" + g.Look + "」在剪映里没有对应，已略过")
 			}

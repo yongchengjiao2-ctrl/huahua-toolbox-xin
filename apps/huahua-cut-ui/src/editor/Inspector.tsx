@@ -13,7 +13,7 @@ import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
 import { MaskFields } from "./mask/MaskFields";
 import { AreaFields, AttachedList, EffectFields, TransitionFields } from "./fx/FxFields";
 import { clipFx } from "@/lib/fx";
-import { DEFAULT_GRADE, LOOKS, TRANSITIONS } from "./looks";
+import { DEFAULT_GRADE, lookLevel, LOOKS, TRANSITIONS } from "./looks";
 import { enterCompound, openUp } from "./compoundOps";
 import { everyClip } from "@/lib/compound";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
@@ -149,12 +149,12 @@ export function AdjustFields({ clip }: { clip: Clip }) {
         <div className="look-grid">
           <button className={`look ${!g.look ? "on" : ""}`} onClick={() => put({ look: "" }, "取消滤镜")}><i /><span>原图</span></button>
           {LOOKS.map((l) => (
-            <button key={l.id} className={`look ${g.look === l.id ? "on" : ""}`} onClick={() => put({ look: l.id, intensity: g.look ? g.intensity : 1 }, `滤镜·${l.name}`)}>
+            <button key={l.id} className={`look ${g.look === l.id ? "on" : ""}`} onClick={() => put({ look: l.id, intensity: g.look ? lookLevel(g) : 1, lookMix: true }, `滤镜·${l.name}`)}>
               <i style={{ filter: l.css }} /><span>{l.name}</span>
             </button>
           ))}
         </div>
-        {g.look && <Slider label="强度" value={g.intensity} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v }, "滤镜强度")} />}
+        {g.look && <Slider label="强度" value={lookLevel(g)} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v, lookMix: true }, "滤镜强度")} />}
         <Slider label="锐化" value={g.sharpen || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ sharpen: v }, "锐化")} />
         <Slider label="暗角" value={g.vignette || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ vignette: v }, "暗角")} />
         <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调色")}><RotateCcw /> 重置调色</button>

@@ -497,6 +497,9 @@ func (e *Engine) agentEdit(ctx context.Context, s *agentSession, name string, ra
 				grade["intensity"] = 1.0
 			}
 		}
+		if a.Look != nil || a.Intensity != nil {
+			grade["lookMix"] = true // 强度按数值生效
+		}
 		if len(grade) == 0 || len(a.ClipIDs) == 0 {
 			return out, errors.New("请指定片段和要调整的项")
 		}

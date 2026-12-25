@@ -128,7 +128,7 @@ type ClipAnim struct {
 
 type Grade struct {
 	Look        string  `json:"look,omitempty"` // 内置滤镜名或 LUT 名
-	Intensity   float64 `json:"intensity"`      // 0..1
+	Intensity   float64 `json:"intensity"`      // 0..1，只管滤镜
 	Exposure    float64 `json:"exposure"`       // -1..1
 	Contrast    float64 `json:"contrast"`
 	Saturation  float64 `json:"saturation"`
@@ -143,6 +143,8 @@ type Grade struct {
 	HighlightWheel *WheelPoint `json:"highlightWheel,omitempty"`
 	Sharpen        float64     `json:"sharpen,omitempty"`  // 0..1
 	Vignette       float64     `json:"vignette,omitempty"` // 0..1
+	// LookMix：滤镜按 Intensity 打折。没有这个标记的是老数据，大于 0 就是全强度，见 look.go。滤镜条不看它，一直打折
+	LookMix bool `json:"lookMix,omitempty"`
 }
 
 type Transition struct {

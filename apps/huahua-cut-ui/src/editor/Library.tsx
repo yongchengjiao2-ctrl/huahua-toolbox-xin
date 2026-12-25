@@ -609,7 +609,7 @@ function TransitionTab({ target }: { target?: Clip }) {
   );
 }
 
-const addGrade = (patch: Partial<Grade>, label: string) => applyTo(pictureTargets, (c) => ({ grade: { ...DEFAULT_GRADE, ...(c.grade || {}), ...patch } }), label);
+const addGrade = (patch: Partial<Grade>, label: string) => applyTo(pictureTargets, (c) => ({ grade: c.grade ? patch : { ...DEFAULT_GRADE, ...patch } }), label);
 /** 选中的是滤镜条、调节条时，改它自己 */
 const stripOf = (c: Clip | undefined, kind: "filter" | "adjust") => (c?.kind === "effect" && c.effects?.[0] === kind ? c : undefined);
 const editStrip = (c: Clip, patch: Record<string, unknown>, label: string) => useCut.getState().apply([{ type: "set_clip", args: { clipId: c.id, patch } }], label);
@@ -623,8 +623,8 @@ function FilterTab({ target }: { target?: Clip }) {
       <div className="preset-grid" role="listbox" aria-label="滤镜">
         {LOOKS.map((it) => (
           <LibCard key={it.id} id={`filter:${it.id}`} name={it.name} applied={target?.grade?.look === it.id && target.grade.intensity > 0} addTitle={strip ? "换成这个" : "加到当前片段"} drag={dragCard({ effect: "filter", look: it.id, name: it.name })}
-            onPreview={() => (strip ? tryStrip(`filter:${it.id}`, strip, { look: it.id }) : tryGrade(`filter:${it.id}`, { look: it.id, intensity: 1 }))}
-            onAdd={() => (strip ? editStrip(strip, { grade: { look: it.id }, name: it.name }, `滤镜·${it.name}`) : addGrade({ look: it.id, intensity: 1 }, "滤镜"))}
+            onPreview={() => (strip ? tryStrip(`filter:${it.id}`, strip, { look: it.id }) : tryGrade(`filter:${it.id}`, { look: it.id, intensity: 1, lookMix: true }))}
+            onAdd={() => (strip ? editStrip(strip, { grade: { look: it.id }, name: it.name }, `滤镜·${it.name}`) : addGrade({ look: it.id, intensity: 1, lookMix: true }, "滤镜"))}
             extra={!strip && <Mini title="在播放头处放一条独立的滤镜，作用于它下面的所有画面" run={() => addStrip({ effect: "filter", look: it.id }, `滤镜条·${it.name}`)}>独立一条</Mini>}>
             <div className={`sw sw-sample smp-${it.id}`} style={{ filter: it.css }} />
           </LibCard>
