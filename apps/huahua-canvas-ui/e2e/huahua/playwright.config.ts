@@ -16,6 +16,7 @@ export default defineConfig({
         baseURL: process.env.BASE || "http://127.0.0.1:18790",
         viewport: { width: 1440, height: 900 },
         locale: "zh-CN",
+        actionTimeout: 15_000,
         trace: "off",
         screenshot: "off",
     },

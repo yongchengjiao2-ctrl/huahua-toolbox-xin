@@ -359,12 +359,20 @@ test("20 专注模式", async () => {
     await shot(page, "20-focus-mode");
     await page.getByRole("button", { name: "退出专注模式" }).click();
     await expect(page.getByRole("button", { name: "分享画布" })).toBeVisible();
+    // 回归：之前开过快捷键面板时，退出专注模式会把它再弹出来
+    await page.waitForTimeout(600);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("21 节点列表面板", async () => {
     await page.getByRole("button", { name: "节点", exact: true }).click();
-    await expect(page.getByRole("button", { name: /雨夜古宅，第三声钟响。/ }).first()).toBeVisible();
+    const panel = page.getByRole("complementary", { name: "画布工作区" });
+    const list = panel.getByRole("listbox", { name: "画布节点列表" });
+    await expect(list.getByRole("option")).toHaveCount(5); // 3 文本 + 图片 + 背板
+    await panel.getByRole("textbox", { name: "搜索画布节点" }).fill("第三声");
+    await expect(list.getByRole("option")).toHaveCount(1);
     await shot(page, "21-node-list-panel");
+    await list.getByRole("option").first().click();
     await page.getByRole("button", { name: "关闭工作区" }).click();
 });
 
