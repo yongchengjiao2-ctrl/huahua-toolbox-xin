@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { ChevronRight, Coins, Gift, LogOut, RefreshCw, Settings, ShieldCheck } from "lucide-react";
+import { ChevronRight, Coins, Gift, Info, LogOut, RefreshCw, Settings, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
@@ -86,6 +86,11 @@ export function WorkspaceAccountCard({ onWallet, onNavigate, onSpaceCredits }: {
                         {t("shell.account.adminConsole")}
                     </Link>
                 ) : null}
+                {/* 花花画布：关于 → 开源许可 */}
+                <Link to="/about" onClick={onNavigate}>
+                    <Info aria-hidden />
+                    {t("nav.pageTitles.about")}
+                </Link>
                 <Button danger type="text" icon={<LogOut aria-hidden />} loading={loggingOut} onClick={() => void handleLogout()}>
                     {t("shell.account.logout")}
                 </Button>

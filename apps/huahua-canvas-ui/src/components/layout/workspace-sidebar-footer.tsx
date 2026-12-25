@@ -94,7 +94,7 @@ export function WorkspaceSidebarFooter({ expandedClassName, collapsedClassName, 
                                 {/* 花花画布：关于 → 开源许可 */}
                                 <Link to="/about" onClick={() => setMenuOpen(false)} className="flex h-8 w-full items-center gap-2 rounded px-2 text-[var(--fs-label)] text-foreground/58 hover:bg-surface-hover hover:text-foreground [&_svg]:size-3.5">
                                     <Info aria-hidden />
-                                    关于与开源许可
+                                    {t("nav.pageTitles.about")}
                                 </Link>
                             </div>
 

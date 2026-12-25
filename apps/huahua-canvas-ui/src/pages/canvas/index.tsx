@@ -36,7 +36,7 @@ import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
-import { consumeHuahuaAutoOpen } from "@/huahua/sso";
+import { consumeHuahuaAutoOpen, peekHuahuaAutoOpen } from "@/huahua/sso";
 
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
 
@@ -102,7 +102,7 @@ export default function CanvasPage() {
 
     // 花花画布：从工具箱入口（?embedded=1 / standaloneCanvas=1）进来时，直接进入 roomId 指定的画布，
     // 没有指定就进入最近的画布（没有则新建）；只在首次落到列表时生效，之后侧栏点「画布」照常显示列表。
-    const [huahuaAutoOpen] = useState(() => (searchParams.get("mode") ? undefined : consumeHuahuaAutoOpen()));
+    const [huahuaAutoOpen] = useState(() => (searchParams.get("mode") ? undefined : peekHuahuaAutoOpen()));
     const mode = searchParams.get("mode") ?? (huahuaAutoOpen ? "recent" : null);
     const agentMode = mode === "new" || mode === "recent" || mode === "choose";
     const handoffMode = mode === "handoff";
@@ -195,6 +195,7 @@ export default function CanvasPage() {
     useEffect(() => {
         if (!hydrated || !sessionHydrated || (userId && !libraryQuery.isSuccess) || autoOpenRef.current || (mode !== "new" && mode !== "recent" && mode !== "handoff")) return;
         autoOpenRef.current = true;
+        if (huahuaAutoOpen) consumeHuahuaAutoOpen();
         if (huahuaAutoOpen?.roomId) {
             enterProject(huahuaAutoOpen.roomId);
             return;

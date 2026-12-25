@@ -111,10 +111,14 @@ export function huahuaEntry(): HuahuaEntry {
     return { embedded, standalone: Boolean(stored?.standalone), roomId: stored?.roomId || "", autoOpenPending: Boolean(stored?.autoOpenPending) };
 }
 
-/** 宿主入口落到画布列表时，取走一次「自动进入画布」的请求。 */
-export function consumeHuahuaAutoOpen(): { roomId: string } | undefined {
+/** 宿主入口落到画布列表时，是否还有一次「自动进入画布」的请求（只读，不取走）。 */
+export function peekHuahuaAutoOpen(): { roomId: string } | undefined {
     const entry = readJSON<HuahuaEntry>(ENTRY_KEY);
-    if (!entry?.autoOpenPending) return undefined;
-    writeJSON(ENTRY_KEY, { ...entry, autoOpenPending: false });
-    return { roomId: entry.roomId || "" };
+    return entry?.autoOpenPending ? { roomId: entry.roomId || "" } : undefined;
+}
+
+/** 真正进入画布时取走请求；之后回到列表不再自动跳转。 */
+export function consumeHuahuaAutoOpen() {
+    const entry = readJSON<HuahuaEntry>(ENTRY_KEY);
+    if (entry?.autoOpenPending) writeJSON(ENTRY_KEY, { ...entry, autoOpenPending: false });
 }

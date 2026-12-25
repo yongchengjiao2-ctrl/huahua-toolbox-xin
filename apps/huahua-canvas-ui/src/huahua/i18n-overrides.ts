@@ -17,32 +17,38 @@ const BRAND: Record<AppLocale, string> = {
 
 const OVERRIDES: Record<AppLocale, Overrides> = {
     "zh-CN": {
+        nav: { pageTitles: { about: "关于与开源许可" } },
         // 站长（管理员）进入的上游运营后台，在花花画布里叫「画布运维」。
         shell: { account: { adminConsole: "画布运维" } },
         account: { welcome: { storyLabel: "花花画布创作之旅" } },
         canvasA: { skillLibrary: { defaultAuthor: "花花创作者" } },
     },
     "en-US": {
+        nav: { pageTitles: { about: "About & licenses" } },
         shell: { account: { adminConsole: "Canvas operations" } },
         account: { welcome: { storyLabel: "The HuahuaCanvas creative journey" } },
         canvasA: { skillLibrary: { defaultAuthor: "Huahua creator" } },
     },
     "fr-FR": {
+        nav: { pageTitles: { about: "À propos et licences" } },
         shell: { account: { adminConsole: "Exploitation du canevas" } },
         account: { welcome: { storyLabel: "Le parcours créatif HuahuaCanvas" } },
         canvasA: { skillLibrary: { defaultAuthor: "Créateur Huahua" } },
     },
     "de-DE": {
+        nav: { pageTitles: { about: "Info & Lizenzen" } },
         shell: { account: { adminConsole: "Canvas-Betrieb" } },
         account: { welcome: { storyLabel: "Die kreative Reise mit HuahuaCanvas" } },
         canvasA: { skillLibrary: { defaultAuthor: "Huahua-Creator" } },
     },
     "ja-JP": {
+        nav: { pageTitles: { about: "概要とライセンス" } },
         shell: { account: { adminConsole: "キャンバス運用" } },
         account: { welcome: { storyLabel: "花花画布の創作の旅" } },
         canvasA: { skillLibrary: { defaultAuthor: "花花クリエイター" } },
     },
     "ko-KR": {
+        nav: { pageTitles: { about: "정보 및 라이선스" } },
         shell: { account: { adminConsole: "캔버스 운영" } },
         account: { welcome: { storyLabel: "HuahuaCanvas 창작 여정" } },
         canvasA: { skillLibrary: { defaultAuthor: "Huahua 크리에이터" } },

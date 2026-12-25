@@ -33,3 +33,9 @@
     white-space: pre-wrap;
     word-break: break-word;
 }
+
+/* 个人信息里的「设置登录密码 / 更换邮箱」属于画布本地账号；花花画布用花花工具箱账号登录，这两项不显示。 */
+.profile-security-heading,
+.profile-security-grid {
+    display: none !important;
+}

@@ -23,10 +23,14 @@ function publicEntries(publicDir: string) {
     return { dirs, files };
 }
 
+/** 构建时生成、不在 public 里的静态目录（灵感内容包由 build/inspiration-content.ts 输出）。 */
+const GENERATED_STATIC_DIRS = ["inspirations", "inspiration-thumbs"];
+
 export function rewritePublicPaths(code: string, base: string, publicDir: string): string {
     const prefix = base.replace(/\/+$/, "");
     if (!prefix) return code;
     const { dirs, files } = publicEntries(publicDir);
+    for (const dir of GENERATED_STATIC_DIRS) if (!dirs.has(dir)) dirs.set(dir, ["*"]);
     // 引号（或 CSS 的 url( ）后紧跟以 / 开头的路径；路径到引号、空白、反斜杠或模板插值为止。
     const pattern = /(["'`]|url\(\s*["']?)\/([A-Za-z0-9._-]+)((?:\/[^"'`\s\\$)]*)?)(?=(\$\{)|["'`)])/g;
     return code.replace(pattern, (match, quote: string, top: string, rest: string, interpolation: string | undefined) => {
@@ -40,7 +44,7 @@ export function rewritePublicPaths(code: string, base: string, publicDir: string
             return `${quote}${prefix}/${top}${rest}`;
         }
         const complete = !interpolation || rest.split("/").length > 2 || /[?#]/.test(rest);
-        const hit = complete ? children.includes(firstSegment) : children.some((child) => child.startsWith(firstSegment));
+        const hit = children.includes("*") || (complete ? children.includes(firstSegment) : children.some((child) => child.startsWith(firstSegment)));
         return hit ? `${quote}${prefix}/${top}${rest}` : match;
     });
 }
@@ -56,9 +60,16 @@ export function huahuaPublicBase(base: string, webDir: string): Plugin {
             return next === code ? null : { code: next, map: null };
         },
         generateBundle(_options, bundle) {
+            const prefix = base.replace(/\/+$/, "");
             for (const output of Object.values(bundle)) {
-                if (output.type === "asset" && output.fileName.endsWith(".css") && typeof output.source === "string") {
+                if (output.type !== "asset") continue;
+                if (output.fileName.endsWith(".css") && typeof output.source === "string") {
                     output.source = rewritePublicPaths(output.source, base, publicDir);
+                }
+                // 灵感目录 JSON 里的缩略图地址是 "/inspiration-thumbs/…"，运行时直接当 <img src> 用。
+                if (prefix && /^inspirations\/.+\.json$/.test(output.fileName)) {
+                    const text = typeof output.source === "string" ? output.source : Buffer.from(output.source).toString("utf8");
+                    output.source = text.replace(/"\/inspiration-thumbs\//g, `"${prefix}/inspiration-thumbs/`);
                 }
             }
         },
@@ -70,11 +81,17 @@ export const HUAHUA_BRAND_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]>
     [/在线影策画布/g, "在线花花画布"],
     [/影策画布/g, "花花画布"],
     [/影策/g, "花花画布"],
+    // brandStudioLabel()：站点用内置品牌时显示的英文副标。
+    [/"YINGCE STUDIO"/g, '"HUAHUA CANVAS"'],
 ];
 
-export function replaceBrandText(code: string) {
+/** 外文文案里的品牌名只在 i18n 目录里替换：代码里的 Yingce 多是外部程序名（如 YingceBridge），不能动。 */
+export const HUAHUA_I18N_BRAND_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [[/\bYingce\b/g, "HuahuaCanvas"]];
+
+export function replaceBrandText(code: string, i18nCatalog = false) {
     let next = code;
     for (const [pattern, value] of HUAHUA_BRAND_REPLACEMENTS) next = next.replace(pattern, value);
+    if (i18nCatalog) for (const [pattern, value] of HUAHUA_I18N_BRAND_REPLACEMENTS) next = next.replace(pattern, value);
     return next;
 }
 
@@ -87,8 +104,9 @@ export function huahuaBrandText(webDir: string): Plugin {
             const file = id.split("?", 1)[0].replace(/\\/g, "/");
             // src/huahua/ 是花花自己的代码，里面识别上游品牌名的逻辑不能被替换。
             if (!file.startsWith(srcDir) || file.startsWith(`${srcDir}/huahua/`) || !/\.(?:[cm]?[jt]sx?|css)$/.test(file) || /\.test\.[jt]sx?$/.test(file)) return null;
-            if (!code.includes("影策")) return null;
-            return { code: replaceBrandText(code), map: null };
+            const i18nCatalog = file.startsWith(`${srcDir}/i18n/messages/`);
+            if (!code.includes("影策") && !code.includes('"YINGCE STUDIO"') && !(i18nCatalog && /\bYingce\b/.test(code))) return null;
+            return { code: replaceBrandText(code, i18nCatalog), map: null };
         },
     };
 }
