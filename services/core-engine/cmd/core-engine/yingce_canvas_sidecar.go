@@ -731,6 +731,11 @@ func registerEmbeddedYingceCanvasRoutes(
 			mgr.lastActiveUID = uid
 			mgr.mu.Unlock()
 
+			// HC-09：团队钱包读花花小组积分池，由 core-engine 直接回答。
+			if mgr.serveHuahuaTeamAPI(w, r, apiSub, uid) {
+				return
+			}
+
 			proxy, err := mgr.ensureRunning(r)
 			if err != nil || proxy == nil {
 				mgr.serveFallbackAPI(w, r, apiSub)
@@ -746,6 +751,7 @@ func registerEmbeddedYingceCanvasRoutes(
 			outReq.Header.Set("X-Huahua-Username", url.QueryEscape(uname))
 			outReq.Header.Set("X-Huahua-Display-Name", url.QueryEscape(disp))
 			outReq.Header.Set("X-Huahua-Role", role)
+			outReq.Header.Set(huahuaTeamsHeader, mgr.huahuaTeamsHeaderValue(uid)) // HC-09：所在花花团队与角色
 			// Prevent stale guest expected-user header from tripping account switch check
 			if exp := strings.TrimSpace(outReq.Header.Get("X-Canvas-Expected-User")); exp == "guest" || exp != uid {
 				outReq.Header.Del("X-Canvas-Expected-User")
