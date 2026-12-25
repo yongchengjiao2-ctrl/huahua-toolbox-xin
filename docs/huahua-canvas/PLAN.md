@@ -160,8 +160,10 @@ third_party/open-ai-canvas/      # LICENSE、NOTICE、UPSTREAM_VERSION
 
 ---
 
-## 5. 需要你拍板的事
+## 5. 已定事项
 
-1. 画布运维页（公告、灵感、官方素材、技能审核等）是迁到花花站长后台，还是在画布里留一个只有站长能看到的入口？（建议：先留入口，第 4 批再迁）
-2. 电商模块和世界引擎（上游标注内测）第一版就要吗？（按"功能一致"默认都要，可以排到第 3 批后面）
-3. 小猫 Logo 用现有哪一张（`huahua-face` / `huahua-head` / 摇尾巴 gif），还是给画布单独出一张？
+1. **Logo**：用花花剪辑现在的小猫 Logo（`apps/huahua-cut-ui/public/brand/huahua-logo-{64,128,256}.png`，与 `packages/huahua-ui` 的 `LOGO_URL` 同图）。
+2. **分支**：所有花花画布内容放在集成分支 `claude/huahua-canvas`；子窗口各自在 `claude/hc-XX-<简名>` 开发，总控审核后合并进集成分支。
+3. **画布运维页**：第 1 批起在画布里保留只有站长（`X-Huahua-Role` 为管理员）可见的入口；第 4 批 HC-18 迁入花花站长后台。
+4. **电商模块、世界引擎**：第一版保留（功能与上游一致），走查排在第 3 批。
+5. **上游版本**：`ddcat-ai/open-ai-canvas` 提交 `85e2cb91300eb8aa5bdeb808bf5633bc7999afbd`（v1.9.2）。
