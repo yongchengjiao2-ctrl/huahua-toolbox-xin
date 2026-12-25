@@ -37,7 +37,7 @@
 
   /* ---- 剪辑专用 ---- */
   --hh-playhead: #ff4a1c; /* 播放头、过响提示（AIYOU 原值） */
-  /* 轨道不再分颜色：波形和片段都是中性灰，旧令牌名保留 */
+  /* 波形是中性灰；轨道的分类色见下面的 --hh-lane-*，这几个是旧名 */
   --hh-track-subtitle: var(--hh-wave);
   --hh-track-main: var(--hh-wave);
   --hh-track-voice: var(--hh-wave);
@@ -143,6 +143,19 @@
   --hh-clip-line: #2c2c2c;
   --hh-wave: #8d8d89;
 
+  /* 时间线分类色：片段左侧色条、轨道头标记、角标都从这里取。亮度也各不相同，色弱时照样分得开
+     （apps/huahua-cut-ui/scripts/lanes.test.mjs 会核对）。底色 = 片段底色混入 --hh-lane-tint 这么多 */
+  --hh-lane-video: #699fe2;
+  --hh-lane-voice: #568c82;
+  --hh-lane-music: #98f6c2;
+  --hh-lane-sfx: #decd71;
+  --hh-lane-caption: #b86843;
+  --hh-lane-sticker: #fba0bd;
+  --hh-lane-effect: #8d6fb9;
+  --hh-lane-filter: #71cef9;
+  --hh-lane-transition: #a9a17e;
+  --hh-lane-tint: 17%;
+
   --hh-shadow-1: none;
   --hh-shadow: none;
   --hh-shadow-3: 0 18px 50px rgba(0, 0, 0, 0.75);
@@ -209,6 +222,17 @@
   --hh-clip-text: #e2e2de;
   --hh-clip-line: #c9c9c4;
   --hh-wave: #8d8d89;
+
+  --hh-lane-video: #366dac;
+  --hh-lane-voice: #054744;
+  --hh-lane-music: #37651b;
+  --hh-lane-sfx: #977811;
+  --hh-lane-caption: #622b00;
+  --hh-lane-sticker: #97496f;
+  --hh-lane-effect: #61397c;
+  --hh-lane-filter: #2b8db9;
+  --hh-lane-transition: #7b8073;
+  --hh-lane-tint: 14%;
 
   --hh-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05);
   --hh-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);

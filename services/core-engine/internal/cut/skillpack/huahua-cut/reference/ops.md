@@ -32,9 +32,11 @@
 | `close_gaps` | `{trackIds?}`（不传 = 全部未锁定的视频和音频轨） |
 | `note_media` | `{mediaId, text}`（画面笔记，最多 800 字，不会出现在画面上） |
 | `add_clip` | `{mediaId, trackId?, startUs?, inUs, durationUs, asAudio?}`（不传 trackId 进主轨 / 对应轨） |
+| `fix_echoes` | `{clipIds?}`：视频自带的声音和声音轨上同一段原声重复时，把视频那份静音。用 `asAudio` 放同一段视频的声音时会自动处理，不用再调 |
 | `add_text` | `{text, trackId?, startUs, durationUs, style?, y?}` |
 | `add_solid` | `{color, startUs?, durationUs, trackId?}` |
 | `set_captions` | `{cues:[{startUs, durationUs, text, linkedTo?}], style?, replace}` |
+| `shift_captions` | `{clipIds?, trackId?, deltaUs}`：字幕整体提前（负数）或延后，间隔不变 |
 | `move_clip` | `{clipId, startUs, trackId?, newTrack?, removeEmptyTrack?}`（`removeEmptyTrack` 原轨道空了就一起删） |
 | `trim_clip` | `{clipId, side: "left"\|"right", toUs}`（`toUs` 是时间线上的新边界） |
 | `split_clip` | `{clipId, atUs}`（时间线时间，返回两段的 ID；只给 `trackId` 切整条轨，两个都不给会切开所有轨道） |
