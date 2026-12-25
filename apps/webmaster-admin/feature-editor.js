@@ -992,7 +992,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
     plan.prepend(new Option('请选择已启用且已绑定的方案',''));
     plan.value=workflow?.draft?.planId||'';
     if(!plan.value)plan.value='';
-    const version=field(form,'目标客户端版本','input','6.9.24');
+    const version=field(form,'目标客户端版本','input','6.9.25');
     const schema=field(form,'目标配置协议版本','input','1');
     schema.type='number';schema.min=0;schema.required=true;
     const features=field(form,'客户端支持的功能 ID（逗号分隔）','input');
