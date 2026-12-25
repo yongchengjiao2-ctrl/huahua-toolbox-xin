@@ -326,6 +326,18 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, d)
 	})
+	// 倒放片段的预览文件，没有的开始在后台准备
+	api("GET /api/cut/projects/{id}/reversed", s.reverseProxies)
+	api("GET /api/cut/projects/{id}/reversed/{name}", s.reverseFile)
+	// 视频自带的声音和声音轨上的同一段原声同时响
+	api("GET /api/cut/projects/{id}/echoes", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.E.GetProject(r.PathValue("id"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		writeJSON(w, 200, echoReport(p))
+	})
 	// 预览压低音乐用的人声区间，与导出同一个结果。wait=1 时没有波形就先生成
 	api("GET /api/cut/projects/{id}/voice-spans", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))

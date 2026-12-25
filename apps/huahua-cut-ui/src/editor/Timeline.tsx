@@ -32,6 +32,11 @@ import { keyOps, shotCuts, sideClips, snap, snapPoints } from "./ops";
 import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, hasMarks, markIn, markOut, regionFrom, regionOf, reverseOps, snapFrame, stamp } from "./region";
 import { openExport } from "./ExportModal";
 import { PaneGrip } from "./Panes";
+import { drawHandles, drawSay, dragLabel, dragOps, dragSound, resetOps, type SoundDrag, soundHit, soundsOf, tunable } from "./sound/handles";
+import { levelAt } from "./sound/level";
+import { commitLive, liveClip, setLive, useLive } from "./stage/live";
+import { EchoNotice } from "./sound/EchoNotice";
+import { clipSilent, hasSound, muteOps, mutesAny } from "./sound/clips";
 import { pickedMedia } from "./mediaActions";
 import { takeDrop } from "@/lib/native";
 import { queueImport } from "@/lib/imports";
@@ -250,6 +255,8 @@ type Drag =
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; before: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
   | { kind: "move"; group?: ReturnType<typeof groupDrag>; clip: Clip; track: Track; grabUs: number; /** 全选工具按在已选中的片段上：没拖就松开时，再按这一点重新选 */ repick?: string[]; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
+  /** 声音片段上的把手。横线上先往左右拖，就改成 move */
+  | { kind: "sound"; d: SoundDrag; x: number; y: number; move: Drag }
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
 
 function niceStep(pxPerSec: number): [number] {
@@ -320,7 +327,8 @@ export function Timeline() {
 
   useEffect(() => {
     onAsset = () => (dirty.current = true);
-    return useCut.subscribe(() => (dirty.current = true));
+    const offs = [useCut.subscribe(() => (dirty.current = true)), useLive.subscribe(() => (dirty.current = true))];
+    return () => offs.forEach((f) => f());
   }, []);
 
   useLayoutEffect(() => {
@@ -545,7 +553,7 @@ export function Timeline() {
               start = drag.toUs;
             } else dur = drag.toUs - c.startUs;
           }
-          drawClip(ctx, p, c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), c.mediaId ? beatsOf.get(c.mediaId) : undefined);
+          drawClip(ctx, p, r.track.kind === "audio" || isCompound(c) ? liveClip(c) : c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), c.mediaId ? beatsOf.get(c.mediaId) : undefined, drag?.kind === "sound" && drag.d.on && drag.d.clip.id === c.id ? drag.d.part : undefined);
         }
       }
       // 镜头切点：细虚线（拖动播放头 / 片段时会吸到这里）
@@ -723,6 +731,7 @@ export function Timeline() {
       ctx.lineTo(px, 16);
       ctx.lineTo(px - 5.5, 11.5);
       ctx.fill();
+      if (drag?.kind === "sound" && drag.d.on) drawSay(ctx, drag.d.say, drag.x, drag.y, W);
       loadThumbs();
     };
     dirty.current = true;
@@ -746,6 +755,11 @@ export function Timeline() {
     }
     return { row };
   };
+
+  /** 指着选中的声音片段上的哪个把手 */
+  const soundPart = (h: ReturnType<typeof hit>, x: number, y: number) =>
+    h.clip && h.row && tunable(project, h.row.track, h.clip) && !h.row.track.locked && st().selection.includes(h.clip.id)
+      ? soundHit(h.clip, { x: xOf(h.clip.startUs), y: h.row.y + 3 - view.st, w: h.clip.durationUs * ppx, h: h.row.h - 7 }, x, y) : undefined;
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvasRef.current!.getBoundingClientRect();
@@ -813,6 +827,7 @@ export function Timeline() {
         if (ops.length) void s.apply(ops, "分割");
         return;
       }
+      const part = tool === "select" && !e.ctrlKey && !e.shiftKey && !e.metaKey ? soundPart(h, x, y) : undefined;
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
         s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
       } else s.select(s.selection.includes(h.clip.id) ? [...s.selection] : [h.clip.id]); // 重点一下也算刚选的，Esc 先取消它
@@ -821,6 +836,7 @@ export function Timeline() {
       const group = ids.size > 1 ? groupDrag(s.project!, ids) : undefined;
       if (!group && h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
       else dragRef.current = { kind: "move", group, clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
+      if (part) dragRef.current = { kind: "sound", x, y, move: dragRef.current, d: { part, clip: h.clip, all: soundsOf(s.project!, st().selection), x0: x, y0: y, on: false, patches: {}, say: "" } };
     } else {
       // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
       const add = e.ctrlKey || e.shiftKey || e.metaKey;
@@ -854,6 +870,7 @@ export function Timeline() {
     if (!d || d.kind === "scrub") return false;
     if (d.kind === "region") st().setRegion(project.id, d.before);
     if (d.kind === "box" && d.moved) st().select(d.before);
+    if (d.kind === "sound") setLive();
     dragRef.current = null;
     dirty.current = true;
     if (canvasRef.current) canvasRef.current.style.cursor = "default";
@@ -893,8 +910,25 @@ export function Timeline() {
 
   const onMove = (e: React.PointerEvent) => {
     const { x, y } = local(e);
-    const d = dragRef.current;
+    const held = dragRef.current;
     const cv = canvasRef.current!;
+    if (held?.kind === "sound") {
+      const { d } = held, dx = x - d.x0, dy = y - d.y0;
+      held.x = x;
+      held.y = y;
+      if (!d.on) {
+        if (d.part === "vol" ? Math.abs(dx) + Math.abs(dy) < 4 : Math.abs(dx) < 2) return;
+        if (d.part === "vol" && Math.abs(dx) > Math.abs(dy)) dragRef.current = held.move; // 往左右拖：移动片段
+        else d.on = true;
+      }
+      if (d.on) {
+        dragSound(d, x, y, ppx, e.shiftKey);
+        setLive(d.patches);
+        dirty.current = true;
+        return;
+      }
+    }
+    const d = dragRef.current as Exclude<Drag, { kind: "sound" }> | null;
     if (!d) {
       if ((tool === "left" || tool === "right") && y >= RULER) {
         const r = hit(x, y).row?.track;
@@ -905,7 +939,7 @@ export function Timeline() {
       }
       if (aim.current) { aim.current = null; dirty.current = true; }
       const h = y >= RULER ? hit(x, y) : { row: undefined };
-      cv.style.cursor = zoneEdge(x, y) && (tool === "select" || y < RULER) ? "ew-resize" : y < RULER && e.shiftKey ? "crosshair" : scrubHit(x,e) ? "col-resize" : tool === "blade" && "clip" in h && h.clip ? "crosshair" : "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
+      cv.style.cursor = zoneEdge(x, y) && (tool === "select" || y < RULER) ? "ew-resize" : y < RULER && e.shiftKey ? "crosshair" : scrubHit(x,e) ? "col-resize" : tool === "blade" && "clip" in h && h.clip ? "crosshair" : "clip" in h && h.clip ? (h.edge ? "ew-resize" : { in: "ew-resize", out: "ew-resize", vol: "ns-resize", no: "grab" }[(tool === "select" && soundPart(h, x, y)) || "no"]) : y < RULER ? "col-resize" : "default";
       return;
     }
     const p = st().project!;
@@ -1001,6 +1035,12 @@ export function Timeline() {
     dragRef.current = null;
     dirty.current = true;
     if (!d) return;
+    if (d.kind === "sound") {
+      const ops = d.d.on ? dragOps(d.d) : [];
+      if (ops.length) void commitLive(ops, dragLabel(d.d));
+      else setLive();
+      return;
+    }
     if (d.kind === "scrub") {
       if (d.drop && !d.moved && zone) clearRegion(); // 单击标尺：播放头照常过去，成形的区域取消；只有一个点时留着，好去设另一个点
       return;
@@ -1321,7 +1361,7 @@ export function Timeline() {
         {/* 用 Tab 移到看不见的轨道头时，浏览器会单独滚这一栏：把滚动量转给时间线，两边不错开 */}
         <div className="tl-heads" onScroll={(e) => { const d = e.currentTarget.scrollTop; if (!d) return; e.currentTarget.scrollTop = 0; scrollRef.current!.scrollTop += d; }}>
           {rows.map((r) => (
-            <TrackHead key={r.track.id} row={r} media={displayed.media} label={labels.get(r.track.id)} top={r.y - view.st} lifted={lift?.id === r.track.id}
+            <TrackHead key={r.track.id} row={r} media={displayed.media} sounding={r.track.kind === "video" && r.track.clips.some((c) => hasSound(displayed, c))} label={labels.get(r.track.id)} top={r.y - view.st} lifted={lift?.id === r.track.id}
               onLift={(e) => liftTrack(e, r.track)} onStep={(dir) => stepTrack(r.track.id, dir)} onMenu={(x, y) => { setMenu(null); setHeadMenu({ x, y, id: r.track.id }); }} />
           ))}
         </div>
@@ -1347,9 +1387,12 @@ export function Timeline() {
             onPointerCancel={() => { if (!cancelDrag()) dragRef.current = null; dirty.current = true; }}
             onPointerLeave={() => { if (aim.current) { aim.current = null; dirty.current = true; } }}
             onPointerUp={onUp}
-            onDoubleClick={(e) => {
-              const { x, y } = local(e), h = y >= RULER ? hit(x, y) : undefined;
-              if (h && "clip" in h && isCompound(h.clip) && tool === "select") enterCompound(h.clip.id);
+            onDoubleClick={(e) => { // 复合片段：进到里面；双击横线回到 0 分贝，双击圆点取消淡入、淡出
+              const { x, y } = local(e), h = y >= RULER && tool === "select" ? hit(x, y) : undefined, part = h && soundPart(h, x, y);
+              if (h?.clip && isCompound(h.clip) && (!part || part === "vol")) return enterCompound(h.clip.id);
+              if (!part || livePlan(st())) return;
+              const ops = resetOps(soundsOf(st().project!, st().selection), part);
+              if (ops.length) void st().apply(ops, part === "vol" ? "音量还原" : part === "in" ? "取消淡入" : "取消淡出");
             }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -1393,6 +1436,7 @@ export function Timeline() {
           <div data-mcp-preview={batch.index} style={{position:"absolute", inset:0, zIndex:4, border:"1px dashed var(--hh-info)", pointerEvents:"none"}}>
           </div>
         )}
+        <EchoNotice />
         <div className="tl-zoom" role="group" aria-label="缩放">
           <button type="button" title={keys.tip("缩小", "zoom.out")} aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
           <input type="range" aria-label="时间线缩放" min={Math.log(least)} max={Math.log(MAX_ZOOM)} step="any" value={Math.log(pxPerSec)}
@@ -1409,6 +1453,7 @@ export function Timeline() {
           {menu.clip.kind !== "audio" && (
             <button role="menuitem" onClick={() => { st().apply([{ type: "move_clip", args: { clipIds: picked.filter((id) => project.tracks.some((t) => t.kind !== "audio" && t.clips.some((c) => c.id === id))), newTrack: true, removeEmptyTrack: true } }], "移到画中画轨"); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
+          {muteOps(project, picked).length > 0 && <button role="menuitem" data-cut-entry="timeline.menu.mute" onClick={() => { const m = muteOps(project, picked); void st().apply(m, mutesAny(m) ? "静音" : "打开声音"); }}>{mutesAny(muteOps(project, picked)) ? <><VolumeX /> 静音</> : <><Volume2 /> 打开声音</>}</button>}
           {menu.clip.kind === "video" && (picked.length > 1 || project.media.some((m) => m.id === menu.clip.mediaId && m.hasAudio)) && <button role="menuitem" data-cut-entry="timeline.menu.detach" onClick={() => detach({ clipIds: picked })}><AudioLines /> 分离原声{picked.length > 1 ? `（选中的 ${picked.length} 段）` : ""}</button>}
           {menu.clip.kind === "video" && <button role="menuitem" data-cut-entry="timeline.menu.detach-all" onClick={() => { const t = project.tracks.find((t) => t.clips.some((c) => c.id === menu.clip.id)); if (t) detach({ trackId: t.id }); }}><AudioLines /> 分离全部原声（整条轨道）</button>}
           {menu.clip.kind === "video" && <button role="menuitem" disabled={!scenesReady||!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(picked); }}><ScanLine /> 智能镜头分割</button>}
@@ -1472,8 +1517,8 @@ async function removeTrack(t: Track) {
   }
 }
 
-interface HeadProps { row: Row; media: Media[]; top: number; label?: string; lifted: boolean; onLift: (e: React.PointerEvent) => void; onStep: (dir: "up" | "down") => void; onMenu: (x: number, y: number) => void }
-function TrackHead({ row, media, top, label, lifted, onLift, onStep, onMenu }: HeadProps) {
+interface HeadProps { row: Row; media: Media[]; /** 画面轨上有带声音的视频 */ sounding: boolean; top: number; label?: string; lifted: boolean; onLift: (e: React.PointerEvent) => void; onStep: (dir: "up" | "down") => void; onMenu: (x: number, y: number) => void }
+function TrackHead({ row, media, sounding, top, label, lifted, onLift, onStep, onMenu }: HeadProps) {
   const apply = useCut((s) => s.apply);
   const t = row.track;
   const set = (k: string, v: boolean | number, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
@@ -1482,10 +1527,10 @@ function TrackHead({ row, media, top, label, lifted, onLift, onStep, onMenu }: H
   }
   const lane = laneOfTrack(t, media);
   const audio = t.kind === "audio";
-  const Btn = ({ on, label, act, children, rare }: { on: boolean; label: string; act: () => void; children: React.ReactNode; rare?: boolean }) =>
-    <button type="button" className={`${on ? "on" : ""}${rare ? " rare" : ""}`} aria-pressed={on} title={label} aria-label={`${label} ${t.name}`} onClick={act}>{children}</button>;
+  const Btn = ({ on, label, act, children, rare, mute }: { on: boolean; label: string; act: () => void; children: React.ReactNode; rare?: boolean; mute?: boolean }) =>
+    <button type="button" className={`${on ? "on" : ""}${rare ? " rare" : ""}${mute ? " mute" : ""}`} aria-pressed={on} title={label} aria-label={`${label} ${t.name}`} onClick={act}>{children}</button>;
   return (
-    <div className={`tl-head${audio ? " snd" : ""}${t.main || t.locked ? " fixed" : ""}${lifted ? " lifted" : ""}${t.hidden || (t.muted && t.kind === "audio") ? " dim" : ""}`} data-lane={lane} style={{ top, height: row.h, "--lane": `var(--hh-lane-${lane})` } as React.CSSProperties} tabIndex={0} role="group" aria-label={`轨道头 ${t.name}`}
+    <div className={`tl-head${audio ? " snd" : ""}${t.main || t.locked ? " fixed" : ""}${lifted ? " lifted" : ""}${t.hidden || (t.muted && t.kind === "audio") ? " dim" : ""}${t.muted ? " muted" : ""}`} data-lane={lane} style={{ top, height: row.h, "--lane": `var(--hh-lane-${lane})` } as React.CSSProperties} tabIndex={0} role="group" aria-label={`轨道头 ${t.name}`}
       onPointerDown={onLift}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1501,10 +1546,10 @@ function TrackHead({ row, media, top, label, lifted, onLift, onStep, onMenu }: H
       }}>
       <b title={LANE_NAMES[lane] + " · " + (t.main ? `${t.name}（固定在画面轨道的最下面）` : t.locked ? `${t.name}（已锁定）` : `${t.name}：按住上下拖动换位，右键有更多操作`)}><LaneIcon lane={lane} />{label || t.name}</b>
       {audio
-        ? <Btn on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>
+        ? <Btn mute on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>
         : <Btn on={!!t.hidden} label={t.hidden ? "显示" : "隐藏"} act={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</Btn>}
       <Btn on={!!t.locked} label={t.locked ? "解锁" : "锁定"} act={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</Btn>
-      {t.kind === "video" && <Btn rare on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
+      {t.kind === "video" && <Btn mute rare={!sounding} on={!!t.muted} label={t.muted ? "取消静音" : "静音（视频自带的声音）"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
       {audio && <TrackVolume db={t.volumeDb || 0} name={t.name} locked={!!t.locked} save={(v) => set("volumeDb", v, "整轨音量")} />}
       {audio && <Btn rare on={!!t.solo} label={t.solo ? "取消独奏" : "独奏：只听这条轨道"} act={() => set("solo", !t.solo, "独奏轨道")}><Headphones /></Btn>}
       {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={() => void removeTrack(t)}><Trash2 /></button>}
@@ -1538,21 +1583,21 @@ function insideFrame(p: Project, c: Clip, at: number): { id: string; at: number 
 }
 
 /** 片段现在是不是静音、隐藏、锁定（跟着轨道） */
-function marksOf(c: Clip, t: Track): Mark[] {
+function marksOf(p: Project, c: Clip, t: Track): Mark[] {
   if (t.id === TRANS_ROW) return [];
   const out: Mark[] = [];
   if (t.locked) out.push("locked");
   if (t.hidden) out.push("hidden");
-  if (t.muted && (t.kind === "audio" || t.kind === "video") || (t.kind === "audio" && c.volume === 0)) out.push("muted");
+  if ((t.kind === "audio" || t.kind === "video") && (t.muted || (clipSilent(c) && hasSound(p, c)))) out.push("muted");
   return out;
 }
 
-function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x: number, w: number, selected: boolean, beats?: number[]) {
+function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x: number, w: number, selected: boolean, beats?: number[], active?: SoundDrag["part"]) {
   const y = r.y + 3, h = r.h - 7;
   if (x > ctx.canvas.width || x + w < -10) return;
   const P = pal();
   const m = c.mediaId ? p.media.find((mm) => mm.id === c.mediaId) : undefined;
-  const lane = laneOf(c, r.track, m), color = P.lanes[lane], marks = marksOf(c, r.track);
+  const lane = laneOf(c, r.track, m), color = P.lanes[lane], marks = marksOf(p, c, r.track);
   // 隐藏、静音的声音整段变淡；画面轨静音只是没有声音，画面还在，只打一个标记
   const dim = marks.includes("hidden") || (marks.includes("muted") && r.track.kind === "audio");
   const stack = isCompound(c) || (c.kind === "freeze" && !!c.compound);
@@ -1606,11 +1651,12 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
       ctx.beginPath();
       const from = Math.max(0, Math.floor(-x)), to = Math.min(w, ctx.canvas.width - x);
       ctx.moveTo(x + from, base);
+      const flat = c.fadeInUs || c.fadeOutUs || c.keyframes?.length ? undefined : c.volume; // 波形跟着音量和淡入淡出变
       for (let q = from; q <= to; q += 1.5) {
         const a = Math.floor((srcAt(c, q / ppx) / US) * 50), b = Math.max(a + 1, Math.floor((srcAt(c, (q + 1.5) / ppx) / US) * 50));
         let v = 0;
         for (let n = Math.min(a, b); n < Math.max(a, b) && n < peaks.length; n++) v = Math.max(v, peaks[n] || 0);
-        ctx.lineTo(x + q, base - Math.max(1, Math.min(1, v * Math.min(2, c.volume)) * amp));
+        ctx.lineTo(x + q, base - Math.max(1, Math.min(1, v * (flat ?? levelAt(c, q / ppx))) * amp));
       }
       ctx.lineTo(x + to, base);
       ctx.fill();
@@ -1652,12 +1698,13 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   ctx.font = '600 11px "Inter Variable","Noto Sans SC Variable","Microsoft YaHei UI",sans-serif';
   ctx.fillStyle = dim ? P.wave : color;
   ctx.fillRect(x, y, Math.min(3, w * 0.35), h);
-  const nameW = ctx.measureText(label).width, free = w - 14 - (h > 30 ? marks.length * 17 : 0);
+  const tune = tunable(p, r.track, c), nudge = selected && tune && w >= 52 ? 12 : 0; // 给左上角的淡入圆点让位
+  const nameW = ctx.measureText(label).width, free = w - 14 - nudge * 2 - (h > 30 ? marks.length * 17 : 0);
   const icon = h >= 16 && w > 40 && (nameW <= free - 15 || nameW > free), tx0 = icon ? 24 : 9;
   if (icon) {
     const ic = h > 30 ? y + 5 : y + (h - 11) / 2;
-    if (pictured) { ctx.fillStyle = "rgba(0,0,0,0.6)"; rr(ctx, x + 6.5, ic - 2, 15, 15, 3.5); ctx.fill(); }
-    drawIcon(ctx, stack ? COMPOUND_PATH : LANE_PATHS[lane], x + 8.5, ic, 11, dim ? P.wave : color);
+    if (pictured) { ctx.fillStyle = "rgba(0,0,0,0.6)"; rr(ctx, x + 6.5 + nudge, ic - 2, 15, 15, 3.5); ctx.fill(); }
+    drawIcon(ctx, stack ? COMPOUND_PATH : LANE_PATHS[lane], x + 8.5 + nudge, ic, 11, dim ? P.wave : color);
   }
   // 复合片段：顶上多一条细边，像叠着几层
   if (stack) {
@@ -1668,7 +1715,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   }
   // 名称
   ctx.textBaseline = "top";
-  if (h >= 16 && w > 20 && label) {
+  if (h >= 16 && w > 20 + nudge && label) {
     let t = label;
     const room = icon ? free - 15 : free;
     if (nameW > room) {
@@ -1681,10 +1728,11 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     }
     ctx.fillStyle = pictured ? "#fff" : P.text;
     const ty = h > 30 ? y + 5 : y + (h - 11) / 2;
-    ctx.fillText(t, x + tx0, ty);
-    if (pictured) ctx.fillText(t, x + tx0, ty);
+    ctx.fillText(t, x + tx0 + nudge, ty);
+    if (pictured) ctx.fillText(t, x + tx0 + nudge, ty);
     ctx.shadowBlur = 0;
   }
+  if (tune && (selected || r.track.kind === "audio")) drawHandles(ctx, c, { x, y, w, h }, selected && !r.track.locked, active);
   // 静音、隐藏、锁定：右上角各一个小图标（矮的行放不下，看轨道头）
   if (h > 30 && w > 30) marks.forEach((k, i) => {
     const mx = x + w - 19 - i * 17;
@@ -1692,7 +1740,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     ctx.fillStyle = "rgba(0,0,0,0.66)";
     rr(ctx, mx, y + 3, 15, 15, 4);
     ctx.fill();
-    drawIcon(ctx, MARK_PATHS[k], mx + 2, y + 5, 11, "#fff");
+    drawIcon(ctx, MARK_PATHS[k], mx + 2, y + 5, 11, k === "muted" ? "#ffb347" : "#fff");
   });
   // 角标：变速 / 倒放 / 滤镜 / 特效
   const badges: string[] = [];

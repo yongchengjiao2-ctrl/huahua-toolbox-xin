@@ -281,8 +281,8 @@ func opMixAudio(p *Project, raw json.RawMessage) (*OpResult, error) {
 			c.DuckDB, c.DuckUnder = 0, nil
 		case "normalize":
 			db, ok := a.Gains[c.ID]
-			if !ok {
-				continue // 几乎无声，不放大
+			if !ok || !audible(c) {
+				continue // 几乎无声的不放大；已经静音的（例如分离过原声的视频）不能因此又响起来
 			}
 			setLoudness(c, dbGain(db))
 		}
@@ -346,6 +346,7 @@ var (
 // 结果写回参数，其他操作原样返回。不能持有 e.mu。
 func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, error) {
 	if op.Type != "mix_audio" {
+		e.hearFirst(ctx, pid, []Op{op}, hearWait)
 		return op, nil
 	}
 	a, err := decodeMix(op.Args)
@@ -398,8 +399,12 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 	for _, c := range clips {
 		a.ClipIDs = append(a.ClipIDs, c.ID)
 		lo, hi := clipSourceRange(c)
+		asPlayed := "" // 单声道放出来是左右各一份，比单独量一路响 3 分贝：量之前先变成放出来的样子
+		if info, err := e.probeSrc(ctx, p.FindMedia(c.MediaID).Path); err == nil && info.Channels == 1 {
+			asPlayed = "pan=stereo|c0=c0|c1=c0,"
+		}
 		one, cancel := context.WithTimeout(ctx, scanTime(5*time.Minute, int64((hi-lo)*1e6)))
-		log, err := ffmpegStderr(one, e, "-hide_banner", "-nostats", "-ss", secStr(lo), "-t", secStr(hi-lo), "-i", p.FindMedia(c.MediaID).Path, "-vn", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-")
+		log, err := ffmpegStderr(one, e, "-hide_banner", "-nostats", "-ss", secStr(lo), "-t", secStr(hi-lo), "-i", p.FindMedia(c.MediaID).Path, "-vn", "-af", asPlayed+"ebur128=peak=true:framelog=quiet", "-f", "null", "-")
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {

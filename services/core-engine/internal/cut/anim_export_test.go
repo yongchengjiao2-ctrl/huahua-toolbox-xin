@@ -239,7 +239,7 @@ func TestExportKeyframesAndSpeedRamp(t *testing.T) {
 		t.Fatalf("声音时长 %.3f，期望 %.3f", d, float64(total)/1e6)
 	}
 	vol := func(sec float64) float64 { return AnimValue(au, "volume", int64(sec*1e6)) }
-	const amp = 0.125 / 2 // sine 源幅度 1/8 → rms 1/8/√2；单声道转立体声再混回单声道又 ×1/√2
+	const amp = 0.125 / math.Sqrt2 // sine 源幅度 1/8 → rms 1/8/√2；单声道放到左右两边都是原来的大小，和预览、剪映一致
 	for _, sec := range []float64{0.4, 1.15, 2.0, 3.0} {
 		got, want := rms(sec-0.08, sec+0.08), amp*vol(sec)
 		if math.Abs(got-want) > 0.15*want+0.004 {
