@@ -3,7 +3,7 @@ import { ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward }
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
-import { shownProject, timelineEnd, useCut } from "@/lib/store";
+import { landIn, shownProject, timelineEnd, useCut } from "@/lib/store";
 import { ahead, follow } from "./crew/state";
 import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
 import type { Clip, Compound, Project, Track } from "@/lib/types";
@@ -559,9 +559,9 @@ export function Player() {
   }, []);
 
   useEffect(() => {
-    ahead.load = (mediaId, inUs) => {
+    ahead.load = (mediaId, inUs, durationUs) => {
       const p = useCut.getState().project, m = p?.media.find((x) => x.id === mediaId);
-      if (p && m?.kind === "video" && !useCut.getState().settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), inUs / US);
+      if (p && m?.kind === "video" && !useCut.getState().settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), (inUs + landIn(durationUs || m.durationUs || US)) / US); // 正好是播放头要停的那一帧，落下后不用再跳;
     };
     return () => { ahead.load = undefined; };
   }, []);

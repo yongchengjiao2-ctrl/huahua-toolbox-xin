@@ -87,12 +87,15 @@ export const shownProject = (s: Pick<State, "project" | "mcpPreview"> & { trial?
   const v = s.mcpPreview?.project ? (s.inside?.length ? descend(s.mcpPreview.project, s.inside).project : s.mcpPreview.project) : s.trial?.project;
   return v && v.id === s.project?.id && v.rev === s.project.rev ? v : s.project;
 };
+/** 播放头停在刚落下的片段里多深：避开开头可能的黑场 */
+export const landIn = (durationUs: number) => Math.min(100000, Math.floor(durationUs / 2));
+
 /** 刚放上去、看得见的那一段（声音不算），跟随执行时播放头跳过去 */
 export function landedAt(before: Project, after: Project, ids: string[] = []): number | undefined {
   const had = new Set(before.tracks.flatMap((t) => t.clips.map((c) => c.id)));
   const seen = after.tracks.filter((t) => t.kind !== "audio").flatMap((t) => t.clips);
   const clip = seen.filter((c) => !had.has(c.id)).at(-1) ?? seen.find((c) => c.id === ids[0]);
-  return clip && clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2));
+  return clip && clip.startUs + landIn(clip.durationUs);
 }
 
 interface State {
