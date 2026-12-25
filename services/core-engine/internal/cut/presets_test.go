@@ -12,10 +12,10 @@ func TestPresetsSaved(t *testing.T) {
 		t.Fatalf("一开始是空的：%v %v", l, err)
 	}
 	part := map[string]json.RawMessage{"grade": json.RawMessage(`{"grade":{"look":"film"}}`)}
-	if _, err := e.SavePresets([]Preset{{ID: "a", Name: " 胶片感 ", Parts: part}, {ID: "b", Name: "二", Parts: part}}); err != nil {
+	if _, err := e.SavePresets([]Preset{{ID: "a", Name: " 胶片感 ", DurationUs: 6 * Second, Parts: part}, {ID: "b", Name: "二", Parts: part}}); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := e.Presets(); err != nil || len(l) != 2 || l[0].Name != "胶片感" || l[1].ID != "b" {
+	if l, err := e.Presets(); err != nil || len(l) != 2 || l[0].Name != "胶片感" || l[0].DurationUs != 6*Second || l[1].DurationUs != 0 || l[1].ID != "b" {
 		t.Fatalf("读回来不对：%v %v", l, err)
 	}
 	for what, l := range map[string][]Preset{"没名字": {{ID: "a", Parts: part}}, "空的": {{ID: "a", Name: "x"}}, "编号重复": {{ID: "a", Name: "x", Parts: part}, {ID: "a", Name: "y", Parts: part}}, "坏内容": {{ID: "a", Name: "x", Parts: map[string]json.RawMessage{"grade": json.RawMessage(`3`)}}}} {

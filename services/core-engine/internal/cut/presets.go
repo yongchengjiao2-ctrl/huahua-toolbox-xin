@@ -21,6 +21,8 @@ type Preset struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind,omitempty"` // 从哪种片段存的，只用来画示例
+	// DurationUs 存的时候原片段多长，套到更短的片段上时按它压缩关键帧；老预设没有
+	DurationUs int64 `json:"durationUs,omitempty"`
 	// Parts：画面、调色、特效、动画、声音、文字各存了什么
 	Parts map[string]json.RawMessage `json:"parts"`
 }

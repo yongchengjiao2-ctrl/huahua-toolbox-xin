@@ -12,13 +12,22 @@ const all = { id: "1", name: "全部", parts: Object.fromEntries(["picture", "gr
 const got = patchFor(all, plain, V);
 assert.equal(got.transform.scale, 0.5); assert.equal(got.grade.look, "film"); assert.equal(got.grade.exposure, 0, "没存的项写回默认");
 assert.equal(got.volume, 0.5); assert.equal(got.anim, null); assert.deepEqual(got.effects, ["grain"]);
-assert.deepEqual(got.keyframes.map((k) => k.property + k.atUs), ["x0", "volume0"], "比片段还晚的关键帧不带");
+assert.deepEqual(got.keyframes.map((k) => k.property + k.atUs), ["x0", "x2000000", "volume0"], "老预设没记时长：按最后一个关键帧压进来，不丢");
+// 关键帧按片段长短压缩：短的按比例，一样长或更长的保持原时间；音量和画面用同一个比例
+const push = { ...plain, durationUs: 6e6, keyframes: [{ atUs: 0, property: "scale", value: 1, ease: "out" }, { atUs: 5e6, property: "scale", value: 2 }, { atUs: 3e6, property: "volume", value: 0.5 }] };
+const zoom = { id: "4", name: "推近", durationUs: 6e6, parts: { picture: take("picture", push), sound: take("sound", push) } }, times = (p, d) => patchFor(p, { ...plain, durationUs: d }, V).keyframes.map((k) => k.property + k.atUs);
+assert.deepEqual(times(zoom, 2e6), ["scale0", "scale1666667", "volume1000000"]);
+for (const d of [6e6, 9e6]) assert.deepEqual(times(zoom, d), ["scale0", "scale5000000", "volume3000000"]);
+assert.deepEqual(times({ ...zoom, durationUs: undefined }, 2e6), ["scale0", "scale2000000", "volume1200000"]);
+assert.deepEqual(times({ ...zoom, durationUs: undefined }, 5.5e6), ["scale0", "scale5000000", "volume3000000"], "老预设：放得下就不动");
+assert.equal(patchFor(zoom, { ...plain, durationUs: 2e6 }, V).keyframes[0].ease, "out");
+assert.equal(zoom.parts.picture.keyframes[1].atUs, 5e6, "预设本身不变");
 // 只存了调色：别的都不动
 const look = { id: "2", name: "只调色", parts: { grade: take("grade", rich) } };
 assert.deepEqual(Object.keys(patchFor(look, { ...rich, id: "z" }, V)), ["grade"]);
 // 只存了画面：保留目标自己的音量关键帧
 const pic = { id: "3", name: "画面", parts: { picture: take("picture", rich) } };
-assert.deepEqual(patchFor(pic, { ...plain, keyframes: [{ atUs: 9, property: "volume", value: 1 }, { atUs: 9, property: "y", value: 1 }] }, V).keyframes.map((k) => k.property), ["volume", "x"]);
+assert.deepEqual(patchFor(pic, { ...plain, keyframes: [{ atUs: 9, property: "volume", value: 1 }, { atUs: 9, property: "y", value: 1 }] }, V).keyframes.map((k) => k.property), ["volume", "x", "x"]);
 // 文字、声音各用各的
 assert.deepEqual(Object.keys(patchFor(all, { id: "t", kind: "text", durationUs: 1e6, transform: T }, { kind: "text" })).sort(), ["anim", "keyframes", "transform"]);
 assert.equal(patchFor(look, { id: "a", kind: "audio", durationUs: 1e6, transform: T }, { kind: "audio" }), undefined);

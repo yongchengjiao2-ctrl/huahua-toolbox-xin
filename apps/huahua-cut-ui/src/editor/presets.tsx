@@ -134,7 +134,7 @@ function SaveBox({ clip, track }: { clip: Clip; track: Track }) {
   const save = async () => {
     if (!on.size || busy) return;
     setBusy(true);
-    const preset: Preset = { id: `ps_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: name.trim() || auto, kind: clip.kind, parts: Object.fromEntries([...on].map((p) => [p, take(p, clip)])) };
+    const preset: Preset = { id: `ps_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: name.trim() || auto, kind: clip.kind, durationUs: clip.durationUs, parts: Object.fromEntries([...on].map((p) => [p, take(p, clip)])) };
     const ok = await change((l) => [preset, ...l]);
     setBusy(false);
     if (!ok) return;

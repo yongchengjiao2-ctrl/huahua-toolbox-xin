@@ -2,7 +2,7 @@
 import type { Clip, Keyframe, Op, Track } from "./types";
 
 export type Part = "picture" | "grade" | "effects" | "anim" | "sound" | "text";
-export interface Preset { id: string; name: string; kind?: string; parts: Partial<Record<Part, Record<string, unknown>>> }
+export interface Preset { id: string; name: string; kind?: string; /** 存的时候原片段多长；老预设没有 */ durationUs?: number; parts: Partial<Record<Part, Record<string, unknown>>> }
 
 type Fields = Record<string, unknown>;
 const VIS = ["x", "y", "scale", "rotation", "opacity", "maskX", "maskY", "maskW", "maskH", "maskRotation", "maskFeather"];
@@ -62,9 +62,16 @@ const ANIM0 = { in: "", inUs: 0, out: "", outUs: 0, combo: "" };
 const STYLE0 = { font: "", size: 0.055, color: "#FFFFFF", stroke: "", strokeWidth: 0, background: "", bold: false, align: "center", animation: "", highlight: "", italic: false, shadow: "", shadowBlur: 0, lineHeight: 0, letterSpacing: 0 };
 const BASE: Fields = { grade: GRADE0, anim: ANIM0, style: STYLE0, background: { kind: "", color: "", blur: 0 }, crop: { l: 0, t: 0, r: 0, b: 0 } };
 
+/** 关键帧时间乘多少：比原片段短时按比例压进来，一样长或更长时不变。老预设没记时长，用最后一个关键帧的时间代替 */
+function keyScale(p: Preset, durationUs: number): number {
+  const from = p.durationUs || Math.max(0, ...Object.values(p.parts).flatMap((v) => ((v?.keyframes as Keyframe[]) || []).map((k) => k.atUs)));
+  return from > durationUs ? durationUs / from : 1;
+}
+
 /** 套到一段上要改的字段；能用上的部分一个都没有时返回空 */
 export function patchFor(p: Preset, c: Clip, t: Pick<Track, "kind">): Fields | undefined {
   const patch: Fields = {};
+  const k1 = keyScale(p, c.durationUs);
   let keys: Keyframe[] | undefined;
   for (const { id, fields, keys: owned } of PARTS) {
     const v = p.parts[id];
@@ -77,8 +84,8 @@ export function patchFor(p: Preset, c: Clip, t: Pick<Track, "kind">): Fields | u
     if (owned) {
       keys = (keys ?? c.keyframes ?? []).filter((k) => !owned.includes(k.property));
       for (const k of (v.keyframes as Keyframe[]) || []) {
-        if (k.atUs > c.durationUs || (TEXT.has(c.kind) && k.property.startsWith("mask"))) continue; // 比这一段还晚的用不上
-        keys.push(k);
+        if (TEXT.has(c.kind) && k.property.startsWith("mask")) continue;
+        keys.push({ ...k, atUs: Math.round(k.atUs * k1) });
       }
     }
   }
