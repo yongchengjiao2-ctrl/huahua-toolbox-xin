@@ -506,8 +506,36 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return p.ID, p.Username, p.DisplayName, rStr, isAdmin
 	}
 
-	// In local desktop mode, if the user signed into Huahua Toolbox against the official cloud server,
-	// EmbeddedYingceCanvasHost forwards their real Huahua account (hh_uid / hh_uname / hh_disp / hh_role) via query/cookies.
+	// 1. 能在本机验证的工具箱令牌优先（EmbeddedYingceCanvasHost 传 ?hh_token=，本路由把它写成 HttpOnly Cookie）。
+	//    角色只取账号本身的角色。
+	if m.authSvc != nil && r != nil {
+		if tok := m.canvasTokenFromRequest(r); tok != "" {
+			clone := r.Clone(r.Context())
+			clone.Header.Set("Authorization", "Bearer "+tok)
+			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+		if auth.ExtractTokenFromRequest(r) != "" {
+			if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil && u.ID != "local-admin" {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+	}
+
+	// 2. 本机模式下工具箱登录的是云端账号时，本机验证不了它的令牌，只能沿用宿主传来的 hh_uid / hh_uname / hh_disp。
+	//    这些值谁都能写进地址栏或 Cookie，所以这里一律当普通用户：hh_role=admin 不再给站长权限（HC-03 报告第 4 节第 2 条）。
+	//    站长要用画布运维，用本机能验证的站长账号登录，或在云端（server 模式）打开。
 	if m.mode != "server" && r != nil {
 		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
 		if cUID == "" {
@@ -521,10 +549,6 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cDisp == "" {
 			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
 		}
-		cRole := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("hh_role")))
-		if cRole == "" {
-			cRole = strings.ToLower(decodeCookieVal(r, "huahua_canvas_role"))
-		}
 		if cUID != "" || cUname != "" {
 			if cUID == "" {
 				cUID = "hh_" + cUname
@@ -535,29 +559,12 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 			if cDisp == "" {
 				cDisp = cUname
 			}
-			adm := cRole == "admin"
-			rStr := "user"
-			if adm {
-				rStr = "admin"
-			}
-			return cUID, cUname, cDisp, rStr, adm
+			return cUID, cUname, cDisp, "user", false
 		}
 	}
 
-	if m.authSvc != nil {
-		// Also accept ?hh_token= or Cookie huahua_canvas_token set by iframe host
-		if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
-			clone := r.Clone(r.Context())
-			clone.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.Value))
-			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
-				isAdmin = u.Role == auth.RoleAdmin
-				rStr := "user"
-				if isAdmin {
-					rStr = "admin"
-				}
-				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
-			}
-		}
+	// 3. 兜底：沿用原来的认证（本机模式无令牌时是 local-admin，不算站长）。
+	if m.authSvc != nil && r != nil {
 		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
 			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
 			rStr := "user"
@@ -571,6 +578,14 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
 	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+}
+
+// canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
+func (m *yingceSidecarManager) canvasTokenFromRequest(r *http.Request) string {
+	if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	return strings.TrimSpace(r.URL.Query().Get("hh_token"))
 }
 
 func (m *yingceSidecarManager) serveFallbackAPI(w http.ResponseWriter, r *http.Request, apiSubpath string) {
