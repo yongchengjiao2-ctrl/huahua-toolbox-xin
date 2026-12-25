@@ -70,3 +70,13 @@ describe("花花素材库 · 选择器条目", () => {
         expect(item.description).toBe("花花官方 · 共享 · 6.4s");
     });
 });
+
+describe("花花画布 · 引擎资源地址补部署前缀", () => {
+    test("/api/public/resources 补成 /yingce-canvas/api/…；根部署和绝对地址不变", async () => {
+        const { huahuaPrefixEngineApiPath } = await import("@/services/api/resources");
+        expect(huahuaPrefixEngineApiPath("/api/public/resources/abc/file?signature=x", "/yingce-canvas/api")).toBe("/yingce-canvas/api/public/resources/abc/file?signature=x");
+        expect(huahuaPrefixEngineApiPath("/api/public/resources/abc/file", "/api")).toBe("/api/public/resources/abc/file");
+        expect(huahuaPrefixEngineApiPath("/yingce-canvas/api/resources/abc/file", "/yingce-canvas/api")).toBe("/yingce-canvas/api/resources/abc/file");
+        expect(huahuaPrefixEngineApiPath("/api/x", "/yingce-canvas/api/")).toBe("/yingce-canvas/api/x");
+    });
+});

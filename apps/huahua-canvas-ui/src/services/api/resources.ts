@@ -578,8 +578,18 @@ export async function getResourceInputURL(storageKey?: string) {
 export function resolveResourceAccessURL(url: string) {
     if (!url || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)) return url;
     const base = String(apiBaseURL).trim();
-    if (!/^https?:\/\//i.test(base)) return url;
+    if (!/^https?:\/\//i.test(base)) return huahuaPrefixEngineApiPath(url, base);
     return new URL(url, `${base.replace(/\/+$/, "")}/`).toString();
+}
+
+/**
+ * 花花画布（HC-08）：引擎签发的资源地址是 /api/public/resources/…，前端部署在子路径（apiBaseURL=/yingce-canvas/api）
+ * 时要补上前缀，否则刷新后所有已存资源图都 404。上游根路径部署（apiBaseURL=/api）时原样返回。
+ */
+export function huahuaPrefixEngineApiPath(url: string, base: string) {
+    const prefix = base.replace(/\/+$/, "");
+    if (!prefix.endsWith("/api") || prefix === "/api" || !url.startsWith("/api/")) return url;
+    return prefix + url.slice("/api".length);
 }
 
 function resourceCacheKey(id: string) {
