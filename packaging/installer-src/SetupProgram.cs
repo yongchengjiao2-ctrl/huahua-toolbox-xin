@@ -183,6 +183,8 @@ namespace HuahuaSetup
         internal const string ManifestFileName = "managed-files.sha256";
         internal const string PreviousManifestFileName = "previous-managed-files.sha256";
         internal const string ShortcutDisplayName = "花花工具箱";
+        // 花花画布独立启动器（packaging/installer-src/YingceLauncherProgram.cs → HuahuaToolbox.exe --canvas）
+        internal const string CanvasLauncherFileName = "花花画布.exe";
 
         [STAThread]
         private static int Main(string[] args)
@@ -734,6 +736,7 @@ namespace HuahuaSetup
                 string uninstExePath = Path.Combine(targetDir, "Uninstall.exe");
 
                 string cutExePath = Path.Combine(targetDir, "HuahuaCut.exe");
+                string canvasExePath = Path.Combine(targetDir, CanvasLauncherFileName);
                 CleanupObsoleteStandaloneShortcutsAndLaunchers(targetDir);
 
                 if (createDesktopShortcut)
@@ -748,6 +751,7 @@ namespace HuahuaSetup
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
                         if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(desktopDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
+                        if (File.Exists(canvasExePath)) CreateShortcut(Path.Combine(desktopDir, "花花画布.lnk"), canvasExePath, targetDir, canvasExePath, "打开花花画布");
                     }
                 }
 
@@ -759,6 +763,7 @@ namespace HuahuaSetup
                         string groupDir = Path.Combine(programsDir, ShortcutDisplayName);
                         Directory.CreateDirectory(groupDir);
                         if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(groupDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
+                        if (File.Exists(canvasExePath)) CreateShortcut(Path.Combine(groupDir, "花花画布.lnk"), canvasExePath, targetDir, canvasExePath, "打开花花画布");
                         CreateShortcut(
                             Path.Combine(groupDir, ShortcutDisplayName + ".lnk"),
                             mainExePath,
@@ -799,7 +804,8 @@ namespace HuahuaSetup
                 }
             }
 
-            string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花影策.lnk", "影策画布.lnk" };
+            // 「花花画布.lnk」从 HC-05 起重新启用（指向 花花画布.exe），不再当作旧快捷方式删除。
+            string[] obsoleteShortcuts = new string[] { "花花影策.lnk", "影策画布.lnk" };
             string[] shortcutFolders = new string[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
@@ -1298,6 +1304,18 @@ namespace HuahuaSetup
             }
         }
 
+        // core-engine 及其拉起的花花画布引擎（tools\yingce-engine\yingce-engine.exe，HC-05）：
+        // 覆盖文件前都要等它们退出，否则 yingce-engine.exe / node.exe 被占用会导致更新失败。
+        private static Process[] GetEngineProcesses()
+        {
+            var list = new List<Process>();
+            foreach (string name in new string[] { "core-engine", "yingce-engine" })
+            {
+                try { list.AddRange(Process.GetProcessesByName(name)); } catch { }
+            }
+            return list.ToArray();
+        }
+
         private static void WaitOrStopCoreEngineInDirectory(string targetDir, Action<string, int> onProgress)
         {
             string prefix;
@@ -1316,7 +1334,7 @@ namespace HuahuaSetup
                 bool anyInDir = false;
                 try
                 {
-                    foreach (Process p in Process.GetProcessesByName("core-engine"))
+                    foreach (Process p in GetEngineProcesses())
                     {
                         using (p)
                         {

@@ -93,6 +93,11 @@ build_single_net48 "HuahuaAdmin" \
   '<Reference Include="System.Security" /><Reference Include="System.Web.Extensions" />'
 cp -f "$STAGE_APP/HuahuaAdmin.exe" "$DIST_DIR/HuahuaAdmin-x64.exe"
 
+# 2d. 花花画布.exe（HC-05）：独立启动器，等同 HuahuaToolbox.exe --canvas
+build_single_net48 "HuahuaCanvasLauncher" \
+  "$ROOT/packaging/installer-src/YingceLauncherProgram.cs" \
+  "$STAGE_APP/花花画布.exe"
+
 # Copy managed LibVLCSharp + WebView2 bindings and native WebView2Loader
 for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll System.Memory.dll System.Buffers.dll System.Numerics.Vectors.dll System.Runtime.CompilerServices.Unsafe.dll; do
   cp -f "$VLC_VENDOR_DIR/$vlc_dll" "$STAGE_APP/$vlc_dll"
@@ -128,6 +133,8 @@ test -f "$ROOT/apps/webmaster-admin/next/index.html" || { echo "新版站长后�
 cp -a "$ROOT/apps/webmaster-admin" "$STAGE_APP/admin"
 cp -a "$ROOT/config" "$STAGE_APP/config"
 cp -a "$ROOT/plugins" "$STAGE_APP/plugins"
+# 花花画布官方插件包由 stage-huahua-canvas.sh 放进 tools/yingce-engine/plugin-packages，这里不重复带
+rm -rf "$STAGE_APP/plugins/huahua-canvas-packages"
 cp -f "$ICON_PATH" "$STAGE_APP/huahua.ico"
 
 mkdir -p "$STAGE_APP/tools"
@@ -144,10 +151,8 @@ for tool_sub in \
   curated-skills; do
   cp -a "$ROOT/tools/$tool_sub" "$STAGE_APP/tools/$tool_sub"
 done
-if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then
-  mkdir -p "$STAGE_APP/tools/yingce-engine"
-  cp -f "$ROOT/tools/yingce-engine/yingce-engine.exe" "$STAGE_APP/tools/yingce-engine/yingce-engine.exe"
-fi
+# 花花画布引擎（HC-05）：现编 yingce-engine.exe + 官方插件包 + Agent 运行时 + 内置 Node + 上游许可证
+"$ROOT/packaging/stage-huahua-canvas.sh" "$STAGE_APP"
 # 主流视频下载用的下载组件（官方 yt-dlp.exe，由发布流程放到 tools/yt-dlp/）
 if [[ -f "$ROOT/tools/yt-dlp/yt-dlp.exe" ]]; then
   mkdir -p "$STAGE_APP/tools/yt-dlp"
@@ -209,6 +214,16 @@ required_rels = [
     "tools/yingce-host/host-v3.cjs",
     "tools/yingce-host/huahua-yingce-bridge.js",
     "tools/yingce-host/yingce-v1.3.23/release.json",
+    "花花画布.exe",
+    "tools/yingce-engine/yingce-engine.exe",
+    "tools/yingce-engine/agent-runtime/pi/agent-runtime.mjs",
+    "tools/yingce-engine/agent-runtime/pi/node_modules/@earendil-works/pi-coding-agent/package.json",
+    "tools/yingce-engine/node/node.exe",
+    "third_party/open-ai-canvas/LICENSE",
+    "third_party/open-ai-canvas/NOTICE",
+    "ui/yingce-canvas/index.html",
+    "ui/yingce-canvas/LICENSE",
+    "ui/yingce-canvas/NOTICE",
     "tools/tts-patches/webui.py",
     "tools/jianying-draft-library/library.py",
     "tools/seedance-combat-prompt/SKILL.md",
@@ -234,6 +249,11 @@ plugin_count = sum(
 )
 if plugin_count < 100:
     raise SystemExit(f"ERROR: Expected >= 100 yingce plugins, got {plugin_count}")
+canvas_plugins = [f for f in os.listdir(os.path.join(stage_app, "tools", "yingce-engine", "plugin-packages")) if f.endswith(".yingce-plugin")]
+if len(canvas_plugins) < 100:
+    raise SystemExit(f"ERROR: Expected >= 100 huahua-canvas plugin packages, got {len(canvas_plugins)}")
+if any(os.path.islink(os.path.join(r, n)) for r, ds, fs in os.walk(stage_app) for n in ds + fs):
+    raise SystemExit("ERROR: Symlinks must not be staged")
 
 # Build managed-files.sha256
 entries = []

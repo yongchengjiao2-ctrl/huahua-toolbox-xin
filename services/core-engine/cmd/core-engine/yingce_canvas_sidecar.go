@@ -44,6 +44,8 @@ type yingceSidecarManager struct {
 	lastActiveUID string
 
 	cmd        *exec.Cmd
+	exited     chan struct{} // cmd.Wait 返回后关闭
+	stopped    bool          // Stop 之后不再拉起
 	targetURL  *url.URL
 	proxy      *httputil.ReverseProxy
 	lastSyncAt time.Time
@@ -225,6 +227,10 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		m.mu.Unlock()
 		return nil, fmt.Errorf("yingce-engine binary not installed")
 	}
+	if m.stopped {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("yingce-engine stopped: core-engine is shutting down")
+	}
 
 	binPath := resolveYingceEngineBinary()
 	if binPath == "" {
@@ -245,30 +251,18 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	}
 	_ = os.MkdirAll(sidecarDataDir, 0o755)
 
-	officialPluginDir := filepath.Join(sidecarDataDir, "plugin-packages")
-	for _, cand := range []string{
-		filepath.Join(filepath.Dir(binPath), "..", "..", "plugins", "yingce-core"),
-		filepath.Join(".", "plugins", "yingce-core"),
-		filepath.Join("..", "..", "plugins", "yingce-core"),
-		filepath.Join("..", "..", "..", "..", "plugins", "yingce-core"),
-	} {
-		if info, sErr := os.Stat(cand); sErr == nil && info.IsDir() {
-			if abs, aErr := filepath.Abs(cand); aErr == nil {
-				officialPluginDir = abs
-				break
-			}
-		}
-	}
-	_ = os.MkdirAll(officialPluginDir, 0o755)
+	// HC-05：官方插件目录指向 *.yingce-plugin 所在目录（安装包 tools/yingce-engine/plugin-packages，
+	// 源码树 plugins/huahua-canvas-packages）。不再指向旧格式的 plugins/yingce-core，也不再兜底到
+	// <数据目录>/plugin-packages（那是引擎自己的已安装插件仓库）。见 yingce_engine_layout.go。
+	layout := resolveYingceEngineLayout(binPath)
 
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	cmd := exec.Command(binPath)
 	cmd.Dir = sidecarDataDir
-	env := os.Environ()
+	env := yingceEngineEnv(os.Environ(), layout)
 	env = append(env,
 		"CANVAS_BACKEND_ADDR="+addr,
 		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
-		"CANVAS_OFFICIAL_PLUGIN_DIR="+officialPluginDir,
 		"CANVAS_DATABASE_DRIVER=sqlite",
 		"CANVAS_AUTO_MIGRATE=true",
 		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
@@ -283,6 +277,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		m.mu.Unlock()
 		return nil, fmt.Errorf("start yingce-engine failed: %w", err)
 	}
+	attachYingceSidecarProcess(cmd)
 	exitedCh := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
@@ -332,6 +327,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
+		<-exitedCh
 		m.mu.Unlock()
 		return nil, fmt.Errorf("yingce-engine readiness timeout on %s", addr)
 	}
@@ -340,6 +336,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		m.lastSyncAt = time.Now()
 	}
 	m.cmd = cmd
+	m.exited = exitedCh
 	m.targetURL = target
 	m.proxy = proxy
 	m.mu.Unlock()
@@ -509,8 +506,36 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return p.ID, p.Username, p.DisplayName, rStr, isAdmin
 	}
 
-	// In local desktop mode, if the user signed into Huahua Toolbox against the official cloud server,
-	// EmbeddedYingceCanvasHost forwards their real Huahua account (hh_uid / hh_uname / hh_disp / hh_role) via query/cookies.
+	// 1. 能在本机验证的工具箱令牌优先（EmbeddedYingceCanvasHost 传 ?hh_token=，本路由把它写成 HttpOnly Cookie）。
+	//    角色只取账号本身的角色。
+	if m.authSvc != nil && r != nil {
+		if tok := m.canvasTokenFromRequest(r); tok != "" {
+			clone := r.Clone(r.Context())
+			clone.Header.Set("Authorization", "Bearer "+tok)
+			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+		if auth.ExtractTokenFromRequest(r) != "" {
+			if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil && u.ID != "local-admin" {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+	}
+
+	// 2. 本机模式下工具箱登录的是云端账号时，本机验证不了它的令牌，只能沿用宿主传来的 hh_uid / hh_uname / hh_disp。
+	//    这些值谁都能写进地址栏或 Cookie，所以这里一律当普通用户：hh_role=admin 不再给站长权限（HC-03 报告第 4 节第 2 条）。
+	//    站长要用画布运维，用本机能验证的站长账号登录，或在云端（server 模式）打开。
 	if m.mode != "server" && r != nil {
 		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
 		if cUID == "" {
@@ -524,10 +549,6 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cDisp == "" {
 			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
 		}
-		cRole := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("hh_role")))
-		if cRole == "" {
-			cRole = strings.ToLower(decodeCookieVal(r, "huahua_canvas_role"))
-		}
 		if cUID != "" || cUname != "" {
 			if cUID == "" {
 				cUID = "hh_" + cUname
@@ -538,29 +559,12 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 			if cDisp == "" {
 				cDisp = cUname
 			}
-			adm := cRole == "admin"
-			rStr := "user"
-			if adm {
-				rStr = "admin"
-			}
-			return cUID, cUname, cDisp, rStr, adm
+			return cUID, cUname, cDisp, "user", false
 		}
 	}
 
-	if m.authSvc != nil {
-		// Also accept ?hh_token= or Cookie huahua_canvas_token set by iframe host
-		if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
-			clone := r.Clone(r.Context())
-			clone.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.Value))
-			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
-				isAdmin = u.Role == auth.RoleAdmin
-				rStr := "user"
-				if isAdmin {
-					rStr = "admin"
-				}
-				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
-			}
-		}
+	// 3. 兜底：沿用原来的认证（本机模式无令牌时是 local-admin，不算站长）。
+	if m.authSvc != nil && r != nil {
 		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
 			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
 			rStr := "user"
@@ -574,6 +578,14 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
 	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+}
+
+// canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
+func (m *yingceSidecarManager) canvasTokenFromRequest(r *http.Request) string {
+	if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	return strings.TrimSpace(r.URL.Query().Get("hh_token"))
 }
 
 func (m *yingceSidecarManager) serveFallbackAPI(w http.ResponseWriter, r *http.Request, apiSubpath string) {
@@ -769,4 +781,48 @@ func registerEmbeddedYingceCanvasRoutes(
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, indexFile)
 	})
+}
+
+// Stop 结束 yingce-engine 子进程（core-engine 退出时由 AppComponents.Shutdown 调用），之后不再拉起。
+// 先请求优雅退出（Unix 发 SIGTERM，引擎走上游原有停机流程），grace 内没退出就强制结束。
+// 另外两道兜底：Linux 用 Pdeathsig、Windows 用作业对象（core-engine 被强杀也能带走引擎）；
+// 引擎侧 huahua_parent_watch 发现父进程没了也会自己退出。
+func (m *yingceSidecarManager) Stop(grace time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.stopped = true
+	cmd, exited := m.cmd, m.exited
+	m.cmd, m.exited, m.proxy, m.targetURL = nil, nil, nil, nil
+	m.mu.Unlock()
+	if cmd == nil || cmd.Process == nil || exited == nil {
+		return
+	}
+	select {
+	case <-exited:
+		return
+	default:
+	}
+	if err := requestYingceSidecarExit(cmd); err == nil && grace > 0 {
+		select {
+		case <-exited:
+			log.Printf("[yingce-canvas] yingce-engine (pid %d) 已退出", cmd.Process.Pid)
+			return
+		case <-time.After(grace):
+		}
+	}
+	_ = cmd.Process.Kill()
+	select {
+	case <-exited:
+	case <-time.After(2 * time.Second):
+	}
+	log.Printf("[yingce-canvas] yingce-engine (pid %d) 已强制结束", cmd.Process.Pid)
+}
+
+// stopYingceSidecar 结束当前 core-engine 拉起的画布引擎（没有拉起过则什么都不做）。
+func stopYingceSidecar() {
+	if mgr := currentYingceSidecar(); mgr != nil {
+		mgr.Stop(1500 * time.Millisecond)
+	}
 }

@@ -549,7 +549,7 @@ namespace HuahuaUninstall
         private static void StopProcessesInDirectory(string targetDir)
         {
             string prefix = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            foreach (string procName in new[] { "HuahuaToolbox", "HuahuaFilm", "core-engine" })
+            foreach (string procName in new[] { "HuahuaToolbox", "HuahuaFilm", "core-engine", "yingce-engine", "node" })
             {
                 try
                 {

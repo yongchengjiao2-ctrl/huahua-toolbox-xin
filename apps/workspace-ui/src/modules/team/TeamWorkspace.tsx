@@ -65,7 +65,7 @@ type SubTab = "overview" | "ledger" | "members" | "resources";
 type RangeKey = "today" | "7d" | "30d" | "month" | "all";
 
 const TOOL_PRESETS = [
-  { value: "yingce-collab-canvas", label: "影策无限画布" },
+  { value: "yingce-collab-canvas", label: "花花画布" },
   { value: "tts-studio", label: "TTS 配音工坊" },
   { value: "huahua-edit", label: "花花剪辑" },
   { value: "series-workflow", label: "智能分集" },
