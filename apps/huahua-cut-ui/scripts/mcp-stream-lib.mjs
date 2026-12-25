@@ -107,20 +107,40 @@ export const connect = (kind, env, name) => (process.env.MCP_SDK ? sdkClient(kin
 // ---------- 界面 ----------
 
 /** 打开界面并逐帧记录：几个光标、几个在移动、每段文字第一次画到时间线上的时刻 */
-export async function openUI(env, { width = 1600, height = 1000, scale = 1, url = env.info.url } = {}) {
+/** slowEvents：事件流晚这么多毫秒才连上，模拟界面刚打开的那一刻 */
+export async function openUI(env, { width = 1600, height = 1000, scale = 1, url = env.info.url, slowEvents = 0 } = {}) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
   page.setDefaultTimeout(8000);
   const errors = [];
+  if (slowEvents) await page.route("**/api/cut/events*", async (r) => { await sleep(slowEvents); await r.continue(); });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
     localStorage.setItem("cut-splash-off", "1");
-    window.rec = { frames: [], paints: {}, views: [], stage: [] };
-    const f = CanvasRenderingContext2D.prototype.fillText;
+    window.rec = { frames: [], paints: {}, at: {}, lands: [], views: [], stage: [] };
+    window.vt = []; // 细账，设 TRACE=1 时打印
+    let frame = 0; // 屏幕刷新到第几次
+    // 引擎每次写入的时刻
+    const Real = window.EventSource;
+    window.EventSource = class extends Real {
+      constructor(...a) { super(...a); this.addEventListener("message", (m) => { const ev = JSON.parse(m.data); if (ev.type === "mcp.step" || ev.type === "plan.patch") window.rec.lands.push(ev.at); window.vt.push([Date.now(), "收到", ev.type, ev.label || ev.data?.status || "", "写入@" + ev.at, "版本" + ev.rev, "第" + frame + "帧"]); }); }
+    };
+    // 认时间线上画了哪几段，靠的是片段上的名字。缩得小时名字会截断成「…」，分不清是哪一段，
+    // 所以只在时间线的画布上让名字永远「放得下」：片段画没画、什么时候画都不受影响，每一段都认得出。
+    const mine = /^(镜|空镜|音效|配乐|Line|对白|标题)/, onTimeline = (c) => c.isConnected && !!c.closest(".tl-scroll");
+    const f = CanvasRenderingContext2D.prototype.fillText, m = CanvasRenderingContext2D.prototype.measureText;
+    CanvasRenderingContext2D.prototype.measureText = function (t) { return mine.test(t) && onTimeline(this.canvas) ? { width: -1e6 } : m.call(this, t); };
     CanvasRenderingContext2D.prototype.fillText = function (t, ...a) {
-      // 片段太窄时文字会截断成「…」，分不清是哪一段，不计
-      if (this.canvas.isConnected && !t.endsWith("…") && /^(镜|空镜|音效|配乐|Line|对白|标题)/.test(t)) window.rec.paints[t] ??= Date.now();
+      if (mine.test(t) && onTimeline(this.canvas)) { const n = t.replace(/\.\w+$/, ""); if (!window.rec.paints[n]) window.vt.push([Date.now(), "画出", n, "x=" + Math.round(a[0]), "第" + frame + "帧", "滚到" + Math.round(document.querySelector(".tl-scroll").scrollLeft)]); window.rec.paints[n] ??= Date.now(); window.rec.at[n] ??= frame; }
       return f.call(this, t, ...a);
+    };
+    // 视频元素什么时候开始读、什么时候能看：设 TRACE=1 时打印，查画面为什么来得晚
+    const make = Document.prototype.createElement, ids = window.vt;
+    let no = 0;
+    Document.prototype.createElement = function (tag, ...a) {
+      const el = make.call(this, tag, ...a);
+      if (tag === "video") { const id = "v" + ++no; for (const e of ["loadstart", "loadedmetadata", "loadeddata", "seeking", "seeked", "emptied", "error"]) el.addEventListener(e, () => ids.push([Date.now(), id, e, el.currentTime.toFixed(2), (el.getAttribute("src") || "").slice(-24)])); }
+      return el;
     };
     // 播放器正中间的颜色，变了才记
     const eye = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
@@ -133,6 +153,7 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
     };
     const tick = () => {
       requestAnimationFrame(tick);
+      frame++;
       look();
       const cs = [...document.querySelectorAll(".crew-cursor")];
       const last = window.rec.frames.at(-1);
@@ -147,7 +168,7 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
   });
   await page.goto(`${url}/?token=${env.info.token}`);
   await page.waitForSelector(".topbar");
-  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.views = []; window.rec.stage = []; });
+  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.at = {}; window.rec.lands = []; window.rec.views = []; window.rec.stage = []; });
   const record = () => page.evaluate(() => window.rec);
   return { browser, page, errors, reset, record, close: () => browser.close() };
 }
@@ -175,11 +196,15 @@ export function perSecond(rec, t0) {
   return Array.from(rows, (r, i) => ({ 秒: i, 光标: r?.cursors ?? 0, 移动中: r?.moving ?? 0, 新片段: r?.clips.join(" ") ?? "" }));
 }
 
-/** 同一时刻（一帧 34 毫秒内）最多一起冒出来几段 */
+/** 同一帧里最多一起冒出来几段。按屏幕刷新的次数算，不按毫秒猜：机器忙时一帧可以很长 */
 export function burst(rec) {
-  const ts = Object.values(rec.paints).sort((a, b) => a - b);
-  return ts.reduce((most, t, i) => Math.max(most, ts.filter((u, j) => j >= i && u - t < 34).length), 0);
+  const n = {};
+  for (const f of Object.values(rec.at)) n[f] = (n[f] || 0) + 1;
+  return Math.max(...Object.values(n));
 }
+
+/** 引擎相邻两次写入最少隔多少毫秒 */
+export const closest = (rec) => Math.min(...rec.lands.map((t, i) => (i ? t - rec.lands[i - 1] : Infinity)));
 
 // ---------- 短剧 ----------
 

@@ -22,7 +22,7 @@ let n = 0; const ok = (v, s) => { if (!v) throw Error('没过：' + s); console.
     if (shots) await page.screenshot({ path: `${shots}/ae17-1-${vp.width}.jpg`, type: 'jpeg', quality: 80 });
     await page.keyboard.press('Space'); await sleep(900); ok((await loud()).length === 2, '修好之前两路同时响');
     await note.getByRole('button', { name: '一键修好' }).click(); await sleep(500);
-    ok(await note.count() === 0 && (await loud()).join() === 'AUDIO', '一键修好后只剩声音轨一路');
+    ok(await note.count() === 0 && (await loud()).join() === 'AUDIO', '一键修好后只剩声音轨一路'); ok(await page.locator('.toasts').getByText('已修好').count() === 1, '点一次只弹一条提示');
     await page.keyboard.press('Space');
     await page.keyboard.press('Control+z'); await sleep(500); ok(main(await get()).clips[0].volume === 1 && await note.count() === 1, '一步撤销，提示回来');
     await note.getByRole('button', { name: '一键修好' }).click(); await sleep(400);

@@ -1,5 +1,6 @@
 
 import { useMCPPreview } from "./useMCPPreview";
+import { putOn } from "@/lib/landings";
 import { afterZoom } from "./crew/state";
 import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
@@ -152,7 +153,7 @@ let onAsset: () => void = () => undefined;
 
 // 每次重画都重新列出「现在看得见、还没有的画面」，一次只取几张：快速缩放或滚动时，划过去的不会再去抽
 let wanted = new Map<string, string>();
-let loading = 0;
+let loading = 0, waving = 0;
 
 function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 96): HTMLImageElement | null {
   // 缩得很小时一格就是几十秒，取画面的时刻也按格子大小取整，缩放时能接着用已经有的
@@ -164,9 +165,12 @@ function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 9
   return im?.complete && im.naturalWidth ? im : null;
 }
 
+/** 浏览器对引擎最多同时开 6 条连接。执行剪辑计划时缩略图和波形最多占 3 条，给正要看的视频留位置 */
+const crowded = () => loading + waving >= (livePlan(useCut.getState()) ? 3 : 6);
+
 function loadThumbs() {
   for (const [k, url] of wanted) {
-    if (loading >= 6) return;
+    if (crowded()) return;
     wanted.delete(k);
     loading++;
     const im = new Image();
@@ -185,7 +189,9 @@ function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
   const w = waves.get(key);
   if (w === "loading" || w instanceof Float32Array) return w;
   if (w && Date.now() < w.retry) return "failed";
+  if (livePlan(useCut.getState()) && crowded()) return "loading"; // 等空出来，画下一遍时再读
   waves.set(key, "loading");
+  waving++;
   fetch(waveUrl(pid, mid))
     .then(async (r) => {
       const d = await r.json();
@@ -198,7 +204,7 @@ function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
       waves.set(key, { retry: Date.now() + wait, n });
       window.setTimeout(() => onAsset(), wait + 50);
     })
-    .finally(() => onAsset());
+    .finally(() => { waving--; onAsset(); loadThumbs(); });
   return "loading";
 }
 
@@ -762,6 +768,7 @@ export function Timeline() {
       ctx.fill();
       if (drag?.kind === "sound" && drag.d.on) drawSay(ctx, drag.d.say, drag.x, drag.y, W);
       loadThumbs();
+      if (batch === st().mcpPreview || st().inside.length) putOn.drawn = true;
     };
     dirty.current = true;
     // Render temporary tracks in the same frame as their preview badge.

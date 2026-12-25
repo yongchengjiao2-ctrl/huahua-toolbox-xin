@@ -416,17 +416,25 @@ type planPatch struct {
 	Order     []string          `json:"order"`
 	Tracks    map[string]*Track `json:"tracks"`
 	UpdatedAt time.Time         `json:"updatedAt"`
+	// Markers：标记变了才带。不带的话界面版本会断档，只能整份重读，后面几段就会一次全冒出来
+	Markers *[]*Marker `json:"markers,omitempty"`
 }
 
 func trackPatch(prev, next *Project) *planPatch {
 	// Metadata or bin edits require the normal full project refresh.
 	a, b := *prev, *next
 	a.Tracks, b.Tracks = nil, nil
+	a.Markers, b.Markers = nil, nil
 	a.Rev, a.UpdatedAt, a.CreatedAt = b.Rev, b.UpdatedAt, b.CreatedAt
 	if !reflect.DeepEqual(a, b) {
 		return nil
 	}
-	return trackDelta(prev, next)
+	patch := trackDelta(prev, next)
+	if len(prev.Markers)+len(next.Markers) > 0 && !reflect.DeepEqual(prev.Markers, next.Markers) {
+		marks := append([]*Marker{}, next.Markers...)
+		patch.Markers = &marks
+	}
+	return patch
 }
 
 // A preview may contain metadata edits too, but only draws timeline tracks.

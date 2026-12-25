@@ -76,8 +76,8 @@ func (h *Hub) Count() int {
 	return len(h.subs)
 }
 
-// ServeSSE 输出 text/event-stream。
-func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request) {
+// ServeSSE 输出 text/event-stream。missed 在订阅以后才调用，返回要补发的事件，中间不会再漏。
+func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request, missed func() []Event) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -89,6 +89,11 @@ func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request) {
 	ch, cancel := h.Subscribe()
 	defer cancel()
 	fmt.Fprintf(w, "retry: 1000\nevent: hello\ndata: {\"at\":%d}\n\n", time.Now().UnixMilli())
+	for _, ev := range missed() {
+		if b, err := json.Marshal(ev); err == nil {
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+	}
 	fl.Flush()
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
