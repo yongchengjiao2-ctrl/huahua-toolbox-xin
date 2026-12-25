@@ -8,7 +8,9 @@ import { useUi } from "@/core/ui-store";
 export type HuahuaCanvasHostMessage =
   | { type: "huahua:open-standalone-canvas"; roomId?: string }
   | { type: "huahua:open-recharge"; category?: "all" | "credits" | "storage" }
-  | { type: "huahua:request-login"; next?: string };
+  | { type: "huahua:request-login"; next?: string }
+  /** HC-09：画布里的建团队、邀请、退出、成员与积分管理，统一跳到工具箱「会员中心 → 团队」。teamId 是花花团队 ID。 */
+  | { type: "huahua:open-team"; teamId?: string };
 
 /** 只认同源（宿主和画布都由 core-engine 托管）、并且来自本宿主 iframe 的消息。 */
 export function isTrustedCanvasMessage(
@@ -102,6 +104,15 @@ export function EmbeddedYingceCanvasHost({
           if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
           else navigate("recharge-center");
           break;
+        case "huahua:open-team": {
+          const teamId = typeof data.teamId === "string" ? data.teamId.trim().slice(0, 160) : "";
+          const sub: Record<string, string> = { tab: "team" };
+          if (teamId) sub.teamId = teamId;
+          // 独立大窗里只有画布：团队管理另开一个工具窗口。
+          if (modeRef.current === "standalone") openDetachedTool("membership-center", "团队管理", sub);
+          else navigate("membership-center", { sub });
+          break;
+        }
         case "huahua:request-login":
           loginRequestedRef.current = true;
           useUi.getState().openLogin("请先登录花花工具箱，登录后花花画布会自动刷新");
