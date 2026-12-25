@@ -334,7 +334,7 @@ func (g *Gateway) channelMutation(method string, input Channel, credential strin
 				}
 			}
 		}
-		return 200, map[string]any{"probes": probes, "items": data.Items, "locked": true, "billingLocked": g.opt.Locked, "checks": data.Checks}
+		return 200, map[string]any{"probes": probes, "items": data.Items, "locked": true, "billingLocked": g.opt.Locked, "readOnly": g.MCPOnly(), "checks": data.Checks}
 	}
 	i := slices.IndexFunc(data.Items, func(c Channel) bool { return c.ID == input.ID })
 	var result any

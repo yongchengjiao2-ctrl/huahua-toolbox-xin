@@ -31,8 +31,14 @@ func registerConfigRelease(mux *http.ServeMux, prices pricing.Service) {
 			if feature := r.URL.Query().Get("featureId"); feature != "" {
 				svc.CompareFeature(&out, feature)
 			}
-			writeJSON(w, 200, out)
+			writeJSON(w, 200, struct {
+				configdraft.Center
+				ReadOnly bool `json:"readOnly"`
+			}{out, prices.Gateway.MCPOnly()})
 		case "POST":
+			if cutReadOnly(w, prices) {
+				return
+			}
 			var q configdraft.ReleaseRequest
 			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 			dec.DisallowUnknownFields()

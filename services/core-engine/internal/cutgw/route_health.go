@@ -219,7 +219,7 @@ func (g *Gateway) healthAccess(w http.ResponseWriter, uid string, in probeInput,
 			record, _ := g.healthState(d, r, uid)
 			rows = append(rows, record.Row)
 		}
-		writeJSON(w, 200, map[string]any{"items": rows})
+		writeJSON(w, 200, map[string]any{"items": rows, "readOnly": g.MCPOnly()})
 		return Route{}, healthRecord{}, "", false
 	}
 	i := slices.IndexFunc(g.store.routes, func(r Route) bool { return r.ID == in.ID })

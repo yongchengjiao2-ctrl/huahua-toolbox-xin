@@ -46,7 +46,7 @@ func registerAgentSkills(mux *http.ServeMux, s configdraft.Service) {
 				tasks[i].User = ""
 			}
 		}
-		writeJSON(w, 200, map[string]any{"items": skills, "tasks": tasks, "taskTotal": total, "tools": cutjob.Tools(), "licenses": cutgw.AgentLicenses(), "newPresets": added})
+		writeJSON(w, 200, map[string]any{"items": skills, "tasks": tasks, "taskTotal": total, "tools": cutjob.Tools(), "licenses": cutgw.AgentLicenses(), "newPresets": added, "readOnly": s.Prices.Gateway.MCPOnly()})
 	})
 	mux.HandleFunc(adminaccess.AgentStop, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -55,6 +55,9 @@ func registerAgentSkills(mux *http.ServeMux, s configdraft.Service) {
 		}
 		if r.Method != http.MethodPost {
 			writeErr(w, 405, "仅支持提交")
+			return
+		}
+		if cutReadOnly(w, s.Prices) {
 			return
 		}
 		var in struct {

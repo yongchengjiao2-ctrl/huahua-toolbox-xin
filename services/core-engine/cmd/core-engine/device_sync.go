@@ -109,33 +109,7 @@ func registerDeviceSync(mux *http.ServeMux, svc configdraft.Service) {
 		}
 		return out
 	}
-	mux.HandleFunc(adminaccess.SyncDevices, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		if !requireAdmin(w, r) {
-			return
-		}
-		if r.Method != "GET" {
-			writeErr(w, 405, "只支持读取")
-			return
-		}
-		if r.URL.Query().Get("profile") == "1" {
-			version, features := cut.ClientProfile()
-			writeJSON(w, 200, map[string]any{"client": configdraft.Client{Schema: 1, Version: version, Features: features}})
-			return
-		}
-		live, err := svc.Prices.Registry.ReleaseState()
-		if err != nil {
-			writeErr(w, 503, "配置暂不可用")
-			return
-		}
-		items := p.list(time.Now().UTC())
-		for i := range items {
-			if !live.Legacy || live.Pilot() && live.Tester == items[i].owner {
-				items[i].Target = live.Revision
-			}
-		}
-		writeJSON(w, 200, map[string]any{"items": items})
-	})
+	registerDeviceList(mux, svc, p)
 	mux.HandleFunc("/api/v1/cut/client-config/watch", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		u := currentPrincipal(r)
@@ -217,5 +191,36 @@ func registerDeviceSync(mux *http.ServeMux, svc configdraft.Service) {
 		}
 		p.record(u.ID, d, time.Now().UTC())
 		w.WriteHeader(204)
+	})
+}
+
+// registerDeviceList 是站长后台的设备同步列表，只读内存里的在线记录。
+func registerDeviceList(mux *http.ServeMux, svc configdraft.Service, p *syncPresence) {
+	mux.HandleFunc(adminaccess.SyncDevices, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != "GET" {
+			writeErr(w, 405, "只支持读取")
+			return
+		}
+		if r.URL.Query().Get("profile") == "1" {
+			version, features := cut.ClientProfile()
+			writeJSON(w, 200, map[string]any{"client": configdraft.Client{Schema: 1, Version: version, Features: features}})
+			return
+		}
+		live, err := svc.Prices.Registry.ReleaseState()
+		if err != nil {
+			writeErr(w, 503, "配置暂不可用")
+			return
+		}
+		items := p.list(time.Now().UTC())
+		for i := range items {
+			if !live.Legacy || live.Pilot() && live.Tester == items[i].owner {
+				items[i].Target = live.Revision
+			}
+		}
+		writeJSON(w, 200, map[string]any{"items": items, "readOnly": svc.Prices.Gateway.MCPOnly()})
 	})
 }

@@ -109,7 +109,7 @@ func (s *Store) Middleware(mux *http.ServeMux, identity Identity, users *auth.Se
 				return
 			}
 			if path == Self {
-				respond(w, 200, map[string]string{"userId": id, "role": role})
+				respond(w, 200, map[string]any{"userId": id, "role": role, "cutReadOnly": s.CutReadOnly})
 				return
 			}
 			if path == Roles {

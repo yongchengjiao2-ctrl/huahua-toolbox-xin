@@ -116,5 +116,5 @@ func (g *Gateway) serveSkillUsage(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 503, "skill_usage_unavailable", "Skill 统计暂不可用")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	writeJSON(w, 200, map[string]any{"items": items, "readOnly": g.MCPOnly()})
 }

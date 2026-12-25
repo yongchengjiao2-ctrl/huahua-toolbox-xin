@@ -106,7 +106,7 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 				items = append(items, rt)
 			}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "site": a6Base, "preview": g.opt.Preview, "locked": g.opt.Locked})
+		writeJSON(w, 200, map[string]any{"items": items, "site": a6Base, "preview": g.opt.Preview, "locked": g.opt.Locked, "readOnly": g.MCPOnly()})
 	case p == "/connectors" && r.Method == "PUT":
 		var a Route
 		if json.NewDecoder(r.Body).Decode(&a) != nil || a.ID == "." || a.ID == ".." || !routeID.MatchString(a.ID) || !a6Name.MatchString(a.Model) || strings.TrimSpace(a.Name) == "" || len(a.Name) > 160 || strings.ContainsAny(a.APIKey, " \n\r\t") {

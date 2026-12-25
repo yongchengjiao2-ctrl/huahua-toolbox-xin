@@ -424,7 +424,7 @@ func (g *Gateway) workflows(w http.ResponseWriter, r *http.Request) {
 				issues[f.PlanID] = err.Error()
 			}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "issues": issues, "locked": g.opt.Locked || g.opt.Preview})
+		writeJSON(w, 200, map[string]any{"items": items, "issues": issues, "locked": g.opt.Locked || g.opt.Preview, "readOnly": g.MCPOnly()})
 		return
 	}
 	i := d.workflowIndex(in.FeatureID, in.PlanID)

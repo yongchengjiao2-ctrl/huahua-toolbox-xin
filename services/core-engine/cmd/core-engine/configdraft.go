@@ -23,6 +23,9 @@ func registerDraftCompiler(mux *http.ServeMux, prices pricing.Service) {
 			writeErr(w, 405, "仅支持 POST")
 			return
 		}
+		if cutReadOnly(w, prices) {
+			return
+		}
 		var q configdraft.Request
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		dec.DisallowUnknownFields()
@@ -67,6 +70,6 @@ func registerDraftCompiler(mux *http.ServeMux, prices pricing.Service) {
 				items = append(items, v)
 			}
 		}
-		writeJSON(w, 200, map[string]any{"items": items})
+		writeJSON(w, 200, map[string]any{"items": items, "readOnly": prices.Gateway.MCPOnly()})
 	})
 }

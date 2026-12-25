@@ -59,6 +59,22 @@ type RouteOptions struct {
 
 func (g *Gateway) MCPOnly() bool { return g != nil && g.mcpOnly }
 
+// lockedReads 是云端锁定后站长后台仍可查看的历史配置。逐个核对过：GET 只读本地文件或内存，
+// 不写盘、不解密、不返回密钥、不访问供应商，也不触发结算。后面照常走管理员鉴权。
+// 新增路径前先确认同样成立；/admin/sfx/* 的 GET 会建立任务库，所以不在内。
+var lockedReads = map[string]bool{
+	"/admin-ui/":              true, // 静态页面，不含数据
+	"/admin/channels":         true,
+	"/admin/routes":           true,
+	"/admin/route-health":     true, // GET 只列上次的检测结果；检测本身是 POST
+	"/admin/workflows":        true,
+	"/admin/edit-skills":      true,
+	"/admin/skill-usage":      true,
+	"/admin/speech":           true,
+	"/admin/connectors":       true,
+	"/admin/connectors/usage": true,
+}
+
 type Gateway struct {
 	mcpOnly    bool
 	runtime    *runtimeGate
@@ -179,8 +195,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case "/v1/balance", "/v1/models", "/v1/receipts", "/admin/operations", "/admin/runtime-mode":
 			// Continue through the original authorization checks.
 			default:
-				apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，云端服务已关闭")
-				return
+				if !lockedReads[p] {
+					apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，云端服务已关闭")
+					return
+				}
 			}
 		} else {
 			apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，本次未扣费")
@@ -1070,7 +1088,7 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		for _, r := range g.store.Routes() {
 			routes = append(routes, linkedRoute{r, catalog.CutFeatureID(defaultStr(r.Capability, defaultCap(r.Kind)), r.Mode)})
 		}
-		writeJSON(w, 200, map[string]any{"routes": routes, "locked": g.opt.Locked})
+		writeJSON(w, 200, map[string]any{"routes": routes, "locked": g.opt.Locked, "readOnly": g.MCPOnly()})
 	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {

@@ -363,6 +363,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		result["notice"] = draftNotice(feature)
 	}
 	if admin {
+		result["readOnly"] = g.MCPOnly()
 		result["rules"] = set.Rules
 		result["categories"] = set.Categories
 		result["channels"] = channels

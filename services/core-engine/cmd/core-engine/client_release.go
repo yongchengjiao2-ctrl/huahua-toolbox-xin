@@ -12,6 +12,8 @@ func registerClientRelease(mux *http.ServeMux, prices pricing.Service) {
 	svc := configdraft.Service{Prices: prices}
 	if !prices.Gateway.MCPOnly() {
 		registerDeviceSync(mux, svc)
+	} else {
+		registerDeviceList(mux, svc, &syncPresence{devices: make(map[string]deviceStatus)})
 	}
 	mux.HandleFunc("/api/v1/cut/client-config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")

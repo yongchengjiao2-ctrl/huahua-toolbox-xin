@@ -3756,6 +3756,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	if err != nil {
 		return nil, fmt.Errorf("init admin access: %w", err)
 	}
+	access.CutReadOnly = cutGateway.MCPOnly()
 	apps, err := catalog.OpenRegistry(cfg.DataDir)
 	if err != nil {
 		_ = access.Close()

@@ -85,5 +85,5 @@ func (g *Gateway) speechAdmin(w http.ResponseWriter, r *http.Request) {
 	for i, v := range packs[1:] {
 		files = append(files, file{v.Path, v.Size, v.SHA256, []string{"识别模型", "断句", "英文增强（可选）"}[i]})
 	}
-	writeJSON(w, 200, map[string]any{"mirror": g.speechMirror(), "defaultBase": speech.DefaultBase, "files": files})
+	writeJSON(w, 200, map[string]any{"mirror": g.speechMirror(), "defaultBase": speech.DefaultBase, "files": files, "readOnly": g.MCPOnly()})
 }

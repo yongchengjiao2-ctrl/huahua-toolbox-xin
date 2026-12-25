@@ -39,7 +39,11 @@ type Entry struct {
 	Diff   Diff      `json:"diff"`
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// CutReadOnly 告诉后台界面剪辑云端已锁定。只用于显示，接口各自拒绝。
+	CutReadOnly bool
+}
 
 func Open(root string) (*Store, error) {
 	dir := filepath.Join(root, "admin-access")
@@ -58,7 +62,7 @@ func Open(root string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db: db}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

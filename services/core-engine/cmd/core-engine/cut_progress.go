@@ -17,7 +17,48 @@ func registerCutProgress(mux *http.ServeMux, s configdraft.Service) {
 			log.Print("剪辑任务历史结果迁移未完成")
 		}
 	}
-	progress := func(w http.ResponseWriter, r *http.Request) {
+	progress := progressHandler(s)
+	mux.HandleFunc("/api/v1/cut/task-progress", progress)
+	mux.HandleFunc(adminaccess.CutProgress, progress)
+	mux.HandleFunc("/api/v1/cut/task-cancel", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			writeErr(w, 405, "仅支持提交")
+			return
+		}
+		u := currentPrincipal(r)
+		if u == nil {
+			writeErr(w, 401, "请登录")
+			return
+		}
+		var in struct {
+			Task   string `json:"taskId"`
+			Reason string `json:"reason"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in.Task == "" {
+			writeErr(w, 400, "任务编号无效")
+			return
+		}
+		reason, known := cutjob.AgentCancelReasons[in.Reason]
+		if !known {
+			reason = "用户取消"
+		}
+		if err := reg.StopCut(in.Task, u.ID, reason); err != nil {
+			writeErr(w, 409, "任务无法取消")
+			return
+		}
+		_ = s.ReconcileCut(u.ID, in.Task)
+		writeJSON(w, 200, map[string]bool{"cancelled": true})
+	})
+}
+
+// registerProgressList 只给站长后台看历史进度，不开放用户端查询和取消。
+func registerProgressList(mux *http.ServeMux, s configdraft.Service) {
+	mux.HandleFunc(adminaccess.CutProgress, progressHandler(s))
+}
+
+func progressHandler(s configdraft.Service) http.HandlerFunc {
+	reg := s.Prices.Registry
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != "GET" {
 			writeErr(w, 405, "仅支持读取")
@@ -63,37 +104,6 @@ func registerCutProgress(mux *http.ServeMux, s configdraft.Service) {
 			}
 			after = events[i].Seq
 		}
-		writeJSON(w, 200, map[string]any{"events": events, "cursor": after, "more": len(events) == 200})
+		writeJSON(w, 200, map[string]any{"events": events, "cursor": after, "more": len(events) == 200, "readOnly": s.Prices.Gateway.MCPOnly()})
 	}
-	mux.HandleFunc("/api/v1/cut/task-progress", progress)
-	mux.HandleFunc(adminaccess.CutProgress, progress)
-	mux.HandleFunc("/api/v1/cut/task-cancel", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			writeErr(w, 405, "仅支持提交")
-			return
-		}
-		u := currentPrincipal(r)
-		if u == nil {
-			writeErr(w, 401, "请登录")
-			return
-		}
-		var in struct {
-			Task   string `json:"taskId"`
-			Reason string `json:"reason"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in.Task == "" {
-			writeErr(w, 400, "任务编号无效")
-			return
-		}
-		reason, known := cutjob.AgentCancelReasons[in.Reason]
-		if !known {
-			reason = "用户取消"
-		}
-		if err := reg.StopCut(in.Task, u.ID, reason); err != nil {
-			writeErr(w, 409, "任务无法取消")
-			return
-		}
-		_ = s.ReconcileCut(u.ID, in.Task)
-		writeJSON(w, 200, map[string]bool{"cancelled": true})
-	})
 }

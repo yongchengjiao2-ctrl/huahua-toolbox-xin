@@ -11,10 +11,25 @@ import (
 	"huahua-toolbox/core-engine/internal/pricing"
 )
 
+// cutReadOnly 在云端锁定时拒绝提交并说清原因，返回 true 表示已处理。
+func cutReadOnly(w http.ResponseWriter, prices pricing.Service) bool {
+	if !prices.Gateway.MCPOnly() {
+		return false
+	}
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "现在只开放本机 MCP 剪辑，云端 AI 已关闭。以前的配置只能查看，不能修改、发布或中止任务。", "code": "billing_locked", "readOnly": true})
+	return true
+}
+
 func registerPricing(mux *http.ServeMux, prices pricing.Service) {
 	if prices.Gateway.MCPOnly() {
 		// Do not register execution endpoints or replay pending settlements on startup.
+		// 下面四个只登记查看；它们的提交、发布、中止在锁定时统一回 403。
 		svc := configdraft.Service{Prices: prices}
+		prices.Gateway.BindSkillUsage(prices.Registry, prices.Members)
+		registerDraftCompiler(mux, prices)
+		registerConfigRelease(mux, prices)
+		registerAgentSkills(mux, svc)
+		registerProgressList(mux, svc)
 		registerClientRelease(mux, prices)
 		registerBusinessReport(mux, prices)
 		registerCutBilling(mux, svc)
