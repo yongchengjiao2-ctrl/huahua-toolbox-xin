@@ -1,0 +1,253 @@
+package huahua
+
+import (
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/service"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// Bridge 是花花对接层的运行时对象。
+type Bridge struct {
+	cfg Config
+	db  *gorm.DB
+	svc *service.Service
+
+	// userMu 串行化“建用户/建会话”的慢路径，避免同一账号并发首请求重复建号。
+	userMu  sync.Mutex
+	cacheMu sync.Mutex
+	cache   map[string]*ssoEntry
+
+	// syncMu 串行化官方渠道同步；core-engine 会在启动和每 20 秒的活跃请求后重复调用。
+	syncMu   sync.Mutex
+	lastSync *SyncResult
+
+	now func() time.Time
+}
+
+// New 创建对接层。cfg 未启用时返回 (nil, nil)，调用方据此保持上游原样行为。
+func New(db *gorm.DB, svc *service.Service, cfg Config) (*Bridge, error) {
+	if !cfg.Enabled() {
+		return nil, nil
+	}
+	if db == nil || svc == nil {
+		return nil, errors.New("花花对接层缺少数据库或服务")
+	}
+	b := &Bridge{cfg: cfg, db: db, svc: svc, cache: map[string]*ssoEntry{}, now: time.Now}
+	if err := b.Bootstrap(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// Bootstrap 在引擎启动时准备内部管理员、花花用户分组，并把功能开关锁定为花花模式。可重复调用。
+func (b *Bridge) Bootstrap() error {
+	if _, err := b.systemActor(); err != nil {
+		return fmt.Errorf("准备花花内部管理员失败：%w", err)
+	}
+	if _, err := b.ensureUserGroup(""); err != nil {
+		return fmt.Errorf("准备花花用户分组失败：%w", err)
+	}
+	if err := b.EnforceFeatureLockdown(); err != nil {
+		return fmt.Errorf("锁定功能开关失败：%w", err)
+	}
+	if err := b.seedBrand(); err != nil {
+		// 品牌只影响展示，失败不阻止启动。
+		slog.Warn("huahua brand seed failed", "error", err)
+	}
+	return nil
+}
+
+// BrandName / BrandSlug 是用户可见的产品名（内部名 yingce-* 不变）。
+const (
+	BrandName = "花花画布"
+	BrandSlug = "huahua-canvas"
+)
+
+// seedBrand 在外观从未配置过时，把上游默认品牌（影策 / open-ai-canvas）换成花花画布。
+// 站长之后在画布后台改过外观的，以站长的设置为准，不再覆盖。
+func (b *Bridge) seedBrand() error {
+	var count int64
+	if err := b.db.Model(&model.SystemSetting{}).Where(&model.SystemSetting{Key: "appearance"}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	actor, err := b.systemActor()
+	if err != nil {
+		return err
+	}
+	current, err := b.svc.AdminAppearance(actor)
+	if err != nil {
+		return err
+	}
+	value := current.AppearanceSetting
+	value.BrandName = BrandName
+	value.BrandSlug = BrandSlug
+	_, err = b.svc.UpdateAppearance(actor, value)
+	return err
+}
+
+// Install 把中间件和内部路由挂到引擎上。必须在注册任何业务路由之前调用：
+// Gin 只把中间件应用到之后注册的路由（NoRoute 处理器除外，它总会重建）。
+func (b *Bridge) Install(r *gin.Engine) {
+	r.Use(b.Middleware())
+	r.POST(SyncPath, b.handleSync)
+	r.GET(StatusPath, b.handleStatus)
+}
+
+// Mount 是 main.go 用的一行入口：未启用时什么也不做。
+func Mount(r *gin.Engine, db *gorm.DB, svc *service.Service) (*Bridge, error) {
+	b, err := New(db, svc, ConfigFromEnv())
+	if err != nil || b == nil {
+		return nil, err
+	}
+	b.Install(r)
+	slog.Info("huahua bridge enabled", "sync", SyncPath)
+	return b, nil
+}
+
+func (b *Bridge) secretOK(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || b.cfg.SSOSecret == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(value), []byte(b.cfg.SSOSecret)) == 1
+}
+
+// isPublicProbePath 是不需要密钥的探活接口：只返回进程状态，不涉及账号与数据。
+func isPublicProbePath(path string) bool {
+	switch path {
+	case "/api/health", "/api/health/live", "/api/health/ready", "/api/health/startup":
+		return true
+	}
+	return false
+}
+
+// Middleware 是花花模式的总入口：密钥校验 → 关闭入口 → 身份映射 → 管理员校验 → 注入上游会话。
+func (b *Bridge) Middleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if isPublicProbePath(path) || c.Request.Method == http.MethodOptions {
+			c.Next()
+			return
+		}
+		if !b.secretOK(c.GetHeader(HeaderSSOSecret)) {
+			// 一律拒绝：不回退到上游的账号密码登录。
+			abortJSON(c, http.StatusUnauthorized, "花花画布只接受花花工具箱的登录，请从花花工具箱打开画布")
+			return
+		}
+		if path == SyncPath || path == StatusPath {
+			c.Next()
+			return
+		}
+		if msg, blocked := lockdownMessage(c.Request.Method, path); blocked {
+			abortJSON(c, http.StatusForbidden, msg)
+			return
+		}
+		ident, err := ParseIdentity(c.Request.Header)
+		if err != nil {
+			abortJSON(c, http.StatusUnauthorized, err.Error())
+			return
+		}
+		if !ident.Admin {
+			if isAdminPath(path) {
+				abortJSON(c, http.StatusForbidden, adminOnlyMessage)
+				return
+			}
+			if isUserChannelWrite(c.Request.Method, path) {
+				abortJSON(c, http.StatusForbidden, channelManagedMessage)
+				return
+			}
+		} else if b.isOfficialChannelWrite(c.Request.Method, path) {
+			abortJSON(c, http.StatusForbidden, officialChannelReadonlyMessage)
+			return
+		}
+		user, cookie, err := b.Resolve(ident)
+		if err != nil {
+			slog.Error("huahua sso resolve failed", "uid", ident.UserID, "error", err)
+			abortJSON(c, http.StatusInternalServerError, "花花账号对接失败，请稍后重试")
+			return
+		}
+		injectSessionCookie(c.Request, cookie)
+		// core-engine 只放行等于花花用户 ID 的期望账号头；引擎里的本地用户 ID 可能不同，这里换算过去。
+		if expected := strings.TrimSpace(c.GetHeader(HeaderExpectedUser)); expected != "" && expected == ident.UserID {
+			c.Request.Header.Set(HeaderExpectedUser, user.ID)
+		}
+		c.Set("huahua.identity", ident)
+		c.Set("huahua.user", user)
+
+		switch {
+		case c.Request.Method == http.MethodGet && path == "/api/auth/settings":
+			b.serveAuthSettings(c)
+			return
+		case c.Request.Method == http.MethodPost && path == "/api/auth/logout":
+			// 登录态由花花工具箱统一管理；画布内退出不吊销会话，避免下一次请求又被自动登录造成闪烁。
+			c.JSON(http.StatusOK, gin.H{"code": service.CodeOK, "data": gin.H{"ok": true, "managedBy": "huahua"}, "msg": "ok"})
+			c.Abort()
+			return
+		}
+		c.Next()
+		if c.Request.Method == http.MethodPatch && path == "/api/admin/settings/features" && c.Writer.Status() < 300 {
+			// 站长在画布后台改功能开关后，重新锁定花花必须关闭的项。
+			if err := b.EnforceFeatureLockdown(); err != nil {
+				slog.Error("huahua feature lockdown failed", "error", err)
+			}
+		}
+	}
+}
+
+func abortJSON(c *gin.Context, status int, msg string) {
+	c.AbortWithStatusJSON(status, gin.H{"code": status, "data": nil, "msg": msg, "reason": "huahua_" + strings.ToLower(strings.ReplaceAll(http.StatusText(status), " ", "_"))})
+}
+
+// injectSessionCookie 把花花会话写进请求的上游会话 Cookie，替换浏览器可能带来的旧会话。
+func injectSessionCookie(r *http.Request, cookie string) {
+	kept := make([]string, 0, 4)
+	for _, item := range r.Cookies() {
+		if item.Name == service.SessionCookieName {
+			continue
+		}
+		kept = append(kept, item.Name+"="+item.Value)
+	}
+	kept = append(kept, service.SessionCookieName+"="+cookie)
+	r.Header.Set("Cookie", strings.Join(kept, "; "))
+}
+
+// systemActor 返回执行同步等后台写操作的内部管理员（没有密码，不能登录）。
+func (b *Bridge) systemActor() (*model.User, error) {
+	var user model.User
+	err := b.db.Where("id = ?", SystemActorID).First(&user).Error
+	if err == nil {
+		if user.Role != model.UserRoleAdmin {
+			user.Role = model.UserRoleAdmin
+			if err := b.db.Model(&user).Update("role", model.UserRoleAdmin).Error; err != nil {
+				return nil, err
+			}
+		}
+		return &user, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	now := b.now()
+	user = model.User{
+		ID: SystemActorID, Username: SystemActorID, DisplayName: "花花工具箱同步",
+		Role: model.UserRoleAdmin, Status: model.UserStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := b.db.Create(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
