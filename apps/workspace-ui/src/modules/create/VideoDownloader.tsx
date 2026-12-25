@@ -9,6 +9,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  RotateCcw,
   ScanSearch,
   Scissors,
   Sparkles,
@@ -24,6 +25,7 @@ import { navigate } from "@/core/router";
 import { Input, Page, PathPicker, toast } from "@/ui";
 import { useSessionState } from "./shared";
 import { parseLinks } from "./videoLinks";
+import { failActions, isLoginFail, stopsQueue, type LoginState } from "./videoFailures";
 import { TikTokProxy } from "./TikTokProxy";
 import s from "./VideoDownloader.module.css";
 
@@ -88,7 +90,7 @@ interface Episode {
 type LoginPlatform = "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu";
 const LOGIN_PLATFORMS: LoginPlatform[] = ["tiktok", "douyin", "bilibili", "hongguo", "xiaohongshu"];
 const isLoginPlatform = (k: string): k is LoginPlatform => (LOGIN_PLATFORMS as string[]).includes(k);
-type AccountState = Partial<Record<string, { loggedIn: boolean; updatedAt?: string }>>;
+type AccountState = Partial<Record<string, { loggedIn: boolean; state?: LoginState; updatedAt?: string }>>;
 
 type DlStatus = "waiting" | "downloading" | "done" | "failed";
 interface DlItem {
@@ -97,6 +99,9 @@ interface DlItem {
   status: DlStatus;
   savedPath?: string;
   error?: string;
+  errorCode?: string;
+  /** 重试时要用，链接改了也还能重试 */
+  ep: Episode;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -143,6 +148,17 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const [loginFor, setLoginFor] = useState<LoginPlatform | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const [cookiesText, setCookiesText] = useState("");
+  const [scanCode, setScanCode] = useState("");
+  const [scanFailPlat, setScanFailPlat] = useState("");
+  const [proxyOpenAt, setProxyOpenAt] = useState(0);
+  const loginBox = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
+  /** 下载途中登录好的平台，等这一轮结束再接着下 */
+  const loginDone = useRef<LoginPlatform | null>(null);
+  const itemsRef = useRef<DlItem[]>([]);
+  itemsRef.current = items;
+  const saveOpts = useRef({ dramaName, saveDir, audioOnly });
+  saveOpts.current = { dramaName, saveDir, audioOnly };
 
   const loadAccounts = useCallback(async () => {
     try {
@@ -176,21 +192,48 @@ export default function VideoDownloader(_props: ToolPageProps) {
       ? detected.key
       : null;
 
-  const saveLogin = async (plat: LoginPlatform, payload: { cookies?: unknown[]; cookiesTxt?: string }) => {
+  const isExpired = (plat: string) => accounts[plat]?.state === "expired";
+
+  const saveLogin = async (plat: LoginPlatform, payload: { cookies?: unknown[]; cookiesTxt?: string; visitor?: boolean }) => {
     const res = await api.post<any>("/api/v1/creation/video/accounts", { platform: plat, ...payload });
     setAccounts(res?.accounts || {});
+  };
+
+  /** 登录成功：先接着下载刚才因登录失败的分集，没有的话重新扫描 */
+  const afterLogin = async (plat: LoginPlatform) => {
+    setLoginFor(null);
+    toast.success(`${PLATFORM_BY_KEY[plat].label} 已登录`);
+    if (busyRef.current) {
+      loginDone.current = plat;
+      return;
+    }
+    await resumeBlocked(plat);
+  };
+
+  const resumeBlocked = async (plat: LoginPlatform) => {
+    const blocked = itemsRef.current.filter((it) => isLoginFail(it.errorCode) && detectPlatform(it.ep.url) === plat);
+    if (blocked.length) await runDownload(blocked.map((it) => it.ep));
+    else if (links.length && !episodes.length) await scan();
+  };
+
+  /** 客户端里直接弹登录窗口，网页版展开导入框 */
+  const relogin = (plat: LoginPlatform) => {
+    setLoginFor(plat);
+    if (inShell) void loginInApp(plat);
+    else window.setTimeout(() => loginBox.current?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
   };
 
   const loginInApp = async (plat: LoginPlatform) => {
     setLoggingIn(true);
     try {
-      const res = await openPlatformLogin(plat);
+      const blocked = itemsRef.current.some((it) => it.errorCode === "login_expired" && detectPlatform(it.ep.url) === plat);
+      const res = await openPlatformLogin(plat, undefined, isExpired(plat) || blocked);
       if (!res) return;
-      if (!res.ok) return toast.warning("还没有登录成功，可以再试一次");
+      if (!res.ok) {
+        return toast.warning(res.reason === "unavailable" ? "登录窗口打不开，请重启客户端后再试" : "没有检测到有效登录，请在登录窗口登录成功后再点「完成登录」");
+      }
       await saveLogin(plat, { cookies: res.cookies });
-      setLoginFor(null);
-      toast.success(`${PLATFORM_BY_KEY[plat].label} 已登录`);
-      if (links.length) void scan();
+      void afterLogin(plat);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -204,9 +247,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
     try {
       await saveLogin(plat, { cookiesTxt: cookiesText });
       setCookiesText("");
-      setLoginFor(null);
-      toast.success(`${PLATFORM_BY_KEY[plat].label} 已登录`);
-      if (links.length) void scan();
+      void afterLogin(plat);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -227,6 +268,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const editLinks = (text: string) => {
     setLinksText(text);
     setScanError("");
+    setScanCode("");
     setEpisodes([]);
     setPicked(new Set());
     setLoginFor(null);
@@ -253,6 +295,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
       }
     }
     setScanError("");
+    setScanCode("");
     setScanning(true);
     setEpisodes([]);
     setPicked(new Set());
@@ -267,6 +310,9 @@ export default function VideoDownloader(_props: ToolPageProps) {
       setScanPlatform(String(res?.platform?.label || ""));
       if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
       const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
+      const coded = failed.find((l: any) => l.errorCode);
+      setScanCode(String(coded?.errorCode || ""));
+      setScanFailPlat(String(coded?.platform?.key || ""));
       if (failed.length) setScanError(failed.map((l: any) => `${l.platform?.label || "链接"} · ${l.error}`).join("；"));
       else if (!eps.length) setScanError("没有找到可下载的视频，请检查分享链接。");
       if (res?.needLogin && isLoginPlatform(String(res.needLogin))) {
@@ -287,7 +333,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
     try {
       const result = await openPlatformLogin(plat, links[0]);
       if (!result?.ok) return;
-      if (result.cookies.length) await saveLogin(plat, { cookies: result.cookies });
+      if (result.cookies.length) await saveLogin(plat, { cookies: result.cookies, visitor: true });
       setLoginFor(null);
       if (!result.media) {
         toast.info("未发现完整视频直链，正在用网页登录状态重新扫描");
@@ -324,14 +370,31 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const download = async () => {
     const chosen = episodes.filter((e) => picked.has(e.index));
     if (!chosen.length) return toast.warning("先勾选要下载的集数");
-    const queue: DlItem[] = chosen.map((e) => ({ index: e.index, title: e.title, status: "waiting" }));
-    setItems(queue);
+    setItems(chosen.map((ep) => ({ index: ep.index, title: ep.title, status: "waiting", ep })));
+    await runDownload(chosen);
+  };
+
+  /** 逐集下载；重试时只更新这几集，其他结果保留 */
+  const runDownload = async (chosen: Episode[]) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const { dramaName, saveDir, audioOnly } = saveOpts.current;
+    const wanted = new Set(chosen.map((e) => e.index));
+    setItems((prev) => prev.map((it) => (wanted.has(it.index) ? { ...it, status: "waiting", error: undefined, errorCode: undefined } : it)));
     setDownloading(true);
     stopRef.current = false;
     const name = safeName(dramaName);
+    /** 登录或代理没弄好时，同平台后面的分集也下不了，不用逐集等到失败 */
+    const blocked = new Map<string, { error: string; errorCode: string }>();
+    let refresh = false;
     for (let i = 0; i < chosen.length; i++) {
       if (stopRef.current) break;
       const ep = chosen[i];
+      const known = blocked.get(detectPlatform(ep.url));
+      if (known) {
+        setItems((prev) => prev.map((it) => (it.index === ep.index ? { ...it, status: "failed", ...known } : it)));
+        continue;
+      }
       setItems((prev) => prev.map((it) => (it.index === ep.index ? { ...it, status: "downloading" } : it)));
       try {
         const res = await api.post<any>("/api/v1/creation/video/download", {
@@ -349,12 +412,15 @@ export default function VideoDownloader(_props: ToolPageProps) {
         if (res?.outputDir) setOutDir(String(res.outputDir));
         const r = Array.isArray(res?.items) ? res.items[0] : null;
         const ok = r && r.status === "downloaded";
+        const errorCode = String((r && r.errorCode) || "");
+        if (isLoginFail(errorCode)) refresh = true;
+        if (!ok && stopsQueue(errorCode)) blocked.set(detectPlatform(ep.url), { error: r.error, errorCode });
         setItems((prev) =>
           prev.map((it) =>
             it.index === ep.index
               ? ok
                 ? { ...it, status: "done", savedPath: r.savedPath, title: it.title || r.title }
-                : { ...it, status: "failed", error: (r && r.error) || "下载失败" }
+                : { ...it, status: "failed", error: (r && r.error) || "下载失败", errorCode }
               : it,
           ),
         );
@@ -363,8 +429,43 @@ export default function VideoDownloader(_props: ToolPageProps) {
         setItems((prev) => prev.map((it) => (it.index === ep.index ? { ...it, status: "failed", error: errMsg(e) } : it)));
       }
     }
+    busyRef.current = false;
     setDownloading(false);
+    if (refresh) void loadAccounts();
+    const plat = loginDone.current;
+    loginDone.current = null;
+    if (plat && !stopRef.current) window.setTimeout(() => void resumeBlocked(plat), 0);
   };
+
+  const retryFailed = () => void runDownload(items.filter((it) => it.status === "failed").map((it) => it.ep));
+
+  /** 失败提示对应的按钮：登录、代理设置、重试 */
+  const actionButtons = (code: string | undefined, plat: string, retry: () => void) =>
+    failActions(code).map((action) => {
+      if (action === "login") {
+        if (!isLoginPlatform(plat)) return null;
+        return (
+          <button key={action} type="button" className={s.mini} disabled={downloading || scanning || loggingIn} onClick={() => relogin(plat)}>
+            <LogIn size={12} />
+            {code === "login_required" ? "登录" : "重新登录"}
+          </button>
+        );
+      }
+      if (action === "proxy") {
+        return (
+          <button key={action} type="button" className={s.mini} onClick={() => setProxyOpenAt(Date.now())}>
+            <Globe size={12} />
+            代理设置
+          </button>
+        );
+      }
+      return (
+        <button key={action} type="button" className={s.mini} disabled={downloading || scanning} onClick={retry}>
+          <RotateCcw size={12} />
+          重试
+        </button>
+      );
+    });
 
   const stats = useMemo(() => {
     const done = items.filter((i) => i.status === "done").length;
@@ -466,6 +567,11 @@ export default function VideoDownloader(_props: ToolPageProps) {
                       <LogOut size={12} />
                       {PLATFORM_BY_KEY[accountPlat].label} 已登录
                     </button>
+                  ) : isExpired(accountPlat) ? (
+                    <button type="button" className={clsx(s.mini, s.acctBad)} disabled={loggingIn} onClick={() => relogin(accountPlat)}>
+                      <LogIn size={12} />
+                      {PLATFORM_BY_KEY[accountPlat].label} 登录已过期，请重新登录
+                    </button>
                   ) : (
                     <button type="button" className={s.mini} onClick={() => setLoginFor(accountPlat)}>
                       <LogIn size={12} />
@@ -482,7 +588,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                 </button>
               </div>
             </div>
-            {(platform === "auto" || platform === "tiktok" || links.some(link => detectPlatform(link) === "tiktok")) && <TikTokProxy disabled={scanning || downloading} />}
+            {(platform === "auto" || platform === "tiktok" || links.some(link => detectPlatform(link) === "tiktok")) && <TikTokProxy disabled={scanning || downloading} openAt={proxyOpenAt} />}
             <textarea
               className={s.links}
               disabled={scanning || downloading}
@@ -499,16 +605,21 @@ export default function VideoDownloader(_props: ToolPageProps) {
               {scanning ? "正在扫描剧集…" : "扫描剧集"}
             </button>
 
-            {scanError && <p role="alert" className={s.scanError}>{scanError}</p>}
+            {scanError && (
+              <div role="alert" className={s.scanError}>
+                {scanError}
+                {scanCode && <span className={s.failActions}>{actionButtons(scanCode, scanFailPlat, () => void scan())}</span>}
+              </div>
+            )}
             {loginFor && (
-              <div className={s.login}>
+              <div className={s.login} ref={loginBox}>
                 <div className={s.loginHead}>
                   <span className={s.platMark} style={{ background: PLATFORM_BY_KEY[loginFor].color }}>
                     {PLATFORM_BY_KEY[loginFor].mark}
                   </span>
                   <div>
-                    <b>登录 {PLATFORM_BY_KEY[loginFor].label}</b>
-                    <p>登录后才能识别整部剧的集数，账号只保存在这台电脑上</p>
+                    <b>{isExpired(loginFor) ? "重新登录" : "登录"} {PLATFORM_BY_KEY[loginFor].label}</b>
+                    <p>{isExpired(loginFor) ? "登录已过期，重新登录后会自动继续" : "登录后才能识别和下载整部剧"}，账号只保存在这台电脑上</p>
                   </div>
                   <button type="button" className={s.loginClose} onClick={() => setLoginFor(null)} aria-label="关闭">
                     <XCircle size={16} />
@@ -621,26 +732,38 @@ export default function VideoDownloader(_props: ToolPageProps) {
               </button>
             )}
 
+            {!downloading && stats.failed > 1 && (
+              <button type="button" className={clsx(s.mini, s.retryAll)} onClick={retryFailed}>
+                <RotateCcw size={12} />
+                重试失败的 {stats.failed} 集
+              </button>
+            )}
+
             {items.length > 0 && (
               <div className={s.queue}>
                 {items.map((it) => (
-                  <button
-                    key={it.index}
-                    type="button"
-                    className={clsx(s.qItem, previewIdx === it.index && s.qOn)}
-                    onClick={() => it.savedPath && setPreviewIdx(it.index)}
-                  >
-                    <span className={s.qNo}>{pad2(it.index)}</span>
-                    <span className={s.qTitle}>{it.title || `第 ${it.index} 集`}{it.status === "failed" && it.error && <span className={s.qReason}>{it.error}</span>}</span>
-                    {it.status === "done" && <CheckCircle2 size={15} className={s.qDone} />}
-                    {it.status === "failed" && (
-                      <span className={s.qFail} title={it.error}>
-                        <XCircle size={15} />
+                  <div key={it.index} className={clsx(s.qItem, previewIdx === it.index && s.qOn)}>
+                    <button type="button" className={s.qMain} onClick={() => it.savedPath && setPreviewIdx(it.index)}>
+                      <span className={s.qNo}>{pad2(it.index)}</span>
+                      <span className={s.qTitle}>
+                        {it.title || `第 ${it.index} 集`}
+                        {it.status === "failed" && it.error && <span className={s.qReason}>{it.error}</span>}
                       </span>
+                      {it.status === "done" && <CheckCircle2 size={15} className={s.qDone} />}
+                      {it.status === "failed" && (
+                        <span className={s.qFail} title={it.error}>
+                          <XCircle size={15} />
+                        </span>
+                      )}
+                      {it.status === "downloading" && <Loader2 size={15} className="hh-spin" />}
+                      {it.status === "waiting" && <span className={s.qWait}>等待</span>}
+                    </button>
+                    {it.status === "failed" && (
+                      <div className={s.failActions}>
+                        {actionButtons(it.errorCode, detectPlatform(it.ep.url), () => void runDownload([it.ep]))}
+                      </div>
                     )}
-                    {it.status === "downloading" && <Loader2 size={15} className="hh-spin" />}
-                    {it.status === "waiting" && <span className={s.qWait}>等待</span>}
-                  </button>
+                  </div>
                 ))}
               </div>
             )}

@@ -27,6 +27,7 @@ type tiktokDownloadItemResult struct {
 	DirectURL string `json:"directUrl,omitempty"`
 	CoverURL  string `json:"coverUrl,omitempty"`
 	Error     string `json:"error,omitempty"`
+	ErrorCode string `json:"errorCode,omitempty"`
 }
 
 func resolveTikTokDirectViaPublicAPI(ctx context.Context, rawVideoURL string) (directMP4, title, cover string, err error) {
@@ -401,7 +402,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			plat := detectVideoPlatform(videoURL).Key
 			ctx, proxyErr := videoContext(r.Context(), mode, plat)
 			if proxyErr != nil {
-				item.Status, item.Error = "error", proxyErr.Error()
+				item.Status, item.Error, item.ErrorCode = "error", proxyErr.Error(), videoFailCode(proxyErr)
 				results = append(results, item)
 				continue
 			}
@@ -414,7 +415,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			if !req.ResolveOnly && mode != "server" && idx < len(req.PlayURLs) && strings.HasPrefix(req.PlayURLs[idx], workerEpisode) {
 				dst, size, err := saveWorkerEpisode(ctx, videoURL, req.PlayURLs[idx], base, audioOnly)
 				if err != nil {
-					item.Status, item.Error = "error", err.Error()
+					item.Status, item.Error, item.ErrorCode = "error", err.Error(), videoFailCode(err)
 				} else {
 					item.Title, item.SavedPath, item.SizeBytes, item.Status = filepath.Base(dst), dst, size, "downloaded"
 					downloadedCount++
@@ -463,7 +464,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 					continue
 				}
 				if plat != "tiktok" || audioOnly || direct {
-					item.Status, item.Error = "error", saveErr.Error()
+					item.Status, item.Error, item.ErrorCode = "error", saveErr.Error(), videoFailCode(saveErr)
 					results = append(results, item)
 					continue
 				}

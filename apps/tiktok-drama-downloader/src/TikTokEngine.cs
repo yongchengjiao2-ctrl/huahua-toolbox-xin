@@ -547,6 +547,9 @@ namespace TikTokDramaDownloader
       return { feed: true, detail: 'TikTok 跳转到了推荐页' };
     }
     if (cleanPath !== expectedPath) {
+      if (/^\/login(\/|$)/.test(cleanPath)) {
+        return { waitingNav: true, loginGate: true, pageLoggedIn: false, page: performance.timeOrigin, detail: 'TikTok 要求登录' };
+      }
       return { waitingNav: true, detail: '正在切换分集…' };
     }
 
@@ -601,7 +604,11 @@ namespace TikTokDramaDownloader
       }
     }
 
-    const hasLoginGate = isLoginSplash || (!player && /Log in to TikTok|登录\s*TikTok|Unlock episode|解锁本集/i.test(bodyText));
+    const loginGate = isLoginSplash || (!player && /Log in to TikTok|登录\s*TikTok/i.test(bodyText));
+    const unlockGate = !player && /Unlock episode|解锁本集/i.test(bodyText);
+    const regionGate = !player && /(?:isn.t|not) available in your (?:country|region)|所在的?(?:国家|地区).{0,8}(?:不可用|无法)/i.test(bodyText);
+    const unavailable = !player && !regionGate && /Video (?:is )?(?:currently )?unavailable|Couldn.t find this (?:video|page|episode)|视频(?:目前|暂时)?不可用|视频不存在/i.test(bodyText);
+    const hasLoginGate = loginGate || unlockGate;
 
     function hydration(node) {
       try { return JSON.parse(node?.textContent); } catch { return undefined; }
@@ -633,6 +640,10 @@ namespace TikTokDramaDownloader
     }
 
     const pageData = hydration(document.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__'));
+    // 只取「是否登录」，不把账号信息带出页面
+    const appContext = pageData?.__DEFAULT_SCOPE__?.['webapp.app-context'];
+    const me = appContext?.user;
+    const pageLoggedIn = appContext ? !!(me?.uid || me?.secUid || me?.uniqueId) : null;
     const matches = new Set();
     const seen = new Set();
     const skip = new Set(['return', '_owner', 'stateNode', 'ref', '_store', 'alternate']);
@@ -755,6 +766,7 @@ namespace TikTokDramaDownloader
       matchedId: matches.size > 0,
       agent: navigator.userAgent,
       loginHint: hasLoginGate,
+      loginGate, unlockGate, regionGate, unavailable, pageLoggedIn, page: performance.timeOrigin,
       candidates: [...items.values()].slice(0, 6),
       detail: hasLoginGate
         ? '需要美区 TikTok 登录态（可在右侧内置面板登录，或切换常用浏览器直下）'

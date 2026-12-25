@@ -214,6 +214,7 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			Title     string        `json:"title,omitempty"`
 			Count     int           `json:"count"`
 			Error     string        `json:"error,omitempty"`
+			ErrorCode string        `json:"errorCode,omitempty"`
 			NeedLogin string        `json:"needLogin,omitempty"`
 		}
 		var (
@@ -233,7 +234,7 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			}
 			lr := linkResult{URL: link, Platform: plat, Title: title, Count: len(eps)}
 			if err != nil {
-				lr.Error = err.Error()
+				lr.Error, lr.ErrorCode = err.Error(), videoFailCode(err)
 				var le *videoLoginError
 				if errors.As(err, &le) {
 					lr.NeedLogin = le.platform

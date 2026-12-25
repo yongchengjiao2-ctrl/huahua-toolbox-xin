@@ -349,17 +349,41 @@
   gap: 4px;
 }
 .qItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
   border-radius: 10px;
   border: 1px solid transparent;
   background: var(--surface-2);
+}
+.qMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
   color: var(--text);
+  font: inherit;
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
+}
+.retryAll {
+  align-self: flex-start;
+  margin-top: 10px;
+}
+.failActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qItem .failActions {
+  padding: 0 10px 8px 34px;
+}
+.failActions:empty {
+  display: none;
+}
+.scanError .failActions {
+  margin-top: 8px;
 }
 .qOn {
   border-color: var(--accent);
@@ -432,6 +456,10 @@
 .acctOn {
   color: var(--success, #2fa36b);
   border-color: color-mix(in srgb, var(--success, #2fa36b) 40%, transparent);
+}
+.acctBad {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 .login {
   flex-shrink: 0;

@@ -996,19 +996,21 @@ export function openExternalUrl(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export type PlatformLoginResult = { ok: boolean; cookies: unknown[]; media?: string };
+/** reason：没成功的原因，missing 没有登录、expired 登录凭证已过期、unavailable 窗口打不开 */
+export type PlatformLoginResult = { ok: boolean; cookies: unknown[]; media?: string; reason?: string };
 
-/** 在客户端弹出 TikTok / 抖音 登录窗口；登录完成（或关窗）后返回该平台的登录信息。网页端不可用。 */
-export function openPlatformLogin(platform: "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu", pageUrl?: string): Promise<PlatformLoginResult | null> {
+/** 在客户端弹出 TikTok / 抖音 登录窗口；拿到有效登录才返回 ok。网页端不可用。
+ *  renew：原来的登录已失效，先清掉旧凭证再登录。 */
+export function openPlatformLogin(platform: "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu", pageUrl?: string, renew = false): Promise<PlatformLoginResult | null> {
   if (!isInDesktopShell()) return Promise.resolve(null);
   return new Promise((resolve) => {
     const requestId = nextRequestId("plogin");
     const unsub = onDesktopMessage("platform_login_result", (msg) => {
       if (String(msg?.requestId || "") !== requestId) return;
       unsub();
-      resolve({ ok: Boolean(msg?.ok), cookies: Array.isArray(msg?.cookies) ? msg.cookies : [], media: String(msg?.media || "") });
+      resolve({ ok: Boolean(msg?.ok), cookies: Array.isArray(msg?.cookies) ? msg.cookies : [], media: String(msg?.media || ""), reason: String(msg?.reason || "") });
     });
-    if (!postDesktopShellMessage({ type: "open_platform_login", platform, requestId, pageUrl })) {
+    if (!postDesktopShellMessage({ type: "open_platform_login", platform, requestId, pageUrl, renew })) {
       unsub();
       resolve(null);
     }

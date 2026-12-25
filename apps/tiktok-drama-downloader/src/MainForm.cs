@@ -2703,7 +2703,7 @@ namespace TikTokDramaDownloader
                         UsRegionStatus usSt = await EnsureUsNodeAndBroadcastAsync(showToastOnSwitch: false, ct: cts.Token);
                         if (_settings.StrictUsOnly && !usSt.IsUs)
                         {
-                            throw new InvalidOperationException(usSt.ErrorMessage);
+                            throw new WorkerFailureException(WorkerFail.Region, usSt.ErrorMessage);
                         }
 
                         if (string.Equals(_settings.BrowserMode, "embedded", StringComparison.OrdinalIgnoreCase))
@@ -2754,6 +2754,7 @@ namespace TikTokDramaDownloader
             catch (Exception ex)
             {
                 _lastCatalogError = ex.Message;
+                _workerCode = (ex as WorkerFailureException)?.Code ?? "";
                 SendToUi("catalog_error", new Dictionary<string, object> { ["error"] = ex.Message });
                 return null;
             }
@@ -2787,6 +2788,14 @@ namespace TikTokDramaDownloader
             string expectedPath = TikTokEngine.BuildEpisodePath(catalog.DramaId, episode.Number);
             string targetUrl = TikTokEngine.BuildEpisodeUrl(catalog.DramaId, episode.Number);
             double minDuration = Math.Max(1.0, episode.Duration - Math.Max(3.5, episode.Duration * 0.14));
+
+            var gateTracker = new GateTracker();
+            if (_toolboxWorker && _workerLoginChanged)
+            {
+                // 页面还是换登录之前打开的，必须整页重载
+                _workerLoginChanged = false;
+                forceHardNavigation = true;
+            }
 
             ClearCapturedMediaUrls();
             onStage?.Invoke("正在切换分集播放源…");
@@ -2836,7 +2845,7 @@ namespace TikTokDramaDownloader
                 if (probe != null)
                 {
                     bool loginHint = JsonUtil.GetBool(probe, "loginHint", false);
-                    if (loginHint && !promptedLogin)
+                    if (loginHint && !promptedLogin && !_toolboxWorker)
                     {
                         await RefreshTikTokLoginStateAsync();
                         if (!_isTikTokLoggedIn)
@@ -2891,6 +2900,29 @@ namespace TikTokDramaDownloader
                             Candidates = candidates
                         };
                     }
+
+                    if (_toolboxWorker)
+                    {
+                        var gate = new PageGate
+                        {
+                            Login = JsonUtil.GetBool(probe, "loginGate"),
+                            Unlock = JsonUtil.GetBool(probe, "unlockGate"),
+                            Region = JsonUtil.GetBool(probe, "regionGate"),
+                            Unavailable = JsonUtil.GetBool(probe, "unavailable"),
+                            Page = JsonUtil.GetDouble(probe, "page"),
+                            PageLoggedIn = probe.TryGetValue("pageLoggedIn", out object logged) ? logged as bool? : null
+                        };
+                        if (gate.Any) await RefreshTikTokLoginStateAsync();
+                        GateStep step = gateTracker.Next(gate, sw.ElapsedMilliseconds, _workerSentSession, _workerLoginApplied, _isTikTokLoggedIn);
+                        if (step == GateStep.Fail)
+                            throw new WorkerFailureException(gateTracker.FailCode, "本集无法播放");
+                        if (step == GateStep.Reload)
+                        {
+                            nextHardReloadMs = sw.ElapsedMilliseconds + 12000;
+                            ClearCapturedMediaUrls();
+                            NavigateTikTokRaw(targetUrl);
+                        }
+                    }
                 }
 
                 if (!promptedLogin && sw.ElapsedMilliseconds >= nextHardReloadMs && hardReloads < 2)
@@ -2905,6 +2937,7 @@ namespace TikTokDramaDownloader
                 await Task.Delay(380, ct);
             }
 
+            if (_toolboxWorker) throw new WorkerFailureException(WorkerFail.Timeout, "等待播放超时");
             throw new TimeoutException(promptedLogin
                 ? "内置浏览器未登录美区 TikTok，请先在右侧美区面板登录账号，或切换为「常用浏览器直下」。"
                 : "本集播放流响应超时，等待自动补齐重试。");
@@ -2957,6 +2990,7 @@ namespace TikTokDramaDownloader
                 _isDownloading = false;
                 try { _batchCts?.Dispose(); } catch { }
                 _batchCts = null;
+                _workerCode = WorkerFail.Region;
                 SendToUi("toast", new Dictionary<string, object> { ["kind"] = "error", ["message"] = usSt.ErrorMessage });
                 return (0, validNumbers.Count);
             }
@@ -3187,6 +3221,8 @@ namespace TikTokDramaDownloader
                             catch (Exception ex)
                             {
                                 failedErrors[epNum] = ex.Message;
+                                var workerFailure = ex as WorkerFailureException;
+                                _workerCode = workerFailure?.Code ?? "";
 
                                 bool isAuthErr = ex.Message.IndexOf("未登录", StringComparison.Ordinal) >= 0;
                                 bool isBridgeConnTimeout = !useEmbedded && ex.Message.IndexOf("连接超时", StringComparison.Ordinal) >= 0;
@@ -3217,7 +3253,7 @@ namespace TikTokDramaDownloader
                                     goto SourceResolvedOk;
                                 }
 
-                                if (isBridgeConnTimeout || consecutiveAuthFailures >= 2)
+                                if (isBridgeConnTimeout || consecutiveAuthFailures >= 2 || (workerFailure != null && workerFailure.IsFinal))
                                 {
                                     abortAllPasses = true;
                                     SendToUi("episode_error", new Dictionary<string, object>
@@ -3353,6 +3389,7 @@ namespace TikTokDramaDownloader
                                         }
                                     }
                                     failedErrors[capturedEpNum] = ex.Message;
+                                    _workerCode = "";
                                     if (capturedPass == maxPasses)
                                     {
                                         SendToUi("episode_error", new Dictionary<string, object>

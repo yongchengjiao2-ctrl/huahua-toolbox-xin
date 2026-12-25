@@ -6,13 +6,15 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
 
 namespace TikTokDramaDownloader
 {
     internal sealed partial class MainForm
     {
         private bool _toolboxWorker;
-        private string _workerFile, _workerError;
+        private string _workerFile, _workerError, _workerCode;
+        private bool _workerSentSession, _workerLoginApplied, _workerLoginChanged;
         private readonly Dictionary<string, DramaCatalog> _catalogs = new Dictionary<string, DramaCatalog>();
         private readonly Queue<string> _catalogOrder = new Queue<string>();
 
@@ -40,6 +42,7 @@ namespace TikTokDramaDownloader
                             var response = await HandleWorkerRequestAsync(request);
                             output.WriteLine(JsonUtil.Serialize(response));
                         }
+                        catch (WorkerFailureException ex) { output.WriteLine(JsonUtil.Serialize(new { error = ex.Message, code = ex.Code })); }
                         catch (Exception ex) { output.WriteLine(JsonUtil.Serialize(new { error = ex.GetBaseException().Message })); }
                     }
                 }
@@ -61,34 +64,18 @@ namespace TikTokDramaDownloader
             }
             var browser = PlatformRouter.UsesDomesticDirect(platform) ? _domesticWebView : _tiktokWebView;
             var manager = browser.CoreWebView2.CookieManager;
-            if (request.TryGetValue("domains", out var domains) && domains is object[] hosts)
-            {
-                foreach (var cookie in await manager.GetCookiesAsync(null))
-                {
-                    string domain = cookie.Domain.TrimStart('.');
-                    if (hosts.Cast<string>().Any(host => domain.Equals(host, StringComparison.OrdinalIgnoreCase) ||
-                        domain.EndsWith("." + host, StringComparison.OrdinalIgnoreCase))) manager.DeleteCookie(cookie);
-                }
-            }
-            if (request.TryGetValue("cookies", out var cookies) && cookies is object[] items)
-            {
-                foreach (Dictionary<string, object> item in items)
-                {
-                    var cookie = manager.CreateCookie(JsonUtil.GetString(item, "name"), JsonUtil.GetString(item, "value"),
-                        JsonUtil.GetString(item, "domain"), JsonUtil.GetString(item, "path", "/"));
-                    cookie.IsSecure = JsonUtil.GetBool(item, "secure");
-                    cookie.IsHttpOnly = JsonUtil.GetBool(item, "httpOnly");
-                    manager.AddOrUpdateCookie(cookie);
-                }
-            }
-            _workerFile = _workerError = "";
+            var hosts = request.TryGetValue("domains", out var domains) && domains is object[] names ? names.Cast<string>().ToArray() : null;
+            var saved = request.TryGetValue("cookies", out var cookies) && cookies is object[] items
+                ? items.OfType<Dictionary<string, object>>().ToList() : new List<Dictionary<string, object>>();
+            await ApplyWorkerCookiesAsync(manager, hosts, saved, platform == PlatformNames.TikTok);
+            _workerFile = _workerError = _workerCode = "";
             int number = JsonUtil.GetInt(request, "episode");
             if (!_catalogs.TryGetValue(link, out var catalog) || number == 0 ||
                 (platform == PlatformNames.Hongguo && (!catalog.Episodes.TryGetValue(number, out var cached) || cached.IsLocked)))
             {
                 catalog = await ReadCatalogFlowAsync(link, platform);
                 if (catalog == null || catalog.Episodes.Count == 0)
-                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(_workerError) ? "没有找到可下载的剧集" : _workerError);
+                    throw WorkerError("没有找到可下载的剧集");
                 if (!_catalogs.ContainsKey(link)) _catalogOrder.Enqueue(link);
                 _catalogs[link] = catalog;
                 while (_catalogOrder.Count > 200) _catalogs.Remove(_catalogOrder.Dequeue());
@@ -105,7 +92,7 @@ namespace TikTokDramaDownloader
             SwitchRightBrowserChannel(platform);
             var result = await RunBatchDownloadAsync(new List<int> { number });
             if (result.SavedCount != 1 || !File.Exists(_workerFile))
-                throw new InvalidOperationException(string.IsNullOrEmpty(_workerError) ? "分集下载失败" : _workerError);
+                throw WorkerError("分集下载失败");
             if (JsonUtil.GetBool(request, "audioOnly"))
             {
                 string audio = Path.ChangeExtension(_workerFile, ".mp3");
@@ -113,6 +100,58 @@ namespace TikTokDramaDownloader
                 _workerFile = audio;
             }
             return new { file = _workerFile };
+        }
+
+        private Exception WorkerError(string fallback)
+        {
+            string message = string.IsNullOrWhiteSpace(_workerError) ? fallback : _workerError;
+            return string.IsNullOrEmpty(_workerCode) ? new InvalidOperationException(message) : new WorkerFailureException(_workerCode, message);
+        }
+
+        /// <summary>写入工具箱保存的登录信息；TikTok 写完要读回核对，读不到就重写。</summary>
+        private async Task ApplyWorkerCookiesAsync(CoreWebView2CookieManager manager, string[] hosts, List<Dictionary<string, object>> saved, bool verify)
+        {
+            async Task<List<KeyValuePair<string, string>>> ReadBackAsync() =>
+                (await manager.GetCookiesAsync(TikTokEngine.SiteOrigin)).Select(c => new KeyValuePair<string, string>(c.Name, c.Value)).ToList();
+
+            if (verify)
+            {
+                var wanted = saved.Select(c => new KeyValuePair<string, string>(JsonUtil.GetString(c, "name"), JsonUtil.GetString(c, "value"))).ToList();
+                var current = await ReadBackAsync();
+                _workerSentSession = WorkerLogin.HasSession(wanted);
+                _workerLoginApplied = WorkerLogin.SameSession(wanted, current);
+                if (_workerLoginApplied) return;
+                if (_workerSentSession || WorkerLogin.HasSession(current)) _workerLoginChanged = true;
+            }
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (hosts != null)
+                {
+                    foreach (var cookie in await manager.GetCookiesAsync(null))
+                    {
+                        string domain = cookie.Domain.TrimStart('.');
+                        if (hosts.Any(host => domain.Equals(host, StringComparison.OrdinalIgnoreCase) ||
+                            domain.EndsWith("." + host, StringComparison.OrdinalIgnoreCase))) manager.DeleteCookie(cookie);
+                    }
+                }
+                foreach (var item in saved)
+                {
+                    // 个别 cookie 不合规不能拖垮整次登录，会话凭证是否写入由下面核对
+                    try
+                    {
+                        var cookie = manager.CreateCookie(JsonUtil.GetString(item, "name"), JsonUtil.GetString(item, "value"),
+                            JsonUtil.GetString(item, "domain"), JsonUtil.GetString(item, "path", "/"));
+                        cookie.IsSecure = JsonUtil.GetBool(item, "secure");
+                        cookie.IsHttpOnly = JsonUtil.GetBool(item, "httpOnly");
+                        manager.AddOrUpdateCookie(cookie);
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is System.Runtime.InteropServices.COMException) { }
+                }
+                if (!verify || !_workerSentSession) return;
+                _workerLoginApplied = WorkerLogin.HasSession(await ReadBackAsync());
+                if (_workerLoginApplied) return;
+                await Task.Delay(300);
+            }
         }
     }
 }
