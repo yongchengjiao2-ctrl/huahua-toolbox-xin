@@ -2,14 +2,17 @@ param(
     [string]$AppVersion = "6.9.25",
     [string]$YtDlpPath,
     [string]$YtDlpSha256,
-    [string]$PreviousSetup
+    [string]$PreviousSetup,
+    # 花花画布 Agent 运行时内置的 node.exe（≥ 22.19）；不传则用 PATH 里的 node
+    [string]$NodeExe,
+    # 已从源码编好的 yingce-engine.exe（发版工作流先单独编译并校验）；不传则由 stage-huahua-canvas.ps1 现编
+    [string]$YingceEngineExe
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
 # Reproduce the 6.9.25 offline tools from the verified prior installer on a clean checkout:
 # ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
-$yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
 if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
     if ($includeYtDlp) { throw "PreviousSetup already supplies yt-dlp" }
@@ -28,7 +31,6 @@ if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
     $YtDlpSha256 = '4ECF269CF8D492DF9A1E5C8B52658A2B531BB18CB7739045229707FA3D8C76B6'
     $expected = @{
         'tools/yt-dlp/yt-dlp.exe' = $YtDlpSha256
-        'tools/yingce-engine/yingce-engine.exe' = 'FEA96BC6112CB2EB3EDA9EEA8A4FA8AACAB9CD8347E8881056312758A50B0FFC'
     }
     try {
         New-Item -ItemType Directory -Path $inputs -Force | Out-Null
@@ -41,7 +43,6 @@ if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
         }
     } finally { $archive.Dispose() }
     $ytSource = Get-Item -LiteralPath (Join-Path $inputs 'yt-dlp.exe')
-    $yingceEngineExe = Join-Path $inputs 'yingce-engine.exe'
     $includeYtDlp = $true
 } elseif ($includeYtDlp) {
     if ([string]::IsNullOrWhiteSpace($YtDlpPath) -or $YtDlpSha256 -notmatch '^[0-9a-fA-F]{64}$') {
@@ -183,7 +184,17 @@ $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
 if ($LASTEXITCODE -ne 0) { throw "桌面客户端编译失败" }
 Copy-Item (Join-Path $shellDir "bin\Release\net48\HuahuaToolbox.exe") $shellExe -Force
 
-# Single unified desktop client (HuahuaToolbox.exe): do not package standalone HuahuaCanvas.exe / HuahuaEdit.exe launchers
+# 花花画布独立启动器（HC-05）：双击「花花画布.exe」= HuahuaToolbox.exe --canvas，直接打开花花画布大窗
+$canvasLauncherSrc = Join-Path $root "packaging\installer-src\YingceLauncherProgram.cs"
+# 文件名「花花画布.exe」用码点拼出：本脚本无 BOM，Windows PowerShell 5.1 会把字面中文读错
+$canvasLauncherName = (-join [char[]](0x82B1, 0x82B1, 0x753B, 0x5E03)) + ".exe"
+$canvasLauncherExe = Join-Path $stageApp $canvasLauncherName
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$canvasLauncherExe" `
+    /r:System.dll /r:System.Windows.Forms.dll `
+    "$canvasLauncherSrc"
+if ($LASTEXITCODE -ne 0) { throw "花花画布.exe 启动器编译失败" }
 
 # Build standalone HuahuaAdmin.exe (+ dist\HuahuaAdmin-x64.exe) webmaster desktop direct-login console
 $adminConsoleSrc = Join-Path $root "packaging\installer-src\AdminConsoleProgram.cs"
@@ -345,7 +356,12 @@ if (-not (Test-Path (Join-Path $stageApp "admin\index.html"))) {
     throw "站长总控后台资源缺失: admin\index.html"
 }
 Copy-Item (Join-Path $root "config") (Join-Path $stageApp "config") -Recurse -Force
-Copy-Item (Join-Path $root "plugins") (Join-Path $stageApp "plugins") -Recurse -Force
+# plugins\huahua-canvas-packages（花花画布官方插件包，约 97 MB）不放这里：*.yingce-plugin 由 stage-huahua-canvas.ps1 放进 tools\yingce-engine\plugin-packages
+$stagePluginsDir = Join-Path $stageApp "plugins"
+New-Item -ItemType Directory -Force -Path $stagePluginsDir | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $root "plugins") -Force | Where-Object { $_.Name -ne "huahua-canvas-packages" } | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stagePluginsDir $_.Name) -Recurse -Force
+}
 Copy-Item $iconPath (Join-Path $stageApp "huahua.ico") -Force
 
 # Copy lightweight original tool plugins, hosts, skills & TTS hot-patches
@@ -380,11 +396,12 @@ if ($includeYtDlp) {
     }
 }
 
-if (Test-Path $yingceEngineExe) {
-    $stageYingceEngineDir = Join-Path $stageToolsDir "yingce-engine"
-    New-Item -ItemType Directory -Force -Path $stageYingceEngineDir | Out-Null
-    Copy-Item $yingceEngineExe (Join-Path $stageYingceEngineDir "yingce-engine.exe") -Force
-}
+# 花花画布引擎（HC-05）：从源码现编 yingce-engine.exe，并放入官方插件包、Agent 运行时、内置 Node 和上游许可证。
+# 布局：tools\yingce-engine\{yingce-engine.exe, plugin-packages\, agent-runtime\pi\, node\node.exe}；third_party\open-ai-canvas\{LICENSE, NOTICE}
+$stageCanvasArgs = @{ StageApp = $stageApp }
+if ($NodeExe) { $stageCanvasArgs.NodeExe = $NodeExe }
+if ($YingceEngineExe) { $stageCanvasArgs.EngineExe = $YingceEngineExe }
+& (Join-Path $PSScriptRoot 'stage-huahua-canvas.ps1') @stageCanvasArgs
 
 & (Join-Path $root 'scripts\build-downloader.ps1') -Destination (Join-Path $stageToolsDir 'tiktok-drama-downloader')
 
@@ -417,6 +434,16 @@ foreach ($reqRel in @(
     "tools\yingce-host\host-v3.cjs",
     "tools\yingce-host\huahua-yingce-bridge.js",
     "tools\yingce-host\yingce-v1.3.23\release.json",
+    $canvasLauncherName,
+    "tools\yingce-engine\yingce-engine.exe",
+    "tools\yingce-engine\agent-runtime\pi\agent-runtime.mjs",
+    "tools\yingce-engine\agent-runtime\pi\node_modules\@earendil-works\pi-coding-agent\package.json",
+    "tools\yingce-engine\node\node.exe",
+    "third_party\open-ai-canvas\LICENSE",
+    "third_party\open-ai-canvas\NOTICE",
+    "ui\yingce-canvas\index.html",
+    "ui\yingce-canvas\LICENSE",
+    "ui\yingce-canvas\NOTICE",
     "tools\tts-patches\webui.py",
     "tools\jianying-draft-library\library.py",
     "tools\seedance-combat-prompt\SKILL.md",
@@ -442,6 +469,10 @@ $pluginManifestCount = @(Get-ChildItem -Path (Join-Path $stageApp "plugins\yingc
 if ($pluginManifestCount -lt 100) {
     throw "内置影策插件清单数量不足 100 项 (当前: $pluginManifestCount)"
 }
+$canvasPluginCount = @(Get-ChildItem -Path (Join-Path $stageApp "tools\yingce-engine\plugin-packages") -Filter "*.yingce-plugin" -File).Count
+if ($canvasPluginCount -lt 100) {
+    throw "花花画布官方插件包数量不足 100 个 (当前: $canvasPluginCount)"
+}
 
 $manifestPath = Join-Path $stageApp "managed-files.sha256"
 $stageFullPrefix = ([System.IO.Path]::GetFullPath($stageApp)).TrimEnd('\') + '\'
@@ -458,7 +489,13 @@ $managedFiles = Get-ChildItem -Path $stageApp -File -Recurse |
 
 $manifestLines = New-Object System.Collections.Generic.List[string]
 foreach ($item in $managedFiles) {
-    if ($item.RelPath -match '(^|/)(proxy-clients|\.local-data|\.git|node_modules|mcp-token|secrets\.env|\.env|clash[^/]*\.exe)(/|$)') {
+    # 唯一允许的 node_modules：花花画布 Agent 运行时（stage-huahua-canvas.ps1 用 npm ci 按 package-lock 装的依赖）
+    $relForCheck = $item.RelPath
+    $piRuntimePrefix = 'tools/yingce-engine/agent-runtime/pi/'
+    if ($relForCheck.StartsWith($piRuntimePrefix + 'node_modules/')) {
+        $relForCheck = $piRuntimePrefix + ($relForCheck.Substring($piRuntimePrefix.Length) -replace '(^|/)node_modules(?=/)', '$1deps')
+    }
+    if ($relForCheck -match '(^|/)(proxy-clients|\.local-data|\.git|node_modules|mcp-token|secrets\.env|\.env|clash[^/]*\.exe)(/|$)') {
         throw "Unexpected private or external file in installer: $($item.RelPath)"
     }
     $sha = (Get-FileHash -Path $item.FullPath -Algorithm SHA256).Hash.ToLowerInvariant()

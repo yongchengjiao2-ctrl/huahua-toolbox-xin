@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConn } from "@/core/conn";
-import { openStandaloneCanvas } from "@/core/desktop";
+import { openDetachedTool, openStandaloneCanvas } from "@/core/desktop";
 import { navigate } from "@/core/router";
 import { useUi } from "@/core/ui-store";
 
@@ -43,6 +43,8 @@ export function EmbeddedYingceCanvasHost({
   const disp = user?.displayName || user?.username || "";
   const role = user?.role || "";
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   // 画布请求登录后，等工具箱登录完成（token 变化）再重新加载 iframe，让画布带着新账号重新进入。
   const loginRequestedRef = useRef(false);
   const [reloadSeq, setReloadSeq] = useState(0);
@@ -96,7 +98,9 @@ export function EmbeddedYingceCanvasHost({
         }
         case "huahua:open-recharge":
           // 工具箱「充值中心」目前不分栏，category 先不区分。
-          navigate("recharge-center");
+          // 独立大窗（花花画布.exe / --canvas）里只有画布，充值中心另开一个工具窗口。
+          if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
+          else navigate("recharge-center");
           break;
         case "huahua:request-login":
           loginRequestedRef.current = true;
