@@ -54,18 +54,11 @@ func (s *Service) SecureAccount(ctx context.Context, u *PortalUser, req SecureAc
 		}
 	}
 
-	saltHex, hashHex, err := hashPasswordPBKDF2(req.Password, pbkdf2Iterations)
-	if err != nil {
-		return nil, err
-	}
-	stored.PasswordHash = hashHex
-	stored.PasswordSalt = saltHex
-	stored.PasswordIterations = pbkdf2Iterations
-	if s.cfg.Auth != nil {
-		_, _ = s.cfg.Auth.ResetPasswordByAdmin(stored.Username, req.Password)
-	}
 	stored.UpdatedAt = now
 	if err := s.store.UpdateUser(ctx, stored); err != nil {
+		return nil, err
+	}
+	if _, err := s.setPassword(ctx, stored.ID, req.Password, nil); err != nil {
 		return nil, err
 	}
 	return stored, nil

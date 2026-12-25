@@ -159,6 +159,13 @@ func ApplicationDiff(r *http.Request, id string, revision int64) {
 	}
 }
 
+// TargetDiff names the affected account only; the caller's payload is never recorded.
+func TargetDiff(r *http.Request, target string) {
+	if s := scoped(r); s != nil {
+		s.diff = Diff{TargetID: target, Redacted: true}
+	}
+}
+
 func StateDiff(r *http.Request, state string) {
 	if s := scoped(r); s != nil && contains("draft published inactive active open waiting_admin replied resolved", state) {
 		s.diff = Diff{After: state, Redacted: true}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,7 +32,21 @@ type emailService struct {
 	config     payment.Config
 	challenges map[string]emailChallenge
 	limits     map[string][]time.Time
-	deliver    func(payment.Config, string, string) error
+	deliver    func(cfg payment.Config, purpose, to, code string) error
+	sending    sync.WaitGroup // 后台发送中的重置邮件，测试用它等结果
+}
+
+// 两种验证码用不同的键：注册/绑定沿用邮箱本身，重置加前缀，互不通用也互不占用次数。
+const (
+	mailVerify = "verify"
+	mailReset  = "reset"
+)
+
+func challengeKey(purpose, email string) string {
+	if purpose == mailReset {
+		return "reset:" + email
+	}
+	return email
 }
 
 func normalizedEmail(v string) string {
@@ -93,7 +108,7 @@ func (s *Service) handleMailConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg := payment.Config{"host": req.Host, "sender": req.Sender, "password": strings.TrimSpace(req.Password)}
-		if err := m.deliver(cfg, "", ""); err != nil {
+		if err := m.deliver(cfg, "", "", ""); err != nil {
 			mailError(w, 502, "SMTP 验证失败，请核对发件服务、邮箱和授权码")
 			return
 		}
@@ -111,7 +126,7 @@ func (s *Service) handleMailConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"configured": m.config["password"] != "", "sender": m.config["sender"], "host": m.config["host"]})
 }
 
-func deliverEmail(cfg payment.Config, to, code string) error {
+func deliverEmail(cfg payment.Config, purpose, to, code string) error {
 	host, from := cfg["host"], cfg["sender"]
 	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 6 * time.Second}, "tcp", host+":465", &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
@@ -140,16 +155,53 @@ func deliverEmail(cfg payment.Config, to, code string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(body, "From: Huahua Toolbox <%s>\r\nTo: <%s>\r\nSubject: =?UTF-8?B?6Iqx6Iqx5bel5YW3566x?= | Email verification\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n花花工具箱邮箱验证码：%s\r\n有效期 5 分钟，请勿转发。如非本人操作，请忽略本邮件。\r\n", from, to, code)
+	_, err = body.Write([]byte(emailMessage(purpose, from, to, code)))
 	if err != nil {
 		return err
 	}
 	return body.Close()
 }
 
+func emailMessage(purpose, from, to, code string) string {
+	if purpose == mailReset {
+		subject := "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte("花花工具箱重置密码")) + "?= | Password reset"
+		return fmt.Sprintf("From: Huahua Toolbox <%s>\r\nTo: <%s>\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n你正在重置花花工具箱的登录密码，验证码：%s\r\n有效期 5 分钟，只能用一次，请勿转发。如非本人操作，请忽略本邮件，你的密码不会改变。\r\n", from, to, subject, code)
+	}
+	return fmt.Sprintf("From: Huahua Toolbox <%s>\r\nTo: <%s>\r\nSubject: =?UTF-8?B?6Iqx6Iqx5bel5YW3566x?= | Email verification\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n花花工具箱邮箱验证码：%s\r\n有效期 5 分钟，请勿转发。如非本人操作，请忽略本邮件。\r\n", from, to, code)
+}
+
 func mailError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"ok": false, "error": msg})
 }
+
+// allowSendLocked 按用途分别限频，所以刷重置邮件不会占用注册的次数，反过来也一样。
+func (m *emailService) allowSendLocked(purpose, email, clientIP string, now time.Time) bool {
+	for key, c := range m.challenges {
+		if !now.Before(c.expires) {
+			delete(m.challenges, key)
+		}
+	}
+	for k, h := range m.limits {
+		for len(h) > 0 && now.Sub(h[0]) >= time.Hour {
+			h = h[1:]
+		}
+		if len(h) == 0 {
+			delete(m.limits, k)
+		} else {
+			m.limits[k] = h
+		}
+	}
+	email, ip, total := challengeKey(purpose, email), challengeKey(purpose, "ip:"+clientIP), challengeKey(purpose, "total")
+	list := m.limits[email]
+	if len(list) >= 6 || len(m.limits[ip]) >= 30 || len(m.limits[total]) >= 150 || (len(list) > 0 && now.Sub(list[len(list)-1]) < time.Minute) {
+		return false
+	}
+	for _, k := range []string{email, ip, total} {
+		m.limits[k] = append(m.limits[k], now)
+	}
+	return true
+}
+
 func (s *Service) handleEmailSend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		mailError(w, 405, "需要 POST")
@@ -175,34 +227,14 @@ func (s *Service) handleEmailSend(w http.ResponseWriter, r *http.Request) {
 		mailError(w, 503, "管理员尚未开通验证邮件，请稍后再试")
 		return
 	}
-	for key, c := range m.challenges {
-		if !now.Before(c.expires) {
-			delete(m.challenges, key)
-		}
-	}
-	for k, h := range m.limits {
-		for len(h) > 0 && now.Sub(h[0]) >= time.Hour {
-			h = h[1:]
-		}
-		if len(h) == 0 {
-			delete(m.limits, k)
-		} else {
-			m.limits[k] = h
-		}
-	}
-	ip := "ip:" + extractClientIP(r)
-	list := m.limits[email]
-	if len(list) >= 6 || len(m.limits[ip]) >= 30 || len(m.limits["total"]) >= 150 || (len(list) > 0 && now.Sub(list[len(list)-1]) < time.Minute) {
+	if !m.allowSendLocked(mailVerify, email, extractClientIP(r), now) {
 		m.mu.Unlock()
 		mailError(w, 429, "发送过于频繁，请稍后再试")
 		return
 	}
-	for _, k := range []string{email, ip, "total"} {
-		m.limits[k] = append(m.limits[k], now)
-	}
 	delete(m.challenges, email)
 	m.mu.Unlock()
-	if err = m.deliver(cfg, email, code); err != nil {
+	if err = m.deliver(cfg, mailVerify, email, code); err != nil {
 		mailError(w, 502, "邮件发送失败，请检查收件地址或联系管理员检查 SMTP 配置")
 		return
 	}
@@ -212,7 +244,8 @@ func (s *Service) handleEmailSend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "cooldownSec": 60})
 }
 
-func (s *Service) consumeEmail(email, code string) bool {
+func (s *Service) consumeEmail(purpose, email, code string) bool {
+	email = challengeKey(purpose, email)
 	m := &s.mail
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -259,7 +292,7 @@ func (s *Service) handleEmailRegister(w http.ResponseWriter, r *http.Request) {
 	req.Email = normalizedEmail(req.Email)
 	s.mail.accounts.Lock()
 	defer s.mail.accounts.Unlock()
-	if !s.consumeEmail(req.Email, req.EmailCode) {
+	if !s.consumeEmail(mailVerify, req.Email, req.EmailCode) {
 		mailError(w, 400, "验证码错误或已过期，请重新获取")
 		return
 	}

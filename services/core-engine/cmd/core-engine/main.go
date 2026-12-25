@@ -1120,6 +1120,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		writeJSON(w, http.StatusOK, map[string]any{"user": updated})
 	})
 
+	registerUserPassword(mux, portalSvc)
+
 	// =========================================================================
 	// 3. Payment Gateway Admin & Public Endpoints
 	// =========================================================================
@@ -3917,7 +3919,7 @@ func isPublicRoute(path string) bool {
 		// while protected endpoints (/me, /pay/create, /pay/order*, /device/status, /admin/*)
 		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
 		"/api/v1/media/channels", "/api/v1/media/catalog", "/api/v1/media/film", "/api/v1/portal/admin/media",
-		"/api/v1/portal/email/send", "/api/v1/portal/admin/email-config",
+		"/api/v1/portal/email/send", "/api/v1/portal/password/send", "/api/v1/portal/password/reset", "/api/v1/portal/admin/email-config",
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",
 		"/api/v1/portal/auth/quick-register",

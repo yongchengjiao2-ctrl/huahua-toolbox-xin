@@ -35,6 +35,7 @@ type Service struct {
 	// Optional core-engine resource graph, installed once before serving requests.
 	MediaImpact       func([]MediaSource) (any, error)
 	mail              emailService
+	passwordMu        sync.RWMutex // 登录持读锁，改密码持写锁：旧密码的登录不会跨过一次重置
 	smsMu             sync.RWMutex
 	sms               Config
 	store             Store
@@ -278,6 +279,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/media/film", s.handleFilm)
 	mux.HandleFunc("/api/v1/media/music", s.handleMusicFile)
 	mux.HandleFunc("/api/v1/portal/email/send", s.handleEmailSend)
+	mux.HandleFunc("/api/v1/portal/password/send", s.handlePasswordSend)
+	mux.HandleFunc("/api/v1/portal/password/reset", s.handlePasswordReset)
 	mux.HandleFunc("/api/v1/portal/auth/register", s.handleEmailRegister)
 	mux.HandleFunc("/api/v1/portal/admin/email-config", s.handleMailConfig)
 	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
@@ -477,6 +480,8 @@ type LoginRequest struct {
 }
 
 func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP string) (*AuthSuccessResponse, error) {
+	s.passwordMu.RLock()
+	defer s.passwordMu.RUnlock()
 	now := s.now()
 	machineID := strings.TrimSpace(req.MachineID)
 	if machineID != "" && s.cfg.Licensing != nil {
@@ -1685,13 +1690,14 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 		googleClientID = gg.ClientID
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"siteConfig":        view,
-		"mode":              s.cfg.Mode,
-		"emailConfigured":   s.EmailReady(),
-		"googleEnabled":     gg.Enabled && gg.Configured,
-		"googleClientId":    googleClientID,
-		"googleRedirectUri": gg.EffectiveRedirectURI,
+		"ok":                   true,
+		"siteConfig":           view,
+		"mode":                 s.cfg.Mode,
+		"emailConfigured":      s.EmailReady(),
+		"passwordResetEnabled": s.EmailReady(),
+		"googleEnabled":        gg.Enabled && gg.Configured,
+		"googleClientId":       googleClientID,
+		"googleRedirectUri":    gg.EffectiveRedirectURI,
 	})
 }
 

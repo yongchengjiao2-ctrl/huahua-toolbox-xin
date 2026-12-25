@@ -80,7 +80,7 @@ func TestPrivateConfigAndMedia(t *testing.T) {
 			t.Fatal(r.Code)
 		}
 	}
-	h.portalSvc.mail.deliver = func(payment.Config, string, string) error { return nil }
+	h.portalSvc.mail.deliver = func(payment.Config, string, string, string) error { return nil }
 	if r, _ := h.doJSON("PUT", mail, map[string]string{"host": "smtp.qq.com", "sender": "user@qq.com", "password": "private-password"}, tok); r.Code != 200 || strings.Contains(r.Body.String(), "private-password") {
 		t.Fatal("SMTP config")
 	}

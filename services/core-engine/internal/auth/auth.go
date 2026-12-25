@@ -55,6 +55,8 @@ var (
 	ErrTooManyLoginAttempts = errors.New("登录失败次数过多，已触发安全限流保护，请稍后再试")
 	// ErrSessionReplaced：同一账号已在另一台电脑登录，本机令牌随之失效（一次只允许一台主机在线）。
 	ErrSessionReplaced = errors.New("该账号已在另一台电脑登录，本机已自动退出")
+	// ErrPasswordNotSaved：密码没有写进磁盘，内存已恢复成旧密码。
+	ErrPasswordNotSaved = errors.New("密码保存失败，请检查存储目录写入权限和磁盘空间")
 )
 
 // RateLimitError carries HTTP 429 metadata and retry-after duration for login brute-force protection.
@@ -622,7 +624,7 @@ func (s *Service) ChangePassword(userIDOrUsername, oldPassword, newPassword stri
 	if err := s.saveLocked(); err != nil {
 		*live = before
 		s.mu.Unlock()
-		return nil, "", errors.New("密码保存失败，请检查存储目录写入权限和磁盘空间")
+		return nil, "", ErrPasswordNotSaved
 	}
 	freshToken, tokErr := s.issueTokenLocked(live, now)
 	pub := live.PublicView()
@@ -665,13 +667,18 @@ func (s *Service) ResetPasswordByAdmin(targetIDOrUsername, newPassword string) (
 		s.mu.Unlock()
 		return nil, errors.New("目标账号不存在")
 	}
+	before := *u
 	now := s.now()
 	u.PasswordSalt = newSalt
 	u.PasswordHash = newHash
 	u.Iterations = defaultPBKDF2Iterations
 	u.TokenVersion++
 	u.UpdatedAt = now
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		*u = before
+		s.mu.Unlock()
+		return nil, ErrPasswordNotSaved
+	}
 	pub := u.PublicView()
 	targetID := u.ID
 	targetUsername := u.Username
@@ -683,6 +690,41 @@ func (s *Service) ResetPasswordByAdmin(targetIDOrUsername, newPassword string) (
 	for _, fn := range hooks {
 		fn(targetID)
 	}
+	return &pub, nil
+}
+
+// CreateMemberWithPassword 给只在官网有记录的账号补建核心账号，沿用原来的账号 ID。
+// 只能新建普通账号：ID 或用户名已被占用时拒绝，不会改动已有账号。
+func (s *Service) CreateMemberWithPassword(id, username, displayName, password string) (*UserAccount, error) {
+	id, username = strings.TrimSpace(id), normalizeUsername(username)
+	if id == "" || id == "local-admin" || username == "" || username == "local-admin" {
+		return nil, errors.New("账号标识无效")
+	}
+	if len(password) < 6 {
+		return nil, errors.New("新密码长度不能少于 6 位")
+	}
+	salt, hash, err := hashPasswordPBKDF2(password, defaultPBKDF2Iterations)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.users[id] != nil || s.findByUsernameLocked(username) != nil {
+		return nil, errors.New("账号已存在")
+	}
+	now := s.now()
+	u := &UserAccount{
+		ID: id, Username: username, DisplayName: defaultStr(displayName, username),
+		FriendCode: s.generateFriendCodeLocked(), PasswordSalt: salt, PasswordHash: hash,
+		Iterations: defaultPBKDF2Iterations, Role: RoleMember, Status: StatusActive,
+		TokenVersion: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	s.users[id] = u
+	if err := s.saveLocked(); err != nil {
+		delete(s.users, id)
+		return nil, ErrPasswordNotSaved
+	}
+	pub := u.PublicView()
 	return &pub, nil
 }
 
@@ -1005,6 +1047,10 @@ func (s *Service) ClaimSingleDeviceSession(userID, machineID, currentToken strin
 	if u == nil || u.Status != StatusActive {
 		return currentToken, false, nil
 	}
+	// 登录校验和这里之间密码可能刚被重置：已作废的令牌不能借换机换成新令牌。
+	if claims, err := s.parseJWT(currentToken); err != nil || claims.UserID != u.ID || claims.TokenVersion != u.TokenVersion {
+		return currentToken, false, nil
+	}
 	now := s.now()
 	if u.ActiveMachineID == "" || strings.EqualFold(u.ActiveMachineID, mid) {
 		u.ActiveMachineID = mid
@@ -1116,6 +1162,18 @@ func (s *Service) issueTokenLocked(u *UserAccount, now time.Time) (string, error
 }
 
 func (s *Service) verifyJWT(token string) (*TokenClaims, error) {
+	claims, err := s.parseJWT(token)
+	if err != nil {
+		return nil, err
+	}
+	if s.currentTime().Unix() > claims.ExpiresAt {
+		return nil, ErrTokenExpired
+	}
+	return claims, nil
+}
+
+// parseJWT checks the signature only; callers may already hold s.mu.
+func (s *Service) parseJWT(token string) (*TokenClaims, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return nil, ErrUnauthorized
@@ -1148,9 +1206,6 @@ func (s *Service) verifyJWT(token string) (*TokenClaims, error) {
 	var claims TokenClaims
 	if err := json.Unmarshal(claimsBytes, &claims); err != nil || claims.UserID == "" {
 		return nil, ErrUnauthorized
-	}
-	if s.currentTime().Unix() > claims.ExpiresAt {
-		return nil, ErrTokenExpired
 	}
 	return &claims, nil
 }

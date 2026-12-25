@@ -142,7 +142,7 @@ func (h *testHarness) emailCode(email string) string {
 	h.t.Helper()
 	var code string
 	h.portalSvc.mail.config = payment.Config{"password": "test"}
-	h.portalSvc.mail.deliver = func(_ payment.Config, to, c string) error { code = c; return nil }
+	h.portalSvc.mail.deliver = func(_ payment.Config, _, to, c string) error { code = c; return nil }
 	rec, _ := h.doJSON("POST", "/api/v1/portal/email/send", map[string]string{"email": email}, "")
 	if rec.Code != 200 || len(code) != 6 || strings.Contains(rec.Body.String(), code) {
 		h.t.Fatal("send failed", rec.Code)

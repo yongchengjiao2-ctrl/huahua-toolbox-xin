@@ -37,7 +37,9 @@ type Store interface {
 
 	// Users
 	CreateUser(ctx context.Context, u *PortalUser) error
+	// UpdateUser 不改密码；密码只能经 SetUserPassword 写入，避免登录流程用旧快照把旧密码写回去。
 	UpdateUser(ctx context.Context, u *PortalUser) error
+	SetUserPassword(ctx context.Context, id, hash, salt string, iterations int, now time.Time) error
 	GetUserByID(ctx context.Context, id string) (*PortalUser, bool, error)
 	GetUserByUsername(ctx context.Context, username string) (*PortalUser, bool, error)
 	GetUserByPhone(ctx context.Context, phone string) (*PortalUser, bool, error)
@@ -349,6 +351,7 @@ func (s *LocalTransactionalStore) UpdateUser(_ context.Context, u *PortalUser) e
 	}
 
 	cp := clonePortalUser(u)
+	cp.PasswordHash, cp.PasswordSalt, cp.PasswordIterations = old.PasswordHash, old.PasswordSalt, old.PasswordIterations
 	cp.Username = normUser
 	cp.Phone = normPhone
 	cp.Email = normEmail
@@ -361,6 +364,23 @@ func (s *LocalTransactionalStore) UpdateUser(_ context.Context, u *PortalUser) e
 		s.idxByEmail[normEmail] = cp.ID
 	}
 	return s.commitLocked("UPDATE_USER", cp.ID)
+}
+
+func (s *LocalTransactionalStore) SetUserPassword(_ context.Context, id, hash, salt string, iterations int, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.snap.Users[id]
+	if old == nil {
+		return newPortalError(http.StatusNotFound, ErrCodeInvalidRequest, "用户不存在", nil)
+	}
+	cp := clonePortalUser(old)
+	cp.PasswordHash, cp.PasswordSalt, cp.PasswordIterations, cp.UpdatedAt = hash, salt, iterations, now
+	s.snap.Users[id] = cp
+	if err := s.commitLocked("SET_PASSWORD", id); err != nil {
+		s.snap.Users[id] = old
+		return err
+	}
+	return nil
 }
 
 func (s *LocalTransactionalStore) GetUserByID(_ context.Context, id string) (*PortalUser, bool, error) {
@@ -1256,6 +1276,17 @@ func (s *SQLStoreAdapter) UpdateUser(ctx context.Context, u *PortalUser) error {
 		u.WeChatBound, u.WeChatNickname, u.LastMachineID, u.LastLoginIP, u.LastLoginAt, u.UpdatedAt, nullIfEmpty(u.Email), u.EmailVerified, u.ID,
 	)
 	return err
+}
+
+func (s *SQLStoreAdapter) SetUserPassword(ctx context.Context, id, hash, salt string, iterations int, now time.Time) error {
+	res, err := s.db.ExecContext(ctx, s.rebind(`UPDATE users SET password_hash=?, password_salt=?, password_iterations=?, updated_at=? WHERE id=?`), hash, salt, iterations, now, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return newPortalError(http.StatusNotFound, ErrCodeInvalidRequest, "用户不存在", nil)
+	}
+	return nil
 }
 
 func (s *SQLStoreAdapter) scanUser(row *sql.Row) (*PortalUser, bool, error) {
