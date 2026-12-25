@@ -194,6 +194,7 @@ func huahuaMemberUsable(t *membership.TeamSummaryView, mem *membership.TeamMembe
 var huahuaTeamLedgerLabels = map[string]string{
 	"create": "创建小组", "recharge": "充值", "transfer_in": "负责人转入", "admin_grant": "平台发放",
 	"reserve": "任务冻结", "settle": "任务结算", "refund": "任务退回",
+	"member_add": "添加成员", "member_join": "成员加入", "member_remove": "移除成员", "leader_transfer": "转让负责人", "admin": "平台调整",
 }
 
 func huahuaLedgerCanvasType(t string) string {

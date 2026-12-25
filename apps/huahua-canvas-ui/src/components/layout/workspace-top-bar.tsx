@@ -20,7 +20,6 @@ import { useSpaceCreditOverview } from "@/hooks/use-space-credit-overview";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { workspacePageTitleKey } from "@/lib/workspace-page-title";
 import { teamCredits, teamIdFromPath } from "@/lib/team-query-keys";
-import { TeamInvitationTrigger } from "./team-invitation-center";
 import { openSpaceDirectory } from "./team-space-directory";
 
 export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
@@ -79,7 +78,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
         <div id="workspace-topbar-utilities" hidden={compact && !utilitiesOpen} className={compact ? "workspace-mobile-utilities" : "app-workspace-topbar-utilities"}>
             <LanguageMenu />
             {user ? <TopbarFeedbackButton /> : null}
-            {user && teamsEnabled ? <TeamInvitationTrigger userId={user.id} /> : null}
+            {/* HC-09：团队成员由花花工具箱管理并自动同步，画布里没有团队邀请，顶栏不放邀请入口。 */}
             {user ? <SystemAnnouncementCenter userId={user.id} className="app-workspace-topbar-icon-button" autoOpen /> : null}
             <AnimatedThemeToggler className="app-workspace-topbar-icon-button" theme={theme} onThemeChange={setTheme} aria-label={t("shell.toggleTheme")} />
         </div>
