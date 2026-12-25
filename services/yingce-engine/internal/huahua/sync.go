@@ -133,6 +133,7 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 		return nil, service.BadAuthRequest("缺少 gatewayBaseUrl")
 	}
 	apiKey := strings.TrimSpace(req.GatewayAPIKey)
+	b.rememberLedger(baseURL, apiKey) // HC-06：积分读接口经同一网关读花花账本
 	models := dedupeSyncModels(req.Models)
 	defaults := resolveDefaults(models, req.DefaultModels)
 
