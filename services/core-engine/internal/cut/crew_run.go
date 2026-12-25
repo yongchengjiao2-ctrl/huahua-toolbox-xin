@@ -94,6 +94,7 @@ type crewRun struct {
 	marks []stepMark
 	clock sync.Mutex
 	next  time.Time // 下一个光标最早什么时候出发
+	fell  time.Time // 最近一次写入排在什么时候
 }
 
 // stepMark 记录一步什么时候出发、什么时候写完，后面同一条轨道上的步骤据此错开。
@@ -222,6 +223,24 @@ func (r *crewRun) follow(i int, total time.Duration) {
 	}
 }
 
+// crewApart：任何两次写入至少隔这么久。各步时长不同，错开出发以后仍可能撞在一起落下，画面上就是两段同时冒出来。
+const crewApart = 60 * time.Millisecond
+
+// apart 排队等到自己落下的时刻。
+func (r *crewRun) apart(total time.Duration) {
+	if total <= 0 || !r.visible() {
+		return
+	}
+	r.clock.Lock()
+	at := time.Now()
+	if t := r.fell.Add(min(crewApart, total/6)); t.After(at) {
+		at = t
+	}
+	r.fell = at
+	r.clock.Unlock()
+	r.wait(time.Until(at))
+}
+
 // gate 没有被停止才返回 true；暂停时在这里等。
 func (r *crewRun) gate(i int) bool {
 	id, _ := r.at(i)
@@ -278,6 +297,7 @@ func (r *crewRun) step(i int, cursors []int) (out stepOutcome) {
 	}
 	r.wait(travel - time.Since(started))
 	r.follow(i, total)
+	r.apart(total)
 	if !r.gate(i) {
 		return
 	}
@@ -382,6 +402,7 @@ func (r *crewRun) writeCues(i int, cursors []int, op Op, spots []cueSpot, total 
 		if landed == 0 {
 			r.follow(i, total)
 		}
+		r.apart(total)
 		if !r.gate(i) {
 			return false, nil
 		}

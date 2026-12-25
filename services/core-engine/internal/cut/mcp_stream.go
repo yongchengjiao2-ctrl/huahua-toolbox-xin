@@ -91,6 +91,7 @@ type mcpFlow struct {
 	rounds  map[string]*singleRound // 草稿 → 还没开始、可以继续加入的一轮单步
 	pins    map[string]mcpPin       // 工具 → 它新建或打开的草稿
 	opening map[string]time.Time    // 刚请界面打开的草稿
+	asked   *Event                  // 最近一次请界面打开草稿，界面还没回应
 	uiBy    time.Time               // 界面应该在这之前连上（刚启动）
 }
 
@@ -100,6 +101,9 @@ func (e *Engine) ExpectUI(d time.Duration) {
 	e.uiBy = time.Now().Add(d)
 	e.mu.Unlock()
 }
+
+// askFor：界面多久没回应，就不再补发打开草稿的通知。
+const askFor = 30 * time.Second
 
 // openForUI 工具新建或打开草稿：请界面切过去，之后这个工具不指明草稿的修改都落在它上面。
 func (e *Engine) openForUI(client, id string) error {
@@ -112,9 +116,10 @@ func (e *Engine) openForUI(client, id string) error {
 	}
 	e.pins[client] = mcpPin{id, time.Now()}
 	e.opening[id] = time.Now()
-	name := e.projects[id].Name
+	ev := Event{Type: "open", ProjectID: id, Data: map[string]string{"name": e.projects[id].Name, "client": client}, At: time.Now().UnixMilli()}
+	e.asked = &ev
 	e.mu.Unlock()
-	e.Hub.Publish(Event{Type: "open", ProjectID: id, Data: map[string]string{"name": name, "client": client}})
+	e.Hub.Publish(ev)
 	return nil
 }
 
@@ -122,7 +127,21 @@ func (e *Engine) openForUI(client, id string) error {
 func (e *Engine) uiOpened() {
 	e.mu.Lock()
 	clear(e.opening)
+	if e.Hub.Count() > 0 { // 事件流还没连上时，界面打开的是它自己记得的那份，不算回应
+		e.asked = nil
+	}
 	e.mu.Unlock()
+}
+
+// askAgain：界面刚连上事件流时补发的通知。界面启动要先问现在是哪份草稿、再连事件流，
+// 工具恰好在这中间（或断线期间）新建、打开草稿，通知就错过了，会一直停在首页或原来那份。
+func (e *Engine) askAgain() []Event {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.asked == nil || e.projects[e.asked.ProjectID] == nil || time.Since(time.UnixMilli(e.asked.At)) > askFor {
+		return nil
+	}
+	return []Event{*e.asked}
 }
 
 // pinnedProject 工具没有指明草稿时用哪份：优先它自己刚打开的，用户切去看别的草稿也不会改错地方。

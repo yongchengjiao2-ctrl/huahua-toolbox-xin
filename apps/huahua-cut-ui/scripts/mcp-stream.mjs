@@ -5,12 +5,22 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { boot, burst, canonical, colorOf, connect, drama, openUI, perSecond, S, sleep, toOps, toSteps, until, wire } from "./mcp-stream-lib.mjs";
+import { boot, burst, canonical, closest, colorOf, connect, drama, openUI, OVERLAYS, perSecond, S, SFX, SHOTS, sleep, toOps, toSteps, until, wire } from "./mcp-stream-lib.mjs";
 
 const [engine, dist, shots] = process.argv.slice(2).map((p) => resolve(p));
 mkdirSync(shots, { recursive: true });
 const began = Date.now();
 const env = await boot(engine, dist);
+// ---- 0. 界面刚打开、事件流还没连上时，工具就新建了草稿：连上以后照样切过去 ----
+{
+  const early = await connect("stdio", env, "Codex"), late = await openUI(env, { slowEvents: 1500 });
+  const p = await early.call("create_project", { name: "刚打开", ratio: "9:16" });
+  await late.page.waitForSelector(`.tab.on[data-draft-tab="${p.id}"]`);
+  assert.deepEqual(late.errors, []);
+  await late.close();
+  early.close();
+  await env.api("DELETE", `/projects/${p.id}`);
+}
 const line = await wire(env);
 let ui = await openUI(env, { url: line.url });
 const { api } = env;
@@ -45,6 +55,8 @@ async function expected(c) {
   return (plain = { blank, done: canonical(await project(p.id)), clips: clips(await project(p.id)) });
 }
 
+/** 短剧里的全部 42 段 */
+const ALL = [...SHOTS, ...OVERLAYS, ...SFX, "配乐", "标题 归来", ...Array.from({ length: 6 }, (_, i) => `对白0${i + 1}`), ...Array.from({ length: 12 }, (_, i) => `Line ${String(i + 1).padStart(2, "0")}`)];
 /** 画面上逐个出现、几个光标同时在动、结果一致、一次撤销 */
 async function check(title, id, t0, returned) {
   await sleep(250);
@@ -58,7 +70,8 @@ async function check(title, id, t0, returned) {
   console.log("时间线缩放和位置：", rec.views.map(([t, v]) => `${t - t0}ms ${v}`).join("，"));
   assert.ok(most >= 3 && three > 1500, "应有三个以上光标同时在动");
   assert.equal(burst(rec), 1, "不能有两段在同一帧冒出来");
-  assert.ok(names.length >= 24, `大部分片段都要看得到，只看到 ${names.length} 段`);
+  assert.ok(rec.lands.length >= 30 && closest(rec) >= 45, `引擎要一段一段地写：写了 ${rec.lands.length} 次，最近的两次只隔 ${closest(rec)} 毫秒`);
+  assert.deepEqual(ALL.filter((n) => !rec.paints[n]), [], "每一段都要在时间线上出现过");
   // 播放器跟着看得到画面：第一个镜头落下后 1 秒内出现它的颜色，之后陆续换成别的镜头
   const near = (rgb, i) => rgb.split(",").every((v, k) => Math.abs(v - parseInt(colorOf(i).slice(k * 2, k * 2 + 2), 16)) < 14);
   const first = rec.stage.find(([t, c]) => t >= rec.paints["镜01"] - 50 && near(c, 0))?.[0] - rec.paints["镜01"];
