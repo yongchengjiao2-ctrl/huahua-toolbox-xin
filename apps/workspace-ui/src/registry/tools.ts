@@ -46,12 +46,12 @@ import {
   TrendingUp,
   Wallet,
   WandSparkles,
-  Waypoints,
   Workflow,
   Boxes,
   type LucideIcon,
 } from "lucide-react";
 import type { CatalogTool } from "@/core/session";
+import { HuahuaCanvasIcon } from "./huahuaCanvasIcon";
 
 export type SpaceId =
   | "home"
@@ -111,10 +111,10 @@ export const SPACES: SpaceDef[] = [
     name: "花花画布",
     eyebrow: "HUAHUA CANVAS",
     enLabel: "HUAHUA CANVAS",
-    desc: "AI 短剧漫剧分镜与无限节点协同画布（正在深度打磨升级 · 敬请期待）。",
-    color: "#8E939E",
-    color2: "#B6BAC3",
-    icon: Waypoints,
+    desc: "AI 短剧漫剧分镜、生图生视频与无限节点协同画布。",
+    color: "#C96A2B",
+    color2: "#F0A868",
+    icon: HuahuaCanvasIcon,
     inSidebar: true,
   },
   {
@@ -213,6 +213,8 @@ export interface ToolDef {
   short?: string;
   /** 工具简介兜底说明 */
   description?: string;
+  /** 用前端 description 覆盖后端目录里的旧简介（例如花花画布：后端目录仍是旧的「影策」文案） */
+  preferLocalDescription?: boolean;
   /** 是否在分类启动台顶部作为「核心主打」重点展示 */
   featured?: boolean;
   /** 重点标签（如 主力剪辑 / 无限画布 / BI 选品） */
@@ -296,7 +298,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
   // ---- 2. 花花画布（保留完整源码于 Git 仓库继续深度打磨，当前显示灰态「敬请期待」占位）
-  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
+  { id: "yingce-collab-canvas", space: "create", icon: HuahuaCanvasIcon, short: "花花画布", description: "无限节点 AI 画布：分镜、生图生视频、短剧流水线与画布 Agent，花花账号直接登录。", featured: true, highlight: "无限画布", preferLocalDescription: true, layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
@@ -376,7 +378,9 @@ export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
       name: (def && def.name) || t.name,
       description: isSoon
         ? `${(def && def.name) || t.name} 正在深度打磨升级中，敬请期待。`
-        : t.description || def?.description || "",
+        : def?.preferLocalDescription && def.description
+          ? def.description
+          : t.description || def?.description || "",
       badge: isSoon ? "敬请期待" : t.badge,
       def,
       space: def ? def.space : "more",

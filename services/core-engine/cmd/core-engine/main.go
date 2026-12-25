@@ -115,6 +115,8 @@ func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
 	}
+	// HC-05：花花画布引擎（yingce-engine 子进程）随 core-engine 一起退出。
+	stopYingceSidecar()
 	if a.applications != nil {
 		_ = a.applications.Close()
 	}

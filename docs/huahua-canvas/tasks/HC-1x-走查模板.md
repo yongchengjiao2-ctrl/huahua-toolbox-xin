@@ -1,6 +1,6 @@
 # 第 3 批 · 功能对齐走查（HC-10 ～ HC-17 通用）
 
-分支：`claude/hc-XX-<简名>`（从第 2 批全部合并后的 `claude/huahua-canvas` 拉出）
+分支：`claude/hc-XX-<简名>`（从 `claude/huahua-canvas` 拉出。HC-10/15/16 在第 2 批进行中提前开工：与积分、素材、团队相关的现象先记"待第 2 批"，交付前合并最新集成分支再复核一遍）
 
 ## 做什么
 1. 在 Linux 上起整套：编出 `yingce-engine`（`services/yingce-engine/build-huahua.sh`），起 `core-engine --mode local`，前端用 `apps/workspace-ui` 预览，进入「花花画布」。模型调用用 core-engine 的演练/模拟网关（不需要真实上游 Key）。

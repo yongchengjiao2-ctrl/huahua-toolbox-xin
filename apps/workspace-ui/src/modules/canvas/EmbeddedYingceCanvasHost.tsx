@@ -1,6 +1,26 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useConn } from "@/core/conn";
-import { openStandaloneCanvas } from "@/core/desktop";
+import { openDetachedTool, openStandaloneCanvas } from "@/core/desktop";
+import { navigate } from "@/core/router";
+import { useUi } from "@/core/ui-store";
+
+/** 画布（iframe）发给宿主的消息。约定见 docs/huahua-canvas/reports/HC-04.md「需要宿主配合」。 */
+export type HuahuaCanvasHostMessage =
+  | { type: "huahua:open-standalone-canvas"; roomId?: string }
+  | { type: "huahua:open-recharge"; category?: "all" | "credits" | "storage" }
+  | { type: "huahua:request-login"; next?: string };
+
+/** 只认同源（宿主和画布都由 core-engine 托管）、并且来自本宿主 iframe 的消息。 */
+export function isTrustedCanvasMessage(
+  ev: Pick<MessageEvent, "origin" | "source" | "data">,
+  expectedOrigin: string,
+  frameWindow: MessageEventSource | null | undefined
+): ev is MessageEvent<HuahuaCanvasHostMessage> {
+  if (ev.origin !== expectedOrigin) return false;
+  if (frameWindow && ev.source !== frameWindow) return false;
+  const data = ev.data;
+  return Boolean(data && typeof data === "object" && typeof (data as { type?: unknown }).type === "string");
+}
 
 export interface EmbeddedYingceCanvasHostProps {
   mode: "embedded" | "standalone";
@@ -9,7 +29,7 @@ export interface EmbeddedYingceCanvasHostProps {
 }
 
 /**
- * 真实内置影策画布引擎宿主（直接复用花花工具箱已登录账号 · 零登录框 · 无中间页直达画布 · 独立大窗联动）
+ * 花花画布宿主（直接复用花花工具箱已登录账号 · 零登录框 · 无中间页直达画布 · 独立大窗联动）
  */
 export function EmbeddedYingceCanvasHost({
   mode,
@@ -22,6 +42,17 @@ export function EmbeddedYingceCanvasHost({
   const uname = user?.username || "";
   const disp = user?.displayName || user?.username || "";
   const role = user?.role || "";
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // 画布请求登录后，等工具箱登录完成（token 变化）再重新加载 iframe，让画布带着新账号重新进入。
+  const loginRequestedRef = useRef(false);
+  const [reloadSeq, setReloadSeq] = useState(0);
+  useEffect(() => {
+    if (!loginRequestedRef.current || !token) return;
+    loginRequestedRef.current = false;
+    setReloadSeq((n) => n + 1);
+  }, [token]);
 
   const iframeSrc = useMemo(() => {
     const qs = new URLSearchParams();
@@ -57,11 +88,26 @@ export function EmbeddedYingceCanvasHost({
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
+      if (!isTrustedCanvasMessage(ev, window.location.origin, iframeRef.current?.contentWindow)) return;
       const data = ev.data;
-      if (!data || typeof data !== "object") return;
-      if (data.type === "huahua:open-standalone-canvas") {
-        const roomId = typeof data.roomId === "string" ? data.roomId.trim() : "";
-        openStandaloneCanvas(roomId ? { roomId } : undefined);
+      switch (data.type) {
+        case "huahua:open-standalone-canvas": {
+          const roomId = typeof data.roomId === "string" ? data.roomId.trim() : "";
+          openStandaloneCanvas(roomId ? { roomId } : undefined);
+          break;
+        }
+        case "huahua:open-recharge":
+          // 工具箱「充值中心」目前不分栏，category 先不区分。
+          // 独立大窗（花花画布.exe / --canvas）里只有画布，充值中心另开一个工具窗口。
+          if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
+          else navigate("recharge-center");
+          break;
+        case "huahua:request-login":
+          loginRequestedRef.current = true;
+          useUi.getState().openLogin("请先登录花花工具箱，登录后花花画布会自动刷新");
+          break;
+        default:
+          break;
       }
     };
     window.addEventListener("message", onMessage);
@@ -105,9 +151,10 @@ export function EmbeddedYingceCanvasHost({
       ) : null}
 
       <iframe
-        key={`${mode}:${uid || "local"}`}
+        ref={iframeRef}
+        key={`${mode}:${uid || "local"}:${reloadSeq}`}
         src={iframeSrc}
-        title="花花画布 · 内置影策无限画布引擎"
+        title="花花画布"
         allow="clipboard-read; clipboard-write; fullscreen"
         style={{
           width: "100%",
