@@ -884,13 +884,31 @@
       <button type="button" class="btn" id="legacyConfirm">确认删除</button>
     </div>
   </dialog>
+  <dialog class="mode-decision" id="passwordReset" aria-labelledby="resetTitle">
+    <h3 id="resetTitle"></h3>
+    <div id="resetForm" class="reset-form">
+      <p>旧密码立即失效，该用户在网页和客户端的登录会全部下线。余额、会员和订单不受影响。</p>
+      <label><input type="radio" name="resetMode" id="resetAuto" checked> 自动生成临时密码（只显示一次）</label>
+      <label><input type="radio" name="resetMode" id="resetOwn"> 自己填</label>
+      <label hidden>新密码（6–128 位）<input class="input" id="resetInput" type="password" maxlength="128" autocomplete="new-password"></label>
+    </div>
+    <div id="resetResult" class="reset-form" hidden>
+      <div class="reset-temp"><code id="resetTemp"></code><button type="button" class="btn btn-soft btn-xs" id="resetCopy">复制</button></div>
+      <p id="resetTip"></p>
+    </div>
+    <p id="resetStatus" role="status"></p>
+    <div>
+      <button type="button" class="btn btn-soft" id="resetCancel">取消</button>
+      <button type="button" class="btn btn-danger" id="resetSubmit">确认重置</button>
+    </div>
+  </dialog>
   <script src="runtime-mode.js?v=mode18-01"></script>
   <script src="pricing.js?v=hh18"></script>
   <script src="feature-editor.js?v=mode18-03"></script>
-  <link rel="stylesheet" href="console.css?v=mode18-01">
+  <link rel="stylesheet" href="console.css?v=acc01">
   <script src="console.js?v=r17-01c"></script>
   <link rel="stylesheet" href="ai-preferences.css?v=64">
   <script src="ai-preferences.js?v=64"></script>
-  <script src="app.js?v=mode18-01"></script>
+  <script src="app.js?v=acc01"></script>
 </body>
 </html>

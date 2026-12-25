@@ -462,7 +462,7 @@ function render(){
   row.append(main,actions,details);box.append(row)
   items.push({row,details,term:[channelName(c),c.baseUrl,...c.models.map(m=>m.id)].join(' ').toLowerCase()})
  }
- const blank=el('p',rows.length?'未找到匹配的渠道或模型':readOnly?'以前没有添加过渠道。':'还没有渠道。点右上角「新增渠道」，填供应商给的接口地址和密钥。','blank')
+ const blank=el('p',rows.length?'未找到匹配的渠道或模型':failed?'没有读到渠道，请稍后重新载入。':readOnly?'以前没有添加过渠道。':'还没有渠道。点右上角「新增渠道」，填供应商给的接口地址和密钥。','blank')
  box.append(blank)
  function apply(){
   query=search.value.trim().toLowerCase()
@@ -479,13 +479,13 @@ $('intro').prepend(searchField)
 async function load(){
  if(view==='bills'){await report();return render()}
  const [accounts,services]=await Promise.allSettled([api('channels'),api('routes')])
- readOnly=!!accounts.value?.readOnly
+ readOnly=!!accounts.value?.readOnly;failed=!accounts.value
  document.body.classList.toggle('readOnly',readOnly)
  rows=accounts.value?.items||[];checks=accounts.value?.checks||{};probes=accounts.value?.probes||{}
  routes=services.value?.routes||[]
  $('new').disabled=$('all').disabled=!accounts.value
  lockText(readOnly?'只能查看':accounts.value?.billingLocked?'付费调用未开放':'渠道管理',!!accounts.value?.billingLocked)
- msg('statusLine',readOnly?(embedded?'':'现在只开放本机 MCP 剪辑，云端 AI 已关闭。这里可以查看以前的配置，暂时不能修改。'):accounts.value?.billingLocked?'付费调用未开放，用户暂时用不了收费功能':'')
+ msg('statusLine',readOnly?(embedded&&parent.location.pathname.startsWith('/admin/next/')?'':'现在只开放本机 MCP 剪辑，云端 AI 已关闭。这里可以查看以前的配置，暂时不能修改。'):accounts.value?.billingLocked?'付费调用未开放，用户暂时用不了收费功能':'')
  if(embedded&&accounts.value)parent.postMessage({type:'hh:channels'},location.origin)
  msg('notice',!accounts.value?'无法读取渠道，请核对登录状态与权限。':services.status==='rejected'?'功能引用详情未加载，可在功能管理核对。':'',!accounts.value)
  render()
@@ -749,7 +749,7 @@ $('validate').onclick=validate
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{const d=b.closest('dialog');if(d.id!=='edit'||!dirty||confirm('放弃尚未保存的修改？'))d.close()}
 $('edit').oncancel=e=>{if(dirty&&!confirm('放弃尚未保存的修改？'))e.preventDefault()}
 // 云端锁定时服务端只允许查看，改动入口全部收起
-let readOnly=false,checks={},probes={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
+let readOnly=false,failed=false,checks={},probes={},logs=[],day='',loadError='',user=embedded?'':sessionStorage.getItem('cut.bill.user')||'',group='channel',filter={}
 if(!embedded)sessionStorage.removeItem('cut.bill.user')
 if(user||location.hash==='#bills'||new URLSearchParams(location.search).get('view')==='bills'){
  view='bills'

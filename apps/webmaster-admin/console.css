@@ -451,3 +451,9 @@ dialog.mode-decision {
   #legacyList .legacy-item { grid-template-columns:minmax(0,1fr) auto; }
   #legacyList .legacy-item>div { grid-column:1/-1; }
 }
+.mode-decision>.reset-form { display:grid; gap:10px; margin-top:0; font-size:14px; justify-content:stretch; }
+.mode-decision>.reset-form p { margin:12px 0 0; }
+.reset-temp { display:flex; gap:10px; align-items:center; margin-top:14px; }
+.reset-temp[hidden] { display:none; }
+.reset-temp code { flex:1; min-width:0; padding:8px 12px; border-radius:8px; background:var(--panel-2); font-size:16px; user-select:all; }
+#resetStatus { margin:10px 0 0; font-size:13px; color:var(--text-2); }

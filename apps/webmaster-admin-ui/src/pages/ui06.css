@@ -1066,3 +1066,6 @@
 .u6-frame-wait {
   padding: var(--hh-sp-6) var(--hh-sp-4);
 }
+.adm-drawer .hh-drawer__foot {
+  flex-wrap: wrap;
+}

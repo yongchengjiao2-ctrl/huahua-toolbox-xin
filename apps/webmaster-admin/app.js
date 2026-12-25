@@ -1364,7 +1364,16 @@
       sessionStorage.removeItem('cut.orders.owner');
     } catch (_) {}
   }
-  function mountChannels(refresh) {
+  // 接口管理页被拒绝或出错时返回的是 JSON，先探测，别让浏览器原样显示。
+  async function consoleReady() {
+    try {
+      const res = await fetch('/api/v1/cut/admin-ui/?embed=1', { cache: 'no-store' });
+      return res.ok && (res.headers.get('Content-Type') || '').startsWith('text/html');
+    } catch (_) {
+      return false;
+    }
+  }
+  async function mountChannels(refresh) {
     const host = $('#aiChannels');
     if (!canManageAI()) return;
     if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== location.origin)) {
@@ -1372,6 +1381,13 @@
       return;
     }
     if (host.querySelector('iframe') && !refresh) return;
+    host.textContent = '正在打开渠道管理…';
+    const generation = registryGeneration;
+    if (!await consoleReady()) {
+      if (generation === registryGeneration) host.textContent = '渠道管理暂时打不开，可能是服务器还没更新到相同版本。请稍后点「刷新」重试。';
+      return;
+    }
+    if (generation !== registryGeneration) return;
     try {
       sessionStorage.setItem('cut.admin.token', state.token);
       const frame = document.createElement('iframe');
@@ -3208,12 +3224,72 @@
         ${u.tier === 'admin' || state.role !== 'super' ? '' : `
         <div class="row-inline" style="margin-top:12px">
           <button type="button" class="btn btn-soft btn-xs" data-u-act="revoke" data-uid="${esc(u.id)}">强制下线</button>
+          <button type="button" class="btn btn-soft btn-xs" data-reset-password="${esc(u.id)}">重置密码</button>
           ${u.status === 'active'
             ? `<button type="button" class="btn btn-danger btn-xs" data-u-act="disable" data-uid="${esc(u.id)}">禁用账号</button>`
             : `<button type="button" class="btn btn-primary btn-xs" data-u-act="restore" data-uid="${esc(u.id)}">恢复账号</button>`}
           <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">手动发放</button>
         </div>`}
       </div>`;
+  }
+
+  // 站长重置用户密码。临时密码只写进弹窗的文字节点，关闭弹窗时清掉，不进地址栏、存储和日志。
+  function openPasswordReset(uid) {
+    const user = (state.userBoard || []).find(u => u.id === uid);
+    const dialog = $('#passwordReset');
+    if (!user || state.role !== 'super' || dialog.open) return;
+    const own = $('#resetOwn'), input = $('#resetInput'), status = $('#resetStatus');
+    const submit = $('#resetSubmit'), cancel = $('#resetCancel'), result = $('#resetResult'), form = $('#resetForm');
+    let busy = false;
+    const pick = () => { input.parentElement.hidden = !own.checked; status.textContent = ''; };
+    $('#resetTitle').textContent = '重置密码 · ' + (user.displayName || user.username);
+    $('#resetAuto').checked = true;
+    input.value = '';
+    form.hidden = submit.hidden = false;
+    result.hidden = true;
+    cancel.textContent = '取消';
+    pick();
+    own.onchange = $('#resetAuto').onchange = pick;
+    submit.onclick = async () => {
+      if (busy) return;
+      const size = [...input.value].length;
+      if (own.checked && (size < 6 || size > 128)) { status.textContent = '密码长度需为 6–128 位'; return; }
+      busy = submit.disabled = cancel.disabled = true;
+      status.textContent = '正在重置…';
+      try {
+        const r = await api('/api/v1/admin/users/reset-password', { json: own.checked ? { userId: uid, password: input.value } : { userId: uid } });
+        input.value = '';
+        form.hidden = submit.hidden = true;
+        result.hidden = false;
+        $('#resetTemp').textContent = r.password || '';
+        $('#resetTemp').parentElement.hidden = !r.password;
+        $('#resetTip').textContent = r.password
+          ? '请把这个临时密码转告用户，提醒对方登录后马上改成自己的密码。关闭后不再显示。'
+          : '新密码已经生效，请转告用户。';
+        status.textContent = '旧密码已失效，该用户的登录已全部下线。';
+        cancel.textContent = r.password ? '我已记下，关闭' : '关闭';
+        state.userBoardAt = 0;
+        loadUserBoard().then(renderUsersTable).catch(() => {});
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        busy = submit.disabled = cancel.disabled = false;
+      }
+    };
+    $('#resetCopy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($('#resetTemp').textContent);
+        status.textContent = '已复制';
+      } catch (_) {
+        status.textContent = '浏览器不让自动复制，请选中密码手动复制';
+      }
+    };
+    const clear = () => { $('#resetTemp').textContent = ''; input.value = ''; };
+    cancel.onclick = () => { clear(); dialog.close(); };
+    // Esc 不关：请求进行中或临时密码还没记下时，误按会丢掉结果
+    dialog.oncancel = e => { if (busy || !result.hidden) e.preventDefault(); };
+    dialog.onclose = clear;
+    dialog.showModal();
   }
 
   function renderUsersTable() {
@@ -3281,7 +3357,11 @@
       }
       sessionStorage.setItem('cut.admin.token', state.token);
       if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
-      location.assign('/api/v1/cut/admin-ui/'+(bills?'?view=bills#bills':''));
+      consoleReady().then(ok => {
+        if (ok) return location.assign('/api/v1/cut/admin-ui/'+(bills?'?view=bills#bills':''));
+        clearCutAdminToken();
+        toast('接口管理暂时打不开，请确认服务器已更新后重试');
+      });
     } catch (_) {
       clearCutAdminToken();
       toast('无法打开接口管理，请检查浏览器的会话存储权限');
@@ -3463,6 +3543,12 @@
           state.entDraft[r.featureId] = Object.assign({}, state.entDraft[r.featureId] || {}, { unlockTier: targetTier });
         });
         renderEntitlementRules();
+        return;
+      }
+
+      const resetBtn = e.target.closest('[data-reset-password]');
+      if (resetBtn) {
+        openPasswordReset(resetBtn.dataset.resetPassword);
         return;
       }
 

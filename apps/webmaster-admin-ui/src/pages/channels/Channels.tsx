@@ -291,7 +291,7 @@ function ChannelsTab() {
           />
         )}
       </Card>
-      {!blocked && <SpeechSource />}
+      {!blocked && role === "super" && <SpeechSource />}
     </>
   );
 }
