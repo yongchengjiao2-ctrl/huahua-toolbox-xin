@@ -96,12 +96,30 @@ export function resolvePortalBaseUrl(overrideUrl = ""): string {
   return normalizeUrl(location.origin);
 }
 
-/** 注册统一走网页注册页（网页端与桌面端共用一套账号）：本机内核时用官方云端地址 */
-export function registerPageUrl(): string {
+/** 官网页面所在的服务器（网页端与桌面端共用一套账号）：本机内核时用官方云端地址 */
+function websiteBase(): string {
   const host = typeof location !== "undefined" ? location.hostname.toLowerCase() : "";
   const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
   const base = apiBase() || (loopback && DEFAULT_OFFICIAL_CLOUD_URL ? DEFAULT_OFFICIAL_CLOUD_URL : location.origin);
-  return normalizeUrl(base) + "/website/register.html?from=app";
+  return normalizeUrl(base);
+}
+
+/** 注册统一走网页注册页 */
+export function registerPageUrl(): string {
+  return websiteBase() + "/website/register.html?from=app";
+}
+
+/** 打开官网找回密码页。先确认服务器有这个功能，旧服务器上打开只会是 404。返回空串表示已打开，否则是给用户看的原因。 */
+export async function openResetPage(): Promise<string> {
+  const base = websiteBase();
+  try {
+    const info = await remoteJson(base, "/api/v1/portal/site-info", { signal: AbortSignal.timeout(15000) });
+    if (info?.passwordResetEnabled !== true) return "暂时不能自助找回密码，请联系客服，由站长帮你重置。";
+  } catch (e) {
+    return e instanceof ApiError ? "暂时不能自助找回密码，请联系客服，由站长帮你重置。" : "连接不上官网，请检查网络后重试。";
+  }
+  openExternalUrl(base + "/website/reset.html?from=app");
+  return "";
 }
 
 export function openRegisterPage() {

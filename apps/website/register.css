@@ -27,7 +27,7 @@ a:hover{text-decoration:underline}
 .row{display:flex;gap:10px}
 #send{background:#fff1da;color:#843403;border-color:#f6d1a2;width:132px;flex:none;font-size:14px}
 .pass{position:relative}
-#password{padding-right:68px}
+.pass input{padding-right:68px}
 #reveal{position:absolute;right:3px;top:3px;width:62px;height:40px;background:transparent;border:none;color:#76543c;font-size:13px}
 #notice{color:#a5271e;font-size:14px;margin:12px 0;min-height:21px}
 #notice.ok{color:#146040}
@@ -37,3 +37,26 @@ a:hover{text-decoration:underline}
 @media(max-width:740px){aside{display:none}header{padding:16px 0}header a:first-child{font-size:16px;gap:5px}header img{width:32px;height:32px}header a:last-child{font-size:13px}main{margin-top:1vh;border-radius:20px;max-width:480px}section{width:100%;padding:26px 6%}h1{font-size:26px}input{font-size:16px}#send{width:112px;padding:0 5px}}
 
 #google svg{width:19px;height:19px}
+.more:not([hidden]){display:block;width:max-content;margin:8px 0 0 auto;font-size:13px;font-weight:600;color:#924016}
+.help{margin:20px 0 0;padding:14px 0 0;border-top:1px solid #eee5da;list-style:none;font-size:13px;color:#716153}
+.help li+li{margin-top:6px}
+.help a{color:#924016;font-weight:600}
+.go:not([hidden]){display:grid;place-items:center;height:50px;border-radius:11px;background:#3b251a;color:#fff;font-size:16px;font-weight:600}
+h1:focus{outline:none}
+[data-mode=night]{color-scheme:dark}
+[data-mode=night] body{background:#100f14;color:#f6f1e7}
+[data-mode=night] main{background:#211e2a;box-shadow:0 20px 50px #0006}
+[data-mode=night] aside{background:#e8963d;color:#322018}
+[data-mode=night] header a:last-child,[data-mode=night] #sub,[data-mode=night] .help{color:#b0a89e}
+[data-mode=night] b,[data-mode=night] #switch,[data-mode=night] .more,[data-mode=night] .help a{color:#f4b04a}
+[data-mode=night] .help{border-color:#ffe8c21f}
+[data-mode=night] input{background:#191721;border-color:#4a4356}
+[data-mode=night] input::placeholder{color:#958da0}
+[data-mode=night] #send{background:#3a2d20;color:#f7c06b;border-color:#6a4d2a}
+[data-mode=night] #reveal{color:#d9b48c}
+[data-mode=night] #submit,[data-mode=night] .go{background:#f4b04a;color:#2a1a08}
+[data-mode=night] #notice{color:#ff8b98}
+[data-mode=night] #notice.ok{color:#4fd9a4}
+[data-mode=night] :focus-visible{outline-color:#f4b04a}
+section:has(#go:not([hidden])){display:flex;flex-direction:column;justify-content:center}
+@media(min-width:741px){section:has(#go:not([hidden])){min-height:480px}}

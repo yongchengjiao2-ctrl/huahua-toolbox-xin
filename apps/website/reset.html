@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>找回密码 · 花花工具箱</title>
+<link rel="icon" href="assets/brand/huahua-icon-64.png">
+<script>try{document.documentElement.dataset.mode=localStorage.getItem('hh-theme-mode-v4')==='night'?'night':'day'}catch(e){}</script>
+<link rel="stylesheet" href="register.css?v=reset-1">
+<script defer src="reset.js?v=reset-1"></script>
+</head>
+<body>
+<header><a href="./"><img src="assets/brand/huahua-logo-128.png" width="40" height="40" alt="">花花工具箱</a><a href="./#login">想起来了？<b>去登录 ↗</b></a></header>
+<main>
+<aside aria-hidden="true">
+<div class="poster">
+<svg viewBox="0 0 460 390" fill="none">
+<ellipse cx="225" cy="351" rx="155" ry="15" fill="#bd642f" opacity=".24"/>
+<g transform="rotate(-9 230 200)" stroke="#492818" stroke-width="4" stroke-linejoin="round">
+<path d="M74 152 219 45Q231 36 243 45L386 152V307Q386 322 370 322H90Q74 322 74 307Z" fill="#ffba59"/>
+<path d="M74 152 230 268 386 152" fill="#d16c34"/>
+<rect x="109" y="90" width="242" height="207" rx="15" fill="#fff8e7"/>
+<path d="M74 152 230 268 386 152V307Q386 322 370 322H90Q74 322 74 307Z" fill="#ffe4ab"/>
+<path d="M75 312 212 226Q230 215 247 226L385 312Q384 322 370 322H90Q76 322 75 312Z" fill="#fff0c6"/>
+</g>
+<path stroke="#512616" stroke-width="6" stroke-linecap="round" d="M73 92 46 78m49-10L81 40m283 29 18-29m12 54 28-12"/>
+<path fill="#fff8e7" d="M391 221q5 28 28 31-23 2-28 30-4-28-27-30 23-3 27-31M51 209q3 19 20 21-17 2-20 21-3-19-20-21 17-2 20-21"/>
+</svg>
+<img src="assets/brand/huahua-face-cut-256.png" alt="">
+</div>
+<h2>让灵感，接着拍。</h2>
+<p>一个花花账号，网页和客户端通用。</p>
+</aside>
+<section>
+<h1 id="title" tabindex="-1">找回密码</h1>
+<p id="sub">用绑定的邮箱收验证码，再设置新密码。</p>
+<form id="form" novalidate>
+<label for="email">邮箱地址</label>
+<input id="email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="注册或绑定时用的邮箱">
+<label for="emailCode">邮箱验证码</label>
+<div class="row"><input name="emailCode" id="emailCode" autocomplete="one-time-code" inputmode="numeric" required placeholder="6 位数字"><button id="send" type="button">获取验证码</button></div>
+<label for="password">新密码</label>
+<div class="pass"><input type="password" name="password" id="password" autocomplete="new-password" required placeholder="6–128 位"><button type="button" id="reveal" aria-label="显示密码">显示</button></div>
+<label for="confirm">再输一次新密码</label>
+<input type="password" id="confirm" autocomplete="new-password" required placeholder="和上面保持一致">
+<p role="status" id="notice"></p>
+<button id="submit">重置密码</button>
+</form>
+<a id="go" class="go" href="./#login" hidden>去登录</a>
+<ul class="help" id="help">
+<li>老账号没绑定过邮箱：请<a href="./#contact">联系客服</a>，由站长重置。</li>
+<li id="googleHelp" hidden>用 Google 登录的账号：可以直接<a href="/api/v1/portal/auth/google/start?mode=redirect&amp;returnTo=%2Fwebsite%2F">用 Google 登录</a><span id="googleSet">；邮箱已验证的，也可以在这里设置密码</span>。</li>
+</ul>
+</section>
+</main>
+</body></html>

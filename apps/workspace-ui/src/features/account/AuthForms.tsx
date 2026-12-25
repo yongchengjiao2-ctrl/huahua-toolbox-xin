@@ -19,7 +19,7 @@ import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
 import { loadSavedLogin, openExternalUrl, postDesktopShellMessage, saveLogin } from "@/core/desktop";
-import { loginAgainstBase, completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
+import { loginAgainstBase, completeAuthLogin, extractAuthToken, openRegisterPage, openResetPage, openWebPortalEntry, remoteJson } from "./portal";
 import { clearCloudSession, saveCloudSession, connectDesktopChat } from "./singleDevice";
 import s from "./account.module.css";
 
@@ -139,6 +139,12 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [rememberPassword, setRememberPassword] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotError, setForgotError] = useState("");
+  /** 自动填入的旧密码；被拒一次后就不再留着反复试 */
+  const savedPassword = useRef("");
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -146,6 +152,7 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       if (!alive) return;
       if (saved.account) setUsername((cur) => cur || saved.account);
       if (saved.rememberPassword && saved.password) {
+        savedPassword.current = saved.password;
         setPassword((cur) => cur || saved.password);
         setRememberPassword(true);
       }
@@ -160,6 +167,15 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       setSetupAdminMode(false);
     }
   }, [canSetupAdmin, setupAdminMode]);
+
+  // 本机内核上登录的可能是本机账号，也可能是云端账号，先说清楚再让用户去官网；直连云端时直接打开
+  const desktopLocal = resolveCurrentTarget().mode === "local" && isLoopbackOrigin();
+  const openReset = async () => {
+    setForgotBusy(true);
+    setForgotError("");
+    setForgotError(await openResetPage());
+    setForgotBusy(false);
+  };
 
   const submitLogin = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -223,7 +239,20 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       if (code === "ACCOUNT_MACHINE_BOUND" || code === "MACHINE_FROZEN") {
         toast.error(`${errMsg(err)}（${code}）`, { title: "设备受限" });
       }
-      setError(errMsg(err));
+      const rejected = err instanceof ApiError && err.status === 401;
+      if (rejected && password === savedPassword.current) {
+        savedPassword.current = "";
+        saveLogin(account, "", false);
+        setPassword("");
+        setError("记住的密码不对，可能已经修改过，请重新输入新密码。");
+        passwordRef.current?.focus();
+      } else if (rejected) {
+        setError("账号或密码不对。如果刚改过或重置过密码，请输入新密码。");
+      } else if (err instanceof TypeError) {
+        setError("连接不上登录服务器，请检查网络后重试。");
+      } else {
+        setError(errMsg(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -325,18 +354,46 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="请输入邮箱或用户名"
+          aria-label="邮箱或用户名"
           icon={<User />}
           autoComplete="username"
         />
       </Field>
-      <Field label="登录密码" required error={error || undefined}>
-        <PasswordInput
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="请输入密码"
-          autoComplete="current-password"
-        />
-      </Field>
+      <div className={s.passwordField}>
+        <Field label="登录密码" required error={error ? <span role="alert">{error}</span> : undefined}>
+          <PasswordInput
+            ref={passwordRef}
+            aria-label="登录密码"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="请输入密码"
+            autoComplete="current-password"
+          />
+        </Field>
+        <button
+          type="button"
+          className={s.forgotLink}
+          aria-expanded={desktopLocal ? forgotOpen : undefined}
+          disabled={forgotBusy}
+          onClick={() => (desktopLocal ? setForgotOpen((v) => !v) : void openReset())}
+        >
+          忘记密码？
+        </button>
+      </div>
+      {desktopLocal && forgotOpen && (
+        <div className={s.forgotBox}>
+          <p>
+            <b>云端账号</b>（绑定过邮箱）：到官网用邮箱验证码重置，再回这里用新密码登录。
+          </p>
+          <Button type="button" size="sm" variant="secondary" icon={<ExternalLink />} loading={forgotBusy} onClick={() => void openReset()}>
+            打开官网找回
+          </Button>
+          <p>
+            <b>本机账号</b>：只保存在这台电脑上，没有邮箱，不能用邮件找回。
+          </p>
+        </div>
+      )}
+      {forgotError && <Alert tone="danger">{forgotError}</Alert>}
       <Checkbox label="记住密码" checked={rememberPassword} onChange={setRememberPassword} />
 
       <Button type="submit" variant="primary" loading={busy} style={{ width: "100%", marginTop: 2 }}>
