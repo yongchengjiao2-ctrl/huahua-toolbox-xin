@@ -1,0 +1,12 @@
+<!-- 视频平台登录判断的测试，任何系统都能跑，用 dotnet run 指定这个目录 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../apps/desktop-shell/PlatformLoginRules.cs" />
+    <Compile Include="../../apps/tiktok-drama-downloader/src/WorkerLogin.cs" />
+  </ItemGroup>
+</Project>

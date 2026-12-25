@@ -38,7 +38,13 @@ namespace HuahuaToolboxV6
         private readonly CoreWebView2Environment env;
         private readonly PlatformInfo info;
         private readonly string platformKey;
-        private readonly Action<bool, List<Dictionary<string, object>>, string> onDone;
+        private readonly Action<bool, List<Dictionary<string, object>>, string, string> onDone;
+        private readonly bool renew;
+        private readonly Label tip;
+        private readonly Button doneBtn;
+        private readonly Timer watch = new Timer { Interval = 1500 };
+        private string knownLogin = "";
+        private string seenLogin = "";
         private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
         private readonly string pageUrl;
         private bool finished;
@@ -56,14 +62,18 @@ namespace HuahuaToolboxV6
             return false;
         }
         private bool collecting;
+        private bool closeAsked;
 
-        public PlatformLoginForm(CoreWebView2Environment environment, string platform, Icon icon, bool dark, string link,
-            Action<bool, List<Dictionary<string, object>>, string> done)
+        /// <param name="renewLogin">原来的登录已失效：先清掉旧凭证，让用户真正重新登录</param>
+        /// <param name="done">成功与否、cookie、网页识别到的视频、没成功的原因</param>
+        public PlatformLoginForm(CoreWebView2Environment environment, string platform, Icon icon, bool dark, string link, bool renewLogin,
+            Action<bool, List<Dictionary<string, object>>, string, string> done)
         {
             env = environment;
             platformKey = platform.ToLowerInvariant();
             info = Platforms[platformKey];
             onDone = done;
+            renew = renewLogin;
             pageUrl = IsPlatformPage(link) ? link : null;
 
             Color bg = dark ? Color.FromArgb(20, 18, 24) : Color.FromArgb(250, 248, 244);
@@ -76,7 +86,7 @@ namespace HuahuaToolboxV6
             if (icon != null) Icon = icon;
 
             var bar = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = bg, Padding = new Padding(16, 10, 16, 10) };
-            var tip = new Label
+            tip = new Label
             {
                 Text = pageUrl != null ? "播放目标视频后点击识别。分段播放时将使用本机登录状态重新扫描。" : "在下方登录你的 " + info.Label + " 账号，登录成功后点右侧「完成登录」",
                 AutoSize = false,
@@ -85,7 +95,7 @@ namespace HuahuaToolboxV6
                 ForeColor = fg,
                 Font = new Font("Microsoft YaHei UI", 10f),
             };
-            var doneBtn = new Button
+            doneBtn = new Button
             {
                 Text = pageUrl == null ? "完成登录" : "识别当前视频",
                 Dock = DockStyle.Right,
@@ -97,7 +107,7 @@ namespace HuahuaToolboxV6
                 Cursor = Cursors.Hand,
             };
             doneBtn.FlatAppearance.BorderSize = 0;
-            doneBtn.Click += delegate { ObserveTask(FinishAsync(true)); };
+            doneBtn.Click += delegate { ObserveTask(FinishAsync(true, false)); };
             bar.Controls.Add(tip);
             bar.Controls.Add(doneBtn);
 
@@ -110,7 +120,8 @@ namespace HuahuaToolboxV6
                 if (finished) return;
                 // 直接关窗也尝试带走登录信息（用户常常登录完就关掉）
                 e.Cancel = true;
-                ObserveTask(FinishAsync(pageUrl == null));
+                closeAsked = true;
+                ObserveTask(FinishAsync(pageUrl == null, true));
             };
         }
 
@@ -129,13 +140,84 @@ namespace HuahuaToolboxV6
                 e.Handled = true;
                 try { view.CoreWebView2.Navigate(e.Uri); } catch { }
             };
+            if (pageUrl == null)
+            {
+                if (renew)
+                {
+                    string[] names = PlatformLoginRules.RenewCookies(platformKey);
+                    foreach (string u in info.CookieUrls)
+                        foreach (CoreWebView2Cookie c in await view.CoreWebView2.CookieManager.GetCookiesAsync(u))
+                            if (Array.IndexOf(names, c.Name) >= 0) view.CoreWebView2.CookieManager.DeleteCookie(c);
+                }
+                if (PlatformLoginRules.CanAutoFinish(platformKey))
+                {
+                    knownLogin = PlatformLoginRules.Fingerprint(platformKey, await CollectCookiesAsync());
+                    watch.Tick += delegate { ObserveTask(WatchLoginAsync()); };
+                    watch.Start();
+                }
+            }
             view.CoreWebView2.Navigate(pageUrl ?? info.LoginUrl);
         }
 
-        private async Task FinishAsync(bool collect)
+        /// <summary>登录凭证换新并稳定下来后自动完成，不用用户判断什么时候算登录好了。</summary>
+        private async Task WatchLoginAsync()
+        {
+            if (finished || collecting) return;
+            List<Dictionary<string, object>> cookies = await CollectCookiesAsync();
+            string login = PlatformLoginRules.Fingerprint(platformKey, cookies);
+            bool fresh = login.Length > 0 && login != knownLogin && LoginState(cookies) == PlatformLoginRules.Valid;
+            if (fresh && login == seenLogin) await FinishAsync(true, false);
+            seenLogin = fresh ? login : "";
+        }
+
+        private string LoginState(List<Dictionary<string, object>> cookies)
+        {
+            double now = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+            return PlatformLoginRules.State(platformKey, cookies, now);
+        }
+
+        private async Task<List<Dictionary<string, object>>> CollectCookiesAsync()
+        {
+            var cookies = new List<Dictionary<string, object>>();
+            var seen = new HashSet<string>();
+            foreach (string u in info.CookieUrls)
+            {
+                List<CoreWebView2Cookie> list;
+                try { list = await view.CoreWebView2.CookieManager.GetCookiesAsync(u); }
+                catch { continue; }
+                foreach (CoreWebView2Cookie c in list)
+                {
+                    if (!seen.Add(c.Domain + "|" + c.Path + "|" + c.Name)) continue;
+                    double expires = 0;
+                    if (!c.IsSession)
+                    {
+                        expires = (c.Expires.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                    }
+                    cookies.Add(new Dictionary<string, object>
+                    {
+                        { "name", c.Name },
+                        { "value", c.Value },
+                        { "domain", c.Domain },
+                        { "path", c.Path },
+                        { "expires", expires },
+                        { "secure", c.IsSecure },
+                        { "httpOnly", c.IsHttpOnly },
+                    });
+                }
+            }
+            return cookies;
+        }
+
+        private async Task FinishAsync(bool collect, bool closing)
         {
             if (finished || collecting) return;
             collecting = true;
+            try { await FinishCoreAsync(collect, closing); }
+            finally { collecting = false; }
+        }
+
+        private async Task FinishCoreAsync(bool collect, bool closing)
+        {
             string media = "";
             if (collect && pageUrl != null && view.CoreWebView2 != null && IsPlatformPage(view.CoreWebView2.Source))
             {
@@ -153,44 +235,52 @@ namespace HuahuaToolboxV6
                 catch { } // A blob player needs the platform extractor.
             }
             var cookies = new List<Dictionary<string, object>>();
-            if (collect && view.CoreWebView2 != null)
+            bool ready = collect && view.CoreWebView2 != null;
+            if (ready) cookies = await CollectCookiesAsync();
+            bool ok = cookies.Count > 0 || media.Length > 0;
+            string reason = "";
+            if (pageUrl == null && PlatformLoginRules.SessionRequired(platformKey))
             {
-                var seen = new HashSet<string>();
-                foreach (string u in info.CookieUrls)
+                string state = LoginState(cookies);
+                if (ready && !closing && state != PlatformLoginRules.Valid)
                 {
-                    List<CoreWebView2Cookie> list;
-                    try { list = await view.CoreWebView2.CookieManager.GetCookiesAsync(u); }
-                    catch { continue; }
-                    foreach (CoreWebView2Cookie c in list)
+                    // 刚点完登录时凭证可能还没写进来，等几秒再下结论
+                    doneBtn.Enabled = false;
+                    tip.Text = "正在确认登录…";
+                    for (int i = 0; i < 8 && state != PlatformLoginRules.Valid && !closeAsked; i++)
                     {
-                        string key = c.Domain + "|" + c.Path + "|" + c.Name;
-                        if (!seen.Add(key)) continue;
-                        double expires = 0;
-                        if (!c.IsSession)
-                        {
-                            expires = (c.Expires.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-                        }
-                        cookies.Add(new Dictionary<string, object>
-                        {
-                            { "name", c.Name },
-                            { "value", c.Value },
-                            { "domain", c.Domain },
-                            { "path", c.Path },
-                            { "expires", expires },
-                            { "secure", c.IsSecure },
-                            { "httpOnly", c.IsHttpOnly },
-                        });
+                        await Task.Delay(600);
+                        cookies = await CollectCookiesAsync();
+                        state = LoginState(cookies);
                     }
+                    doneBtn.Enabled = true;
+                    if (state != PlatformLoginRules.Valid && !closeAsked)
+                    {
+                        tip.Text = "还没有检测到登录。请在下方登录 " + info.Label + " 账号，看到自己的头像后再点「完成登录」";
+                        tip.ForeColor = Color.FromArgb(255, 107, 87);
+                        return;
+                    }
+                }
+                ok = state == PlatformLoginRules.Valid;
+                if (!ok)
+                {
+                    reason = state;
+                    cookies.Clear();
                 }
             }
             finished = true;
-            try { onDone(cookies.Count > 0 || media.Length > 0, cookies, media); } catch { }
+            watch.Stop();
+            try { onDone(ok, cookies, media, reason); } catch { }
             Close();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) view.Dispose();
+            if (disposing)
+            {
+                watch.Dispose();
+                view.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

@@ -38,9 +38,9 @@ func (e *videoLoginError) Error() string { return e.msg }
 func (e *videoLoginError) Unwrap() error { return errVideoNeedLogin }
 
 func needLoginErr(platform string) error {
-	label := map[string]string{"tiktok": "TikTok", "douyin": "抖音", "hongguo": "红果短剧", "bilibili": "哔哩哔哩", "xiaohongshu": "小红书"}[platform]
-	if label == "" {
-		label = platform
+	label := videoPlatformLabel(platform)
+	if videoLoginState(platform) == loginExpired {
+		return &videoLoginError{platform: platform, msg: label + " 登录已过期，请重新登录后再识别剧集"}
 	}
 	return &videoLoginError{platform: platform, msg: label + " 需要登录后才能识别剧集，请先登录账号"}
 }
@@ -97,9 +97,10 @@ func writeNetscapeCookies(platform string, cookies []videoCookie) (int, error) {
 		if c.Name == "" || !cookieDomainAllowed(platform, c.Domain) || strings.ContainsAny(c.Name+c.Value+c.Domain, "\t\r\n") {
 			continue
 		}
-		domain := c.Domain
-		if !strings.HasPrefix(domain, ".") {
-			domain = "." + domain
+		// 不带点的域名只属于这一个主机，加上点会让 __Host- 这类 cookie 失效
+		domain, subdomains := strings.TrimSpace(c.Domain), "FALSE"
+		if strings.HasPrefix(domain, ".") {
+			subdomains = "TRUE"
 		}
 		p := c.Path
 		if p == "" {
@@ -117,7 +118,7 @@ func writeNetscapeCookies(platform string, cookies []videoCookie) (int, error) {
 		if c.HTTPOnly {
 			prefix = "#HttpOnly_"
 		}
-		fmt.Fprintf(&b, "%s%s\tTRUE\t%s\t%s\t%d\t%s\t%s\n", prefix, domain, p, secure, exp, c.Name, c.Value)
+		fmt.Fprintf(&b, "%s%s\t%s\t%s\t%s\t%d\t%s\t%s\n", prefix, domain, subdomains, p, secure, exp, c.Name, c.Value)
 		n++
 	}
 	if n == 0 {
@@ -126,7 +127,11 @@ func writeNetscapeCookies(platform string, cookies []videoCookie) (int, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return 0, err
 	}
-	return n, os.WriteFile(path, []byte(b.String()), 0o600)
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		return 0, err
+	}
+	_ = os.Remove(rejectedLoginFile(platform))
+	return n, nil
 }
 
 // parseNetscapeCookies reads a cookies.txt file (also used for a pasted export).
@@ -149,6 +154,9 @@ func parseNetscapeCookies(text string) []videoCookie {
 			continue
 		}
 		exp, _ := strconv.ParseFloat(f[4], 64)
+		if strings.EqualFold(f[1], "TRUE") && !strings.HasPrefix(f[0], ".") {
+			f[0] = "." + f[0]
+		}
 		out = append(out, videoCookie{Domain: f[0], Path: f[2], Secure: strings.EqualFold(f[3], "TRUE"), Expires: exp, Name: f[5], Value: f[6], HTTPOnly: httpOnly})
 	}
 	return out
@@ -193,10 +201,10 @@ func ytdlpCookieArgs(platform string) (args []string, cleanup func()) {
 func videoAccountStatus() map[string]any {
 	out := map[string]any{}
 	for p := range loginPlatforms {
-		st := map[string]any{"loggedIn": false}
-		if path := videoCookieFile(p); path != "" {
-			if fi, err := os.Stat(path); err == nil && fi.Size() > 0 {
-				st["loggedIn"] = true
+		state := videoLoginState(p)
+		st := map[string]any{"loggedIn": state == loginValid, "state": state}
+		if state != loginNone {
+			if fi, err := os.Stat(videoCookieFile(p)); err == nil {
 				st["updatedAt"] = fi.ModTime().Format(time.RFC3339)
 			}
 		}
@@ -219,6 +227,8 @@ func registerVideoAccountRoutes(mux *http.ServeMux, mode string) {
 				Platform   string        `json:"platform"`
 				Cookies    []videoCookie `json:"cookies"`
 				CookiesTxt string        `json:"cookiesTxt"`
+				// 「网页识别」带回的网页信息：不要求登录，也不会替换有效登录
+				Visitor bool `json:"visitor"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 				writeErr(w, http.StatusBadRequest, "参数格式无效")
@@ -229,8 +239,19 @@ func registerVideoAccountRoutes(mux *http.ServeMux, mode string) {
 				return
 			}
 			cookies := req.Cookies
-			if strings.TrimSpace(req.CookiesTxt) != "" {
+			fromFile := strings.TrimSpace(req.CookiesTxt) != ""
+			if fromFile {
 				cookies = append(cookies, parseNetscapeCookies(req.CookiesTxt)...)
+			}
+			if err := checkNewLogin(req.Platform, cookies, fromFile); err != nil {
+				if !req.Visitor {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				if videoLoginState(req.Platform) == loginValid {
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": 0, "accounts": videoAccountStatus()})
+					return
+				}
 			}
 			videoCookieMu.Lock()
 			n, err := writeNetscapeCookies(req.Platform, cookies)
@@ -248,6 +269,7 @@ func registerVideoAccountRoutes(mux *http.ServeMux, mode string) {
 			}
 			videoCookieMu.Lock()
 			_ = os.Remove(videoCookieFile(p))
+			_ = os.Remove(rejectedLoginFile(p))
 			videoCookieMu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accounts": videoAccountStatus()})
 		default:
@@ -371,7 +393,7 @@ func jsonUnquote(s string) string {
 // ok=false means the link is a plain video or profile: let the generic downloader handle it.
 func scanTikTok(ctx context.Context, link string) (title string, eps []scannedEpisode, ok bool, err error) {
 	client := proxyClient(ctx, videoHTTPClient("tiktok"))
-	hasLogin := len(loadVideoCookies("tiktok")) > 0
+	hasLogin := videoLoginState("tiktok") == loginValid
 	target := link
 	low := strings.ToLower(link)
 	if strings.Contains(low, "vm.tiktok.com") || strings.Contains(low, "vt.tiktok.com") || strings.Contains(low, "tiktok.com/t/") {

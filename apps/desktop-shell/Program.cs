@@ -1045,14 +1045,15 @@ namespace HuahuaToolboxV6
             return string.Equals(ExtractNormalizedOrigin(parsed), coreOrigin, StringComparison.Ordinal);
         }
 
-        private void OpenPlatformLogin(CoreWebView2 sourceCore, string platform, string requestId, string pageUrl)
+        private void OpenPlatformLogin(CoreWebView2 sourceCore, string platform, string requestId, string pageUrl, bool renew)
         {
-            Action<bool, List<Dictionary<string, object>>, string> reply = delegate(bool ok, List<Dictionary<string, object>> cookies, string media)
+            Action<bool, List<Dictionary<string, object>>, string, string> reply = delegate(bool ok, List<Dictionary<string, object>> cookies, string media, string reason)
             {
                 var resp = new Dictionary<string, object>
                 {
                     { "type", "platform_login_result" },
                     { "media", media },
+                    { "reason", reason },
                     { "requestId", requestId ?? "" },
                     { "platform", platform ?? "" },
                     { "ok", ok },
@@ -1062,10 +1063,10 @@ namespace HuahuaToolboxV6
             };
             if (sharedWebViewEnv == null || !PlatformLoginForm.IsSupported(platform))
             {
-                reply(false, null, "");
+                reply(false, null, "", "unavailable");
                 return;
             }
-            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, pageUrl, reply);
+            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, pageUrl, renew, reply);
             form.Show(this);
         }
 
@@ -2100,7 +2101,8 @@ namespace HuahuaToolboxV6
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
                         string pageUrl = JsonHelper.GetString(root, "pageUrl", "");
-                        BeginInvoke(new Action(delegate { OpenPlatformLogin(sourceCore, platform, requestId, pageUrl); }));
+                        bool renew = JsonHelper.GetBool(root, "renew", false);
+                        BeginInvoke(new Action(delegate { OpenPlatformLogin(sourceCore, platform, requestId, pageUrl, renew); }));
                         break;
                     }
                     case "open_external_url":

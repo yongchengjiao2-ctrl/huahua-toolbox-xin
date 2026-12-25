@@ -28,6 +28,7 @@ type workerReply struct {
 	Episodes []scannedEpisode `json:"episodes"`
 	File     string           `json:"file"`
 	Error    string           `json:"error"`
+	Code     string           `json:"code"`
 }
 
 var downloaderWorker videoWorker
@@ -35,7 +36,7 @@ var workerBusy = make(chan struct{}, 1)
 var invokeVideoWorker = runVideoWorker
 var errWorkerMissing = errors.New("下载组件不可用，请重新扫描")
 
-func workerExecutable() string {
+var workerExecutable = func() string {
 	exe, err := os.Executable()
 	if err != nil || videoDataDir == "" {
 		return ""
@@ -87,6 +88,9 @@ func runVideoWorker(ctx context.Context, link string, episode int, dir string, a
 	case workerBusy <- struct{}{}:
 		defer func() { <-workerBusy }()
 	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return reply, newVideoFailure(failTimeout, platform)
+		}
 		return reply, ctx.Err()
 	}
 	worker := &downloaderWorker
@@ -118,14 +122,19 @@ func runVideoWorker(ctx context.Context, link string, episode int, dir string, a
 		err = ctx.Err()
 	}
 	if err != nil {
+		// 只在等到超时时提示超时；用户主动停止时保持原样
+		timedOut := errors.Is(err, context.DeadlineExceeded)
 		worker.input.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		*worker = videoWorker{}
+		if timedOut {
+			return reply, newVideoFailure(failTimeout, platform)
+		}
 		return reply, fmt.Errorf("下载引擎中断: %w", err)
 	}
-	if reply.Error != "" {
-		return reply, errors.New(reply.Error)
+	if reply.Error != "" || reply.Code != "" {
+		return reply, workerFailure(platform, reply, cookies)
 	}
 	return reply, nil
 }
@@ -142,7 +151,7 @@ func scanWithWorker(ctx context.Context, mode, ytDlp, link string) (string, []sc
 		}
 		title, episodes, fallbackErr := scanVideoLink(ctx, ytDlp, link)
 		if fallbackErr != nil && err != nil && !errors.Is(err, errWorkerMissing) {
-			fallbackErr = fmt.Errorf("%v；%w", err, fallbackErr)
+			fallbackErr = fmt.Errorf("%w；%w", err, fallbackErr)
 		}
 		return title, episodes, fallbackErr
 	}

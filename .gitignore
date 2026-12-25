@@ -70,3 +70,5 @@ tools/yt-dlp/
 apps/webmaster-admin/next/
 scripts/window-geometry-test/bin/
 scripts/window-geometry-test/obj/
+scripts/platform-login-test/bin/
+scripts/platform-login-test/obj/

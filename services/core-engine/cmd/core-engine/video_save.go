@@ -54,6 +54,15 @@ func saveWithYtDlp(ctx context.Context, exe, link, base string, audio bool) (str
 		case strings.Contains(msg, "unsupported url"):
 			return "", 0, fmt.Errorf("下载组件暂不支持此链接，请复制视频播放页链接")
 		case strings.Contains(msg, "cookies") || strings.Contains(msg, "sign in"):
+			plat := detectVideoPlatform(link).Key
+			if _, canLogin := loginPlatforms[plat]; canLogin {
+				switch videoLoginState(plat) {
+				case loginExpired:
+					return "", 0, newVideoFailure(failLoginExpired, plat)
+				case loginNone, loginGuest:
+					return "", 0, &videoFailure{code: failLoginRequired, platform: plat, msg: "平台要求登录后才能下载，请点「登录」，登录后会自动重试"}
+				}
+			}
 			return "", 0, fmt.Errorf("请检查平台登录状态和视频访问权限")
 		}
 		return "", 0, fmt.Errorf("下载组件执行失败，请检查网络和视频访问权限（%v）", err)

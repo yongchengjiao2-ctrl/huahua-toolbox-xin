@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Globe } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import s from "./VideoDownloader.module.css";
@@ -8,8 +8,10 @@ const empty = { address: "", forceUS: false };
 type Settings = typeof empty;
 type Response = { settings: Settings; system?: string };
 
-export function TikTokProxy({ disabled }: { disabled: boolean }) {
+/** openAt 每变一次就展开并滚到这里，给失败提示里的「代理设置」用 */
+export function TikTokProxy({ disabled, openAt }: { disabled: boolean; openAt: number }) {
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState(empty);
   const [draft, setDraft] = useState(empty);
   const [busy, setBusy] = useState(false);
@@ -23,6 +25,12 @@ export function TikTokProxy({ disabled }: { disabled: boolean }) {
       }
     }).catch((err) => setMessage(errMsg(err)));
   }, []);
+
+  useEffect(() => {
+    if (!openAt) return;
+    setOpen(true);
+    root.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [openAt]);
 
   const change = (value: Settings) => {
     setDraft(value);
@@ -53,7 +61,7 @@ export function TikTokProxy({ disabled }: { disabled: boolean }) {
     }
   };
   return (
-    <div className={s.proxy}>
+    <div className={s.proxy} ref={root}>
       <button className={s.mini} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Globe size={13} /> TikTok 代理 · {saved.forceUS ? "强制美国" : saved.address ? "已启用" : "默认网络"} {open ? "收起" : "设置"}
       </button>

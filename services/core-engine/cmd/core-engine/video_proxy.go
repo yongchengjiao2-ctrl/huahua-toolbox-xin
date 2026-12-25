@@ -141,17 +141,23 @@ func videoContext(ctx context.Context, mode, platform string) (context.Context, 
 		return ctx, nil
 	}
 	p, err := readVideoProxy()
-	if err != nil || p.Address == "" {
-		return ctx, err
+	if err != nil {
+		return ctx, &videoFailure{code: failRegion, platform: platform, msg: err.Error()}
+	}
+	if p.Address == "" {
+		return ctx, nil
 	}
 	u, _ := parseVideoProxy(p.Address)
 	ctx = context.WithValue(ctx, videoProxyKey{}, u)
 	if p.ForceUS {
 		country, err := proxyCountry(ctx, proxyClient(ctx, &http.Client{Timeout: 10 * time.Second}))
-		if err != nil {
-			return ctx, err
+		if err == nil {
+			err = checkUS(country)
 		}
-		return ctx, checkUS(country)
+		if err != nil {
+			return ctx, &videoFailure{code: failRegion, platform: platform, msg: err.Error()}
+		}
+		return ctx, nil
 	}
 	return ctx, nil
 }
