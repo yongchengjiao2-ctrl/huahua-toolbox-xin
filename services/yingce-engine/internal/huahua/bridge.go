@@ -135,11 +135,18 @@ func isPublicProbePath(path string) bool {
 	return false
 }
 
+// isSignedResourcePath 是引擎自己签发的匿名资源地址（/api/public/resources/<id>/file?expires=&signature=）：
+// 上游由 publicResourceHandler 校验 HMAC 签名与有效期，不带账号。画布播放视频、读波形、下载和本机导出成片都用它，
+// 浏览器直接请求时没有花花密钥头，所以只对 GET/HEAD 放行（HC-15）。
+func isSignedResourcePath(method, path string) bool {
+	return (method == http.MethodGet || method == http.MethodHead) && strings.HasPrefix(path, "/api/public/resources/")
+}
+
 // Middleware 是花花模式的总入口：密钥校验 → 关闭入口 → 身份映射 → 管理员校验 → 注入上游会话。
 func (b *Bridge) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
-		if isPublicProbePath(path) || c.Request.Method == http.MethodOptions {
+		if isPublicProbePath(path) || isSignedResourcePath(c.Request.Method, path) || c.Request.Method == http.MethodOptions {
 			c.Next()
 			return
 		}
