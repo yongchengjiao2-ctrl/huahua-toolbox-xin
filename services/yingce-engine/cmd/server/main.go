@@ -18,6 +18,7 @@ import (
 
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/handler"
+	"yingce/backend/internal/huahua"
 	"yingce/backend/internal/logging"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
@@ -138,6 +139,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	r.Use(corsMiddleware)
+	// 花花对接：设置了 HUAHUA_YINGCE_SSO_SECRET 时启用单点登录、官方渠道同步与入口关闭；必须先于业务路由挂载。
+	if _, err := huahua.Mount(r, db, svc); err != nil {
+		return err
+	}
 	handler.ConfigureRuntime(svc)
 	api := r.Group("/api")
 	status := newSystemStatus(db, svc)

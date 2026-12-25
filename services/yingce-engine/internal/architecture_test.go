@@ -55,8 +55,8 @@ func TestArchitectureLayering(t *testing.T) {
 					imp == modulePrefix+"repository" {
 					t.Errorf("layering violation: %s must not import %q", rel, imp)
 				}
-			case "service", "app":
-				// composition root & alias facade
+			case "service", "app", "huahua":
+				// composition root & alias facade; huahua 是花花对接层（与 handler 同级的组合层）
 			default:
 				if imp == modulePrefix+"service" || imp == modulePrefix+"app" {
 					t.Errorf("layering violation: domain package %s must not import %q", rel, imp)
