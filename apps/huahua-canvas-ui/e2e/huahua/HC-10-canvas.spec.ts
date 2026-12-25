@@ -581,7 +581,7 @@ test("30 节点：各类型（图片上传、视频、音频、绘图、分镜�
     await setZoom("25%");
     // 上传文件 → 图片节点（带真实图片）
     const png = path.join(zipDir, "hc10.png");
-    fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAACsRJ6uAAAAPklEQVR42u3PMQEAAAgDoK1/aGfg4QMR6KoOwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgcWBFgAB9hlAtwAAAABJRU5ErkJggg==", "base64"));
+    fs.writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAAU0lEQVR4nO3PUQkAIBTAwBfbYIYwliH8OITBAtzmrP11wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1owWMXMhuVAM6tdT0AAAAASUVORK5CYII=", "base64")); // 64×36 纯色 PNG
     await page.mouse.dblclick(250, 200);
     await page.getByRole("button", { name: "上传文件" }).click();
     const upload = page.getByRole("dialog").filter({ hasText: "批量导入图片、视频、音频和文本到当前画布" });
@@ -604,7 +604,9 @@ test("30 节点：各类型（图片上传、视频、音频、绘图、分镜�
         [700, 650, "世界引擎"],
         [1050, 650, "文件夹"],
     ];
+    await shot(page, "30-node-image-uploaded");
     for (const [x, y, label] of layout) {
+        await clickBlank();
         await page.mouse.dblclick(x, y);
         await page.getByRole("button", { name: new RegExp(`^${label}`) }).last().click();
         await page.waitForTimeout(600);
@@ -612,14 +614,16 @@ test("30 节点：各类型（图片上传、视频、音频、绘图、分镜�
         await page.waitForTimeout(300);
     }
     // 角色卡：弹窗里新建一张角色卡，画布上出现角色节点
-    await page.mouse.dblclick(1300, 780);
+    await clickBlank();
+    await page.getByRole("button", { name: "添加节点" }).click();
     await page.getByRole("button", { name: /^角色卡/ }).last().click();
     const roleDialog = page.getByRole("dialog", { name: "角色卡" });
-    await roleDialog.getByPlaceholder("角色名称").fill("小花");
+    await roleDialog.getByPlaceholder("角色名称", { exact: true }).fill("小花");
     await roleDialog.getByRole("button", { name: "创建" }).click();
-    await expect(roleDialog.getByText("小花").first()).toBeVisible();
+    // 创建后弹窗关闭，画布上出现角色卡节点
+    await expect(roleDialog).toBeHidden();
+    await expect(nodesOfKind("character").filter({ hasText: "小花" })).toHaveCount(1);
     await shot(page, "30-node-character-card");
-    await roleDialog.getByRole("button", { name: "关闭", exact: true }).click();
 
     await page.getByRole("button", { name: "精确缩放" }).click();
     await page.getByRole("button", { name: "适应画布" }).click();
@@ -636,7 +640,16 @@ test("30 节点：各类型（图片上传、视频、音频、绘图、分镜�
 test("31 文件夹节点：展开、切换样式", async () => {
     const folder = page.getByRole("button", { name: "展开文件夹并添加内容" }).first();
     await expect(folder).toBeVisible();
-    await page.getByRole("button", { name: "切换文件夹样式与主题" }).first().click();
+    // 用节点搜索定位到文件夹（会放大并居中），样式按钮悬停后才出现
+    await clickBlank();
+    await page.keyboard.press("Control+f");
+    await page.keyboard.type("我的文件");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(800);
+    await folder.hover();
+    const styleButton = page.getByRole("button", { name: "切换文件夹样式与主题" }).first();
+    await styleButton.focus();
+    await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
     await shot(page, "31-folder-style");
     await page.keyboard.press("Escape");
@@ -654,12 +667,11 @@ test("32 画布列表：搜索、排序、重命名、删除", async () => {
     await shot(page, "32-list-search");
     await page.getByRole("button", { name: "画布排序" }).click();
     await page.getByText("按名称", { exact: true }).click();
-    await search.fill("");
+    // 保持搜索条件（测试数据目录里画布很多，清空后可能不在第一页）
     // 重命名导入的副本（第二张同名卡片）
-    const copies = page.getByRole("button", { name: `${TITLE} 画布操作` });
+    const copies = page.getByRole("button", { name: `重命名 ${TITLE}`, exact: true });
     await expect(copies).toHaveCount(2);
     await copies.nth(1).click();
-    await page.getByText("重命名", { exact: true }).click();
     const input = page.locator("input:focus");
     await input.fill(`${TITLE} 副本`);
     await input.press("Enter");
