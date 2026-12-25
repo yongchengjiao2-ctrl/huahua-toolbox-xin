@@ -10,6 +10,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func autoDLProfile(t *testing.T, subset bool) *ModelCapabilityConfig {
@@ -177,6 +178,7 @@ func TestAutoDLScreenSpecSubmissionUsesSameValueAsValidation(t *testing.T) {
 }
 
 func TestAutoDLScreenSpecSystemSaveCatalogAndExecutionIgnoreClientOverride(t *testing.T) {
+	testpaths.RequireOnline(t, "autodl.art")
 	svc, db := newChannelModelTestService(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
 	channel := model.ModelChannel{ID: "autodl", UserID: admin.ID, Scope: model.ChannelScopeSystem, Enabled: true, Name: "AutoDL", BaseURL: "https://autodl.art", APIKey: "test", ModelsJSON: `[]`}

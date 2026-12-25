@@ -2942,6 +2942,9 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		},
 	})
 
+	// HC-08 花花画布 ↔ 工具箱素材库：/yingce-canvas/hh-assets/*（同源，带画布 Cookie）
+	registerYingceCanvasAssetRoutes(mux, mode, authSvc, assetSvc)
+
 	// M17 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
 	entSvc.RegisterRoutes(mux, entitlement.RouteOptions{
 		RequireAuth:  requireUserIdentity,

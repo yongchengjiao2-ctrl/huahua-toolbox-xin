@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 // 上游以 HTTP 200 返回明确的失败/取消终态时，任务、调用日志和账单必须得到同一个结论：
@@ -183,7 +183,7 @@ func TestProviderBusinessFailureAcceptsVolcengineVisualSuccessEnvelope(t *testin
 
 func loadOfficialProtocolAdapterForTest(t *testing.T, packageName string) protocol.Adapter {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", packageName))
+	data, err := os.ReadFile(testpaths.Plugin(packageName))
 	if err != nil {
 		t.Fatal(err)
 	}

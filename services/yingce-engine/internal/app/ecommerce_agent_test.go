@@ -23,6 +23,7 @@ import (
 	"yingce/backend/internal/ecommerceagent"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	"yingce/backend/internal/testpaths"
 )
 
 func mockEcommerceAgentService(t *testing.T) (*Service, *gorm.DB) {
@@ -149,6 +150,7 @@ func TestEcommerceAgentLiveTextUsesAdminChannelWithoutEnvKey(t *testing.T) {
 }
 
 func TestEcommerceAgentLiveImageUsesConfiguredChannelModel(t *testing.T) {
+	testpaths.RequireOnline(t, "example.com")
 	svc, db := mockEcommerceAgentService(t)
 	t.Setenv("AI_MODE", "live")
 	t.Setenv("ECOMMERCE_PROMOTION_CHANNEL_ID", "image-channel")

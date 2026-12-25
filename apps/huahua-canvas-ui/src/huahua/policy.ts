@@ -3,7 +3,7 @@
 import type { PublicAppearance } from "@/services/api/appearance";
 import type { FeatureAvailability } from "@/stores/use-user-store";
 import { HUAHUA_BRAND, HUAHUA_LOGO } from "./brand";
-import { postToHost } from "./host-bridge";
+import { openHuahuaRecharge, openHuahuaWallet } from "./wallet-events";
 import { HUAHUA_SKIN } from "@/themes/huahua/skin";
 
 /**
@@ -14,6 +14,9 @@ export function applyHuahuaFeaturePolicy(features: FeatureAvailability): Feature
     return {
         ...features,
         welcomeEnabled: false,
+        // HC-06：画布里的积分显示与生成前报价打开，数据来自花花账本（引擎 /wallet、/quote 已改读 core-engine）；
+        // 引擎内部的上游积分仍关闭，不会重复扣费。
+        creditsEnabled: true,
         customChannelsEnabled: false,
         frontendModelsEnabled: false,
     };
@@ -56,11 +59,14 @@ export function applyHuahuaAppearance(appearance: PublicAppearance): PublicAppea
 
 /**
  * 充值与支付：花花画布不开上游钱包与支付，积分统一走花花账本（HC-06）。
- * 打开钱包时改为请宿主打开「充值中心」；宿主还没处理这个消息时给出提示。返回 true 表示已接管。
+ * 「充值」类入口（tab=topup、存储空间）直接请宿主打开工具箱「充值中心」；其余钱包入口打开「花花积分」弹窗
+ * （余额、近期消耗、去充值）。上游兑换码、签到不出现。返回 true 表示已接管。
  */
-export function interceptWorkspaceWallet(detail: { category?: "all" | "credits" | "storage" } = {}): boolean {
-    postToHost({ type: "huahua:open-recharge", category: detail.category ?? "all" });
-    // 动态加载：本模块被 use-user-store 引用，静态引入 antd 会把它拉进所有 store 的依赖里。
-    void import("antd").then(({ message }) => message.info(`积分与充值请在${HUAHUA_BRAND.hostName}的「充值中心」办理`)).catch(() => undefined);
+export function interceptWorkspaceWallet(detail: { tab?: string; category?: "all" | "credits" | "storage" } = {}): boolean {
+    if (detail.tab === "topup" || detail.tab === "redeem" || detail.tab === "orders" || detail.category === "storage") {
+        openHuahuaRecharge(detail.category ?? "credits");
+    } else {
+        openHuahuaWallet();
+    }
     return true;
 }

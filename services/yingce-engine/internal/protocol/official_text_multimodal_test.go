@@ -8,10 +8,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 func TestOfficialTextMultimodalCompatibleProfiles(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.yingce-plugin"))
+	paths, err := filepath.Glob(testpaths.Plugin("*.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

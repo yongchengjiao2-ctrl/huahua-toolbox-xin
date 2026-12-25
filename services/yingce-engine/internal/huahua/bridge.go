@@ -32,6 +32,15 @@ type Bridge struct {
 	syncMu   sync.Mutex
 	lastSync *SyncResult
 
+	// HC-06：花花账本（core-engine 官方网关）地址与 Key，来自最近一次同步；ledgerHTTP 为空时用默认客户端。
+	ledgerMu   sync.RWMutex
+	ledgerBase string
+	ledgerKey  string
+	ledgerHTTP *http.Client
+
+	// teams 记录每个花花账号上次同步的团队头（HC-09，见 teams.go）。
+	teams teamState
+
 	now func() time.Time
 }
 
@@ -60,6 +69,9 @@ func (b *Bridge) Bootstrap() error {
 	}
 	if err := b.EnforceFeatureLockdown(); err != nil {
 		return fmt.Errorf("锁定功能开关失败：%w", err)
+	}
+	if err := b.migrateTeamTables(); err != nil {
+		return fmt.Errorf("准备花花团队映射表失败：%w", err)
 	}
 	if err := b.seedBrand(); err != nil {
 		// 品牌只影响展示，失败不阻止启动。
@@ -187,7 +199,18 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 		}
 		c.Set("huahua.identity", ident)
 		c.Set("huahua.user", user)
+		// HC-09：按 X-Huahua-Teams 同步所在花花团队，再按花花团队角色检查团队操作。
+		if err := b.SyncTeams(ident, user, c.GetHeader(HeaderTeams)); err != nil {
+			slog.Error("huahua team sync failed", "uid", ident.UserID, "error", err)
+		}
+		if !b.enforceTeams(c, user) {
+			return
+		}
 
+		// HC-06：积分读接口与生成前余额检查改走花花账本
+		if b.handleCredits(c, ident) {
+			return
+		}
 		switch {
 		case c.Request.Method == http.MethodGet && path == "/api/auth/settings":
 			b.serveAuthSettings(c)
@@ -196,6 +219,9 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 			// 登录态由花花工具箱统一管理；画布内退出不吊销会话，避免下一次请求又被自动登录造成闪烁。
 			c.JSON(http.StatusOK, gin.H{"code": service.CodeOK, "data": gin.H{"ok": true, "managedBy": "huahua"}, "msg": "ok"})
 			c.Abort()
+			return
+		}
+		if b.runDecorated(c, user) {
 			return
 		}
 		c.Next()

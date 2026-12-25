@@ -10,6 +10,7 @@ import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { listTeams, type SpaceCreditOverview, type TeamSpaceCredit } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 import "./team-spaces.css";
+import { openHuahuaTeamManager } from "@/huahua/teams";
 
 const DIRECTORY_EVENT = "teams:open-space-directory";
 export const openSpaceDirectory = () => window.dispatchEvent(new Event(DIRECTORY_EVENT));
@@ -52,7 +53,7 @@ function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }:
                                 <strong>{space.name}</strong>
                                 <small>
                                     {space.parentId ? `${space.parentName} · 小组` : space.id ? "公司 / 独立团队" : "个人钱包"}
-                                    {space.role === "owner" ? " · 所有者" : ""}
+                                    {space.role === "owner" ? " · 所有者或管理员" : ""}
                                 </small>
                             </span>
                             {current ? <Check className="size-4 shrink-0" aria-label="当前空间" /> : null}
@@ -137,8 +138,9 @@ export function TeamSpaceDirectoryHost({ userId }: { userId: string }) {
                     )}
                 </div>
                 <footer className="space-directory-footer">
-                    <Button type="text" icon={<Plus className="size-4" />} onClick={() => goto("/teams?create=1")}>
-                        创建空间
+                    {/* HC-09：团队由花花工具箱创建与管理，画布自动同步。 */}
+                    <Button type="text" icon={<Plus className="size-4" />} onClick={() => openHuahuaTeamManager()}>
+                        在工具箱创建团队
                     </Button>
                     {creditsEnabled ? (
                         <Button

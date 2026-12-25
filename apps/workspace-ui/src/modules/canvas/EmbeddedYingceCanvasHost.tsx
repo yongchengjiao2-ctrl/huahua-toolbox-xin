@@ -8,7 +8,9 @@ import { useUi } from "@/core/ui-store";
 export type HuahuaCanvasHostMessage =
   | { type: "huahua:open-standalone-canvas"; roomId?: string }
   | { type: "huahua:open-recharge"; category?: "all" | "credits" | "storage" }
-  | { type: "huahua:request-login"; next?: string };
+  | { type: "huahua:request-login"; next?: string }
+  /** HC-09：画布里的建团队、邀请、退出、成员与积分管理，统一跳到工具箱「会员中心 → 团队」。teamId 是花花团队 ID。 */
+  | { type: "huahua:open-team"; teamId?: string };
 
 /** 只认同源（宿主和画布都由 core-engine 托管）、并且来自本宿主 iframe 的消息。 */
 export function isTrustedCanvasMessage(
@@ -47,6 +49,7 @@ export function EmbeddedYingceCanvasHost({
   modeRef.current = mode;
   // 画布请求登录后，等工具箱登录完成（token 变化）再重新加载 iframe，让画布带着新账号重新进入。
   const loginRequestedRef = useRef(false);
+  const rechargePendingRef = useRef(false);
   const [reloadSeq, setReloadSeq] = useState(0);
   useEffect(() => {
     if (!loginRequestedRef.current || !token) return;
@@ -99,9 +102,20 @@ export function EmbeddedYingceCanvasHost({
         case "huahua:open-recharge":
           // 工具箱「充值中心」目前不分栏，category 先不区分。
           // 独立大窗（花花画布.exe / --canvas）里只有画布，充值中心另开一个工具窗口。
+          // HC-06：充值回来（窗口重新获得焦点）时通知画布刷新花花积分余额。
+          rechargePendingRef.current = true;
           if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
           else navigate("recharge-center");
           break;
+        case "huahua:open-team": {
+          const teamId = typeof data.teamId === "string" ? data.teamId.trim().slice(0, 160) : "";
+          const sub: Record<string, string> = { tab: "team" };
+          if (teamId) sub.teamId = teamId;
+          // 独立大窗里只有画布：团队管理另开一个工具窗口。
+          if (modeRef.current === "standalone") openDetachedTool("membership-center", "团队管理", sub);
+          else navigate("membership-center", { sub });
+          break;
+        }
         case "huahua:request-login":
           loginRequestedRef.current = true;
           useUi.getState().openLogin("请先登录花花工具箱，登录后花花画布会自动刷新");
@@ -110,8 +124,18 @@ export function EmbeddedYingceCanvasHost({
           break;
       }
     };
+    // HC-06：从充值中心回到画布时，让画布重新读取花花积分（画布内收到后触发 wallet:updated）。
+    const onFocus = () => {
+      if (!rechargePendingRef.current) return;
+      rechargePendingRef.current = false;
+      iframeRef.current?.contentWindow?.postMessage({ type: "huahua:wallet-changed" }, window.location.origin);
+    };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   return (

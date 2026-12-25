@@ -8,23 +8,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	agentruntime "yingce/backend/internal/agent/runtime"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestRemoteRunCallsBridgeAndRejectsBadToken(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node is not installed")
 	}
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate test file")
-	}
-	serverPath := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../../yingce-agent/server.mjs"))
+	serverPath := filepath.Join(testpaths.AgentDir(), "server.mjs")
 	runtimePath := filepath.Join(t.TempDir(), "agent-runtime.mjs")
 	script := `
 let raw = "";
