@@ -4,7 +4,7 @@ import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
 import { shownProject, timelineEnd, useCut } from "@/lib/store";
-import { follow } from "./crew/state";
+import { ahead, follow } from "./crew/state";
 import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
 import type { Clip, Compound, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
@@ -30,6 +30,8 @@ import { MaskOverlay } from "./mask/MaskOverlay";
 
 type El = HTMLVideoElement | HTMLAudioElement;
 
+const drop = (el: El) => { el.pause(); el.removeAttribute("src"); el.load(); };
+
 /** 每个片段一个媒体元素，按时间线时钟同步 */
 class Pool {
   els = new Map<string, El>();
@@ -42,14 +44,29 @@ class Pool {
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     return cv;
   }
+  /** 提前读好、还没有主人的视频：地址 → 元素，最多留几个 */
+  spare = new Map<string, El>();
+  ready(src: string, at: number) {
+    if (this.spare.has(src)) return;
+    const el = document.createElement("video");
+    el.preload = "auto";
+    el.muted = true;
+    el.playsInline = true;
+    el.src = src;
+    el.addEventListener("loadedmetadata", () => { if (Math.abs(el.currentTime - at) > 0.02) el.currentTime = at; }, { once: true });
+    this.spare.set(src, el);
+    for (const [k, old] of this.spare) { if (this.spare.size <= 6) break; this.spare.delete(k); drop(old); }
+  }
   get(pid: string, clip: Clip, kind: "video" | "audio", file?: string): El {
     let el = this.els.get(clip.id);
     const src = file || mediaUrl(pid, clip.mediaId!);
     if (!el || el.getAttribute("src") !== src) {
       el?.pause();
-      el = document.createElement(kind);
+      const kept = kind === "video" ? this.spare.get(src) : undefined;
+      if (kept) this.spare.delete(src);
+      el = kept || document.createElement(kind);
       el.preload = "auto";
-      el.src = src;
+      if (!kept) el.src = src;
       (el as HTMLVideoElement).playsInline = true;
       this.els.set(clip.id, el);
     }
@@ -536,7 +553,17 @@ export function Player() {
     return () => {
       cancelAnimationFrame(raf);
       poolRef.current.sweep(new Set());
+      for (const el of poolRef.current.spare.values()) drop(el);
+      poolRef.current.spare.clear();
     };
+  }, []);
+
+  useEffect(() => {
+    ahead.load = (mediaId, inUs) => {
+      const p = useCut.getState().project, m = p?.media.find((x) => x.id === mediaId);
+      if (p && m?.kind === "video" && !useCut.getState().settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), inUs / US);
+    };
+    return () => { ahead.load = undefined; };
   }, []);
 
   useEffect(() => {

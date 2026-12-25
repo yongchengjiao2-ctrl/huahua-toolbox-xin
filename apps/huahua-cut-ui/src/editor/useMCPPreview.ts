@@ -18,8 +18,28 @@ export function useMCPPreview(project: Project) {
     const clear = (batch?: string) => {
       if (!batch || useCut.getState().mcpPreview?.batch === batch) useCut.setState({ mcpPreview: undefined });
     };
+    // 引擎是一步一步写的，但界面卡一下时几步会一起到。每一帧最多放上一步，画面上才总是一段一段出现。
+    let queue: EngineEvent[] = [], raf = 0;
+    const next = () => {
+      raf = 0;
+      const ev = queue.shift();
+      if (!ev) return;
+      show(ev);
+      raf = requestAnimationFrame(next);
+    };
+    const flush = () => { cancelAnimationFrame(raf); raf = 0; queue = []; };
     const onEvent = (ev: EngineEvent) => {
-      forward(ev);
+      if (ev.type === "mcp.step" && ev.projectId === project.id) {
+        forward(ev);
+        queue.push(ev);
+        if (!raf) next();
+        return;
+      }
+      if (ev.projectId === project.id && (ev.type === "mcp.cancel" || ev.type === "project.changed")) flush(); // 已经有定下来的结果，排着的不用再放
+      show(ev, true);
+    };
+    const show = (ev: EngineEvent, first = false) => {
+      if (first) forward(ev);
       if (ev.projectId !== project.id) return;
       if (ev.type === "mcp.cancel") return clear(ev.data);
       if (ev.type === "plan" && ["stopped","failed"].includes(ev.data?.status)) clear(ev.data.id);
@@ -32,9 +52,9 @@ export function useMCPPreview(project: Project) {
       const old = new Map(base.tracks.map(t => [t.id, t]));
       const tracks = patch.order.map(id => patch.tracks[id] ?? old.get(id));
       if (!tracks.every((t): t is Track => !!t)) return;
-      const clipIds = ev.results?.[0]?.clipIds ?? [], next = { ...base, tracks };
-      if (!state.settings.followOff && !state.inside.length) follow.to = landedAt(shownProject(state) ?? base, next, clipIds) ?? follow.to;
-      useCut.setState({ mcpPreview: { clipIds, batch, index, total, project: next } });
+      const clipIds = ev.results?.[0]?.clipIds ?? [], after = { ...base, tracks };
+      if (!state.settings.followOff && !state.inside.length) follow.to = landedAt(shownProject(state) ?? base, after, clipIds) ?? follow.to;
+      useCut.setState({ mcpPreview: { clipIds, batch, index, total, project: after } });
       // A dropped cancellation or disconnected event stream cannot leave
       // the timeline stuck in preview mode.
       clearTimeout(timer);
@@ -48,6 +68,7 @@ export function useMCPPreview(project: Project) {
     };
     useCut.setState({ onEvent });
     return () => {
+      flush();
       clearTimeout(timer);
       clear();
       if (useCut.getState().onEvent === onEvent) useCut.setState({ onEvent: forward });

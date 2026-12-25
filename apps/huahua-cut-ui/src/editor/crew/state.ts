@@ -60,8 +60,12 @@ function leaveAfter(c: Cursor, ms: number) {
   }, ms);
 }
 
+/** 光标出发时告诉播放器接下来要放哪段画面，它趁光标在路上先把视频读好 */
+export const ahead: { load?: (mediaId: string, inUs: number) => void } = {};
+
 /** 计划的一步：travel 出发，land 写入（或失败） */
-export function onPlanStep(d: CrewStep & { planId: string; cursor: number; status: string }) {
+export function onPlanStep(d: CrewStep & { planId: string; cursor: number; status: string; op?: { type: string; args?: { mediaId?: string; inUs?: number; asAudio?: boolean } } }) {
+  if (d.phase === "travel" && (d.op?.type === "add_clip" || d.op?.type === "add_overlay") && d.op.args?.mediaId && !d.op.args.asAudio) ahead.load?.(d.op.args.mediaId, d.op.args.inUs || 0);
   if (!d.role) return;
   const key = `${d.planId}:${d.cursor}`;
   const total = d.durationMs ?? 0;
