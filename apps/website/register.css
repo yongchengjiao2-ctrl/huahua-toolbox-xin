@@ -37,7 +37,7 @@ a:hover{text-decoration:underline}
 @media(max-width:740px){aside{display:none}header{padding:16px 0}header a:first-child{font-size:16px;gap:5px}header img{width:32px;height:32px}header a:last-child{font-size:13px}main{margin-top:1vh;border-radius:20px;max-width:480px}section{width:100%;padding:26px 6%}h1{font-size:26px}input{font-size:16px}#send{width:112px;padding:0 5px}}
 
 #google svg{width:19px;height:19px}
-.more{display:block;width:max-content;margin:8px 0 0 auto;font-size:13px;font-weight:600;color:#924016}
+.more:not([hidden]){display:block;width:max-content;margin:8px 0 0 auto;font-size:13px;font-weight:600;color:#924016}
 .help{margin:20px 0 0;padding:14px 0 0;border-top:1px solid #eee5da;list-style:none;font-size:13px;color:#716153}
 .help li+li{margin-top:6px}
 .help a{color:#924016;font-weight:600}
@@ -58,3 +58,5 @@ h1:focus{outline:none}
 [data-mode=night] #notice{color:#ff8b98}
 [data-mode=night] #notice.ok{color:#4fd9a4}
 [data-mode=night] :focus-visible{outline-color:#f4b04a}
+section:has(#go:not([hidden])){display:flex;flex-direction:column;justify-content:center}
+@media(min-width:741px){section:has(#go:not([hidden])){min-height:480px}}

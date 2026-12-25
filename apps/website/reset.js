@@ -21,7 +21,7 @@ function fail(id, text) {
 }
 function unavailable() {
   stopCooldown();
-  el('form').hidden = true;
+  el('form').hidden = el('googleSet').hidden = true;
   el('title').textContent = '暂时不能自助找回';
   el('sub').textContent = '请联系客服，由站长帮你重置密码。';
   el('go').hidden = false;
@@ -43,7 +43,7 @@ async function post(path, body) {
   } finally { clearTimeout(timer); }
 }
 const missing = r => [401,404,405,410,501,503].includes(r.status) || (r.status === 200 && !(r.data && r.data.ok));
-const reason = (r, fallback) => (r.status < 500 && r.data && typeof r.data.error === 'string' && r.data.error) || fallback;
+const reason = (r, fallback) => (r.data && typeof r.data.error === 'string' && r.data.error) || fallback;
 
 const email = () => el('email').value.trim();
 const emailOk = () => email() && el('email').checkValidity();
@@ -122,7 +122,8 @@ el('form').onsubmit = async event => {
   const password = el('password').value;
   if (!emailOk()) return fail('email','请填写正确的邮箱地址。');
   if (code.length !== 6) return fail('emailCode','请填写邮件里的 6 位验证码。');
-  if (password.length < 6 || password.length > 128) return fail('password','新密码需要 6–128 位。');
+  const size = [...password].length;
+  if (size < 6 || size > 128) return fail('password','新密码需要 6–128 位。');
   if (password !== el('confirm').value) return fail('confirm','两次输入的新密码不一样，请重新输入。');
   busy = true;
   el('submit').disabled = true;
