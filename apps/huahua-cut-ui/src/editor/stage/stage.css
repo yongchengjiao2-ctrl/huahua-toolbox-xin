@@ -4,7 +4,9 @@
 .stage-layer, .stage-layer:focus, .stage-layer:focus-visible { outline: none; box-shadow: none; }
 .stage-layer.is-off { pointer-events: none; }
 .sbox { position: absolute; left: 0; top: 0; pointer-events: none; outline: 1.5px solid var(--sel); box-shadow: 0 0 0 2.5px rgba(0, 0, 0, 0.35); }
-.sbox[hidden], .sline[hidden], .stip[hidden] { display: none; }
+/* 画面伸出画布的部分：画布挡着的看不到，只在外面露出斜纹 */
+.sbox-spill { position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; background: repeating-linear-gradient(45deg, var(--hh-stage-spill) 0 3px, transparent 3px 8px); }
+.sbox-spill[hidden], .sbox[hidden], .sline[hidden], .stip[hidden] { display: none; }
 .sbox.is-many { outline-width: 1px; }
 .sbox__c { position: absolute; width: 11px; height: 11px; margin: -5.5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); pointer-events: auto; }
 .sbox__c::before { content: ""; position: absolute; inset: -5px; }

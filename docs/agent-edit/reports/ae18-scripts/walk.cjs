@@ -99,6 +99,20 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   await step('点「看这一段」：跳到转场后，提示消失', async () => { await c.locator('.stage-note button').click(); await sleep(400); const n = await c.locator('.stage-note:visible').count(), g = await grp('画面').locator('input[aria-label="缩放"]').count(); return n === 0 && g === 1 || [n, g]; });
   await step('被上面的画面整个盖住时说明看不到变化', async () => { const [m0] = await main(); await ops(['add_track', { kind: 'video', name: '盖' }]); const t = (await P()).tracks.find((x) => x.name === '盖').id; const [r] = await ops(['add_solid', { trackId: t, startUs: 0, durationUs: 3 * US, color: '#335577' }]); void m0; await seek(1); await click('V1', 0.5); const a = await c.locator('.stage-note').innerText(), on = await c.locator('.stage-note:visible').count(); await ops(['delete_clips', { clipIds: r.clipIds }], ['delete_track', { trackId: t }]); return on === 1 && /盖住/.test(a) || [on, a]; });
   await step('右键转场、特效条有自己的菜单', async () => { const [x, y] = await at('转场', 4.3); await c.mouse.click(x, y, { button: 'right' }); await sleep(250); const a = await c.locator('[role=menu]').last().innerText(); await c.keyboard.press('Escape'); await sleep(150); const [x2, y2] = await at('V1', 5.5, true); await c.mouse.click(x2, y2, { button: 'right' }); await sleep(250); const d = await c.locator('[role=menu]').last().innerText(); await c.keyboard.press('Escape'); return /删除/.test(a) && !/分割/.test(a) && /拆回特效轨/.test(d) || [a, d]; });
+  // ---------- 声音把手和特效条、转场条不抢鼠标（合并 AE-17 后加） ----------
+  await step('带声音的复合片段上有特效条：点条选中特效，条上方的横线调音量，转场条照样能拉', async () => {
+    const f = `${data}/带声.mp4`; require('child_process').execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', `${MEDIA}/实拍1.mp4`, '-f', 'lavfi', '-i', 'sine=300:d=8', '-t', '6', '-c:v', 'copy', '-c:a', 'aac', f]);
+    await api(`/projects/${id}/media`, { paths: [f] }); const s0 = Math.max(...(await P()).tracks.flatMap((t) => t.clips.map((x) => x.startUs + x.durationUs))), mt = (await P()).tracks.find((t) => t.main).id;
+    const [v] = await ops(['add_clip', { mediaId: await mid('带声'), trackId: mt, durationUs: 3 * US }]); const [k] = await ops(['create_compound', { clipIds: v.clipIds }]); const cid = k.clipIds[0];
+    const get = async () => (await P()).tracks.flatMap((t) => t.clips).find((x) => x.id === cid); const st = (await get()).startUs / US;
+    const [fx] = await ops(['add_effect', { effect: 'blur', clipId: cid }], ['set_clip', { clipId: cid, patch: { transitionIn: { kind: 'dissolve', durationUs: US } } }]); void s0; await sleep(300);
+    await click('V1', st + 2, false); const sel = await sub(); await shot('声音线和特效条');
+    const [bx, by] = await at('V1', st + 2, true); await drag([bx, by], [bx, by - 12]); const v1 = (await get()).volume, t1 = await title(); // 按着特效条上下拖：不能改到音量
+    await click('V1', st + 1.4, false); await click('V1', st + 1.4, false); const h = await row('V1'), up = 17; let hitY = 0;
+    for (let d = up; d < 45 && !hitY; d++) { await c.mouse.move(bx, h.y + h.h - d); await sleep(20); if (/ns-resize|row-resize/.test(await c.locator('.tl-scroll canvas').evaluate((e) => e.style.cursor))) hitY = d; }
+    await drag([bx, h.y + h.h - hitY - 3], [bx, h.y + h.h - hitY + 9]); const v2 = (await get()).volume ?? 1, still = (await get()).fx[0].id === fx.clipIds[0];
+    const ty = (await at('转场', st + 0.3))[1]; await click('转场', st + 0.3); await drag([await X(st + 1) - 3, ty], [await X(st + 0.6) - 3, ty]); const e = await get();
+    return /复合片段/.test(sel) && (v1 ?? 1) === 1 && t1 === '模糊' && hitY > up && v2 < 1 && still && e.transitionIn.durationUs > 0.4 * US && e.transitionIn.durationUs < 0.7 * US && !e.fadeInUs || [sel, v1, t1, hitY, v2, still, e.transitionIn, e.fadeInUs]; });
   await step('没有页面报错，界面不横向溢出', async () => { const w = await c.evaluate(() => document.documentElement.scrollWidth - innerWidth); return !errs.length && w <= 0 || [errs, w]; });
   console.log(`${VW}×${VH}：${res.filter(Boolean).length}/${res.length}`); await b.close(); process.exit(res.every(Boolean) ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(2); });

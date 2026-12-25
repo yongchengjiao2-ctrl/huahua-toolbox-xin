@@ -31,8 +31,8 @@ var ErrUnknownOp = errors.New("未知操作")
 
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
-	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
-	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
+	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions", "shift_captions",
+	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "fix_echoes", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
 	"place_sfx", "paste_clips", "add_effect", "attach_effect", "detach_effect", "create_compound", "dissolve_compound", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
@@ -103,7 +103,7 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return nil, errTooLong
 	}
 	before := timelineEnd(p)
-	res, err := apply(p, op)
+	res, err := applyPlaced(p, op)
 	// 每个参数都不大，叠起来也可能过长；旧草稿本来就过长的，允许往短里改
 	if after := timelineEnd(p); err == nil && after > float64(maxTimeUs) && after > before {
 		return nil, errTooLong
@@ -144,6 +144,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opDetachEffect(p, op.Args)
 	case "set_captions":
 		return opSetCaptions(p, op.Args)
+	case "shift_captions":
+		return opShiftCaptions(p, op.Args)
 	case "split_voice":
 		return splitVoice(p, op.Args)
 	case "move_clips":
@@ -154,6 +156,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opTrimClip(p, op.Args)
 	case "detach_audio":
 		return opDetachAudio(p, op.Args)
+	case "fix_echoes":
+		return opFixEchoes(p, op.Args)
 	case "split_clip":
 		return opSplitClip(p, op.Args)
 	case "delete_clips":
@@ -683,7 +687,8 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		Cues    []CaptionCue `json:"cues"`
 		Style   *TextStyle   `json:"style"`
 		Replace bool         `json:"replace"`
-		Y       *float64     `json:"y"` // 垂直位置，-1（底）到 1（顶）
+		Y       *float64     `json:"y"`     // 垂直位置，-1（底）到 1（顶）
+		Exact   bool         `json:"exact"` // 时间照给的写，不对齐开口
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -714,6 +719,13 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		style = defaultTextStyle()
 	}
 	ids := []string{}
+	led := 0
+	if !a.Exact {
+		a.Cues = slices.Clone(a.Cues)
+		sort.SliceStable(a.Cues, func(i, j int) bool { return a.Cues[i].StartUs < a.Cues[j].StartUs })
+		led = leadCues(p, t.Clips, len(a.Cues), func(i int) (int64, int64) { return a.Cues[i].StartUs, a.Cues[i].DurationUs },
+			func(i int, s, d int64) { a.Cues[i].StartUs, a.Cues[i].DurationUs = s, d })
+	}
 	for _, cue := range a.Cues {
 		if strings.TrimSpace(cue.Text) == "" || cue.DurationUs <= 0 {
 			continue
@@ -732,7 +744,11 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if len(a.Cues) > 0 {
 		at = a.Cues[0].StartUs
 	}
-	return &OpResult{ClipIDs: ids, TrackID: t.ID, AtUs: at, Info: fmt.Sprintf("%d 条字幕", len(ids))}, nil
+	info := fmt.Sprintf("%d 条字幕", len(ids))
+	if led > 0 {
+		info += fmt.Sprintf("，其中 %d 条按人声提前到开口处", led)
+	}
+	return &OpResult{ClipIDs: ids, TrackID: t.ID, AtUs: at, Info: info}, nil
 }
 
 // ---------- 编辑 ----------
@@ -1349,6 +1365,7 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if _, ok := probe["fx"]; ok {
 		c.FX = nil // 整体替换
 	}
+	was := *c
 	if c.Compound != nil {
 		delete(probe, "kind")
 	}
@@ -1436,8 +1453,13 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		}
 	}
 	info := ""
+	if c.Reversed != was.Reversed {
+		info = turnDetached(p, &was, c)
+	}
 	if _, ok := probe["transitionIn"]; ok {
-		info = limitTransition(t, c)
+		if why := limitTransition(t, c); why != "" {
+			info = strings.TrimPrefix(info+"；"+why, "；")
+		}
 	}
 	at := c.StartUs
 	if _, now := p.locate(c.ID); now != nil {

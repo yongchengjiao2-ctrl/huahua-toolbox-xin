@@ -3,6 +3,7 @@ package cut
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 )
@@ -160,6 +161,10 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("sound", "切开原声")
 	case "detach_audio":
 		return do("sound", "分离原声")
+	case "shift_captions":
+		return do("caption", "挪动字幕时间")
+	case "fix_echoes":
+		return do("sound", "去掉重复的原声")
 	case "mix_audio":
 		switch a.Action {
 		case "unduck":
@@ -553,6 +558,14 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return done
 	case "set_captions":
 		f.add(accessRead, resTracks, resProps)
+		for _, t := range p.Tracks { // 字幕会对齐人声，取决于声音放在哪里
+			if (t.Kind == TrackAudio || t.Kind == TrackVideo) && slices.ContainsFunc(t.Clips, func(c *Clip) bool {
+				m := p.FindMedia(c.MediaID)
+				return c.Compound != nil || m != nil && peaksOf(m) != nil
+			}) {
+				f.add(accessRead, geoRes(t.ID))
+			}
+		}
 		captions := ""
 		for _, t := range p.Tracks {
 			if t.Kind == TrackText && t.Name == "字幕" {
@@ -717,7 +730,7 @@ func layoutPlan(work *Project, steps []*PlanStep, refs map[string]*OpResult) (*s
 	lastBarrier := -1
 	preds, at, err := previewPlanFrom(work, steps, refs, func(i int, op Op, apply func() (*OpResult, error)) (*OpResult, error) {
 		out.crew[i] = crewAction(work, op)
-		finish := stepFootprint(work, op)
+		finish := echoFootprint(work, op, stepFootprint(work, op))
 		r, err := apply()
 		if err != nil {
 			return nil, err

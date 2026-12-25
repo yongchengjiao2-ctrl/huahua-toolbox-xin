@@ -160,6 +160,9 @@ export const api = {
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
+  reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
+  /** 视频自带的声音和声音轨上的同一段原声同时响 */
+  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),
   voiceSpans: (id: string, wait: boolean, inside = "") => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans?wait=${wait ? 1 : 0}${inside && `&inside=${encodeURIComponent(inside)}`}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
@@ -233,6 +236,8 @@ export const mediaKey = (mid: string) => { const n = editions.get(mid); return n
 const ver = (mid: string) => { const n = editions.get(mid); return n ? `&v=${n}` : ""; };
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
 export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q(ver(mid))}`;
+/** 倒放片段的预览文件 */
+export const reverseUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/reversed/${encodeURIComponent(file)}?${q("")}`;
 export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;

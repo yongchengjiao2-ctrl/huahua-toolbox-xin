@@ -89,6 +89,9 @@
 .hh-dark {
   --hh-bg: #0a0a0a; /* 底 */
   --hh-bg-2: #0d0d0d; /* 轨道、凹下去的区域 */
+  --hh-stage: #2a2a2a; /* 播放器里画布外面：要和黑色画布分得开 */
+  --hh-stage-line: rgba(255, 255, 255, 0.24); /* 画布边线 */
+  --hh-stage-spill: rgba(255, 255, 255, 0.13); /* 画面伸出画布的部分，斜纹 */
   --hh-surface: #111111; /* 面板 */
   --hh-surface-2: #1a1a1a; /* 抬起 */
   --hh-surface-3: #242424; /* 按钮 */
@@ -172,6 +175,9 @@
 .hh-light {
   --hh-bg: #f5f5f3;
   --hh-bg-2: #efefec;
+  --hh-stage: #cdcdc9;
+  --hh-stage-line: rgba(0, 0, 0, 0.34);
+  --hh-stage-spill: rgba(0, 0, 0, 0.13);
   --hh-surface: #ffffff;
   --hh-surface-2: #fafaf8;
   --hh-surface-3: #eeeeeb;

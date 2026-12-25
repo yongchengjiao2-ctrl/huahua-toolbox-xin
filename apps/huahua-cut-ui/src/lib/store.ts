@@ -6,6 +6,7 @@ import { descend, isCompound } from "./compound";
 import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
+import { askReverse } from "@/editor/sound/reverse";
 import { flushLater, hasLater } from "./later";
 import { loadWorkspace, saveWorkspace, useLayout } from "./workspace";
 import { onImportProgress, queueImport } from "./imports";
@@ -959,6 +960,9 @@ export const useCut = create<State>((put, get) => {
         return;
       case "ai.catalog":
         void st.refreshCatalog();
+        return;
+      case "reverse":
+        if (cur && ev.projectId === cur.id) void askReverse(cur);
         return;
       case "analysis":
         if (cur && ev.projectId === cur.id) set({ analysis: ev.data as AnalysisState });

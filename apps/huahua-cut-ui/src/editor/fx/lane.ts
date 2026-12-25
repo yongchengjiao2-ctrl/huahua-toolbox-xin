@@ -25,6 +25,9 @@ export function fxBars(c: Clip, h: number): { bars: FxBar[]; more: number } {
   return { bars, more };
 }
 
+/** 特效条占了片段底部多高 */
+export const fxRoom = (c: Clip, h: number) => h - Math.min(h, ...fxBars(c, h).bars.map((b) => b.y));
+
 /** 指着这一点的是哪条轨道上的哪个片段，能不能把特效加上去 */
 export function fxTarget(track: Track | undefined, at: number): Clip | undefined {
   if (!track || track.locked || track.kind !== "video") return undefined;

@@ -81,6 +81,7 @@ type Engine struct {
 	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
 	planFrom         map[string]string        // 草稿 → 这一串计划开始前的时间线指纹
 	waveJobs         sync.Map                 // 波形缓存文件 → *waveJob
+	rev              revJobs                  // 倒放片段的预览文件
 	peakLocks        sync.Map                 // 波形缓存文件 → *sync.Mutex，同一份素材只生成一次
 	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
@@ -437,6 +438,7 @@ func (c *RevisionConflict) Error() string {
 
 // DoExpected 在同一把锁内检查版本并提交，nil 保留旧调用行为。
 func (e *Engine) DoExpected(projectID string, actor Actor, label string, ops []Op, expectedRev *int64) (*Project, []*OpResult, error) {
+	e.hearFirst(context.Background(), projectID, ops, hearWait)
 	ops, err := e.measureAll(context.Background(), projectID, ops)
 	if err != nil {
 		return nil, nil, err
@@ -524,6 +526,7 @@ func (e *Engine) awaitBatch(ctx context.Context, plan *EditPlan) error {
 }
 
 func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label string, ops []Op, task, digest string) (*Project, []*OpResult, error) {
+	e.hearFirst(ctx, p.ID, ops, hearWait)
 	ops, err := e.measureAll(ctx, p.ID, ops)
 	if err != nil {
 		return nil, nil, err

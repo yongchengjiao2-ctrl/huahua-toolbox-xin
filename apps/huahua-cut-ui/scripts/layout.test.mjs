@@ -1,6 +1,6 @@
 // 版面计算的单元测试：node scripts/layout.test.mjs
 import assert from "node:assert/strict";
-import { defaultLayout, fits, GAP, MIN, move, PANES, panesIn, resize, restore, same, solve, step, unsize } from "../src/lib/layout.ts";
+import { defaultLayout, fits, GAP, MIN, move, PANES, panesIn, resize, restore, same, solve, STAGE_PAD, step, unsize } from "../src/lib/layout.ts";
 
 const wide = { w: 1920, h: 978, ratio: 848 / 480 }, open = { w: 1600, h: 946, ratio: 16 / 9 }, tall = { ...wide, ratio: 9 / 16 }, small = { w: 1280, h: 666, ratio: 16 / 9 };
 const shut = (v) => ({ ...v, hidden: new Set(["agent"]) });
@@ -17,13 +17,13 @@ function whole(t, v) {
 
 // 默认排法，自动分宽度
 let s = whole(D, shut(wide)).panes;
-const stage = (r, v) => { const bw = r.w - 16, bh = r.h - 36 - 16, w = Math.min(bw, bh * v.ratio); return (r.w - w) / 2; };
-assert.ok(stage(s.player, wide) <= 8.5, `横屏左右留白 ${stage(s.player, wide)}`);
+const stage = (r, v) => { const bw = r.w - STAGE_PAD * 2, bh = r.h - 36 - STAGE_PAD * 2, w = Math.min(bw, bh * v.ratio); return (r.w - w) / 2; };
+assert.ok(stage(s.player, wide) <= STAGE_PAD + 0.5, `横屏左右留白 ${stage(s.player, wide)}`);
 assert.ok(s.lib.w > 250 && s.lib.w <= 500 && s.insp.w > 317 && s.insp.w <= 480);
 s = whole(D, shut(tall)).panes;
 assert.ok(s.lib.w <= 320 && s.insp.w <= 360, "竖屏两边不撑得过宽");
-// 计划面板开着时画面多宽（总控定的目标）；开关计划，时间线高度不变
-for (const [v, want] of [[wide, 940], [small, 420]]) { const p = whole(D, v).panes; assert.ok(p.player.w - 16 >= want && (p.player.h - 52) * v.ratio >= want, `${v.w}：${p.player.w}×${p.player.h}`); }
+// 计划面板开着时画面多宽（总控定的目标是 940、420；AE-18 四周多留 4 像素放把手，1920 宽时少 14）；开关计划，时间线高度不变
+for (const [v, want] of [[wide, 926], [small, 420]]) { const p = whole(D, v).panes; assert.ok(p.player.w - STAGE_PAD * 2 >= want && (p.player.h - 36 - STAGE_PAD * 2) * v.ratio >= want, `${v.w}：${p.player.w}×${p.player.h}`); }
 for (const v of [wide, open, small]) assert.equal(solve(D, v).panes.tl.h, solve(D, shut(v)).panes.tl.h);
 whole(D, open); whole(D, small); whole(D, shut(small));
 

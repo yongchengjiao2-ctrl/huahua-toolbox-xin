@@ -15,6 +15,9 @@ import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, hasKeys, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
+import { clockWait, followClock } from "./sound/follow";
+import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
+import { levelAt, setLoud } from "./sound/level";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -40,9 +43,9 @@ class Pool {
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     return cv;
   }
-  get(pid: string, clip: Clip, kind: "video" | "audio"): El {
+  get(pid: string, clip: Clip, kind: "video" | "audio", file?: string): El {
     let el = this.els.get(clip.id);
-    const src = mediaUrl(pid, clip.mediaId!);
+    const src = file || mediaUrl(pid, clip.mediaId!);
     if (!el || el.getAttribute("src") !== src) {
       el?.pause();
       el = document.createElement(kind);
@@ -73,45 +76,36 @@ class Pool {
 }
 
 /** 时间线 t 对应的素材秒数（曲线变速、倒放与导出同一套映射） */
-function srcTime(c: Clip, t: number): number {
+type At = (t: number) => number;
+function srcTime(c: Clip, t: number, at?: At): number {
+  if (at) return at(t); // 倒放文件里的时刻
   if (c.kind === "freeze") return c.inUs / US;
   return srcAt(c, t - c.startUs) / US;
 }
 
-function envelope(c: Clip, t: number, mix: number): number {
-  const local = t - c.startUs;
-  let v = animClamped(c, "volume", local);
-  if (c.fadeInUs && local < c.fadeInUs) v *= local / c.fadeInUs;
-  const left = c.startUs + c.durationUs - t;
-  if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
-  return Math.max(0, Math.min(1, v * mix));
-}
-
 /** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
-function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1) {
+function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1, at?: At) {
   const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
-  if (el.readyState > 0 && (el.ended || srcTime(c, t) >= last)) {
+  if (el.readyState > 0 && (el.ended || srcTime(c, t, at) >= last)) {
     el.muted = true;
     if (!el.paused) el.pause();
     if (!el.seeking && Math.abs(el.currentTime - last) > 0.1) el.currentTime = last;
     return;
   }
-  sync(el, c, t, playing, true, 0, rate);
+  sync(el, c, t, playing, true, 0, rate, at);
 }
 
-/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍 */
-function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1) {
-  const want = Math.max(0, srcTime(c, t)); // 倒放的片段垫在转场底下时会算到素材开头之前，停在第一帧
-  const canPlay = playing && c.kind !== "freeze" && !c.reversed;
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；at：正在播倒放文件 */
+function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, at?: At) {
+  const want = Math.max(0, srcTime(c, t, at)); // 垫在转场底下时会算到素材开头之前，停在第一帧
+  const canPlay = playing && c.kind !== "freeze";
   el.muted = muted;
-  el.volume = envelope(c, t, mix);
+  setLoud(el, levelAt(c, t - c.startUs) * mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
-    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs) * k)); // 曲线变速逐帧调速
-    if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
-    if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
-    if (el.paused) el.play().catch(() => undefined);
+    followClock(el, want, speedAt(c, t - c.startUs) * k); // 曲线变速逐帧调速
+    if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
     if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = want;
@@ -197,9 +191,9 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
   ctx.restore();
 }
 
-/** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（倒放、定格时一帧一帧跳） */
-interface Outer { gain: number; rate: number; runs: boolean; muted: boolean }
-const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false };
+/** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
+interface Outer { gain: number; rate: number; runs: boolean; muted: boolean; /** 里面的时间正在往回走 */ back: boolean }
+const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false, back: false };
 interface Seen { live: Set<string>; alive: Set<string>; pending: boolean }
 
 function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, saved: Project) {
@@ -217,14 +211,15 @@ const keepAlive = (c: Clip, alive: Set<string>) => {
 };
 
 /** 快播到的一段：先把画面跳到它的开头，接上时不停顿 */
-function warm(pool: Pool, p: Project, c: Clip, from: number) {
+function warm(pool: Pool, p: Project, c: Clip, from: number, outerBack = false) {
+  const back = outerBack !== !!c.reversed;
   if (isCompound(c)) {
-    const at = srcAt(c, from - c.startUs);
-    for (const t of c.compound.tracks) if (t.kind === "video" || t.kind === "audio") for (const x of t.clips) if (at >= x.startUs && at < x.startUs + x.durationUs) warm(pool, p, x, at);
+    const at = srcAt(c, from - c.startUs) - (back ? 1 : 0);
+    for (const t of c.compound.tracks) if (t.kind === "video" || t.kind === "audio") for (const x of t.clips) if (at >= x.startUs && at < x.startUs + x.durationUs) warm(pool, p, x, at, back);
     return;
   }
   if (!c.mediaId || (c.kind !== "video" && c.kind !== "audio")) return;
-  const el = pool.get(p.id, c, c.kind), first = srcTime(c, from);
+  const file = back ? reversedFile(p, c) : undefined, el = pool.get(p.id, c, c.kind, file?.src), first = srcTime(c, from, file?.at);
   if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - first) > 0.02) el.currentTime = Math.max(0, first);
 }
 
@@ -240,8 +235,8 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
     }
     if (tr.hidden && tr.kind !== "audio") continue;
     if (playing && (tr.kind === "video" || tr.kind === "audio")) {
-      const next = tr.clips.find((c) => c.startUs > t && c.startUs <= t + 1200000);
-      if (next) warm(pool, p, next, next.startUs);
+      const next = outer.back ? tr.clips.findLast((c) => c.startUs + c.durationUs <= t && c.startUs + c.durationUs >= t - 1200000) : tr.clips.find((c) => c.startUs > t && c.startUs <= t + 1200000);
+      if (next) warm(pool, p, next, outer.back ? next.startUs + next.durationUs - 1 : next.startUs, outer.back);
     }
     if (tr.kind === "effect") {
       for (const c of tr.clips) if (c.effects?.length && fxOn(c, t, stage.fps)) applyFx(ctx.canvas, c, t, ctx.canvas.height, stage.full, clear);
@@ -261,18 +256,19 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
     };
     for (const c of visibleAt(tr, t)) {
       seen.live.add(c.id);
-      const tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs;
+      const tail = t >= c.startUs + c.durationUs, back = outer.back !== !!c.reversed;
+      const file = back ? reversedFile(p, c) : undefined, runs = playing && outer.runs && (!back || !!file);
       if (isCompound(c) || (c.kind === "freeze" && c.compound)) {
         const cv = paintInside(ctx, pool, p, tr, c as Clip & { compound: Compound }, t, playing, tail, spans, seen, outer, W, H);
         if (cv) paint(cv, cv.width, cv.height, c);
       } else if (c.kind === "audio") {
-        const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, runs, !!tr.muted || outer.muted, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        const el = pool.get(p.id, c, "audio", file?.src);
+        sync(el, c, t, runs, !!tr.muted || outer.muted || (back && !file), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, file?.at);
       } else if (c.kind === "video" || c.kind === "freeze") {
-        const el = pool.get(p.id, c, "video") as HTMLVideoElement;
+        const el = pool.get(p.id, c, "video", file?.src) as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        if (tail) syncTail(el, c, t, runs, outer.rate);
-        else sync(el, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        if (tail) syncTail(el, c, t, runs, outer.rate, file?.at);
+        else sync(el, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, file?.at);
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) paint(el, el.videoWidth, el.videoHeight, c);
         else if (!el.error) seen.pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
@@ -298,9 +294,10 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
   g.clearRect(0, 0, cv.width, cv.height);
   g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0);
   paintTracks(g, pool, sub, at, playing, w, h, duckSpans(sub, c.id), seen, {
-    gain: still || tail ? 0 : outer.gain * envelope(c, t, mixGain(p, tr, c, t, spans(c))),
+    gain: still || tail ? 0 : outer.gain * levelAt(c, local) * mixGain(p, tr, c, t, spans(c)),
     rate: outer.rate * speedAt(c, local),
-    runs: outer.runs && !still && !c.reversed,
+    runs: outer.runs && !still,
+    back: outer.back !== !!c.reversed,
     muted: outer.muted || still || tail || !!tr.muted,
   });
   return tr.kind === "audio" ? undefined : cv;
@@ -334,6 +331,8 @@ export function Player() {
     return () => window.removeEventListener(PREVIEW_BIG, toggleBig);
   }, [toggleBig]);
   const end = timelineEnd(project);
+  useEffect(() => void askReverse(project), [project]);
+  const reversing = reverseSay(project, useReverse());
 
   // 画布按画幅适配容器
   useEffect(() => {
@@ -371,7 +370,8 @@ export function Player() {
         }
         let t = useCut.getState().playheadUs;
         if (st.playing) {
-          if (!buffering) t += Math.min(now - last, 100) * 1000;
+          const wait = clockWait() * US, step = Math.min(now - last, 100) * 1000;
+          if (!buffering) t += Math.max(step * 0.2, step - wait);
           const e = timelineEnd(p);
           if (t >= e) {
             t = e;
@@ -433,6 +433,7 @@ export function Player() {
       <div className="stagebox" ref={boxRef}>
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
         <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
+        {reversing && <div className="rev-say" role="status">{reversing}</div>}
       </div>
       <div className="pbar">
         <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div></div>
