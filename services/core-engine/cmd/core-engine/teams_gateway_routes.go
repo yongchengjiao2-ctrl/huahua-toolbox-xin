@@ -581,6 +581,10 @@ func registerTeamAndOfficialGatewayRoutes(
 	mux.HandleFunc("/api/v1/yingce/official-gateway/", func(w http.ResponseWriter, r *http.Request) {
 		subpath := strings.TrimPrefix(r.URL.Path, "/api/v1/yingce/official-gateway")
 		teamID := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
+		// HC-06：生成结果的签名下载地址（引擎取结果时不带登录态，只认签名）
+		if officialGw.ServeSignedMedia(w, r, subpath) {
+			return
+		}
 
 		// When running on client desktop (--mode local) connected to a remote Official Cloud Server,
 		// forward transparently so official upstream API keys NEVER reside on the client machine!
