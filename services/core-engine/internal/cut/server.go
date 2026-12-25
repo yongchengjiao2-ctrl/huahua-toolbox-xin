@@ -159,6 +159,21 @@ func (s *Server) Handler() http.Handler {
 		reply(w, map[string]bool{"ok": true}, s.E.SaveWorkspace(b))
 	})
 
+	api("GET /api/cut/presets", func(w http.ResponseWriter, r *http.Request) {
+		l, err := s.E.Presets()
+		reply(w, map[string]any{"presets": l}, err)
+	})
+	api("PUT /api/cut/presets", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Presets []Preset `json:"presets"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		l, err := s.E.SavePresets(a.Presets)
+		reply(w, map[string]any{"presets": l}, err)
+	})
+
 	api("GET /api/cut/projects", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"projects": s.E.ListProjects(), "activeProjectId": s.E.Active()})
 	})

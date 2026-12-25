@@ -133,6 +133,8 @@ export const api = {
   skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),
   skillRemove: (name: string) => req<{ ok: boolean }>("DELETE", `/api/cut/skills/${encodeURIComponent(name)}`),
   projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
+  presets: () => req<{ presets: import("./presets").Preset[] }>("GET", "/api/cut/presets"),
+  savePresets: (presets: import("./presets").Preset[]) => req<{ presets: import("./presets").Preset[] }>("PUT", "/api/cut/presets", { presets }),
   createProject: (o: ProjectOptions) => req<Project>("POST", "/api/cut/projects", o),
   /** 剧本文件（txt / md / srt / vtt / docx）→ 纯文本 */
   scriptExtract: (name: string, data: string) => req<{ text: string }>("POST", "/api/cut/script/extract", { name, data }),

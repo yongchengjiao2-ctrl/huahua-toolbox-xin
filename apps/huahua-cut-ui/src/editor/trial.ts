@@ -53,6 +53,14 @@ export function tryGrade(key: string, patch: Partial<Grade>) {
   show(key, patchClips(p, clips.map((x) => x.id), (x) => ({ ...x, grade: { ...DEFAULT_GRADE, ...(x.grade || {}), ...patch } })), c ? undefined : clips[0].startUs + Math.round(clips[0].durationUs / 2));
 }
 
+/** 我的预设：把要改的字段叠到这几段上看看 */
+export function tryPatches(key: string, patches: Record<string, Record<string, unknown>>) {
+  const p = base(), s = useCut.getState(), ids = Object.keys(patches);
+  if (!p) return;
+  const list = p.tracks.flatMap((t) => t.clips).filter((c) => ids.includes(c.id)), on = list.find((x) => s.playheadUs >= x.startUs && s.playheadUs < x.startUs + x.durationUs);
+  if (list.length) show(key, patchClips(p, ids, (c) => ({ ...c, ...patches[c.id] }) as Clip), on ? undefined : list[0].startUs + Math.round(list[0].durationUs / 2));
+}
+
 /** 转场：从接缝前一点放到转场结束，再回到原处 */
 export function tryTransition(key: string, transition: Transition) {
   const p = base(), s = useCut.getState();

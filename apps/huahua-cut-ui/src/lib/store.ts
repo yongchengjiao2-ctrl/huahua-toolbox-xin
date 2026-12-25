@@ -60,7 +60,7 @@ let openSeq = 0;
 const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: DockTab } =>
   open ? { agentOpen: true, agentTab: tab } : { agentOpen: true, agentTab: "chat" };
 
-export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
+export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "preset" | "ai";
 
 /** 开机动画开关要在引擎连上之前就知道，存一份到本地 */
 /** 改了还没写进引擎的快捷键：这期间别处来的旧设置不能盖掉它 */

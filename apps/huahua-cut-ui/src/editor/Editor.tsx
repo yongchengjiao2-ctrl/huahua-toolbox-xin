@@ -21,6 +21,7 @@ import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps, sideClips } from "./ops";
 import { clearRegion, duplicateOps, escapeStep, markIn, markOut, regionFrom } from "./region";
 import { deletePicked } from "./mediaActions";
+import { SavePreset } from "./presets";
 import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
 
@@ -245,6 +246,7 @@ export function Editor() {
       </div>
       <PaneMenu />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
+      <SavePreset />
       {s.storyboardOpen && <StoryboardPanel />}
       <CrewLayer />
     </div>

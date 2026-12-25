@@ -5,7 +5,7 @@ import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
-  ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Rewind, AudioLines, X, ArrowRightToLine, ArrowLeftToLine, ArrowLeftFromLine, ArrowRightFromLine, Check, ChevronDown, SquareDashed, Combine, LogIn, Ungroup,
+  ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, Ellipsis, Eye, EyeOff, Layers, Lock, Minus, MousePointer2, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlock, Headphones, Volume2, VolumeX, Undo2, Redo2, Rewind, AudioLines, X, ArrowRightToLine, ArrowLeftToLine, ArrowLeftFromLine, ArrowRightFromLine, Check, ChevronDown, SquareDashed, Combine, LogIn, Ungroup, BookmarkPlus,
 } from "lucide-react";
 import { Popover } from "@hh/ui";
 import { ContextMenu, MenuKeys } from "./ContextMenu";
@@ -23,6 +23,7 @@ import { srcAt } from "./anim";
 import { COMPOUND_PATH, drawIcon, LANE_NAMES, LANE_PATHS, laneOf, laneOfTrack, type LaneColors, type Mark, MARK_PATHS, mix, readLanes } from "./lanes";
 import { LaneIcon } from "./LaneIcon";
 import { Crumbs } from "./Crumbs";
+import { savePresetFrom } from "./presets";
 import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
 import { flashing, flashOf, LAND_EVENT, layMedia } from "./land";
@@ -1415,6 +1416,7 @@ export function Timeline() {
           {isCompound(menu.clip) && <button role="menuitem" onClick={() => enterCompound(menu.clip.id)}><LogIn /> 打开复合片段<Key id="compound.enter" /></button>}
           {isCompound(menu.clip) && <button role="menuitem" onClick={() => void openUp(picked)}><Ungroup /> 解除复合片段<Key id="compound.dissolve" /></button>}
           {(menu.clip.mediaId || isCompound(menu.clip)) && <button role="menuitem" onClick={() => freeze(picked, menu.clip.id)}><Snowflake /> 定格</button>}
+          <button role="menuitem" data-cut-entry="timeline.menu.preset" onClick={() => savePresetFrom(menu.clip.id)}><BookmarkPlus /> 存为预设</button>
           <button role="menuitem" onClick={() => regionFrom(picked)}><SquareDashed /> 设为选定区域<Key id="region.clip" /></button>
           <button role="menuitem" data-cut-entry="timeline.menu.region" onClick={() => exportRegionOf(picked)}><ExportIcon /> 导出所选片段的范围</button>
           <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>

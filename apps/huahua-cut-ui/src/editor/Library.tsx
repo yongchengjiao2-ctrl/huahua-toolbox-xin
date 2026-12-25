@@ -25,6 +25,7 @@ import { addMediaHere, chosen, joinTargets, landed, pictureTargets, place, say }
 import { AddButton, LibCard } from "./LibCard";
 import { endTrial, tryEffect, tryGrade, tryText, tryTransition } from "./trial";
 import { MusicTab } from "./MusicTab";
+import { PresetTab } from "./presets";
 import { ADJUSTS, DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
 
 /** 左侧五个分页。贴纸、特效、转场、滤镜、调节收在「效果」里 */
@@ -33,6 +34,7 @@ const GROUPS: { id: string; name: string; tabs: LeftTab[] }[] = [
   { id: "music", name: "音频", tabs: ["music"] },
   { id: "text", name: "文字", tabs: ["text"] },
   { id: "fx", name: "效果", tabs: ["sticker", "effect", "transition", "filter", "adjust"] },
+  { id: "preset", name: "预设", tabs: ["preset"] },
   { id: "ai", name: "工具", tabs: ["ai"] },
 ];
 const FX_NAMES: Partial<Record<LeftTab, string>> = { sticker: "贴纸", effect: "特效", transition: "转场", filter: "滤镜", adjust: "调节" };
@@ -50,7 +52,7 @@ function LibTabs() {
         const on = g.tabs.includes(leftTab);
         return (
           <button key={g.id} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} data-lib-group={g.id}
-            data-cut-entry={g.tabs.length === 1 ? "left.tab." + g.tabs[0] : undefined}
+            title={g.id === "preset" ? "我的预设" : undefined} data-cut-entry={g.id === "preset" ? undefined : g.tabs.length === 1 ? "left.tab." + g.tabs[0] : undefined}
             onClick={() => { if (!on) setLeftTab(g.tabs.length === 1 ? g.tabs[0] : lastFx.current); }}>{g.name}</button>
         );
       })}
@@ -802,6 +804,7 @@ export function Library() {
         {leftTab === "transition" && <TransitionTab target={target} />}
         {leftTab === "filter" && <FilterTab target={target} />}
         {leftTab === "adjust" && <AdjustTab target={target} />}
+        {leftTab === "preset" && <PresetTab />}
         {leftTab === "ai" && <AITab />}
       </div>
     </section>
