@@ -385,7 +385,7 @@ func (b *Bridge) officialChannelID() (string, error) {
 func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.ChannelModel, m SyncModel) (*model.ChannelModel, string, error) {
 	protocol := ProtocolForCapability(m.Capability)
 	if current != nil && current.Enabled && current.DisplayName == m.DisplayName && current.Capability == m.Capability &&
-		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) {
+		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) && !imageTierMissing(current) {
 		return current, "unchanged", nil
 	}
 	enabled := true
@@ -410,7 +410,7 @@ func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.C
 		}
 		if m.Capability != "audio" {
 			// 能力参数（上下文、尺寸、时长、比例等）用上游按协议给出的默认预设。
-			req.CapabilityConfig = service.DefaultModelCapabilityConfigForModel(string(protocol), m.ModelKey)
+			req.CapabilityConfig = capabilityConfigFor(string(protocol), m.ModelKey)
 		}
 		applyPrices(&req, mode, m)
 		id := ""

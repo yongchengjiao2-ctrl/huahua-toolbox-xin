@@ -7,6 +7,8 @@ export const HUAHUA_WALLET_OPEN_EVENT = "huahua:wallet:open";
 export const HUAHUA_INSUFFICIENT_EVENT = "huahua:credits:insufficient";
 /** 后端在余额不足时返回的 reason（引擎 internal/huahua/credits.go）。 */
 export const HUAHUA_INSUFFICIENT_REASON = "huahua_insufficient_credits";
+/** 花花官方统一算力网关在画布引擎里的渠道 ID（internal/huahua/sync.go 固定值）。 */
+export const HUAHUA_OFFICIAL_CHANNEL_ID = "CHANNEL_HUAHUA_OFFICIAL";
 /** 宿主（工具箱）的充值中心地址：画布不在工具箱里打开时直接跳转。 */
 export const HUAHUA_RECHARGE_URL = "/?tool=recharge-center";
 

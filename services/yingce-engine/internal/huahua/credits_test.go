@@ -218,3 +218,28 @@ func TestCreditsEngineBillingStaysOff(t *testing.T) {
 		t.Fatalf("engine-internal credits must stay off (no double charging): %s", res.Raw)
 	}
 }
+
+// 端到端发现：画布默认图片参数（1:1 · 自动）在同步后的 gpt-image-1 上能通过引擎参数校验（同步补了 defaultTier）。
+func TestSyncedImageModelAcceptsCanvasDefaultSize(t *testing.T) {
+	e := newTestEngine(t)
+	f := newFakeLedger(t)
+	result := e.sync(f.syncRequest())
+	body := map[string]any{
+		"type": "canvas_image", "operation": "image", "prompt": "橘猫", "model": result.ChannelID + "::gpt-image-1",
+		"input": map[string]any{"mode": "image", "prompt": "橘猫", "config": map[string]any{
+			"channelId": result.ChannelID, "model": "gpt-image-1", "size": "1:1", "count": "1",
+			"imageParameters": map[string]any{"size": "1:1", "quality": "auto", "count": 1, "transparentBackground": false},
+		}},
+	}
+	res := e.do(http.MethodPost, "/api/tasks", alice.headers(), body)
+	if res.Status != http.StatusOK || strings.Contains(res.Raw, "像素尺寸映射") {
+		t.Fatalf("canvas default image size must be accepted: %d %s", res.Status, res.Raw)
+	}
+	// 再同步一次（内容不变）不会丢掉 defaultTier
+	e.sync(f.syncRequest())
+	var raw struct{ CapabilityConfigJSON string }
+	e.db.Table("channel_models").Select("capability_config_json").Where("channel_id = ? AND model_key = ?", result.ChannelID, "gpt-image-1").Scan(&raw)
+	if !strings.Contains(raw.CapabilityConfigJSON, `"defaultTier":"1k"`) {
+		t.Fatalf("defaultTier not persisted: %s", raw.CapabilityConfigJSON)
+	}
+}
