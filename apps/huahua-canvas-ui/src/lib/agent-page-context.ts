@@ -1,4 +1,4 @@
-import workspacePages from "../../../backend/internal/app/agent_workspace_pages.json";
+import workspacePages from "../../../../services/yingce-engine/internal/app/agent_workspace_pages.json";
 import type { FeatureAvailability } from "@/stores/use-user-store";
 
 export const dramaAgentViewLabels = { overview: "作品总览", script: "剧本", board: "片场", final: "成片", cast: "资产", inbox: "待处理", settings: "制作设置" } as const;

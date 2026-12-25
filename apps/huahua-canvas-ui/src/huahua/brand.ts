@@ -1,0 +1,49 @@
+// 花花画布品牌常量：用户可见的名字、Logo、站点文案都从这里取。
+// 代码内部名（目录、接口路径 /yingce-canvas、环境变量）保持 yingce-*，那是已有的对接约定，用户看不到。
+
+/** 构建时的部署前缀（vite base），形如 "/yingce-canvas/"。 */
+export const APP_BASE: string = import.meta.env.BASE_URL || "/";
+
+/** 去掉末尾斜杠的部署前缀；根部署时为空串。 */
+export const APP_BASE_PATH = APP_BASE.replace(/\/+$/, "");
+
+/** 把应用内路径（以 / 开头）变成浏览器地址，用于 window.location、<a href>、window.open。 */
+export function appUrl(path: string): string {
+    if (!path.startsWith("/") || path.startsWith("//")) return path;
+    if (APP_BASE_PATH && (path === APP_BASE_PATH || path.startsWith(`${APP_BASE_PATH}/`))) return path;
+    return `${APP_BASE_PATH}${path}`;
+}
+
+/** 浏览器地址去掉部署前缀，得到路由里的路径（用于直接读 window.location.pathname 的上游代码）。 */
+export function stripAppBase(pathname: string): string {
+    if (!APP_BASE_PATH) return pathname;
+    if (pathname === APP_BASE_PATH) return "/";
+    return pathname.startsWith(`${APP_BASE_PATH}/`) ? pathname.slice(APP_BASE_PATH.length) : pathname;
+}
+
+export const HUAHUA_BRAND = {
+    name: "花花画布",
+    englishName: "HuahuaCanvas",
+    slug: "huahua-canvas",
+    studioLabel: "HUAHUA CANVAS",
+    description: "花花画布，面向 AI 影视与短剧创作的无限画布工作台。",
+    defaultCreatorName: "花花创作者",
+    hostName: "花花工具箱",
+    copyright: (year = new Date().getFullYear()) => `© ${year} 花花画布. All rights reserved.`,
+} as const;
+
+/** 花花剪辑那只小猫，三档尺寸；favicon、Logo、登录与空状态图标都用它。 */
+export const HUAHUA_LOGO = {
+    small: appUrl("/brand/huahua-logo-64.png"),
+    medium: appUrl("/brand/huahua-logo-128.png"),
+    large: appUrl("/brand/huahua-logo-256.png"),
+} as const;
+
+/** 上游信息：只用于「关于 → 开源许可」。 */
+export const UPSTREAM_ATTRIBUTION = {
+    project: "Open AI Canvas",
+    authors: "ddcat 及贡献者",
+    repository: "https://github.com/ddcat-ai/open-ai-canvas",
+    commit: "85e2cb91300eb8aa5bdeb808bf5633bc7999afbd",
+    license: "MIT + No Capture License (MITNC-1.1)",
+} as const;

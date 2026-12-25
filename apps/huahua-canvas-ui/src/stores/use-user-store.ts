@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { DEFAULT_DRAWING_ENGINE, type CanvasDrawingEngineSetting } from "@/lib/canvas/canvas-drawing-engine";
 import type { PublicUserGroup } from "@/services/api/user-groups";
+import { applyHuahuaFeaturePolicy } from "@/huahua/policy";
 
 export type LocalUser = {
     id: string;
@@ -98,13 +99,13 @@ export const useUserStore = create<UserStore>()((set) => ({
     user: null,
     runtimeLimits: { activeTaskLimit: 5, resourceUploadMB: 50, recycleBinRetentionDays: 30 },
     drawingEngine: { defaultEngine: DEFAULT_DRAWING_ENGINE },
-    features: defaultFeatureAvailability,
+    features: applyHuahuaFeaturePolicy(defaultFeatureAvailability),
     referralAvailable: false,
     userGroup: null,
     setUser: (user) => set({ user }),
     setRuntimeLimits: (runtimeLimits) => set({ runtimeLimits: runtimeLimits || { activeTaskLimit: 5, resourceUploadMB: 50, recycleBinRetentionDays: 30 } }),
     setDrawingEngine: (drawingEngine) => set({ drawingEngine: drawingEngine || { defaultEngine: DEFAULT_DRAWING_ENGINE } }),
-    setFeatures: (features) => set({ features: features ? { ...defaultFeatureAvailability, ...features } : defaultFeatureAvailability }),
+    setFeatures: (features) => set({ features: applyHuahuaFeaturePolicy(features ? { ...defaultFeatureAvailability, ...features } : defaultFeatureAvailability) }),
     setReferralAvailable: (available) => set({ referralAvailable: Boolean(available) }),
     setUserGroup: (userGroup) => set({ userGroup: userGroup || null }),
     setHydrated: (hydrated) => set({ hydrated }),

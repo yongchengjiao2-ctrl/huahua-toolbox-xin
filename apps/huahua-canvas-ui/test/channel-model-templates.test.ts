@@ -9,7 +9,7 @@ import { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 
 const protocols: ModelProtocolDefinition[] = await Promise.all(
     ["openai-images", "google-gemini-image"].map(async (name) => {
-        const manifest = await Bun.file(new URL(`../../plugin-packages/${name}/manifest.json`, import.meta.url)).json();
+        const manifest = await Bun.file(new URL(`../../../plugins/huahua-canvas-packages/${name}/manifest.json`, import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         return { value: provider.id, label: provider.label, capability: "image", imageParameters: provider.imageParameters, create: "POST /test", contentType: "application/json", media: "image" };
     }),

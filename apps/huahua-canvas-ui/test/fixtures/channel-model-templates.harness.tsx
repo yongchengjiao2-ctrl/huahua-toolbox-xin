@@ -49,7 +49,7 @@ beforeEach(() => {
     setActiveUserScope("template-test");
     useUserStore.getState().setUser({ id: "template-test", username: "test", displayName: "test", role: "admin", status: "active" });
 });
-const manifest = await Bun.file(new URL("../../../plugin-packages/openai-images/manifest.json", import.meta.url)).json();
+const manifest = await Bun.file(new URL("../../../../plugins/huahua-canvas-packages/openai-images/manifest.json", import.meta.url)).json();
 const protocols: ModelProtocolDefinition[] = [
     { value: "openai-image", capability: "image", label: "OpenAI Images", create: "POST /images", contentType: "application/json", media: "image", imageParameters: manifest.contributes.providers[0].imageParameters },
 ];
@@ -932,9 +932,9 @@ test("未绑定模型在协议目录迟到时预选当前发行版，点击保�
 });
 
 test("漫创允许新增未列出的型号并编辑已有 Mini，保存手填的时长、比例、分辨率和参考数", async () => {
-    const bundle = await Bun.file(new URL("../../../plugin-packages/manchuang-seedance/manifest.json", import.meta.url)).json();
+    const bundle = await Bun.file(new URL("../../../../plugins/huahua-canvas-packages/manchuang-seedance/manifest.json", import.meta.url)).json();
     const provider = bundle.contributes.providers[0];
-    const presets: Array<{ provider: string; models: string[] }> = await Bun.file(new URL("../../../backend/internal/app/video_model_presets.json", import.meta.url)).json();
+    const presets: Array<{ provider: string; models: string[] }> = await Bun.file(new URL("../../../../services/yingce-engine/internal/app/video_model_presets.json", import.meta.url)).json();
     const mini = presets
         .filter((item) => item.provider === provider.id)
         .flatMap((item) => item.models)
@@ -989,7 +989,7 @@ test("漫创允许新增未列出的型号并编辑已有 Mini，保存手填的
 });
 
 test("Flash 的模式、分辨率和预设使用模型绑定的发行版，切换版本保留草稿直到显式应用", async () => {
-    const bundle = await Bun.file(new URL("../../../plugin-packages/kling-v4-official/manifest.json", import.meta.url)).json();
+    const bundle = await Bun.file(new URL("../../../../plugins/huahua-canvas-packages/kling-v4-official/manifest.json", import.meta.url)).json();
     const provider = bundle.contributes.providers[0];
     const model = "kling-4.0-flash";
     const current = { pluginId: bundle.id, version: bundle.version, sha256: "b".repeat(64), current: true, create: provider.create.path, videoModes: provider.videoModes, videoOutputs: provider.videoOutputs };

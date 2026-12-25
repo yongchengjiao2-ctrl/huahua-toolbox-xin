@@ -1,0 +1,18 @@
+/* 花花主题包：颜色全部走皮肤令牌（skin.ts），这里只补少量与花花工具箱一致的细节。 */
+html[data-skin="huahua"] {
+    --huahua-accent: #1f56b8;
+    --huahua-accent-text: #1f56b8;
+}
+
+html.dark[data-skin="huahua"] {
+    --huahua-accent: #1f56b8;
+    --huahua-accent-text: #6aa9ff;
+}
+
+html[data-skin="huahua"] ::selection {
+    background: color-mix(in srgb, var(--huahua-accent) 28%, transparent);
+}
+
+html[data-skin="huahua"] .huahua-not-found-emblem {
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}

@@ -1,0 +1,41 @@
+/* 花花画布全局覆盖：上游用 /logo.svg 做遮罩画内置字形（加载页、侧栏、登录框、欢迎页），统一换成花花小猫。
+   路径写成 /brand/…，构建时由 huahuaPublicBase 补上 /yingce-canvas 前缀。 */
+.loader-brand-glyph,
+.app-user-workspace .app-workspace-brand-glyph,
+.auth-dialog-brand-mark,
+.welcome-brand-logo.is-fallback {
+    background: url("/brand/huahua-logo-128.png") center / contain no-repeat !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    border-radius: 22%;
+}
+
+.app-user-workspace .app-workspace-brand-mark.is-builtin,
+.full-screen-loader-mark {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+
+/* 充值与支付不在画布里办理（积分统一走花花账本），顶栏「充值」按钮不显示。 */
+.app-workspace-topbar-topup {
+    display: none !important;
+}
+
+.huahua-about-license {
+    max-height: 52vh;
+    overflow: auto;
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--muted, rgba(127, 127, 127, 0.06));
+    font: 12px/1.6 var(--font-mono, ui-monospace, monospace);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* 个人信息里的「设置登录密码 / 更换邮箱」属于画布本地账号；花花画布用花花工具箱账号登录，这两项不显示。 */
+.profile-security-heading,
+.profile-security-grid {
+    display: none !important;
+}
