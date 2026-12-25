@@ -36,7 +36,7 @@ export function followClock(el: El, want: number, rate: number, now = performanc
     s.lead = Math.min(0.3, Math.max(0, s.lead - drift * 0.7));
   }
   const far = Math.abs(drift) > JUMP;
-  if (far && now - s.jumped > REST) {
+  if (far && (now - s.jumped > REST || Math.abs(drift) > 1)) { // 差一秒以上是换了位置，不用等
     s.jumped = now;
     s.check = true;
     s.steer = false;

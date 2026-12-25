@@ -94,7 +94,7 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix:
   if (el.readyState===0) return;
   if (canPlay) {
     followClock(el, want, speedAt(c, t - c.startUs)); // 曲线变速逐帧调速
-    if (el.paused) el.play().catch(() => undefined);
+    if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
     if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = Math.max(0, want);
