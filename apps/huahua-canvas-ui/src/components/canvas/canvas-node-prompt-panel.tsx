@@ -1,4 +1,5 @@
 import { mediaSettingIssues } from "@/lib/media-settings";
+import { HuahuaQuoteShortfall } from "@/huahua/wallet";
 import { modelCapabilityConfigFor, videoDraftCapabilityFor, videoProfileForOperation } from "@/lib/model-capabilities";
 import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -683,6 +684,7 @@ export function CanvasNodePromptPanel({
                         </span>
                     </span>
                 ) : null}
+                {showCost ? <HuahuaQuoteShortfall quote={routeQuote} /> : null}
                 <button
                     type="button"
                     className="canvas-node-generate-button"
