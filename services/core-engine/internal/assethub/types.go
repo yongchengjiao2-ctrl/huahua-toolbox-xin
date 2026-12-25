@@ -11,6 +11,7 @@ import (
 const (
 	KindImage = "image" // 资产图（角色设定/三视图/场景原画/道具/分镜参考/风格参考）
 	KindVoice = "voice" // 声音（角色配音音色/旁白/情绪样本/克隆参考干声/专属音效）
+	KindVideo = "video" // 视频（花花画布生成或上传的视频片段，HC-08）
 )
 
 // Visibility tiers supporting both local private retention and team/community sharing.
@@ -22,9 +23,10 @@ const (
 
 // Resource safety caps.
 const (
-	MaxImageFileBytes = 25 << 20 // 25 MiB per image file
-	MaxVoiceFileBytes = 50 << 20 // 50 MiB per voice/audio file
-	MaxFilesPerAsset  = 8        // Up to 8 images (e.g. character turnarounds) or audio variants per asset
+	MaxImageFileBytes = 25 << 20  // 25 MiB per image file
+	MaxVoiceFileBytes = 50 << 20  // 50 MiB per voice/audio file
+	MaxVideoFileBytes = 100 << 20 // 100 MiB per video file (HC-08)
+	MaxFilesPerAsset  = 8         // Up to 8 images (e.g. character turnarounds) or audio variants per asset
 	MaxNameRunes      = 160
 	MaxCategoryRunes  = 64
 	MaxDescRunes      = 4000
@@ -131,6 +133,16 @@ type AssetFile struct {
 	RoleLabel   string  `json:"roleLabel,omitempty"` // e.g. 正面 / 侧面 / 背面 / 干声样本
 }
 
+// AssetSource records where an asset came from when it was saved from another tool,
+// e.g. a 花花画布 node result (HC-08).
+type AssetSource struct {
+	App        string `json:"app,omitempty"`        // huahua-canvas
+	CanvasID   string `json:"canvasId,omitempty"`   // 来源画布 ID
+	CanvasName string `json:"canvasName,omitempty"` // 来源画布名称
+	NodeID     string `json:"nodeId,omitempty"`     // 来源节点 ID
+	Model      string `json:"model,omitempty"`      // 生成模型
+}
+
 // VoiceMeta stores voice-specific descriptive attributes for dubbing & voice cloning reuse.
 type VoiceMeta struct {
 	Gender      string  `json:"gender,omitempty"`      // 女声 | 男声 | 童声 | 中性 | 音效
@@ -145,37 +157,38 @@ type VoiceMeta struct {
 
 // MediaAsset is the canonical persisted entity for shared & local Image and Voice assets.
 type MediaAsset struct {
-	ID               string      `json:"id"`
-	Slug             string      `json:"slug"`
-	Kind             string      `json:"kind"` // "image" | "voice"
-	Name             string      `json:"name"`
-	Category         string      `json:"category"`
-	Description      string      `json:"description,omitempty"`
-	Prompt           string      `json:"prompt,omitempty"`           // 图像一致性/复现提示词，或配音情绪指令
-	RecommendedModel string      `json:"recommendedModel,omitempty"` // 推荐生成/配音模型
-	CanvasNodeKind   string      `json:"canvasNodeKind,omitempty"`   // character | scene | image | audio
-	AspectRatio      string      `json:"aspectRatio,omitempty"`      // 16:9 | 9:16 | 1:1 | 3:4
-	VoiceMeta        *VoiceMeta  `json:"voiceMeta,omitempty"`
-	Tags             []string    `json:"tags,omitempty"`
-	Visibility       string      `json:"visibility"` // "public" | "team" | "local"
-	BuiltIn          bool        `json:"builtIn,omitempty"`
-	Files            []AssetFile `json:"files"`
-	CoverFileID      string      `json:"coverFileId,omitempty"`
-	MediaURL         string      `json:"mediaUrl"`
-	Width            int         `json:"width,omitempty"`
-	Height           int         `json:"height,omitempty"`
-	DurationSec      float64     `json:"durationSec,omitempty"`
-	SizeBytes        int64       `json:"sizeBytes"`
-	AuthorID         string      `json:"authorId"`
-	AuthorName       string      `json:"authorName"`
-	Downloads        int         `json:"downloads"`
-	ImportsCount     int         `json:"importsCount"`
-	Likes            int         `json:"likes"`
-	LikedByMe        bool        `json:"likedByMe,omitempty"`
-	LocalSaved       bool        `json:"localSaved,omitempty"`
-	LocalVaultPath   string      `json:"localVaultPath,omitempty"`
-	CreatedAt        time.Time   `json:"createdAt"`
-	UpdatedAt        time.Time   `json:"updatedAt"`
+	ID               string       `json:"id"`
+	Slug             string       `json:"slug"`
+	Kind             string       `json:"kind"` // "image" | "voice"
+	Name             string       `json:"name"`
+	Category         string       `json:"category"`
+	Description      string       `json:"description,omitempty"`
+	Prompt           string       `json:"prompt,omitempty"`           // 图像一致性/复现提示词，或配音情绪指令
+	RecommendedModel string       `json:"recommendedModel,omitempty"` // 推荐生成/配音模型
+	CanvasNodeKind   string       `json:"canvasNodeKind,omitempty"`   // character | scene | image | audio
+	AspectRatio      string       `json:"aspectRatio,omitempty"`      // 16:9 | 9:16 | 1:1 | 3:4
+	VoiceMeta        *VoiceMeta   `json:"voiceMeta,omitempty"`
+	Tags             []string     `json:"tags,omitempty"`
+	Visibility       string       `json:"visibility"` // "public" | "team" | "local"
+	Source           *AssetSource `json:"source,omitempty"`
+	BuiltIn          bool         `json:"builtIn,omitempty"`
+	Files            []AssetFile  `json:"files"`
+	CoverFileID      string       `json:"coverFileId,omitempty"`
+	MediaURL         string       `json:"mediaUrl"`
+	Width            int          `json:"width,omitempty"`
+	Height           int          `json:"height,omitempty"`
+	DurationSec      float64      `json:"durationSec,omitempty"`
+	SizeBytes        int64        `json:"sizeBytes"`
+	AuthorID         string       `json:"authorId"`
+	AuthorName       string       `json:"authorName"`
+	Downloads        int          `json:"downloads"`
+	ImportsCount     int          `json:"importsCount"`
+	Likes            int          `json:"likes"`
+	LikedByMe        bool         `json:"likedByMe,omitempty"`
+	LocalSaved       bool         `json:"localSaved,omitempty"`
+	LocalVaultPath   string       `json:"localVaultPath,omitempty"`
+	CreatedAt        time.Time    `json:"createdAt"`
+	UpdatedAt        time.Time    `json:"updatedAt"`
 }
 
 // UploadedMediaFile represents an uploaded binary passed into CreateAsset.
@@ -189,18 +202,19 @@ type UploadedMediaFile struct {
 
 // CreateAssetInput defines metadata for creating a new Image or Voice asset.
 type CreateAssetInput struct {
-	Kind             string     `json:"kind"`
-	Name             string     `json:"name"`
-	Category         string     `json:"category,omitempty"`
-	Description      string     `json:"description,omitempty"`
-	Prompt           string     `json:"prompt,omitempty"`
-	RecommendedModel string     `json:"recommendedModel,omitempty"`
-	CanvasNodeKind   string     `json:"canvasNodeKind,omitempty"`
-	AspectRatio      string     `json:"aspectRatio,omitempty"`
-	VoiceMeta        *VoiceMeta `json:"voiceMeta,omitempty"`
-	Tags             []string   `json:"tags,omitempty"`
-	Visibility       string     `json:"visibility,omitempty"` // public | team | local
-	SaveLocal        bool       `json:"saveLocal,omitempty"`
+	Kind             string       `json:"kind"`
+	Name             string       `json:"name"`
+	Category         string       `json:"category,omitempty"`
+	Description      string       `json:"description,omitempty"`
+	Prompt           string       `json:"prompt,omitempty"`
+	RecommendedModel string       `json:"recommendedModel,omitempty"`
+	CanvasNodeKind   string       `json:"canvasNodeKind,omitempty"`
+	AspectRatio      string       `json:"aspectRatio,omitempty"`
+	VoiceMeta        *VoiceMeta   `json:"voiceMeta,omitempty"`
+	Tags             []string     `json:"tags,omitempty"`
+	Visibility       string       `json:"visibility,omitempty"` // public | team | local
+	SaveLocal        bool         `json:"saveLocal,omitempty"`
+	Source           *AssetSource `json:"source,omitempty"`
 }
 
 // UpdateAssetInput defines partial updates to an existing MediaAsset.
