@@ -21,6 +21,7 @@ const (
 	onsetEarlyUs = 150_000 // 字幕比开口早不到这么多时，也核对一下
 	onsetQuietUs = 100_000 // 开口之前至少安静这么久
 	peakStepUs   = Second / voicePeakRate
+	hearWait     = 15 * time.Second
 )
 
 // heardPeaks 已经算好的人声波形，写字幕时直接查。没有就不校正。
@@ -39,8 +40,8 @@ func writesCaptions(op Op) bool {
 }
 
 // hearFirst 这一批里要写字幕时，先把用到的声音波形备好。不能持有 e.mu。
-// 太长的素材不让用户等：先不校正，后台算好下次用。
-func (e *Engine) hearFirst(ctx context.Context, pid string, ops []Op) {
+// 最多等 wait 这么久；太长的素材不让用户一直等：先不校正，后台算好下次用。
+func (e *Engine) hearFirst(ctx context.Context, pid string, ops []Op, wait time.Duration) {
 	if !slices.ContainsFunc(ops, writesCaptions) || !e.FFmpeg.Available {
 		return
 	}
@@ -72,16 +73,30 @@ func (e *Engine) hearFirst(ctx context.Context, pid string, ops []Op) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for _, m := range todo {
-			if v, err := e.voicePeaks(context.Background(), p.ID, m, true); err == nil {
-				heardPeaks.Store(peakID(m), v)
-			}
+		var all sync.WaitGroup
+		n := 3
+		if wait <= 0 {
+			n = 1 // 后台慢慢算，不和预览抢
 		}
+		turn := make(chan struct{}, n)
+		for _, m := range todo {
+			turn <- struct{}{}
+			all.Go(func() {
+				if v, err := e.voicePeaks(context.Background(), p.ID, m, true); err == nil {
+					heardPeaks.Store(peakID(m), v)
+				}
+				<-turn
+			})
+		}
+		all.Wait()
 	}()
+	if wait <= 0 {
+		return
+	}
 	select {
 	case <-done:
 	case <-ctx.Done():
-	case <-time.After(15 * time.Second):
+	case <-time.After(wait):
 	}
 }
 

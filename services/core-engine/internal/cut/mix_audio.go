@@ -346,7 +346,7 @@ var (
 // 结果写回参数，其他操作原样返回。不能持有 e.mu。
 func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, error) {
 	if op.Type != "mix_audio" {
-		e.hearFirst(ctx, pid, []Op{op})
+		e.hearFirst(ctx, pid, []Op{op}, hearWait)
 		return op, nil
 	}
 	a, err := decodeMix(op.Args)
@@ -437,7 +437,6 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 
 // measureAll 一组操作里的统一响度都先测好。片段编号来自当前草稿，同组里新放的片段要另起一步。
 func (e *Engine) measureAll(ctx context.Context, pid string, ops []Op) ([]Op, error) {
-	e.hearFirst(ctx, pid, ops)
 	out := ops
 	for i, op := range ops {
 		if op.Type != "mix_audio" {

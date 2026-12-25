@@ -734,6 +734,7 @@ func (e *Engine) runBatch(ctx context.Context, j *mcpJob) (_ *Project, _ []*OpRe
 
 	ops := j.ops
 	if j.ready == nil {
+		e.hearFirst(ctx, pid, ops, 0) // 边剪边算，写到字幕那一步才等
 		if ops, err = e.measureAll(ctx, pid, ops); err != nil {
 			return nil, nil, err
 		}
@@ -957,6 +958,7 @@ func (e *Engine) runRound(pid string, round *singleRound) {
 	var steps []*PlanStep
 	var plans []*EditPlan
 	for _, j := range jobs {
+		e.hearFirst(context.Background(), pid, j.ops, 0)
 		ops, err := e.measureAll(context.Background(), pid, j.ops)
 		if err == nil {
 			next := cloneProject(work)

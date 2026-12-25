@@ -438,6 +438,7 @@ func (c *RevisionConflict) Error() string {
 
 // DoExpected 在同一把锁内检查版本并提交，nil 保留旧调用行为。
 func (e *Engine) DoExpected(projectID string, actor Actor, label string, ops []Op, expectedRev *int64) (*Project, []*OpResult, error) {
+	e.hearFirst(context.Background(), projectID, ops, hearWait)
 	ops, err := e.measureAll(context.Background(), projectID, ops)
 	if err != nil {
 		return nil, nil, err
@@ -525,6 +526,7 @@ func (e *Engine) awaitBatch(ctx context.Context, plan *EditPlan) error {
 }
 
 func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label string, ops []Op, task, digest string) (*Project, []*OpResult, error) {
+	e.hearFirst(ctx, p.ID, ops, hearWait)
 	ops, err := e.measureAll(ctx, p.ID, ops)
 	if err != nil {
 		return nil, nil, err
