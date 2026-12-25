@@ -3,6 +3,7 @@ package cut
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -492,5 +493,37 @@ func TestCompoundMCP(t *testing.T) {
 	p, _ = e.GetProject(pid)
 	if hasCompound(p.Tracks) {
 		t.Error("没有解除")
+	}
+}
+
+// 旧版改过草稿、内容从 project.json 里丢了以后，新版打开能找回来。
+func TestCompoundRecover(t *testing.T) {
+	e, pid, id := compoundFixture(t)
+	_, r, err := e.Do(pid, Actor{Kind: "ui"}, "", []Op{op("create_compound", map[string]any{"clipIds": []string{id["二"], id["字"]}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := r[0].ClipIDs[0]
+	p, _ := e.GetProject(pid)
+	_, _, c := p.FindClip(cid)
+	want, _ := json.Marshal(c.Compound)
+	c.Compound = nil // 旧版存盘后的样子
+	if err := os.WriteFile(e.projectPath(pid), snapshot(p), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, err := NewEngine(e.DataDir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ = n.GetProject(pid)
+	_, _, c = p.FindClip(cid)
+	if got, _ := json.Marshal(c.Compound); string(got) != string(want) {
+		t.Fatalf("没有找回：%s", got)
+	}
+	if _, _, err := n.Do(pid, Actor{Kind: "ui"}, "", []Op{op("dissolve_compound", map[string]any{"clipId": cid})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(n.compoundsPath(pid)); !os.IsNotExist(err) {
+		t.Error("没有复合片段了，不留文件")
 	}
 }

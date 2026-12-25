@@ -128,14 +128,16 @@
 
 /* ---------- 左：素材 ---------- */
 .lib { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--hh-surface); container-type: inline-size; }
-.lt { display: flex; align-items: center; gap: 14px; padding: 0 14px 0 6px; flex: none; height: 32px; }
+.lt { display: flex; align-items: center; gap: 13px; padding: 0 14px 0 6px; flex: none; height: 32px; }
 .lt > button[role="tab"] { border: 0; background: none; padding: 2px 0; color: var(--hh-text-2); font-size: var(--hh-fs-13); cursor: pointer; white-space: nowrap; }
 .lt > button[role="tab"]:hover { color: var(--hh-text); }
 .lt > button.on { color: var(--hh-text); font-weight: 650; }
 .lt-gap { flex: 1; }
 .lt .lt-in { flex: none; margin-right: -7px; color: var(--hh-text); }
-@container (max-width: 290px) { .lt { gap: 7px; } .lt-gap { margin-left: -7px; } }
-@container (max-width: 224px) { .lt { gap: 3px; padding: 0 8px 0 6px; } .lt > .pane-grip { width: 12px; margin-right: 2px; } .lt > button[role="tab"] { font-size: var(--hh-fs-12); } .lt-gap { margin-left: -3px; } }
+/* 六个分页加导入按钮，素材栏再窄也都露在外面 */
+@container (max-width: 290px) { .lt { gap: 5px; padding: 0 9px 0 5px; } .lt > button[role="tab"] { font-size: var(--hh-fs-12); } .lt-gap { margin-left: -5px; } }
+@container (max-width: 246px) { .lt { gap: 5px; padding: 0 7px 0 3px; } .lt > .pane-grip { width: 11px; margin-right: 0; } .lt-gap { margin-left: -5px; } .lt .lt-in { width: 24px; margin-right: -4px; } }
+@container (max-width: 212px) { .lt { gap: 4px; padding: 0 5px 0 1px; } .lt > button[role="tab"] { font-size: 11px; letter-spacing: -0.3px; } .lt > .pane-grip { width: 9px; } .lt-gap { margin-left: -4px; } .lt .lt-in { width: 22px; } }
 .fxt { display: flex; gap: 2px; margin: 10px 14px 0; padding: 3px; border-radius: 9px; background: var(--hh-seg-bg); flex: none; }
 .fxt button { flex: 1; height: 25px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--hh-text-2); font-size: var(--hh-fs-12); cursor: pointer; white-space: nowrap; }
 .fxt button:hover { color: var(--hh-text); }
@@ -235,6 +237,7 @@
 .card-add.always.done { background: var(--hh-go); color: #fff; }
 .music-row .nm { cursor: pointer; }
 .card-on { position: absolute; left: 4px; top: 4px; width: 17px; height: 17px; border-radius: 50%; background: var(--hh-go); color: #fff; display: grid; place-items: center; }
+.lib-card__pic:has(.card-add.done) .card-on { display: none; } /* 刚加上时右下角已经有对勾，只留一个 */
 .card-on svg { width: 11px; height: 11px; stroke-width: 3; }
 @media (hover: none) { .lib-card .card-add, .as .card-add { opacity: 1; } }
 .preset .mini { background: rgba(0, 0, 0, 0.66); color: #fff; border: 0; }
@@ -755,3 +758,24 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .cmp-name input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: var(--hh-field); color: var(--hh-text); font: inherit; }
 .cmp-name input:focus { border-color: var(--hh-border-strong); outline: 0; }
 .draft-info > .ins-h { padding: 0 0 6px; height: auto; }
+/* 我的预设 */
+.ps-save { width: 100%; justify-content: center; margin-bottom: 12px; }
+.ps-parts { max-width: 100%; margin-top: -3px; color: var(--hh-text-3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-card__nm { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-acts { position: absolute; top: 4px; left: 4px; display: flex; gap: 3px; opacity: 0; }
+.lib-card:hover .ps-acts, .lib-card:focus-within .ps-acts { opacity: 1; }
+.ps-acts button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.66); color: #f2f2f0; display: grid; place-items: center; cursor: pointer; }
+.ps-acts svg { width: 11px; height: 11px; }
+.lib-card .fname-in { width: 100%; }
+.ps-box { width: 380px; }
+.ps-box .hd { justify-content: space-between; }
+.ps-box .bd { padding: 16px 18px; display: grid; gap: 14px; }
+.ps-box .bd > input { height: 34px; padding: 0 11px; border: 1px solid var(--hh-border-strong); border-radius: 8px; background: var(--hh-field); color: var(--hh-text); font-size: var(--hh-fs-13); }
+.ps-box fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
+.ps-box legend { padding: 0; margin-bottom: 8px; color: var(--hh-text-3); font-size: var(--hh-fs-12); }
+.ps-box label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.ps-box label input { margin: 3px 0 0; accent-color: var(--hh-accent); }
+.ps-box label b { font-weight: 600; font-size: var(--hh-fs-13); }
+.ps-box label em { margin-left: 8px; font-style: normal; font-size: 11px; color: var(--hh-warning-text); }
+.ps-box label small { display: block; margin-top: 2px; color: var(--hh-text-3); font-size: var(--hh-fs-12); }
+.ps-box .ft { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--hh-border); }
