@@ -381,3 +381,31 @@ func TestFXPicture(t *testing.T) {
 		t.Errorf("滤镜强度 50%% 应约为一半：%.1f / %.1f", half, full)
 	}
 }
+
+// 复合片段里外都能加特效；复制一份以后互不影响，里面附着的特效换了编号。
+func TestFXInCompound(t *testing.T) {
+	b, x, y := fxProject(t)
+	in := b.do("add_effect", map[string]any{"effect": "blur", "clipId": x, "startUs": Second, "durationUs": 2 * Second}).ClipIDs[0]
+	c := b.do("create_compound", map[string]any{"clipIds": []string{x, y}}).ClipIDs[0]
+	b.do("trim_clip", map[string]any{"compoundId": c, "clipId": in, "side": "right", "toUs": 2 * Second})
+	b.do("set_clip", map[string]any{"compoundId": c, "clipId": in, "patch": map[string]any{"strength": 0.9}})
+	inside := func(id string) *Clip {
+		_, _, f := b.p.inside(b.clip(id)).findFX(b.clip(id).Compound.Tracks[0].Clips[0].FX[0].ID, false)
+		return f
+	}
+	if f := inside(c); f.ID != in || f.DurationUs != Second || fxLevel(f) != 0.9 {
+		t.Fatalf("在里面改特效 %+v", f)
+	}
+	b.do("add_effect", map[string]any{"effect": "mosaic", "clipId": c, "mask": map[string]any{"shape": "circle"}})
+	if plainOuter(b.clip(c)) {
+		t.Fatal("外面加了特效就不能直接摊平")
+	}
+	n := b.do("duplicate_clip", map[string]any{"clipId": c}).ClipIDs[0]
+	if inside(n).ID == in || b.clip(n).FX[0].ID == b.clip(c).FX[0].ID {
+		t.Fatal("复制出来的特效要换编号")
+	}
+	b.do("delete_clips", map[string]any{"compoundId": c, "clipIds": []string{in}})
+	if b.clip(c).Compound.Tracks[0].Clips[0].FX != nil || inside(n) == nil {
+		t.Fatal("删一份不影响另一份")
+	}
+}

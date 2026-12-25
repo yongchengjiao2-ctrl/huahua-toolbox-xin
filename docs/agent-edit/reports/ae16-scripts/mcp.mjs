@@ -12,7 +12,7 @@ const steps = shapes.flatMap((shape, i) => [
   { ...step(`主轨 ${i + 1}`, "add_clip", { mediaId: vids[i].id, durationUs: S }) }, { ...step(`画中画 ${i + 1}`, "add_clip", { mediaId: vids[i + 1].id, trackId: top, startUs: i * S, durationUs: S }), ref: "p" + i },
   step(`${shape} 蒙版`, "set_clip", { clipId: "$p" + i, patch: { mask: { shape, feather: 0.1, ...(shape === "rect" ? { w: 0.6, h: 0.4, round: 0.3 } : {}) } } }),
   step(`蒙版移动 ${i + 1}`, "add_keyframe", { clipId: "$p" + i, property: "maskX", atUs: 0, value: -0.5 }), step(`蒙版移动 ${i + 1}`, "add_keyframe", { clipId: "$p" + i, property: "maskX", atUs: S, value: 0.5 })]);
-await ui.page.getByRole('button', { name: '去看看' }).click(); await ui.page.locator('.tl-scroll canvas').waitFor(); await sleep(500);
+await ui.page.getByRole('button', { name: '去看看' }).click({ timeout: 2000 }).catch(() => {}); /* 草稿有时已经自己打开，没有这个按钮 */ await ui.page.locator('.tl-scroll canvas').waitFor(); await sleep(500);
 const pageErrs = []; ui.page.on('pageerror', (e) => pageErrs.push(e.message)); let shotDone; const plan = await c.call("submit_edit_plan", { projectId: p.id, title: "六种蒙版", steps });
 const done = await until("计划完成", async () => { const x = (await api("GET", `/plans?projectId=${p.id}`)).plans.find((x) => x.id === plan.planId); if (!shotDone && x.steps.filter((s) => s.status === "done").length > 14) { shotDone = true; await ui.page.screenshot({ path: out + "/执行中.jpg", type: "jpeg", quality: 82 }); } return ["done", "failed", "stopped"].includes(x.status) && x; }, 60000);
 assert.equal(done.status, "done", done.error); const lanes = new Set(done.steps.map((s) => s.cursor)); assert.ok(lanes.size > 1, "应由多个光标执行");

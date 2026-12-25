@@ -5,6 +5,7 @@
 .fx-kinds .preset.on { color: var(--hh-text); background: none; }
 .fx-kinds .preset { border: 1.5px solid transparent; padding: 3px 3px 5px; border-radius: 9px; }
 .fx-kinds .preset.on { border-color: var(--hh-text); }
+.fx-kinds .preset.on .sw { box-shadow: none; }
 .insp .fx-acts { margin-top: 10px; }
 .insp .fx-acts .btn { flex: 1; min-width: 0; }
 .insp .fx-goto { width: 100%; justify-content: center; margin: 10px 0; }
