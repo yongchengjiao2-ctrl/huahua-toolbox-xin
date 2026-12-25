@@ -51,37 +51,37 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/core-engine/go.mod
-          cache-dependency-path: services/core-engine/go.sum
+          cache-dependency-path: |
+            services/core-engine/go.sum
+            services/yingce-engine/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - name: 补齐影策画布引擎（仓库不含该二进制，从最近一个包含它的正式版安装包中取出）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
+      - name: 从源码编译花花画布引擎（纯 Go 交叉编译 windows/amd64 + linux/amd64）
+        shell: pwsh
         run: |
-          dest=tools/yingce-engine/yingce-engine.exe
-          if [ -f "$dest" ]; then echo "已存在 $dest"; exit 0; fi
-          member=HuahuaToolbox/tools/yingce-engine/yingce-engine.exe
-          work="$RUNNER_TEMP/yingce"; mkdir -p "$work"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
-            --jq '.[] | select(.draft == false) | .tag_name as $t | .assets[] | select(.name == "HuahuaToolbox-Green-Win64.zip") | "\($t) \(.id)"' > "$work/candidates.txt"
-          while read -r t id; do
-            [ "$t" = "$TAG" ] && continue
-            echo "检查 $t（asset $id）…"
-            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$work/green.zip" || continue
-            if unzip -l "$work/green.zip" "$member" >/dev/null 2>&1; then
-              unzip -o -j "$work/green.zip" "$member" -d tools/yingce-engine/
-              echo "已从 $t 取得影策画布引擎：$(sha256sum "$dest")"
-              rm -f "$work/green.zip"
-              exit 0
-            fi
-          done < "$work/candidates.txt"
-          echo "::error::没有找到包含影策画布引擎的历史安装包，停止发布以免安装包缺少影策画布" >&2
-          exit 1
+          $ErrorActionPreference = 'Stop'
+          # 不再从历史安装包里取旧二进制：services/yingce-engine 现编，CGO_ENABLED=0
+          $out = Join-Path $env:RUNNER_TEMP 'yingce-engine'
+          ./services/yingce-engine/build-huahua.ps1 -Target all -OutDir $out
+          foreach ($name in 'yingce-engine.exe', 'yingce-engine') {
+            $f = Join-Path $out $name
+            if (-not (Test-Path $f)) { throw "缺少 $name" }
+            "$name $((Get-Item $f).Length) bytes SHA-256 $((Get-FileHash $f).Hash)"
+          }
+          $b = [IO.File]::ReadAllBytes((Join-Path $out 'yingce-engine.exe'))
+          if ($b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw 'yingce-engine.exe 不是 Windows 可执行文件' }
+          $b = [IO.File]::ReadAllBytes((Join-Path $out 'yingce-engine'))
+          if ($b[0] -ne 0x7F -or $b[1] -ne 0x45 -or $b[2] -ne 0x4C -or $b[3] -ne 0x46) { throw 'yingce-engine 不是 Linux ELF' }
+          "YINGCE_ENGINE_EXE=$(Join-Path $out 'yingce-engine.exe')" >> $env:GITHUB_ENV
+          Push-Location services/core-engine
+          try {
+            go test ./cmd/core-engine -run 'TestHC05|TestEmbeddedYingce' -count=1
+            if ($LASTEXITCODE) { throw 'sidecar 单测失败' }
+          } finally { Pop-Location }
 
       - name: 下载视频下载组件（官方 yt-dlp.exe，供「主流视频下载」使用）
         shell: bash
@@ -113,8 +113,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = 'tools/yt-dlp/yt-dlp.exe'
           $digest = (Get-FileHash -LiteralPath $exe).Hash
-          if ((Get-FileHash tools/yingce-engine/yingce-engine.exe).Hash -ne 'FEA96BC6112CB2EB3EDA9EEA8A4FA8AACAB9CD8347E8881056312758A50B0FFC') { throw 'yingce digest mismatch' }
-          ./packaging/build-installer.ps1 -AppVersion $env:VERSION -YtDlpPath $exe -YtDlpSha256 $digest
+          ./packaging/build-installer.ps1 -AppVersion $env:VERSION -YtDlpPath $exe -YtDlpSha256 $digest -YingceEngineExe $env:YINGCE_ENGINE_EXE -NodeExe (Get-Command node).Source
           python scripts/check-release-layout.py build/stage/app
           if ($LASTEXITCODE) { throw 'layout verification failed' }
           $green = Join-Path $env:RUNNER_TEMP HuahuaToolbox
