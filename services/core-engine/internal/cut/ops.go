@@ -31,7 +31,7 @@ var ErrUnknownOp = errors.New("未知操作")
 
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
-	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
+	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions", "shift_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "fix_echoes", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
@@ -133,6 +133,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opAddEffect(p, op.Args)
 	case "set_captions":
 		return opSetCaptions(p, op.Args)
+	case "shift_captions":
+		return opShiftCaptions(p, op.Args)
 	case "split_voice":
 		return splitVoice(p, op.Args)
 	case "move_clips":
@@ -706,7 +708,8 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		Cues    []CaptionCue `json:"cues"`
 		Style   *TextStyle   `json:"style"`
 		Replace bool         `json:"replace"`
-		Y       *float64     `json:"y"` // 垂直位置，-1（底）到 1（顶）
+		Y       *float64     `json:"y"`     // 垂直位置，-1（底）到 1（顶）
+		Exact   bool         `json:"exact"` // 时间照给的写，不对齐开口
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -737,6 +740,13 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 		style = defaultTextStyle()
 	}
 	ids := []string{}
+	led := 0
+	if !a.Exact {
+		a.Cues = slices.Clone(a.Cues)
+		sort.SliceStable(a.Cues, func(i, j int) bool { return a.Cues[i].StartUs < a.Cues[j].StartUs })
+		led = leadCues(p, t.Clips, len(a.Cues), func(i int) (int64, int64) { return a.Cues[i].StartUs, a.Cues[i].DurationUs },
+			func(i int, s, d int64) { a.Cues[i].StartUs, a.Cues[i].DurationUs = s, d })
+	}
 	for _, cue := range a.Cues {
 		if strings.TrimSpace(cue.Text) == "" || cue.DurationUs <= 0 {
 			continue
@@ -755,7 +765,11 @@ func opSetCaptions(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if len(a.Cues) > 0 {
 		at = a.Cues[0].StartUs
 	}
-	return &OpResult{ClipIDs: ids, TrackID: t.ID, AtUs: at, Info: fmt.Sprintf("%d 条字幕", len(ids))}, nil
+	info := fmt.Sprintf("%d 条字幕", len(ids))
+	if led > 0 {
+		info += fmt.Sprintf("，其中 %d 条按人声提前到开口处", led)
+	}
+	return &OpResult{ClipIDs: ids, TrackID: t.ID, AtUs: at, Info: info}, nil
 }
 
 // ---------- 编辑 ----------

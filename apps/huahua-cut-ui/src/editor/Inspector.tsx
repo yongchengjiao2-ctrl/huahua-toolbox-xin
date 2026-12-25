@@ -18,6 +18,7 @@ import { ScopeBar, StyleFields } from "./props/TextStyle";
 import { keyAt, targetsOf, useTextScope, valueAt } from "./stage/edit";
 import { isText, onStage } from "./stage/geometry";
 import { useLiveClip } from "./stage/live";
+import { CaptionShift } from "./sound/CaptionShift";
 import { clipSilent, mutePatch } from "./sound/clips";
 
 /** 蒙版等分组共用的控件 */
@@ -442,6 +443,7 @@ function TextFields({ clip }: { clip: Clip }) {
       </div>
       <ScopeBar clip={clip} />
       <StyleFields show={[clip]} onto={onto} />
+      <CaptionShift clips={[clip]} />
       <Section title="朗读" right={svc && <span className="tag">{svc.name}</span>}>
         <div className="row2">
           <select className="sel" value={voice} onChange={(e) => setVoice(e.target.value)}>
@@ -539,6 +541,7 @@ function MultiInspector({clips}:{clips: Clip[]}) {
     <small>按类型统一修改，只改动过的那一项会写进去。锁定轨道已排除。</small>
     {!!text.length && <><h4>文字与字幕 · {text.length}</h4>
       <StyleFields show={text} onto={text}/>
+      <CaptionShift clips={text}/>
       <Section title="画面"><PictureRows clips={text}/><PictureTools clips={text}/></Section></>}
     {!!video.length && <><h4>画面 · {video.length}</h4>
       <PictureRows clips={video}/><PictureTools clips={video}/>

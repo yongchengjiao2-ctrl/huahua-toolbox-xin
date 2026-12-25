@@ -183,6 +183,7 @@ func opSetBilingualCaptions(p *Project, raw json.RawMessage) (*OpResult, error) 
 		Cues    []BilingualCue `json:"cues"`
 		Replace bool           `json:"replace"`
 		Y       *float64       `json:"y"` // 中文那行的位置，0 最上，1 最下
+		Exact   bool           `json:"exact"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -209,6 +210,10 @@ func opSetBilingualCaptions(p *Project, raw json.RawMessage) (*OpResult, error) 
 			}
 			cues[i-1].DurationUs = cues[i].StartUs - prev.StartUs // 只差一点点是取整造成的
 		}
+	}
+	if !a.Exact {
+		leadCues(p, nil, len(cues), func(i int) (int64, int64) { return cues[i].StartUs, cues[i].DurationUs },
+			func(i int, s, d int64) { cues[i].StartUs, cues[i].DurationUs = s, d })
 	}
 	y := bilingualY
 	if a.Y != nil {
