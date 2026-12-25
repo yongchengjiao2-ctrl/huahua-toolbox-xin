@@ -32,6 +32,12 @@ type Bridge struct {
 	syncMu   sync.Mutex
 	lastSync *SyncResult
 
+	// HC-06：花花账本（core-engine 官方网关）地址与 Key，来自最近一次同步；ledgerHTTP 为空时用默认客户端。
+	ledgerMu   sync.RWMutex
+	ledgerBase string
+	ledgerKey  string
+	ledgerHTTP *http.Client
+
 	// teams 记录每个花花账号上次同步的团队头（HC-09，见 teams.go）。
 	teams teamState
 
@@ -201,6 +207,10 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 			return
 		}
 
+		// HC-06：积分读接口与生成前余额检查改走花花账本
+		if b.handleCredits(c, ident) {
+			return
+		}
 		switch {
 		case c.Request.Method == http.MethodGet && path == "/api/auth/settings":
 			b.serveAuthSettings(c)

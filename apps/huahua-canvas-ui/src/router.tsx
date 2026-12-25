@@ -19,6 +19,7 @@ import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { APP_BASE_PATH } from "@/huahua/brand";
 import { HuahuaAuthDialogHost, HuahuaAuthRedirect } from "@/huahua/auth-gate";
+import { HuahuaWalletHost } from "@/huahua/wallet";
 
 const AdminPage = preloadableLazy(() => import("@/pages/admin"));
 const EcommerceManagementPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-management-page"));
@@ -133,6 +134,8 @@ function RootLayout() {
             <Outlet />
             {/* 花花画布：账号来自花花工具箱，不出现上游登录弹窗。 */}
             {HUAHUA_SSO_ONLY ? <HuahuaAuthDialogHost /> : <AuthDialogHost />}
+            {/* 花花画布：花花积分弹窗与「积分不足 · 去充值」（HC-06）。 */}
+            <HuahuaWalletHost />
         </>
     );
 }
