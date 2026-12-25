@@ -79,7 +79,7 @@ func maskUses(shape, prop string) bool {
 }
 
 func canMask(c *Clip) bool {
-	return c.Kind == "video" || c.Kind == "image" || c.Kind == "freeze" || c.Kind == "solid"
+	return c.Kind == "video" || c.Kind == "image" || c.Kind == "freeze" || c.Kind == "solid" || c.Kind == "effect"
 }
 
 // patchMask 按 patch 改蒙版：null 清除（连同蒙版关键帧），否则只改给出的字段；没有蒙版时要先给 shape。
@@ -418,5 +418,5 @@ func (w *jyWriter) mask(seg map[string]any, c *Clip, srcW, srcH int) {
 }
 
 func maskFile(dir, id string, from int64) string {
-	return filepath.Join(dir, fmt.Sprintf("mask-%s-%d.png", id, from))
+	return filepath.Join(dir, fmt.Sprintf("mask-%s-%d.png", strings.ReplaceAll(id, ":", "-"), from))
 }

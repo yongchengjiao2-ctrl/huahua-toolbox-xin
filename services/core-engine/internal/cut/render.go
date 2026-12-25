@@ -240,6 +240,28 @@ func gradeOps(g *Grade) []cssOp {
 	if l, ok := lookOps[g.Look]; ok && g.Intensity > 0 {
 		ops = append(ops, l...)
 	}
+	return append(ops, dialOps(g)...)
+}
+
+// stripOps 是滤镜条、调节条的调色。滤镜按强度打折，每一项都往「不变」退；片段上的老滤镜不看强度，保持原样。
+func stripOps(g *Grade) []cssOp {
+	var ops []cssOp
+	if k := math.Min(1, g.Intensity); k > 0 {
+		for _, op := range lookOps[g.Look] {
+			switch op.fn {
+			case "sepia", "grayscale", "hue":
+				op.v *= k
+			default:
+				op.v = 1 + (op.v-1)*k
+			}
+			ops = append(ops, op)
+		}
+	}
+	return append(ops, dialOps(g)...)
+}
+
+func dialOps(g *Grade) []cssOp {
+	var ops []cssOp
 	if g.Exposure != 0 {
 		ops = append(ops, cssOp{"brightness", 1 + g.Exposure*0.6})
 	}
@@ -300,7 +322,9 @@ func cssMatrix(op cssOp) mat3 {
 // gradeFilters 按 CSS 的执行顺序生成滤镜：亮度 / 对比度用 lutrgb（每步截断，与 CSS 一致），
 // 色彩矩阵合并成一个 colorchannelmixer。
 // 三段调色用查找表，文件写在 dir。
-func gradeFilters(g *Grade, dir string) []string {
+func gradeFilters(g *Grade, dir string) []string { return cssFilters(gradeOps(g), g, dir) }
+
+func cssFilters(ops []cssOp, g *Grade, dir string) []string {
 	var out []string
 	var lut string // 当前累积的逐通道表达式（以 val 为输入）
 	m := ident()
@@ -321,7 +345,7 @@ func gradeFilters(g *Grade, dir string) []string {
 		out = append(out, fmt.Sprintf("lutrgb=r=%s:g=%s:b=%s", ex, ex, ex))
 		lut = ""
 	}
-	for _, op := range gradeOps(g) {
+	for _, op := range ops {
 		switch op.fn {
 		case "brightness", "contrast":
 			flushM()
@@ -592,6 +616,19 @@ func planRange(layers []*layer, from, to, totalFrames int64, fps int) (segs []se
 		}
 		return n
 	}
+	// 特效轨上的特效要算这一段里的每一帧，所以换了特效就另起一段，不让一小段特效拖慢整条片子
+	sameFX := func(a, b, c int64) bool {
+		for _, l := range layers {
+			if l.fx == nil {
+				continue
+			}
+			s, e := toF(l.startUs), toF(l.endUs)
+			if (s < b && e > a) != (s < c && e > b) {
+				return false
+			}
+		}
+		return true
+	}
 	a := from
 	for a < to {
 		best := int64(-1)
@@ -599,7 +636,7 @@ func planRange(layers []*layer, from, to, totalFrames int64, fps int) (segs []se
 			if c <= a {
 				continue
 			}
-			if best < 0 || count(a, c) <= maxClipsPerSegment {
+			if best < 0 || count(a, c) <= maxClipsPerSegment && (best-a < int64(fps)/2 || sameFX(a, best, c)) {
 				best = c
 				continue
 			}
@@ -657,30 +694,8 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			continue
 		}
 		if l.fx != nil {
-			// 整幅画面特效：复制一份当前画面加特效，只在特效时间内盖回去
-			fa, fb := max(frameOf(l.startUs, fps), seg.a)-seg.a, min(frameOf(l.endUs, fps), seg.b)-seg.a
-			if fb <= fa {
-				continue
-			}
-			a, b := (float64(fa)-0.5)/fpsF, (float64(fb)-0.5)/fpsF // 取两帧中间，从哪一帧开始画都不会多一帧少一帧
-			chain := frameEffectChain(l.fx.Effects, caps, W, H, fps, aSec)
-			if len(chain) == 0 {
-				continue
-			}
-			s1, s2, e, nx := g.lbl("fa"), g.lbl("fb"), g.lbl("fe"), g.lbl("c")
-			g.add(fmt.Sprintf("[%s]split[%s][%s]", cur, s1, s2))
-			if spec.clear && keepsAlpha(l.fx.Effects) {
-				colorOnly(g, s2, chain, e)
-			} else {
-				g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", s2, strings.Join(chain, ","), e))
-			}
-			if spec.clear { // 半透明的地方要换掉，不能叠上去
-				s0 := g.lbl("f0")
-				g.add(fmt.Sprintf("[%s]colorchannelmixer=aa=0:enable='between(t,%s,%s)'[%s]", s1, ff(a), ff(b), s0))
-				s1 = s0
-			}
-			g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb:enable='between(t,%s,%s)'[%s]", s1, e, ff(a), ff(b), nx))
-			cur = nx
+			// 整幅画面特效：做在已经叠好的画面上，只在自己的时间和区域里生效。复合片段里面的底是透明的
+			cur = applyFX(g, spec, caps, cur, l.fx, W, H, frameOf(l.startUs, fps)-seg.a, frameOf(l.endUs, fps)-seg.a, seg.b-seg.a, aSec, spec.clear)
 			continue
 		}
 		v := l.vis
@@ -831,7 +846,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			cur = nx
 		}
 		tr := c.Transform
-		geoKF := hasKeys(c, "x", "y", "scale", "rotation")
+		geoKF := hasKeys(c, "x", "y", "scale", "rotation") || tr.Scale > 4 // 放得很大时不先画大图，直接按倍数映射
 		opKF := hasKeys(c, "opacity")
 		if (!geoKF && tr.Scale <= 0) || (!opKF && tr.Opacity <= 0) { // 预览中同样不可见
 			finish()
@@ -865,15 +880,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if tr.FlipY {
 			chain = append(chain, "vflip")
 		}
-		chain = append(chain, gradeFilters(c.Grade, spec.WorkDir)...)
-		if gr := c.Grade; gr != nil {
-			if gr.Sharpen > 0 && caps.Filters["unsharp"] {
-				chain = append(chain, fmt.Sprintf("unsharp=5:5:%s", ff(gr.Sharpen*1.5)), "format=rgba")
-			}
-			if gr.Vignette > 0 && caps.Filters["vignette"] {
-				chain = append(chain, fmt.Sprintf("vignette=angle=%s", ff(vignetteAngle(gr.Vignette))), "format=rgba")
-			}
-		}
+		chain = append(chain, lookFilters(gradeFilters(c.Grade, spec.WorkDir), c.Grade, spec, caps)...)
 		fx := map[string]bool{}
 		for _, f := range c.Effects {
 			fx[f] = true
@@ -898,8 +905,9 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			chain = append(chain, "noise=alls=12:allf=t+u")
 		}
 		if fx["vignette"] {
-			chain = append(chain, "vignette=angle=PI/4")
+			chain = append(chain, "format=rgb24", "vignette=angle=PI/4", "format=rgba") // 不写明格式，前面有模糊时会在 YUV 上做，比预览暗
 		}
+		chain = clipFX(g, spec, caps, v, chain, cw, ch, fa-f0, fb-fa)
 		if c.Mask != nil {
 			chain = maskFilters(g, spec, v, chain, cw, ch, fa-f0, fb-fa, fx["glow"])
 			fx["glow"] = false
@@ -1401,47 +1409,4 @@ func writeAux(dir, name, content string) string {
 		return ""
 	}
 	return path
-}
-
-// frameEffectChain：特效轨的整幅画面特效（与预览 Player 的 applyFrameFx 对应）。t 是段内时间，segT 是段起点的全局秒数。
-func frameEffectChain(effects []string, caps *ffCaps, W, H, fps int, segT float64) []string {
-	var chain []string
-	has := func(f string) bool { return caps == nil || caps.Filters[f] }
-	gt := fmt.Sprintf("(t+%s)", ff(segT))
-	for _, f := range effects {
-		switch f {
-		case "blur":
-			chain = append(chain, fmt.Sprintf("gblur=sigma=%s", ff(float64(H)/60)))
-		case "glow":
-			chain = append(chain, "eq=brightness=0.07:contrast=1.05:saturation=1.3")
-		case "rgb", "glitch":
-			if has("rgbashift") {
-				d := int(math.Max(3, float64(H)/180))
-				if f == "glitch" {
-					d *= 2
-				}
-				chain = append(chain, fmt.Sprintf("rgbashift=rh=%d:bh=%d", -d, d))
-			}
-			if f == "glitch" {
-				chain = append(chain, "noise=alls=18:allf=t+u")
-			}
-		case "grain":
-			chain = append(chain, "noise=alls=20:allf=t+u")
-		case "vignette":
-			chain = append(chain, "vignette=angle=PI/4")
-		case "shake":
-			// 抖动：放大 6% 后按时间左右上下晃动
-			m := 0.06
-			cw, ch := even(float64(W)*(1-m)), even(float64(H)*(1-m))
-			x := fmt.Sprintf("(iw-ow)/2+(iw-ow)/2*sin(%s*37)", gt)
-			y := fmt.Sprintf("(ih-oh)/2+(ih-oh)/2*cos(%s*29)", gt)
-			chain = append(chain, fmt.Sprintf("crop=%d:%d:%s:%s", cw, ch, fe(x), fe(y)), fmt.Sprintf("scale=%d:%d", W, H))
-		case "pulse":
-			// 心跳：每秒一次轻微放大
-			k := fmt.Sprintf("(1+0.05*abs(sin(PI*%s)))", gt)
-			chain = append(chain, fmt.Sprintf("scale=w=%s:h=%s:eval=frame", fe(fmt.Sprintf("%d*%s", W, k)), fe(fmt.Sprintf("%d*%s", H, k))),
-				fmt.Sprintf("crop=%d:%d", W, H))
-		}
-	}
-	return chain
 }

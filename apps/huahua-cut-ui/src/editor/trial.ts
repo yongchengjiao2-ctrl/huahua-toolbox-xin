@@ -2,6 +2,7 @@
 // 选别的片段、换分页、点别处、按 Esc 或改了草稿都会收起。
 import { shownProject, useCut } from "@/lib/store";
 import type { Clip, Grade, Project, TextStyle, Track, Transition } from "@/lib/types";
+import { withFx } from "@/lib/fx";
 import { US } from "@/lib/util";
 import { DEFAULT_GRADE } from "./looks";
 import { blocked, chosen, joinTargets, pictureTargets, say } from "./land";
@@ -51,6 +52,22 @@ export function tryGrade(key: string, patch: Partial<Grade>) {
   if (problem) return say(problem);
   const c = clips.find((x) => s.playheadUs >= x.startUs && s.playheadUs < x.startUs + x.durationUs);
   show(key, patchClips(p, clips.map((x) => x.id), (x) => ({ ...x, grade: { ...DEFAULT_GRADE, ...(x.grade || {}), ...patch } })), c ? undefined : clips[0].startUs + Math.round(clips[0].durationUs / 2));
+}
+
+/** 选中的滤镜条、调节条换个样子看看 */
+export function tryStrip(key: string, strip: Clip, patch: Partial<Grade>) {
+  const p = base(), t = useCut.getState().playheadUs, host = strip.host;
+  if (!p) return;
+  const next = { ...strip, grade: { ...DEFAULT_GRADE, ...(strip.grade || {}), ...patch } };
+  show(key, patchClips(p, [host?.id ?? strip.id], (x) => (host ? withFx(x, next) : next)), t >= strip.startUs && t < strip.startUs + strip.durationUs ? undefined : strip.startUs + Math.round(strip.durationUs / 2));
+}
+
+/** 我的预设：把要改的字段叠到这几段上看看 */
+export function tryPatches(key: string, patches: Record<string, Record<string, unknown>>) {
+  const p = base(), s = useCut.getState(), ids = Object.keys(patches);
+  if (!p) return;
+  const list = p.tracks.flatMap((t) => t.clips).filter((c) => ids.includes(c.id)), on = list.find((x) => s.playheadUs >= x.startUs && s.playheadUs < x.startUs + x.durationUs);
+  if (list.length) show(key, patchClips(p, ids, (c) => ({ ...c, ...patches[c.id] }) as Clip), on ? undefined : list[0].startUs + Math.round(list[0].durationUs / 2));
 }
 
 /** 转场：从接缝前一点放到转场结束，再回到原处 */

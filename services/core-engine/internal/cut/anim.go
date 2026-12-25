@@ -449,5 +449,6 @@ func retime(c *Clip, l0, l1 int64) {
 		c.Speed = rampArea(sub)
 	}
 	c.Keyframes = shiftKeys(c.Keyframes, l0, nd)
+	shiftFX(c, l0, nd)
 	c.DurationUs = nd
 }

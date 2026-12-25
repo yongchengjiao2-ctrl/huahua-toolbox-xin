@@ -5,7 +5,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushLater, later } from "@/lib/later";
 import { type KeyId, wheelHeld } from "@/lib/keys";
 import { findClip, livePlan, shownProject, useCut } from "@/lib/store";
-import type { Clip } from "@/lib/types";
+import type { Clip, Project } from "@/lib/types";
+import { transitionAt } from "../joins";
 import { keyAction } from "../Shortcuts";
 import { useMaskEdit } from "../mask/edit";
 import { tidyAngle } from "../props/Picture";
@@ -39,7 +40,8 @@ type Point = Pick<PointerEvent, "clientX" | "clientY" | "pointerId">;
 const r4 = (v: number) => +v.toFixed(4);
 
 export function StageLayer({ w, h, onBig, children }: { w: number; h: number; onBig: () => void; children?: ReactNode }) {
-  const root = useRef<HTMLDivElement>(null), frames = useRef<HTMLDivElement>(null), tip = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), frames = useRef<HTMLDivElement>(null), spills = useRef<HTMLDivElement>(null), tip = useRef<HTMLDivElement>(null);
+  const note = useRef<HTMLDivElement>(null);
   const vline = useRef<HTMLDivElement>(null), hline = useRef<HTMLDivElement>(null);
   const size = useRef({ w, h });
   size.current = { w, h };
@@ -51,20 +53,33 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
 
   // 选框直接写样式：播放、拖动时每帧都动，不走 React
   useEffect(() => {
-    let raf = 0;
+    let raf = 0, seen: { p?: Project; t?: number; sel?: string[]; W?: number } = {};
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const list = frames.current;
       if (!list || !useCut.getState().project) return;
       const { s, p, t } = now(), { w: W, h: H } = size.current;
-      for (const el of list.children as HTMLCollectionOf<HTMLElement>) {
+      if (seen.p !== p || seen.t !== t || seen.sel !== s.selection || seen.W !== W) { // 改了却看不出变化时说明原因
+        seen = { p, t, sel: s.selection, W };
+        const why = locked(s) || s.playing ? "" : unseen(p, s.selection, t, W, H), el = note.current!;
+        el.hidden = !why;
+        el.dataset.why = why;
+        el.firstChild!.textContent = why === "out" ? "这一段移到画布外面了，看不到" : why === "trans" ? "正在转场，画面大多还是上一段" : "被上面的画面盖住了，看不到变化";
+        const act = el.lastChild as HTMLElement;
+        act.hidden = why === "under" || (why === "out" && !!findClip(p, s.selection[0])?.track.locked);
+        act.textContent = why === "out" ? "移回中间" : "看这一段";
+      }
+      for (const [i, el] of ([...list.children] as HTMLElement[]).entries()) {
+        const spill = spills.current!.children[i] as HTMLElement;
         const hit = findClip(p, el.dataset.clip!), on = hit && onStage(hit.clip) && !hit.track.hidden && visible(hit.clip, t) && !locked(s) && useLive.getState().editing !== hit.clip.id;
-        el.hidden = !on;
+        el.hidden = spill.hidden = !on;
         if (!on) continue;
         const b = clipBox(hit.clip, t, W, H, p);
-        el.style.width = `${b.w}px`;
-        el.style.height = `${b.h}px`;
-        el.style.transform = `translate(${b.cx - b.w / 2}px, ${b.cy - b.h / 2}px) rotate(${b.rot}deg)`;
+        for (const { style } of [el, spill]) {
+          style.width = `${b.w}px`;
+          style.height = `${b.h}px`;
+          style.transform = `translate(${b.cx - b.w / 2}px, ${b.cy - b.h / 2}px) rotate(${b.rot}deg)`;
+        }
         el.classList.toggle("is-still", s.playing || !!hit.track.locked);
         // 手柄：四角各一个，旋转柄放下面，看不到就放上面。框比看得见的地方大时，沿原方向往中间收，总能拖到
         const box = root.current!.parentElement!, a = (b.rot * Math.PI) / 180, L = root.current!.offsetLeft, T = root.current!.offsetTop;
@@ -174,7 +189,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
       // 沿着「锚点 → 手柄」方向算倍数，拖过头也不会翻过来
       const k = Math.max(0.02, ((vx + dx) * vx + (vy + dy) * vy) / (d * d)), v = Math.max(0.05, Math.min(4, s0 * k));
       const value = Math.abs(v - 1) * d < 4 ? 1 : +v.toFixed(3);
-      return { values: { scale: value }, text: `${Math.round(value * 100)}%` };
+      return { values: { scale: value }, text: `画面 ${Math.round(value * 100)}%` };
     });
   };
 
@@ -300,7 +315,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
     zoom.current = { id: c.id, t, raw };
     const onto = targetsOf(s.project!, c), edit = editPicture(findClip(s.project, c.id)!.clip, onto, { scale: v }, t, p.fps || 30);
     setLive(edit.patches);
-    tell(`${Math.round(v * 100)}%${onto.length > 1 ? ` · 同轨道 ${onto.length} 条` : ""}`);
+    tell(`画面 ${Math.round(v * 100)}%${onto.length > 1 ? ` · 同轨道 ${onto.length} 条` : ""}`);
     later(zoomKey, () => { zoom.current = undefined; return commitEdit(edit, "缩放"); });
   };
 
@@ -350,6 +365,7 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
   return (
     <div ref={root} className={`stage-layer${idle ? "" : " is-off"}`} style={{ width: w, height: h }} tabIndex={-1} role="application" aria-label="画面：点选、拖动、双击文字改字"
       onPointerDown={down} onPointerMove={hover} onDoubleClick={twice} onKeyDown={nudge}>
+      <div ref={spills}>{shown.map((id) => <div key={id} className="sbox-spill" hidden />)}</div>
       <div ref={frames}>
         {shown.map((id) => {
           const start = (f: (e: React.PointerEvent, c: Clip) => void) => (e: React.PointerEvent) => { const c = findClip(useCut.getState().project, id)?.clip; if (c) { root.current!.focus({ preventScroll: true }); f(e, liveClip(c)); } };
@@ -366,9 +382,31 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
       <div ref={vline} className="sline v" hidden />
       <div ref={hline} className="sline h" hidden />
       <div ref={tip} className="stip" hidden />
+      <div ref={note} className="stage-note" hidden onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}><span> </span><button type="button" onClick={() => {
+        const { s, p, t } = now(), c = findClip(p, s.selection[0])?.clip, on = c?.host || c;
+        if (on && note.current!.dataset.why === "out") return void commitEdit(editPicture(on, targetsOf(p, on), { x: 0, y: 0 }, t, p.fps || 30), "移回中间");
+        if (on?.transitionIn) s.seek(Math.max(t, Math.min(on.startUs + on.durationUs - 1, on.startUs + on.transitionIn.durationUs)));
+      }}>看这一段</button></div>
       {edited && <InlineText key={edited.id} clip={edited} w={w} h={h} />}
       {children}
     </div>
   );
 }
 const nudgeKey = {}, zoomKey = {};
+
+/** 选着的那一段，此刻在画面上看不出来的原因：整个在画布外面，正在转场，或被上面的画面整个盖住 */
+function unseen(p: Project, sel: string[], t: number, W: number, H: number): "" | "out" | "trans" | "under" {
+  const hit = sel.length === 1 ? findClip(p, sel[0]) : undefined, c = hit && (hit.clip.kind === "transition" ? undefined : hit.clip.host || hit.clip);
+  if (!c || !onStage(c) || hit!.track.hidden || !visible(c, t)) return "";
+  const b = bounds(clipBox(c, t, W, H, p)), l = Math.max(0, b.l), r = Math.min(W, b.r), top = Math.max(0, b.t), bot = Math.min(H, b.b);
+  if (r - l < 2 || bot - top < 2) return "out";
+  if (isText(c)) return "";
+  const k = transitionAt(c, t);
+  if (k !== null && k < 0.6 && c.transitionIn!.kind !== "zoom") return "trans";
+  const solid = (q: Clip) => !isText(q) && !q.blend && valueAt(q, "opacity", t) > 0.95 && transitionAt(q, t) === null;
+  for (const u of [0.04, 0.35, 0.65, 0.96]) for (const v of [0.04, 0.35, 0.65, 0.96]) {
+    const above = hitsAt(p, t, l + (r - l) * u, top + (bot - top) * v, W, H).concat(hitsAt(p, t, l + (r - l) * u, top + (bot - top) * v, W, H, true)).filter((q) => q.clip.id !== c.id && p.tracks.indexOf(q.track) < p.tracks.indexOf(hit!.track));
+    if (!above.some((q) => solid(q.clip))) return "";
+  }
+  return "under";
+}

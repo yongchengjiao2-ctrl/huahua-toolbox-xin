@@ -4,7 +4,9 @@
 .stage-layer, .stage-layer:focus, .stage-layer:focus-visible { outline: none; box-shadow: none; }
 .stage-layer.is-off { pointer-events: none; }
 .sbox { position: absolute; left: 0; top: 0; pointer-events: none; outline: 1.5px solid var(--sel); box-shadow: 0 0 0 2.5px rgba(0, 0, 0, 0.35); }
-.sbox[hidden], .sline[hidden], .stip[hidden] { display: none; }
+/* 画面伸出画布的部分：画布挡着的看不到，只在外面露出斜纹 */
+.sbox-spill { position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; background: repeating-linear-gradient(45deg, var(--hh-stage-spill) 0 3px, transparent 3px 8px); }
+.sbox-spill[hidden], .sbox[hidden], .sline[hidden], .stip[hidden] { display: none; }
 .sbox.is-many { outline-width: 1px; }
 .sbox__c { position: absolute; width: 11px; height: 11px; margin: -5.5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); pointer-events: auto; }
 .sbox__c::before { content: ""; position: absolute; inset: -5px; }
@@ -23,3 +25,9 @@
 .stage-text { position: absolute; left: 0; top: 0; margin: 0; border: 0; outline: 1.5px dashed var(--sel); outline-offset: 3px; background: none; resize: none; overflow: hidden; white-space: pre; user-select: text; cursor: text; z-index: 3; box-sizing: border-box; }
 .stage-text:focus, .stage-text:focus-visible { box-shadow: none; outline: 1.5px dashed var(--sel); }
 .sbox.is-masking { outline: 0; box-shadow: none; }
+/* 选着的片段此刻看不出变化时，在画面左下角说明 */
+.stage-note { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; height: 26px; border-radius: 7px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 12px; white-space: nowrap; z-index: 2; }
+.stage-note[hidden], .stage-note button[hidden] { display: none; }
+.stage-note[data-why="under"] { padding-right: 10px; }
+.stage-note button { height: 20px; padding: 0 8px; border: 0; border-radius: 5px; background: rgba(255, 255, 255, 0.18); color: #fff; font: inherit; cursor: pointer; }
+.stage-note button:hover { background: rgba(255, 255, 255, 0.3); }

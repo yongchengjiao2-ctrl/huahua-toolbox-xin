@@ -187,8 +187,8 @@ input, textarea, select { font: inherit; color: var(--text); }
 
 /* 播放器 */
 .player { display: flex; flex-direction: column; }
-.stagebox { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; background: var(--hh-bg); }
-.stagebox canvas { background: #000; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+.stagebox { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; }
+.stagebox > canvas { background: #000; }
 .pbar { height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 12px; border-top: 1px solid var(--line); flex: none; }
 .pbar .tc { font: 12px var(--mono); color: var(--text-2); }
 .pbar .tc b { color: var(--hh-text); font-weight: 500; }
@@ -912,7 +912,6 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 .ratio-menu button.on { background: color-mix(in srgb, var(--hh-accent) 16%, transparent); }
 .ratio-menu button.on b { color: var(--hh-accent-text); }
 .player.big { position: fixed; inset: 0; z-index: 800; background: var(--hh-bg); margin: 0; border-radius: 0; border: 0; width: auto; height: auto; }
-.player.big .stagebox { background: #000; }
 .player.big .pbar { height: 40px; background: color-mix(in srgb, var(--hh-bg-2) 96%, transparent); }
 .export-btn { height: 28px; padding: 0 12px; font-size: 12.5px; gap: 5px; }
 .export-btn svg { width: 14px; height: 14px; }
@@ -928,7 +927,6 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 .fxsw.fx-glow { filter: brightness(1.3) saturate(1.4); box-shadow: none; }
 .fxsw.fx-vignette { box-shadow: inset 0 0 18px 8px rgba(0, 0, 0, 0.85); }
 .fxsw.fx-rgb, .fxsw.fx-glitch { box-shadow: -3px 0 0 rgba(255, 0, 0, 0.7), 3px 0 0 rgba(0, 120, 255, 0.7); }
-.fxsw.fx-grain { background-image: repeating-radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--hh-text) 25%, transparent) 0 1px, transparent 1px 3px), linear-gradient(var(--hh-accent), var(--hh-accent)) !important; }
 .fxsw.fx-shake { transform: rotate(-4deg); }
 .fxsw.fx-pulse { transform: scale(0.9); }
 .tl-head.lane { opacity: 0.75; }

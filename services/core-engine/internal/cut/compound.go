@@ -94,7 +94,8 @@ func (p *Project) hostOf(id string) (*Track, *Clip) {
 func holds(tracks []*Track, id string) bool {
 	return slices.ContainsFunc(tracks, func(t *Track) bool {
 		return t.ID == id || slices.ContainsFunc(t.Clips, func(c *Clip) bool {
-			return c.ID == id || c.Compound != nil && holds(c.Compound.Tracks, id)
+			return c.ID == id || c.Compound != nil && holds(c.Compound.Tracks, id) ||
+				id == trPrefix+c.ID || strings.HasPrefix(id, fxPrefix+c.ID+":") || slices.ContainsFunc(c.FX, func(f *Clip) bool { return f.ID == id })
 		})
 	})
 }
@@ -122,6 +123,7 @@ func renewCompound(c *Clip) {
 		for _, x := range t.Clips {
 			id := newID("c")
 			now[x.ID], x.ID = id, id
+			renewFX(x)
 			renewCompound(x)
 		}
 	}
@@ -451,7 +453,7 @@ func sameTiming(c *Clip) bool {
 func plainLook(c *Clip) bool {
 	tr := c.Transform
 	g := c.Grade == nil || *c.Grade == (Grade{}) || *c.Grade == (Grade{Intensity: 1})
-	return g && tr == defaultTransform() && len(c.Effects) == 0 && c.Crop == nil && c.Blend == "" && c.Background == nil && c.Anim == nil && c.Mask == nil && len(c.Keyframes) == 0
+	return g && tr == defaultTransform() && len(c.Effects) == 0 && len(c.FX) == 0 && c.Crop == nil && c.Blend == "" && c.Background == nil && c.Anim == nil && c.Mask == nil && len(c.Keyframes) == 0
 }
 
 func plainSound(c *Clip) bool {
@@ -635,6 +637,7 @@ func scaleTime(c *Clip, k float64) {
 	for i := range c.Keyframes {
 		c.Keyframes[i].AtUs = f(c.Keyframes[i].AtUs)
 	}
+	scaleFX(c, 1/k)
 	if c.Transition != nil {
 		c.Transition.DurationUs = f(c.Transition.DurationUs)
 	}

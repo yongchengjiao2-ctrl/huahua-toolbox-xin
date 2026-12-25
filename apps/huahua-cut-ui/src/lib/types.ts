@@ -55,6 +55,10 @@ export interface Clip {
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null; mask?: Mask | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
+  /** 附在这一段上的特效，startUs 相对片段；读取用 lib/fx.ts */ fx?: Clip[];
+  /** 特效强弱 0..1，不写 = 0.5 */ strength?: number;
+  /** 只在界面里有：附着的特效、转场所在的片段 */ host?: Clip;
+  /** 只在界面里有：写在 effects 列表里的特效 */ old?: boolean;
   /** 复合片段（kind 是 compound）的内容 */
   compound?: Compound;
 }

@@ -1,4 +1,5 @@
 import { landings, line } from "./landings";
+import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
 import { api, editing, eventsUrl, noteEditions } from "./api";
@@ -62,7 +63,7 @@ let openSeq = 0;
 const reveal = (open: boolean, tab: DockTab): { agentOpen: boolean; agentTab: DockTab } =>
   open ? { agentOpen: true, agentTab: tab } : { agentOpen: true, agentTab: "chat" };
 
-export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
+export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "preset" | "ai";
 
 /** 开机动画开关要在引擎连上之前就知道，存一份到本地 */
 /** 改了还没写进引擎的快捷键：这期间别处来的旧设置不能盖掉它 */
@@ -406,7 +407,7 @@ export const useCut = create<State>((put, get) => {
   },
   async pasteClips(atUs) {
     const p = get().project;
-    const ids = get().clipboard.filter((id) => p?.tracks.some((t) => t.clips.some((c) => c.id === id)));
+    const ids = get().clipboard.filter((id) => findClip(p, id));
     if (!p || !ids.length) {
       if (get().clipboard.length) get().toast("复制的片段已经不在了", "info");
       return;
@@ -433,6 +434,7 @@ export const useCut = create<State>((put, get) => {
   setHoverPlan: (id) => set({ hoverPlan: id }),
 
   async sendChat(text) {
+    get().leave(0); // 对话改的是整条时间线
     const st = get();
     const p = st.project;
     if (!p) return false;
@@ -1095,8 +1097,7 @@ export const timelineEnd = (p?: Project) =>
 
 export const findClip = (p: Project | undefined, id: string) => {
   if (!p) return undefined;
-  for (const t of p.tracks) for (const c of t.clips) if (c.id === id) return { track: t, clip: c };
-  return undefined;
+  return locate(p, id); // 附在片段上的特效、转场也能按编号找到
 };
 
 export const secToUs = (s: number) => Math.round(s * US);

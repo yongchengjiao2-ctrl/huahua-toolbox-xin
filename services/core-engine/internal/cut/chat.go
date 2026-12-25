@@ -843,5 +843,15 @@ func clipBrief(p *Project, c *Clip) string {
 	if len(c.Effects) > 0 {
 		parts = append(parts, "特效 "+strings.Join(c.Effects, "、"))
 	}
+	if c.Kind == "effect" && c.Mask != nil {
+		parts = append(parts, "只作用于指定区域")
+	}
+	for _, f := range c.FX {
+		name := f.Effects[0]
+		if f.Mask != nil {
+			name += "（指定区域）"
+		}
+		parts = append(parts, "附带特效 "+name+" "+f.ID)
+	}
 	return strings.Join(parts, "，")
 }

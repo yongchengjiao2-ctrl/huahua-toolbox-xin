@@ -44,7 +44,7 @@ export function laneOf(c: Clip, t: Pick<Track, "kind" | "name" | "audioRole">, m
     if (c.sfxMeta) return "sfx";
     return byRole(t.audioRole) || (m?.kind === "video" ? "voice" : undefined) || byName(t.name || "") || byName(`${c.name || ""} ${m?.name || ""}`) || "voice";
   }
-  return laneOfTrack(t);
+  return c.kind === "effect" ? (c.effects?.[0] === "filter" || c.effects?.[0] === "adjust" ? "filter" : "effect") : laneOfTrack(t);
 }
 
 /** 轨道头用的分类；传素材表时，没写用途的声音轨看里面多数是什么 */

@@ -84,7 +84,7 @@ func crewAction(p *Project, op Op) CrewStep {
 		id = a.ClipIDs[0]
 	}
 	p = p.scoped(op.Args)
-	track, _, clip := p.FindClip(id)
+	track, clip := p.locate(id)
 	sound := track != nil && track.Kind == TrackAudio
 	switch op.Type {
 	case "add_clip":
@@ -129,8 +129,10 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("title", "添加标题")
 	case "set_captions":
 		return do("caption", "写入字幕")
-	case "add_effect":
+	case "add_effect", "attach_effect":
 		return do("color", "添加特效")
+	case "detach_effect":
+		return do("color", "拆出特效")
 	case "trim_clip":
 		if a.Side == "left" {
 			return do("edit", "修剪开头")
@@ -219,6 +221,10 @@ func crewAction(p *Project, op Op) CrewStep {
 			return do("sound", "调整淡入淡出")
 		case has("denoise", "enhance", "voice"):
 			return do("sound", "处理人声")
+		case clip != nil && clip.Kind == "effect":
+			return do("color", "调整特效")
+		case has("fx"):
+			return do("color", "添加特效")
 		case has("mask"):
 			return do("edit", "调整蒙版")
 		case has("anim"):
@@ -251,7 +257,7 @@ func crewTarget(p *Project, r *OpResult) *CrewTarget {
 	out := &CrewTarget{TrackID: r.TrackID, StartUs: r.AtUs, EndUs: r.AtUs, AtUs: r.AtUs}
 	found := false
 	for _, id := range r.ClipIDs {
-		t, _, c := p.FindClip(id)
+		t, c := p.locate(id)
 		if c == nil {
 			if t, c = p.hostOf(id); c == nil { // 在复合片段里面改的，落在外面那一段上
 				continue
@@ -372,8 +378,15 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		return barrier() // 例如时间写成了小数，执行时会取整；不为它单独分析
 	}
 	onClip := func(id string, mode access) *Track {
-		t, _, _ := p.FindClip(id)
+		t, c := p.locate(id)
 		f.add(mode, clipRes(id))
+		if c != nil && (c.Kind == "effect" || c.Kind == "transition") {
+			if _, host, _ := p.findFX(id, false); host != nil { // 附着的特效、转场写在它所在的片段里
+				f.add(mode, clipRes(host.ID))
+			} else if _, host := p.findTransition(id); host != nil {
+				f.add(mode, clipRes(host.ID))
+			}
+		}
 		if t != nil {
 			f.add(accessRead, propRes(t.ID))
 		}
@@ -443,6 +456,15 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 	case "add_solid":
 		return placeNew(TrackVideo)
 	case "add_effect":
+		if a.ClipID != "" {
+			onClip(a.ClipID, accessWrite)
+			return func(_ *Project, r *OpResult) footprint {
+				for _, id := range r.ClipIDs {
+					f.add(accessWrite, clipRes(id))
+				}
+				return f
+			}
+		}
 		return placeNew(TrackEffect)
 	case "add_text":
 		if a.Sticker {

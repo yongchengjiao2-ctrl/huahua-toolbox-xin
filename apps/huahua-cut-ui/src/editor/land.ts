@@ -88,8 +88,12 @@ const PICTURE = new Set(["video", "image", "solid", "freeze", "compound"]);
 const isPicture = (t: Track, c: Clip) => t.kind === "video" && PICTURE.has(c.kind);
 const under = (t: Track | undefined, at: number) => t?.clips.find((c) => at >= c.startUs && at < c.startUs + c.durationUs);
 
+/** 选着附在片段上的特效、转场时，算它所在的片段；选着独立的特效条时，按播放头算 */
+const hostsOf = (p: Project, ids: string[]) => ids.flatMap((id) => { const c = findClip(p, id)?.clip; return c?.host ? [c.host.id] : c?.kind === "effect" ? [] : [id]; });
+
 /** 滤镜、调节加给哪几段：选中的画面片段，没选就是主轨播放头下的那一段。加不上时说明原因 */
 export function pictureTargets(p: Project, selection: string[], at: number): { clips: Clip[]; problem?: string } {
+  selection = hostsOf(p, selection);
   if (!selection.length) {
     const main = p.tracks.find((t) => t.main), c = under(main, at);
     if (!c) return { clips: [], problem: "播放头下没有画面，先选中一个片段" };
@@ -104,6 +108,7 @@ export function pictureTargets(p: Project, selection: string[], at: number): { c
 const SLACK = 1000;
 /** 转场加在哪几处接缝：返回的是接缝后面那一段（转场写在它上面）。加不上时说明原因 */
 export function joinTargets(p: Project, selection: string[], at: number): { clips: Clip[]; problem?: string } {
+  selection = hostsOf(p, selection);
   const near = (t: Track, c: Clip, side: "prev" | "next") => t.clips.find((o) => o !== c && Math.abs(side === "prev" ? o.startUs + o.durationUs - c.startUs : c.startUs + c.durationUs - o.startUs) <= SLACK);
   if (!selection.length) {
     const main = p.tracks.find((t) => t.main), c = under(main, at) ?? main?.clips.find((x) => Math.abs(x.startUs + x.durationUs - at) <= SLACK);

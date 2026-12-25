@@ -1,0 +1,30 @@
+/* 特效、滤镜条、转场的属性。颜色取 @hh/ui 令牌 */
+.insp .fx-where { margin: 0 0 10px; }
+.insp .fx-kinds { margin-bottom: 14px; }
+.fx-kinds .preset { font-family: inherit; }
+.fx-kinds .preset.on { color: var(--hh-text); background: none; }
+.fx-kinds .preset { border: 1.5px solid transparent; padding: 3px 3px 5px; border-radius: 9px; }
+.fx-kinds .preset.on { border-color: var(--hh-text); }
+.fx-kinds .preset.on .sw { box-shadow: none; }
+.insp .fx-acts { margin-top: 10px; }
+.insp .fx-acts .btn { flex: 1; min-width: 0; }
+.insp .fx-goto { width: 100%; justify-content: center; margin: 10px 0; }
+.mask-fields > .seg { margin-bottom: 10px; }
+
+.fx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fx-list li { display: flex; align-items: center; gap: 2px; border-radius: 8px; background: var(--hh-field); padding-right: 4px; }
+.fx-list li:hover { background: var(--hh-surface-3); }
+.fx-list__n { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 0; background: none; color: var(--hh-text); font: inherit; font-size: var(--hh-fs-12); text-align: left; cursor: pointer; }
+.fx-list__n b { font-weight: 600; white-space: nowrap; }
+.fx-list__n em { font-style: normal; color: var(--hh-text-2); white-space: nowrap; }
+.fx-list__n span { margin-left: auto; color: var(--hh-text-faint); font-family: var(--hh-font-mono); white-space: nowrap; }
+
+/* 素材面板里可以拖的卡片 */
+.preset[draggable="true"] { cursor: grab; }
+.preset[draggable="true"]:active { cursor: grabbing; }
+.fxsw.fx-mosaic { image-rendering: pixelated; background-image: conic-gradient(rgb(0 0 0 / 0.28) 25%, transparent 0 50%, rgb(255 255 255 / 0.22) 0 75%, transparent 0), var(--sample, linear-gradient(135deg, #7d8b94, #c9b59a 55%, #5d5148)) !important; background-size: 16px 16px, cover !important; background-position: 0 0, center !important; }
+
+/* 画面左上角的小标签：说明这个框是什么 */
+.mask-tag { position: absolute; left: 8px; top: 8px; padding: 1px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.72); color: #fff; font: 600 11px/20px var(--hh-font-sans); white-space: nowrap; pointer-events: none; }
+.btn.fx-new { width: 100%; justify-content: center; margin-bottom: 12px; }
+.fxsw.fx-grain { background: radial-gradient(circle, rgb(255 255 255 / 0.55) 0 0.6px, transparent 0.9px) 0 0 / 4px 4px, radial-gradient(circle, rgb(0 0 0 / 0.6) 0 0.6px, transparent 0.9px) 2px 1px / 5px 5px, var(--sample, linear-gradient(135deg, #7d8b94, #c9b59a 55%, #5d5148)) center / cover !important; }

@@ -335,17 +335,3 @@ func premul(g *graph, src string) string {
 	g.add(fmt.Sprintf("[%s]format=gbrap,premultiply=inplace=1[%s]", src, out))
 	return out
 }
-
-// keepsAlpha 只改颜色、不挪动画面的特效：透明的地方照旧透明。
-func keepsAlpha(effects []string) bool {
-	return !slices.ContainsFunc(effects, func(f string) bool { return f == "blur" || f == "shake" || f == "pulse" })
-}
-
-// colorOnly 加上特效，透明度用原来的。有的滤镜不认透明度，会把透明的地方变成不透明。
-func colorOnly(g *graph, src string, chain []string, out string) {
-	a, b, c, d := g.lbl("ka"), g.lbl("kb"), g.lbl("kc"), g.lbl("kd")
-	g.add(fmt.Sprintf("[%s]split[%s][%s]", src, a, b))
-	g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", a, strings.Join(chain, ","), c))
-	g.add(fmt.Sprintf("[%s]alphaextract[%s]", b, d))
-	g.add(fmt.Sprintf("[%s][%s]alphamerge,format=rgba[%s]", c, d, out))
-}

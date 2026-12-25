@@ -9,7 +9,7 @@ import { hasSound } from "./clips";
 import { fadeFactor } from "./level";
 import type { Patches } from "../stage/live";
 
-export interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number; /** 底部被特效条占了多高，音量线让到它上面 */ up?: number }
 export type Part = "in" | "out" | "vol";
 
 const MIN_W = 52, MIN_H = 30, DOT = 4, INSET = 11;
@@ -17,7 +17,7 @@ const MIN_W = 52, MIN_H = 30, DOT = 4, INSET = 11;
 export const roomy = (b: Box) => b.w >= MIN_W && b.h >= MIN_H;
 
 // 横线的高度（画面轨上的复合片段只用底下一截，不占着中间）：推子的刻度，0 分贝在中间偏上，越往下越密
-const lineY = (b: Box, gain: number) => b.y + b.h - 2 - Math.cbrt(Math.min(4, Math.max(0, gain)) / 4) * Math.min(23, b.h - 16);
+const lineY = (b: Box, gain: number, h = b.h - (b.up || 0)) => b.y + h - 2 - Math.cbrt(Math.min(4, Math.max(0, gain)) / 4) * Math.min(23, h - 16);
 const dotX = (b: Box, c: Clip, side: "in" | "out") => {
   const px = ((side === "in" ? c.fadeInUs : c.fadeOutUs) || 0) * (b.w / Math.max(1, c.durationUs)), d = Math.min(b.w - INSET, Math.max(INSET, px));
   return side === "in" ? b.x + d : b.x + b.w - d;

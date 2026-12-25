@@ -30,8 +30,8 @@ const defaults = (v: View): Record<Pane, [number, number]> => ({
 export const MIN: Record<Pane, [number, number]> = { lib: [190, 150], player: [300, 200], insp: [260, 150], tl: [420, 170], agent: [300, 200] };
 /** 自动加宽的上限：横屏 / 竖屏。竖屏画面窄，两边不跟着撑得太宽 */
 const ROOM: Partial<Record<Pane, [number, number]>> = { lib: [500, 320], insp: [480, 360] };
-/** 播放控制 36、画面四周留白 8 */
-export const STAGE_PAD = 8;
+/** 播放控制 36、画面四周留白：放大到超出画布时，选框的把手落在这一圈里 */
+export const STAGE_PAD = 12;
 const CHROME_H = 36 + STAGE_PAD * 2;
 /** 两边自动加宽时，至少给播放器留这么宽，时间码和按钮才放得全 */
 const ROOMY = 420;

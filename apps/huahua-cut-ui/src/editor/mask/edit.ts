@@ -12,6 +12,8 @@ interface MaskEdit {
   /** 在画面上显示手柄 */ handles: boolean;
   draft?: { clipId: string; local: number; near: number; vals: MaskVals };
 }
+/** 特效的框叫「区域」，片段的叫「蒙版」 */
+export const maskNoun = (c: Clip) => (c.kind === "effect" ? "区域" : "蒙版");
 export const useMaskEdit = create<MaskEdit>(() => ({ handles: true }));
 
 /** 播放头在片段里的位置，和「同一个关键帧」的容差 */

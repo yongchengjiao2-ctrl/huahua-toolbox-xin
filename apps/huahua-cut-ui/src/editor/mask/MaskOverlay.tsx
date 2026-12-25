@@ -2,12 +2,12 @@ import { type PointerEvent as RPointerEvent, useEffect, useRef } from "react";
 import { findClip, livePlan, useCut } from "@/lib/store";
 import type { Clip } from "@/lib/types";
 import { maskAt, pictureBox, sourceSize } from "./draw";
-import { clipSpot, commitDraft, type MaskVals, useMaskEdit, withDraft } from "./edit";
-import { clampMaskProp, maskGeo, type MaskGeo } from "./shape";
+import { clipSpot, commitDraft, maskNoun, type MaskVals, useMaskEdit, withDraft } from "./edit";
+import { clampMaskProp, MASK_SHAPES, maskGeo, type MaskGeo } from "./shape";
 
 const FAR = 6000; // 不限长度的边画这么长
 type Kind = "move" | "rotate" | "feather" | "w" | "h" | "size";
-const LABEL: Record<Kind, string> = { move: "移动蒙版", rotate: "旋转蒙版", feather: "蒙版羽化", w: "蒙版宽度", h: "蒙版大小", size: "蒙版大小" };
+const LABEL: Record<Kind, (n: string) => string> = { move: (n) => `移动${n}`, rotate: (n) => `旋转${n}`, feather: (n) => `${n}羽化`, w: (n) => `${n}宽度`, h: (n) => `${n}大小`, size: (n) => `${n}大小` };
 
 function outline(g: MaskGeo): string {
   const { hw, hh, r } = g;
@@ -41,10 +41,11 @@ export function MaskOverlay({ w, h }: { w: number; h: number }) {
 function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number; w: number; h: number }) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ stop: () => void } | null>(null);
-  const media = useCut((s) => s.project?.media.find((m) => m.id === clip.mediaId));
+  const on = clip.host || clip; // 附在片段上的特效，框贴着那一段画面
+  const media = useCut((s) => s.project?.media.find((m) => m.id === on.mediaId));
   useEffect(() => () => drag.current?.stop(), []);
-  const cr = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
-  const [sw, sh] = sourceSize.get(clip.id) || [(media?.width || 0) * (1 - cr.l - cr.r), (media?.height || 0) * (1 - cr.t - cr.b)];
+  const cr = on.crop || { l: 0, t: 0, r: 0, b: 0 };
+  const [sw, sh] = sourceSize.get(on.id) || [(media?.width || 0) * (1 - cr.l - cr.r), (media?.height || 0) * (1 - cr.t - cr.b)];
   const box = pictureBox(clip, t, w, h, sw, sh);
   const m = maskAt(clip, t - clip.startUs), g = maskGeo(m, box.w, box.h);
   const turn = (box.rot * Math.PI) / 180, all = turn + ((m.rotation || 0) * Math.PI) / 180;
@@ -122,7 +123,7 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
     const done = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       stop();
-      if (moved) void commitDraft(saved, LABEL[kind]);
+      if (moved) void commitDraft(saved, LABEL[kind](maskNoun(saved)));
     };
     const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
     el.setPointerCapture(id);
@@ -142,7 +143,10 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
       <rect className="bar" x={x - (flat ? 11 : 3)} y={y - (flat ? 3 : 11)} width={flat ? 22 : 6} height={flat ? 6 : 22} rx={3} />
     </g>
   );
+  const noun = maskNoun(saved), name = MASK_SHAPES.find((s) => s.id === m.shape)?.name; // 标签说明这个框是什么
   return (
+    <>
+    <div className="mask-tag">{noun}{name && `·${name}`}</div>
     <svg ref={svg} className="mask-overlay" width={w} height={h} style={{ width: w, height: h }} aria-hidden>
       <g transform={`translate(${cx} ${cy}) rotate(${deg})`}>
         <path className="halo" d={path} />
@@ -150,7 +154,7 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
         {open
           ? <path className="body" data-mask-handle="move" d={g.shape === "linear" ? path : `M${-FAR} ${-g.hh}H${FAR}V${g.hh}H${-FAR}z`} strokeWidth={g.shape === "linear" ? 18 : 0} onPointerDown={start("move")} />
           : <path className="body" data-mask-handle="move" d={path} onPointerDown={start("move")} />}
-        <g className="mask-dot" onPointerDown={start("move")}><circle className="hit" r={14} /><circle className="dot" r={4} /></g>
+        <g className="mask-dot" data-mask-handle="dot" onPointerDown={start("move")}><circle className="hit" r={14} /><circle className="dot" r={4} /></g>
         <path className="stem" d={`M0 ${bottom}V${down - 11}M0 ${-top}V${-up + 11}`} />
         {wide > 0 && grip("w", -side[0], 0, 0, -1, "left")}
         {wide > 0 && grip("w", side[1], 0, 0, 1, "right")}
@@ -162,12 +166,13 @@ function Handles({ saved, clip, t, w, h }: { saved: Clip; clip: Clip; t: number;
           </g>
         ))}
         <g className="mask-round" data-mask-handle="rotate" transform={`translate(0 ${down})`} onPointerDown={start("rotate")}>
-          <title>旋转</title><circle className="hit" r={13} /><circle className="knob" r={10} /><path className="sign" d="M4.2 -1.6A4.5 4.5 0 1 0 4.2 2M4.6 -4.6V-1.4H1.4" />
+          <title>{`旋转${noun}`}</title><circle className="hit" r={13} /><circle className="knob" r={10} /><path className="sign" d="M4.2 -1.6A4.5 4.5 0 1 0 4.2 2M4.6 -4.6V-1.4H1.4" />
         </g>
         <g className="mask-round" data-mask-handle="feather" transform={`translate(0 ${-up})`} style={{ cursor: cursor(90) }} onPointerDown={start("feather")}>
-          <title>羽化</title><circle className="hit" r={13} /><circle className="knob" r={10} /><path className="sign" d="M-3.5 -.6 0 -4 3.5 -.6M-3.5 4 0 .6 3.5 4" />
+          <title>{`${noun}羽化：往外拖，边缘更柔和`}</title><circle className="hit" r={13} /><circle className="knob" r={10} /><path className="sign" d="M-3.5 -.6 0 -4 3.5 -.6M-3.5 4 0 .6 3.5 4" />
         </g>
       </g>
     </svg>
+    </>
   );
 }

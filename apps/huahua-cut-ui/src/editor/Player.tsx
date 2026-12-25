@@ -12,7 +12,7 @@ import { Popover } from "@hh/ui";
 import { MenuKeys } from "./ContextMenu";
 import { PaneGrip } from "./Panes";
 import { STAGE_PAD } from "@/lib/layout";
-import { animClamped, speedAt, srcAt } from "./anim";
+import { animClamped, hasKeys, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
 import { clockWait, followClock } from "./sound/follow";
@@ -26,6 +26,7 @@ import { drawnSize, shownAt } from "./stage/geometry";
 import { useLive, withLive } from "./stage/live";
 import { PREVIEW_BIG, stageBusy, StageLayer } from "./stage/StageLayer";
 import { drawMasked } from "./mask/draw";
+import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
 type El = HTMLVideoElement | HTMLAudioElement;
@@ -116,7 +117,7 @@ function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1, at?: A
 
 /** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；at：正在播倒放文件 */
 function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, at?: At) {
-  const want = srcTime(c, t, at);
+  const want = Math.max(0, srcTime(c, t, at)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
   el.muted = muted;
   setLoud(el, levelAt(c, t - c.startUs) * mix);
@@ -127,46 +128,12 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix:
     if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
-    if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = Math.max(0, want);
+    if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = want;
   }
 }
 
 
 const BLEND: Record<string, GlobalCompositeOperation> = { multiply: "multiply", screen: "screen", overlay: "overlay", lighten: "lighten", darken: "darken", add: "lighter" };
-
-/** 锐化：canvas 没有原生锐化，用文档里的 SVG 卷积滤镜（强度分 10 档），与导出的 unsharp 接近 */
-function sharpenFilter(v: number): string {
-  const lvl = Math.max(1, Math.min(10, Math.round(v * 10)));
-  const id = `hh-sharpen-${lvl}`;
-  if (!document.getElementById(id)) {
-    let svg = document.getElementById("hh-fx-svg") as SVGSVGElement | null;
-    if (!svg) {
-      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.id = "hh-fx-svg";
-      svg.setAttribute("width", "0");
-      svg.setAttribute("height", "0");
-      svg.style.position = "absolute";
-      document.body.appendChild(svg);
-    }
-    const a = (lvl / 10) * 0.6;
-    svg.insertAdjacentHTML("beforeend", `<filter id="${id}"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0"/></filter>`);
-  }
-  return `url(#${id})`;
-}
-
-/** 暗角：与 FFmpeg vignette 同一条曲线（角度 = 0.2 + 0.9 × 强度，亮度 × cos⁴），按半对角线归一化 */
-function drawVignette(ctx: CanvasRenderingContext2D, w: number, h: number, v: number) {
-  const ang = 0.2 + v * 0.9;
-  const R = Math.hypot(w, h) / 2;
-  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
-  for (let i = 0; i <= 8; i++) {
-    const d = i / 8;
-    const f = Math.pow(Math.cos(Math.min(Math.PI / 2, ang * d)), 4);
-    g.addColorStop(d, `rgba(0,0,0,${(1 - f).toFixed(3)})`);
-  }
-  ctx.fillStyle = g;
-  ctx.fillRect(-w / 2, -h / 2, w, h);
-}
 
 function drawBackdrop(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c: Clip, W: number, H: number) {
   const bg = c.background;
@@ -178,8 +145,9 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, src: CanvasImageSource | nu
     ctx.fillRect(0, 0, W, H);
   } else if (src && sw && sh) {
     const k = Math.max(W / sw, H / sh);
-    ctx.filter = `blur(${((bg.blur ?? 0.5) * H) / 20}px)`;
-    ctx.drawImage(src, sx, sy, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+    const cv = ctx.canvas, dpr = cv.width / W;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    blurred(ctx, cv.width, cv.height, ((bg.blur ?? 0.5) * cv.height) / 20, (g) => g.drawImage(src, sx, sy, sw, sh, ((W - sw * k) / 2) * dpr, ((H - sh * k) / 2) * dpr, sw * k * dpr, sh * k * dpr));
   }
   ctx.restore();
 }
@@ -190,143 +158,57 @@ function cropRect(src: CanvasImageSource | null, sw0: number, sh0: number, c: Cl
   return cr ? { sx: sw0 * cr.l, sy: sh0 * cr.t, sw: sw0 * (1 - cr.l - cr.r), sh: sh0 * (1 - cr.t - cr.b) } : { sx: 0, sy: 0, sw: sw0, sh: sh0 };
 }
 
-function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
-  if (c0.mask) return drawMasked(ctx, c0, t, W, H, cropRect(src, sw0, sh0, c0), (g, plain) => drawVisual(g, src, sw0, sh0, plain, t, W, H, color));
+/** 特效的大小按成片画布算，取整的量才和导出一致 */
+interface Stage { fps: number; full: number }
+function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, st: Stage, color?: string) {
+  if (c0.mask) return drawMasked(ctx, c0, t, W, H, cropRect(src, sw0, sh0, c0), (g, plain) => drawVisual(g, src, sw0, sh0, plain, t, W, H, st, color));
   const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
   const local = t - c.startUs;
   const kv = (p: string) => animClamped(c, p, local); // 关键帧
   const tr = { ...c.transform, x: kv("x"), y: kv("y"), scale: kv("scale"), rotation: kv("rotation"), opacity: kv("opacity") };
   const { sx, sy, sw, sh } = cropRect(src, sw0, sh0, c);
+  if (!(src && sw) && !color) return;
+  const shake = c.effects?.includes("shake") ? 0.012 : 0;
+  const fit = src && sw && sh ? Math.min(W / sw, H / sh) : 1, pw = src ? sw * fit : W, ph = src ? sh * fit : H; // 适配画布后的大小
+  const filter = [gradeCss(c.grade), c.grade?.sharpen ? sharpenFilter(c.grade.sharpen) : ""].filter(Boolean).join(" ") || "none";
   ctx.save();
-  let alpha = tr.opacity;
-  let extraScale = 1;
-  let jitter = 0;
-  const fx = new Set(c.effects || []);
-  if (fx.has("pulse")) extraScale *= 1 + 0.04 * Math.abs(Math.sin((t / US) * Math.PI * 2));
-  if (fx.has("shake")) jitter = Math.max(jitter, 0.012);
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = tr.opacity;
   if (c.blend && BLEND[c.blend]) ctx.globalCompositeOperation = BLEND[c.blend];
-  const filters = [gradeCss(c.grade)];
-  if (c.grade?.sharpen) filters.push(sharpenFilter(c.grade.sharpen));
-  if (fx.has("blur")) filters.push("blur(6px)");
-  ctx.filter = filters.filter(Boolean).join(" ") || "none";
-  const ox = jitter ? (Math.random() - 0.5) * jitter * W : 0;
-  const oy = jitter ? (Math.random() - 0.5) * jitter * H : 0;
-  ctx.translate(W / 2 + tr.x * W / 2 + ox, H / 2 - tr.y * H / 2 + oy);
+  ctx.translate(W / 2 + tr.x * W / 2 + (Math.random() - 0.5) * shake * W, H / 2 - tr.y * H / 2 + (Math.random() - 0.5) * shake * H);
   ctx.rotate((tr.rotation * Math.PI) / 180);
-  const fit = src && sw && sh ? Math.min(W / sw, H / sh) : 1;
-  const s = fit * tr.scale * extraScale;
-  ctx.scale(tr.flipX ? -s : s, tr.flipY ? -s : s);
-  if (fx.has("glow")) {
-    ctx.shadowColor = "rgba(255,95,162,0.9)";
-    ctx.shadowBlur = 40;
-  }
-  if (src && sw) {
-    ctx.drawImage(src, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
-    if (fx.has("rgb")) {
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = alpha * 0.35;
-      ctx.drawImage(src, sx, sy, sw, sh, -sw / 2 + 6 / s, -sh / 2, sw, sh);
-      ctx.globalCompositeOperation = "source-over";
+  const fx = clipFxNow(c0, t, st.fps);
+  if (fx.length) {
+    // 有特效：画面先单独画好、做完特效，再摆到位。大小同导出：没有缩放关键帧时按缩放后的画
+    const dpr = ctx.getTransform().a ? Math.hypot(ctx.getTransform().a, ctx.getTransform().b) : 1;
+    const k0 = hasKeys(c, "x", "y", "scale", "rotation") || tr.scale > 4 ? 1 : tr.scale, k = Math.min(k0 * dpr, 4096 / Math.max(pw, ph));
+    const w = pw * k, h = ph * k;
+    if (w >= 1 && h >= 1) {
+      const pic = pictureWithFx(fx, t, w, h, (H * k) / k0, st.full, (g) => {
+        g.filter = filter;
+        g.translate(g.canvas.width / 2, g.canvas.height / 2);
+        g.scale(tr.flipX ? -1 : 1, tr.flipY ? -1 : 1);
+        const [cw, ch] = [g.canvas.width, g.canvas.height];
+        if (src) g.drawImage(src, sx, sy, sw, sh, -cw / 2, -ch / 2, cw, ch);
+        else { g.fillStyle = color!; g.fillRect(-cw / 2, -ch / 2, cw, ch); }
+        g.filter = "none";
+        if (c.grade?.vignette) shadeCorners(g, cw, ch, gradeAngle(c.grade.vignette));
+      });
+      ctx.drawImage(pic, (-pw * tr.scale) / 2, (-ph * tr.scale) / 2, pw * tr.scale, ph * tr.scale);
     }
+  } else {
+    const s = fit * tr.scale;
+    ctx.filter = filter;
+    ctx.scale(tr.flipX ? -s : s, tr.flipY ? -s : s);
+    const w = pw / fit, h = ph / fit;
+    if (src) ctx.drawImage(src, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    else { ctx.fillStyle = color!; ctx.fillRect(-w / 2, -h / 2, w, h); }
     if (c.grade?.vignette) {
       ctx.filter = "none";
-      ctx.shadowColor = "transparent";
       ctx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = alpha;
-      drawVignette(ctx, sw, sh, c.grade.vignette);
-    }
-  } else if (color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(-W / 2, -H / 2, W, H);
-    if (c.grade?.vignette) {
-      ctx.filter = "none";
-      drawVignette(ctx, W, H, c.grade.vignette);
+      shadeCorners(ctx, w, h, gradeAngle(c.grade.vignette));
     }
   }
   ctx.restore();
-  if (fx.has("vignette")) {
-    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, "rgba(0,0,0,0.7)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-  }
-  if (fx.has("grain")) {
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    for (let i = 0; i < 300; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
-  }
-}
-
-function active(track: Track, t: number) {
-  return track.clips.filter((c) => t >= c.startUs && t < c.startUs + c.durationUs);
-}
-
-// 特效轨：把已经画好的整幅画面加特效（与导出 frameEffectChain 对应）
-let fxCanvas: HTMLCanvasElement | null = null;
-let chCanvas: HTMLCanvasElement | null = null;
-function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: number, W: number, H: number, clear = false) {
-  const cv = ctx.canvas;
-  const soft = ctx.globalCompositeOperation; // 复合片段里面：换掉原来的画面，透明的地方不上色
-  if (!fxCanvas) fxCanvas = document.createElement("canvas");
-  if (fxCanvas.width !== cv.width || fxCanvas.height !== cv.height) { fxCanvas.width = cv.width; fxCanvas.height = cv.height; }
-  for (const f of effects) {
-    const snap = fxCanvas.getContext("2d")!;
-    snap.setTransform(1, 0, 0, 1, 0, 0);
-    snap.clearRect(0, 0, cv.width, cv.height);
-    snap.drawImage(cv, 0, 0);
-    ctx.save();
-    if (clear && f !== "grain" && f !== "vignette") ctx.clearRect(0, 0, W, H);
-    const draw = (filter = "none", dx = 0, dy = 0, k = 1) => {
-      ctx.filter = filter;
-      ctx.drawImage(fxCanvas!, 0, 0, cv.width, cv.height, dx + (W - W * k) / 2, dy + (H - H * k) / 2, W * k, H * k);
-      ctx.filter = "none";
-    };
-    switch (f) {
-      case "blur": draw(`blur(${(H / 60).toFixed(1)}px)`); break;
-      case "glow": draw("brightness(1.08) contrast(1.05) saturate(1.3)"); break;
-      case "shake": draw("none", Math.sin(sec * 37) * W * 0.03, Math.cos(sec * 29) * H * 0.03, 1.06); break;
-      case "pulse": draw("none", 0, 0, 1 + 0.05 * Math.abs(Math.sin(Math.PI * sec))); break;
-      case "rgb":
-      case "glitch": {
-        // 三个通道分别左右错开：每个通道先乘上纯色只留该通道，再相加
-        const d = Math.max(3, H / 180) * (f === "glitch" ? 2 : 1);
-        if (!chCanvas) chCanvas = document.createElement("canvas");
-        chCanvas.width = cv.width; chCanvas.height = cv.height;
-        const ch = chCanvas.getContext("2d")!;
-        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-        for (const [col, dx] of [["#f00", -d], ["#0f0", 0], ["#00f", d]] as [string, number][]) {
-          ch.globalCompositeOperation = "source-over";
-          ch.drawImage(fxCanvas, 0, 0);
-          ch.globalCompositeOperation = "multiply";
-          ch.fillStyle = col; ch.fillRect(0, 0, cv.width, cv.height);
-          ctx.globalCompositeOperation = "lighter";
-          ctx.drawImage(chCanvas, 0, 0, cv.width, cv.height, dx, 0, W, H);
-        }
-        ctx.globalCompositeOperation = clear ? "destination-in" : soft;
-        if (clear) ctx.drawImage(fxCanvas, 0, 0, cv.width, cv.height, 0, 0, W, H);
-        ctx.globalCompositeOperation = soft;
-        break;
-      }
-      case "grain": break;
-      case "vignette": break;
-    }
-    if (clear) ctx.globalCompositeOperation = "source-atop";
-    if (f === "vignette") {
-      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
-      g.addColorStop(0, "rgba(0,0,0,0)");
-      g.addColorStop(1, "rgba(0,0,0,0.75)");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    }
-    if (f === "grain" || f === "glitch") {
-      ctx.globalAlpha = 0.18;
-      for (let i = 0; i < 900; i++) {
-        ctx.fillStyle = Math.random() < 0.5 ? "#fff" : "#000";
-        ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
-      }
-    }
-    ctx.restore();
-  }
 }
 
 /** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
@@ -364,6 +246,7 @@ function warm(pool: Pool, p: Project, c: Clip, from: number, outerBack = false) 
 /** 画一条时间线在 t 时刻的样子，并对好声音。复合片段里面也走这里，画在一张透明的画布上 */
 function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, spans: ReturnType<typeof duckSpans>, seen: Seen, outer: Outer) {
   const clear = outer !== TOP;
+  const stage: Stage = { fps: p.fps || 30, full: p.height };
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
@@ -376,7 +259,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
       if (next) warm(pool, p, next, outer.back ? next.startUs + next.durationUs - 1 : next.startUs, outer.back);
     }
     if (tr.kind === "effect") {
-      for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H, clear);
+      for (const c of tr.clips) if (c.effects?.length && fxOn(c, t, stage.fps)) applyFx(ctx.canvas, c, t, ctx.canvas.height, stage.full, clear);
       continue;
     }
     // 背景填充 → 片段；有入场转场时合成过渡画面，紧挨着上一段时背景也跟着转场出现
@@ -386,7 +269,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
       if (!join) drawBackdrop(ctx, src, sw, sh, c, W, H);
       const draw = () => {
         if (join) drawBackdrop(ctx, src, sw, sh, c, W, H);
-        drawVisual(ctx, src, sw, sh, c, t, W, H, color);
+        drawVisual(ctx, src, sw, sh, c, t, W, H, stage, color);
       };
       if (k === null) draw();
       else drawTransition(ctx, c.transitionIn!.kind, k, draw, clear);

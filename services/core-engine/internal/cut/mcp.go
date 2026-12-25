@@ -236,8 +236,16 @@ func mcpTools() []mcpTool {
 		opTool("shift_captions", "字幕整体提前 / 延后", "把字幕整体移动一点：传 clipIds 移这几条，传 trackId 移整条字幕轨。间隔不变。", map[string]any{"clipIds": arr(str("字幕片段 ID"), "只移这几条"), "trackId": str("字幕轨 ID"), "deltaUs": us("负数提前，正数延后")}, "deltaUs"),
 		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
 			map[string]any{"color": str("#RRGGBB"), "startUs": us("起点；不传则主轨末尾"), "durationUs": us("时长"), "trackId": str("轨道 ID")}),
-		opTool("add_effect", "添加特效", "在特效轨加一段整幅画面特效，作用于它下面所有画面。effect：shake 抖动 | blur 模糊 | glow 光晕 | glitch 故障 | vignette 暗角 | pulse 心跳 | rgb RGB 分离 | grain 颗粒。",
-			map[string]any{"effect": str("特效 ID"), "startUs": us("起点"), "durationUs": us("时长，默认 2 秒"), "trackId": str("特效轨 ID")}, "effect"),
+		opTool("add_effect", "添加特效", "加一段特效。effect：blur 模糊 | mosaic 马赛克 | shake 抖动 | glow 光晕 | glitch 故障 | vignette 暗角 | pulse 心跳 | rgb RGB 分离 | grain 颗粒 | filter 滤镜条（要给 look）| adjust 调节条（要给 grade）。"+
+			"不给 clipId 时放在特效轨上，作用于它下面所有画面；给 clipId 就附在那一段视频、图片或纯色片段上，跟着它移动、裁剪、分割、复制，不写时间 = 整段。"+
+			"只想处理画面的一块（例如给脸打码）就给 mask：{shape: rect 矩形|circle 圆形, x、y 中心 -2..2（0 = 正中，±1 = 边缘，y 向上）, w 宽、h 高（占画面的比例；圆形只有 h）, rotation, feather 羽化 0..1, invert 反选}，"+
+			"要跟着人走就用 add_keyframe 给 maskX、maskY 等打关键帧。改参数用 set_clip（mask、strength、effects、grade），改起止用 trim_clip，删除用 delete_clips，都传返回的编号。",
+			map[string]any{"effect": str("特效 ID"), "startUs": us("起点（时间线时间）"), "durationUs": us("时长；特效轨上默认 2 秒"), "trackId": str("特效轨 ID"), "clipId": str("附到这个片段上"),
+				"strength": num("强弱 0..1，默认 0.5"), "look": str("滤镜：clear|film|cyber|warm|cool|mono|retro|sakura|noir"), "grade": anyObj("调节参数，同 set_clip 的 grade"), "mask": anyObj("作用区域，不给 = 整个画面")}, "effect"),
+		opTool("attach_effect", "特效加到片段上", "把一段特效加到视频片段上，成为这一段自己的特效。区域在画面上的位置、强弱、时间一起带过去；时间要和片段有重叠。",
+			map[string]any{"clipId": str("特效的编号"), "toClipId": str("目标片段 ID"), "startUs": us("特效的新起点，不给 = 不变"), "removeEmptyTrack": boo("原来的特效轨空了就一起删掉，默认不删")}, "clipId", "toClipId"),
+		opTool("detach_effect", "特效拆回特效轨", "把附在片段上的特效拆出来，放回特效轨。",
+			map[string]any{"clipId": str("特效的编号"), "trackId": str("特效轨 ID，不给 = 自动选"), "startUs": us("新起点，不给 = 不变")}, "clipId"),
 		opTool("add_track", "新建轨道", "新建轨道。", map[string]any{"kind": str("video | audio | text | sticker（贴纸）| effect（特效）"), "name": str("轨道名")}, "kind"),
 		opTool("set_track", "轨道设置", "轨道静音 / 独奏 / 整轨音量 / 锁定 / 隐藏 / 重命名；主轨可关掉磁吸（free=true，片段之间可以留空）。",
 			map[string]any{"trackId": str("轨道 ID"), "name": str("名称"), "muted": boo("静音"), "locked": boo("锁定"), "hidden": boo("隐藏"), "solo": boo("独奏：只听这条轨道"), "volumeDb": num("整轨音量，分贝，-60 到 12，0 = 不变"), "free": boo("主轨关掉磁吸")}, "trackId"),
@@ -249,7 +257,7 @@ func mcpTools() []mcpTool {
 			map[string]any{"action": str("duck | unduck | normalize"), "clipIds": arr(str("片段 ID"), "只处理这些片段"), "amountDb": num("duck：压低幅度，-60 到 0，默认 -12"), "under": arr(str("轨道 ID"), "duck：只在这些轨道有声时压低，不传则自动判断人声"), "targetDb": num("normalize：目标响度 LUFS，-40 到 -5，默认 -16")}, "action"),
 		opTool("move_clip", "移动片段", "移动片段到新起点 / 其它轨道。主轨上移动 = 调整顺序。",
 			map[string]any{"clipId": str("片段 ID"), "startUs": us("新起点"), "trackId": str("目标轨道 ID"), "newTrack": boo("放到新建的同类轨道（视频 = 画中画轨）"), "removeEmptyTrack": boo("原来的轨道空了就一起删掉（主轨除外），默认不删")}, "clipId", "startUs"),
-		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。",
+		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。特效也能用；clipId 写「tr:片段编号」就是改这个片段入场转场的时长。",
 			map[string]any{"clipId": str("片段 ID"), "side": str("left | right"), "toUs": us("新边界（时间线时间）")}, "clipId", "side", "toUs"),
 		opTool("detach_audio", "分离原声", "将视频原声独立到对白轨，保留时间、变速和音量关键帧，原视频静音。用它，不要用 add_clip asAudio 再放一份。可以一次分离多段：传 clipIds，或传 trackId 分离整条视频轨；没有声音的自动跳过。", map[string]any{"clipId": str("视频片段 ID"), "clipIds": arr(str("片段 ID"), "一次分离多段"), "trackId": str("分离这条视频轨上的全部片段")}),
 		opTool("fix_echoes", "去掉重复的原声", "视频自带的声音和声音轨上同一段原声同时响时，把视频那份静音，声音轨那份保留。不传 clipIds 时处理全部。", map[string]any{"clipIds": arr(str("视频片段 ID"), "只处理这些视频片段")}),
@@ -283,7 +291,7 @@ func mcpTools() []mcpTool {
 			"x、y 中心 -2..2（0 = 画面正中，±1 = 画面边缘，y 向上）, h 高 0.01..5（占画面高的比例，圆形、爱心、星形的大小就是它，默认 0.5）, w 宽 0.01..5（占画面宽的比例，只有矩形和镜面有；镜面不给 = 两端不限）, "+
 			"rotation 顺时针角度, feather 羽化 0..1, round 矩形圆角 0..1, invert 反转}。先给 shape，之后只写要改的字段；mask:null 清除。蒙版跟着片段的位置、缩放、旋转走、"+
 			"style 另含 italic、shadow、shadowBlur、lineHeight、letterSpacing、"+
-			"effects[]、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、text、style、color、name。"+
+			"effects[]、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}（最长不超过两边片段，超过会自动收短并说明）、strength（特效的强弱 0..1）、text、style、color、name。"+
 			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
 			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+
 			"keyframes 整体替换关键帧列表；逐个增删请用 add_keyframe / delete_keyframes。",

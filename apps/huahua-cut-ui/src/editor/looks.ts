@@ -27,6 +27,7 @@ export const TRANSITIONS = [
 export const EFFECTS = [
   { id: "shake", name: "抖动" },
   { id: "blur", name: "模糊" },
+  { id: "mosaic", name: "马赛克" },
   { id: "glow", name: "光晕" },
   { id: "glitch", name: "故障" },
   { id: "vignette", name: "暗角" },
@@ -58,11 +59,23 @@ export const TEXT_PRESETS = [
 
 export const STICKERS = ["✨", "💥", "❤️", "🔥", "😂", "😱", "👍", "🎉", "⭐", "💯", "👀", "⚡"];
 
-export function gradeCss(g?: Grade): string {
+/** 滤镜按强度打折：每一项都往「不变」退，和引擎 stripOps 一致 */
+export function lookCss(id: string | undefined, k: number): string {
+  const css = LOOKS.find((l) => l.id === id)?.css;
+  if (!css || k <= 0) return "";
+  if (k >= 1) return css;
+  return css.replace(/([\w-]+)\((-?[\d.]+)(deg)?\)/g, (_, fn: string, v: string, unit = "") => {
+    const from = fn === "sepia" || fn === "grayscale" || fn === "hue-rotate" ? 0 : 1;
+    return `${fn}(${+(from + (Number(v) - from) * k).toFixed(4)}${unit})`;
+  });
+}
+
+/** strip：滤镜条看强度；片段上的滤镜照旧不看，老草稿的画面不变 */
+export function gradeCss(g?: Grade, strip = false): string {
   if (!g) return "";
   const parts: string[] = [];
-  const look = LOOKS.find((l) => l.id === g.look);
-  if (look && g.intensity > 0) parts.push(look.css);
+  const look = lookCss(g.look, strip ? g.intensity : g.intensity > 0 ? 1 : 0);
+  if (look) parts.push(look);
   if (g.exposure) parts.push(`brightness(${1 + g.exposure * 0.6})`);
   const tone = toneFilter(g); // 三段调色，顺序与引擎 gradeOps 相同
   if (tone) parts.push(tone);
