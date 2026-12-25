@@ -463,6 +463,12 @@ func TestStripInsideCompoundStaysInside(t *testing.T) {
 	s := b.do("add_solid", map[string]any{"trackId": up, "durationUs": 2 * Second, "color": "#FF8800"}).ClipIDs[0]
 	b.do("set_clip", map[string]any{"clipId": s, "patch": map[string]any{"transform": map[string]any{"scale": 0.4}}})
 	f := b.do("add_effect", map[string]any{"effect": "filter", "look": "mono", "startUs": 0, "durationUs": 2 * Second}).ClipIDs[0]
+	for _, tr := range b.p.Tracks {
+		if tr.Kind == "effect" { // 新的特效轨默认在画中画下面，挪到上面才管得到它
+			b.do("move_track", map[string]any{"trackId": tr.ID, "aboveTrackId": up})
+			break
+		}
+	}
 	b.do("create_compound", map[string]any{"clipIds": []string{s, f}})
 	raw, _, err := e.renderStill(context.Background(), b.p, Second)
 	if err != nil {
