@@ -54,3 +54,14 @@ describe("花花画布 · 积分统一（HC-06）", () => {
         expect(insufficient.seen).toEqual([{ message: "花花积分不足：本次生成需要 6 积分", requiredMicrocredits: 6_000_000, availableMicrocredits: 1_000_000 }]);
     });
 });
+
+describe("花花画布 · 引擎资源地址补接口前缀", () => {
+    test("/api/ 开头的签名地址补 /yingce-canvas 前缀，其它地址不动", async () => {
+        const { withHuahuaApiPrefix } = await import("@/huahua/brand");
+        const base = "/yingce-canvas/api";
+        expect(withHuahuaApiPrefix("/api/public/resources/r1/file?expires=1&signature=s", base)).toBe("/yingce-canvas/api/public/resources/r1/file?expires=1&signature=s");
+        expect(withHuahuaApiPrefix("/yingce-canvas/api/resources/r1/file", base)).toBe("/yingce-canvas/api/resources/r1/file");
+        expect(withHuahuaApiPrefix("https://cdn.example.com/a.png", base)).toBe("https://cdn.example.com/a.png");
+        expect(withHuahuaApiPrefix("/api/public/resources/r1/file", "/api")).toBe("/api/public/resources/r1/file");
+    });
+});

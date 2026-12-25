@@ -137,7 +137,12 @@ async function waitCanvas(p) {
   check(!after1.timeout && settle1 && before1.avail - after1.avail === est.json.quote.payableMicros, `图片生成完成，余额 ${pts(before1.avail)} → ${pts(after1.avail)}，扣 ${pts(before1.avail - after1.avail)} = 报价 ${estPts}`);
   const reserves1 = after1.ledgers.filter((x) => x.type === 'reserve' && !before1.ids.has(x.id));
   check(reserves1.length === 1 && after1.fresh.length === 1, `一次生成只冻结一次、结算一次（reserve ${reserves1.length}，settle/refund ${after1.fresh.length}）`);
-  const imgShown = await f.evaluate(() => [...document.querySelectorAll('[data-node-kind="image"] img')].some((i) => i.naturalWidth > 0));
+  let imgShown = false;
+  for (let i = 0; i < 40 && !imgShown; i++) {
+    imgShown = await f.evaluate(() => [...document.querySelectorAll('[data-node-kind="image"] img')].some((i) => i.naturalWidth > 0));
+    if (!imgShown) await p.waitForTimeout(1000);
+  }
+  await shot('04b-image-result');
   check(imgShown, '图片节点显示生成结果');
   // 顶栏余额刷新、积分弹窗出现这次消耗
   await p.waitForTimeout(1500);
@@ -152,7 +157,7 @@ async function waitCanvas(p) {
   const bad = await api('/api/v1/portal/admin/yingce/channels', { token: atoken, method: 'POST', body: { scope: 'system', name: 'HC-06 失败演练上游', providerId: 'openai-image', baseUrl: 'http://127.0.0.1:9', executionMode: 'upstream', enabled: true, models: ['gpt-image-1'], defaultModel: 'gpt-image-1', credentials: { apiKey: 'sk-hc06-unreachable-key' } } });
   const badId = bad.json && (bad.json.channel?.id || bad.json.id);
   check(bad.status === 200 && badId, `站长添加不可达的演练上游（${badId}）`);
-  await f.getByPlaceholder('描述要生成的图片内容').fill('HC-06 联调：失败退回');
+  await addNode('图片', '描述要生成的图片内容', 'HC-06 联调：失败退回');
   await p.waitForTimeout(1500);
   const before2 = snapshot(await ledger(token));
   await f.getByRole('button', { name: /生成$/ }).last().evaluate((b) => b.click());
@@ -203,7 +208,7 @@ async function waitCanvas(p) {
   check(/花花积分不足/.test(msg) && /充值中心/.test(msg), `点生成被拦下，弹出中文提示：「${msg}」`);
   const after4 = await ledger(token);
   check(after4.avail === before4.avail && after4.ledgers.length === before4.ledgers.length, '余额不足时没有冻结、没有扣费');
-  await f.getByRole('button', { name: '去充值' }).click();
+  await f.locator('.ant-modal-footer').getByRole('button', { name: '去充值' }).click();
   await p.waitForTimeout(2500);
   await shot('12-recharge-center');
   check(/recharge-center/.test(p.url()), `「去充值」打开工具箱充值中心（${p.url()}）`);
