@@ -14,3 +14,20 @@ Dockerfile text eol=lf
 *.dll binary
 *.zip binary
 services/core-engine/internal/cutgw/agentskills/* -text
+
+# 花花画布上游源码（open-ai-canvas，HC-01 引入）：保持与上游提交逐字节一致
+# 上游没有 *.ps1/*.bat/*.cmd 的 CRLF 规则，这里撤销根规则对新目录的 eol 设置
+services/yingce-engine/**/*.ps1 !eol
+services/yingce-engine/**/*.bat !eol
+services/yingce-engine/**/*.cmd !eol
+apps/huahua-canvas-ui/**/*.ps1 !eol
+apps/huahua-canvas-ui/**/*.bat !eol
+apps/huahua-canvas-ui/**/*.cmd !eol
+services/yingce-engine-agent/**/*.ps1 !eol
+services/yingce-engine-agent/**/*.bat !eol
+services/yingce-engine-agent/**/*.cmd !eol
+plugins/huahua-canvas-packages/**/*.ps1 !eol
+plugins/huahua-canvas-packages/**/*.bat !eol
+plugins/huahua-canvas-packages/**/*.cmd !eol
+# 上游唯一一个 CRLF 文件，禁止换行规范化
+services/yingce-engine/internal/prompts/agent-system-policy.md -text
