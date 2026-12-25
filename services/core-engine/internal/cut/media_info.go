@@ -58,13 +58,11 @@ func (e *Engine) MediaDetail(ctx context.Context, projectID, mediaID string) (*M
 		return nil, os.ErrNotExist
 	}
 	d := &MediaDetail{ID: m.ID, Name: m.Name, Path: m.Path, Kind: m.Kind, DurationUs: m.DurationUs, Width: m.Width, Height: m.Height, Source: m.Source}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			if c.MediaID == m.ID {
-				d.Uses++
-			}
+	p.eachClip(func(_ *Track, c *Clip) {
+		if c.MediaID == m.ID {
+			d.Uses++
 		}
-	}
+	})
 	st, err := os.Stat(m.Path)
 	if err != nil {
 		return d, nil

@@ -385,7 +385,7 @@ func agentClip(p *Project, t *Track, c *Clip) map[string]any {
 	if c.MediaID != "" {
 		v["mediaId"] = c.MediaID
 	}
-	if c.Kind == "video" || c.Kind == "audio" {
+	if c.Kind == "video" || c.Kind == "audio" || c.Kind == "compound" {
 		lo, hi := clipSourceRange(c)
 		v["source"] = []float64{sec(int64(lo)), sec(int64(hi))}
 		if c.Speed > 0 && math.Abs(c.Speed-1) > 1e-3 {
@@ -396,6 +396,9 @@ func agentClip(p *Project, t *Track, c *Clip) map[string]any {
 		} else if math.Abs(c.Volume-1) > 1e-3 {
 			v["volumeDb"] = math.Round(200*math.Log10(c.Volume)) / 10
 		}
+	}
+	if c.Compound != nil { // 里面的内容，时间从它的开头算
+		v["compound"] = agentTimeline(p.inside(c), "", nil, nil)
 	}
 	if c.Reversed {
 		v["reversed"] = true
@@ -461,11 +464,7 @@ func agentTimeline(p *Project, track string, from, to *float64) any {
 
 func (e *Engine) agentMedia(p *Project) any {
 	used := map[string]int{}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			used[c.MediaID]++
-		}
-	}
+	p.eachClip(func(_ *Track, c *Clip) { used[c.MediaID]++ })
 	list := []any{}
 	for _, m := range p.Media {
 		v := map[string]any{"id": m.ID, "kind": m.Kind, "name": m.Name, "usedClips": used[m.ID]}

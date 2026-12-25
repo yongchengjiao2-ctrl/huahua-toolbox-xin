@@ -74,6 +74,9 @@ var projectIDProp = str("草稿 ID；不传则使用花花剪辑当前打开的�
 // opTool 把一个时间线操作暴露为同名 MCP 工具。
 func opTool(name, title, desc string, props map[string]any, required ...string) mcpTool {
 	props["projectId"] = projectIDProp
+	if !sharedOps[name] && outerOps[name] == "" && name != "dissolve_compound" {
+		props["compoundId"] = str("要改复合片段里面时，填那个复合片段的 ID；时间从它的开头算。不填就是主时间线")
+	}
 	return mcpTool{Name: name, Title: title, Description: desc, InputSchema: obj(props, required...),
 		run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 			var a map[string]json.RawMessage
@@ -138,7 +141,7 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"ok": true}, nil
 			}},
-		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。",
+		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。复合片段（kind=compound）的内容在 compound.tracks 里，时间从它的开头算。",
 			InputSchema: obj(map[string]any{"projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
@@ -262,6 +265,10 @@ func mcpTools() []mcpTool {
 			map[string]any{"mediaIds": arr(str("素材 ID"), "要移除的素材"), "removeClips": boo("时间线上用到这些素材的片段也一起删")}, "mediaIds"),
 		opTool("paste_clips", "粘贴片段", "把几个片段复制一份，保持相对位置，最早的一段落在 atUs。默认放回各自轨道（主轨磁吸时插入），传 trackId 放到指定轨道。",
 			map[string]any{"clipIds": arr(str("片段 ID"), "要复制的片段"), "atUs": us("粘贴位置"), "trackId": str("目标轨道 ID")}, "clipIds", "atUs"),
+		opTool("create_compound", "新建复合片段", "把几段（可以跨轨道）合成一段，当成一段视频来移动、裁剪、变速、调画面和音量。可以嵌套。选了主轨上的片段就放在主轨，否则放在画中画轨。改名用 set_clip 的 name。",
+			map[string]any{"clipIds": arr(str("片段 ID"), "要合在一起的片段"), "name": str("名字，不填自动编号")}, "clipIds"),
+		opTool("dissolve_compound", "解除复合片段", "把里面的片段放回时间线。套在整段上的画面调整、曲线变速带不到每一段上，结果的 info 里会说明。",
+			map[string]any{"clipId": str("复合片段 ID"), "compoundId": str("它在另一个复合片段里面时，填外面那个的 ID")}, "clipId"),
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+

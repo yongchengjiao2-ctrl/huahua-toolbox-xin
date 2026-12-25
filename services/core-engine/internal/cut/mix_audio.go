@@ -359,6 +359,9 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 	if err != nil {
 		return op, err
 	}
+	scope := scopeOf(op.Args)
+	p = p.scoped(op.Args)
+	keep := func(b json.RawMessage) json.RawMessage { return withScope(b, scope) }
 	if a.Action == "duck" {
 		// 先把人声的波形准备好，之后预览和导出直接用；取不到的写进结果
 		work := cloneProject(p)
@@ -367,7 +370,7 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 		if err != nil {
 			return op, err
 		}
-		op.Args = clean
+		op.Args = keep(clean)
 		if _, err := opMixAudio(work, clean); err != nil {
 			return op, nil // 参数或目标的问题留给写入时报
 		}
@@ -377,6 +380,7 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 		}
 		a.Note = roughNote(rough)
 		op.Args, err = json.Marshal(a)
+		op.Args = keep(op.Args)
 		return op, err
 	}
 	if !e.FFmpeg.Available {
@@ -422,6 +426,7 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 		a.Gains[c.ID] = gain
 	}
 	op.Args, err = json.Marshal(a)
+	op.Args = keep(op.Args)
 	return op, err
 }
 

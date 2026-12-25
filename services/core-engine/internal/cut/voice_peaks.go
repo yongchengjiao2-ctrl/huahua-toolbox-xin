@@ -278,6 +278,18 @@ func duckVoices(p *Project, peaks peakSource) (voiceMap, []string) {
 func activeSpans(p *Project, peaks peakSource, want func(*Track, *Clip) bool) (spans []timeSpan, rough []string) {
 	for _, t := range p.Tracks {
 		for _, c := range t.Clips {
+			if c.Kind == "compound" && c.Compound != nil {
+				if !trackSilent(p, t) && !(t.Kind == TrackVideo && t.Hidden) && want(t, c) {
+					in, names := compoundVoice(p, c, peaks)
+					spans = append(spans, in...)
+					for _, n := range names {
+						if !slices.Contains(rough, n) {
+							rough = append(rough, n)
+						}
+					}
+				}
+				continue
+			}
 			if !clipAudible(p, t, c) || !want(t, c) {
 				continue
 			}

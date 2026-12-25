@@ -44,14 +44,21 @@ func removeMedia(p *Project, ids []string, removeClips bool) (*OpResult, error) 
 		what = fmt.Sprintf("这 %d 个素材", len(gone))
 	}
 	var clips, locked []string
+	inside := 0
 	for _, t := range p.Tracks {
-		n := len(clips)
+		n := len(clips) + inside
 		for _, c := range t.Clips {
 			if gone[c.MediaID] {
 				clips = append(clips, c.ID)
+			} else if c.Compound != nil {
+				eachClipIn(c.Compound.Tracks, func(_ *Track, x *Clip) {
+					if gone[x.MediaID] {
+						inside++
+					}
+				})
 			}
 		}
-		if t.Locked && len(clips) > n {
+		if t.Locked && len(clips)+inside > n {
 			locked = append(locked, "「"+t.Name+"」")
 		}
 	}
@@ -59,10 +66,14 @@ func removeMedia(p *Project, ids []string, removeClips bool) (*OpResult, error) 
 		return nil, fmt.Errorf("锁定的轨道%s上还在用%s，先解锁再删除", strings.Join(locked, "、"), what)
 	}
 	res := &OpResult{}
-	if len(clips) > 0 {
+	uses := len(clips) + inside
+	if uses > 0 {
 		if !removeClips {
-			return nil, fmt.Errorf("时间线上有 %d 处在用%s。要连片段一起删除，请传 removeClips: true", len(clips), what)
+			return nil, fmt.Errorf("时间线上有 %d 处在用%s。要连片段一起删除，请传 removeClips: true", uses, what)
 		}
+		clips = append(clips, dropInside(p.Tracks, gone)...) // 里面删空了的复合片段整段删掉
+	}
+	if len(clips) > 0 {
 		b, _ := json.Marshal(map[string]any{"clipIds": clips})
 		r, err := opDeleteClips(p, b)
 		if err != nil {
@@ -75,8 +86,33 @@ func removeMedia(p *Project, ids []string, removeClips bool) (*OpResult, error) 
 		p.Cover = ""
 		pickCover(p)
 	}
-	res.Info = fmt.Sprintf("移除 %d 个素材、%d 个片段，原文件没有动", len(gone), len(clips))
+	res.Info = fmt.Sprintf("移除 %d 个素材、%d 个片段，原文件没有动", len(gone), uses)
 	return res, nil
+}
+
+// dropInside 删掉复合片段里用到这些素材的片段，返回里面因此空了的复合片段。
+func dropInside(tracks []*Track, gone map[string]bool) (empty []string) {
+	for _, t := range tracks {
+		for _, c := range t.Clips {
+			if c.Compound == nil {
+				continue
+			}
+			was := c.Compound.endUs()
+			void := dropInside(c.Compound.Tracks, gone)
+			for _, in := range c.Compound.Tracks {
+				in.Clips = slices.DeleteFunc(in.Clips, func(x *Clip) bool { return gone[x.MediaID] || slices.Contains(void, x.ID) })
+				if in.Main {
+					packMain(in, "")
+				}
+			}
+			if c.Compound.endUs() <= 0 {
+				empty = append(empty, c.ID)
+				continue
+			}
+			fitCompound(t, c, was)
+		}
+	}
+	return empty
 }
 
 // pickCover：没有封面时用第一个有画面的素材。
