@@ -6,7 +6,7 @@ import { IMAGE_RATIOS, IMAGE_RESOLUTIONS, imagePresetForRatio } from "@/lib/imag
 import { kemeiSeedreamPresets } from "./kemei-image-presets";
 import { seedream55ImagePresets } from "./seedream-image-presets";
 import { type WorkflowVideoFieldLike, workflowImageCapabilityConfig, workflowVideoCapabilityConfig } from "./model-capabilities-workflow";
-import videoModelPresets from "../../../backend/internal/app/video_model_presets.json";
+import videoModelPresets from "../../../../services/yingce-engine/internal/app/video_model_presets.json";
 import { resolveWorkflowVideoScreenSpec } from "./video-screen-specs";
 
 export {

@@ -1,3 +1,4 @@
+import { stripAppBase } from "@/huahua/brand";
 import { cameraMoveOptions, poseEditBones, BoneRotationFields, shotSizeOptions, ObjectInspector, LightInspector, ShotInspector } from "./previs-inspectors";
 import { snapPrevisTime, advancePrevisPlayhead, resolvePrevisKeyframeRecord, resolvePrevisObjectTransformEdit, resolvePrevisCameraAlignment } from "@/lib/canvas/previs/previs-animation-semantics";
 import { evaluatePrevisCamera } from "@/lib/canvas/previs/previs-camera-moves";
@@ -154,7 +155,7 @@ export function CanvasPrevisWorkbench({
         const explicit = canvasId?.trim();
         if (explicit) return explicit;
         if (typeof window === "undefined") return undefined;
-        const match = window.location.pathname.match(/^\/canvas\/([^/]+)/u);
+        const match = stripAppBase(window.location.pathname).match(/^\/canvas\/([^/]+)/u);
         return match ? decodeURIComponent(match[1]) : undefined;
     }, [canvasId]);
     const viewportRef = useRef<PrevisViewportHandle>(null);

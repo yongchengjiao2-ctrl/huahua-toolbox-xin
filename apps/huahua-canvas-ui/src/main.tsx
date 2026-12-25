@@ -1,8 +1,13 @@
+// 花花画布：先记下宿主传来的会话身份与进入方式，并从地址栏去掉 hh_*（见 src/huahua/sso.ts）。
+import { captureHuahuaEntry } from "@/huahua/sso";
+import "@/huahua/huahua.css";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import { reportStartupLoadFailure } from "@/lib/chunk-recovery";
 import { bootstrapAppearance } from "@/services/appearance-bootstrap";
 import { isIsolatedPrevisRepro } from "@/lib/dev-repro";
+
+captureHuahuaEntry();
 
 // The public film entry checks its availability independently of workspace bootstrap.
 if (/^\/welcome\/?$/.test(window.location.pathname)) {

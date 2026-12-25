@@ -7,8 +7,10 @@ import { composeDocumentTitle } from "@/lib/document-title";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition } from "@/lib/skin-themes";
 import { applyThemeBrandVariables, applyThemePackCanvas } from "@/themes/apply";
 import { useDocumentTitleStore } from "@/stores/use-document-title-store";
+import { applyHuahuaAppearance } from "@/huahua/policy";
 
-export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
+// 花花画布：内置默认值经 applyHuahuaAppearance 换成花花品牌、小猫 Logo 和「花花」主题。
+export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = applyHuahuaAppearance({
     updates: DEFAULT_UPDATE_ANNOUNCEMENT,
     canvas: DEFAULT_CANVAS_APPEARANCE,
     schemaVersion: 10,
@@ -37,7 +39,7 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     authVideoPosterConfigured: false,
     configured: false,
     revision: "builtin",
-};
+});
 
 type AppearanceStore = {
     appearance: PublicAppearance;
@@ -78,7 +80,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
     const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
-    return {
+    return applyHuahuaAppearance({
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,
         schemaVersion: 10,
@@ -109,7 +111,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         authVideoPosterConfigured: Boolean(value?.authVideoPosterConfigured),
         configured: Boolean(value?.configured),
         revision: String(value?.revision || DEFAULT_PUBLIC_APPEARANCE.revision),
-    };
+    });
 }
 
 function normalizeAppearanceCopy(value: unknown, fallback: string, allowEmpty = false) {

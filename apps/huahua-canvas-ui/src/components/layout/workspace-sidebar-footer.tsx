@@ -1,6 +1,6 @@
 import { App, Popover } from "antd";
 import { Switch } from "@/components/ui/base/switch";
-import { ChevronRight, LogIn, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { ChevronRight, Info, LogIn, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -91,6 +91,11 @@ export function WorkspaceSidebarFooter({ expandedClassName, collapsedClassName, 
 
                             <div className="border-y border-border/65 py-2">
                                 <AppChangelogButton className="flex h-8 w-full items-center gap-2 rounded px-2 text-[var(--fs-label)] text-foreground/58 hover:bg-surface-hover hover:text-foreground [&_svg]:size-3.5" showLabel showVersion versionClassName="ml-auto text-[var(--fs-micro)] tabular-nums text-foreground/32" />
+                                {/* 花花画布：关于 → 开源许可 */}
+                                <Link to="/about" onClick={() => setMenuOpen(false)} className="flex h-8 w-full items-center gap-2 rounded px-2 text-[var(--fs-label)] text-foreground/58 hover:bg-surface-hover hover:text-foreground [&_svg]:size-3.5">
+                                    <Info aria-hidden />
+                                    关于与开源许可
+                                </Link>
                             </div>
 
                             <div className="flex h-10 items-center px-2">

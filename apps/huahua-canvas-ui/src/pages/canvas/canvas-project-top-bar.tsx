@@ -17,6 +17,7 @@ import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasShortcutsModal } from "./canvas-shortcuts-modal";
+import { HuahuaCanvasTopBarActions } from "@/huahua/canvas-top-bar-actions";
 
 export type CanvasProjectView = "canvas" | "assets";
 
@@ -253,6 +254,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                             aria-label="搜索画布节点"
                         />
                     </CanvasTopBarTooltip> */}
+                            <HuahuaCanvasTopBarActions color={theme.node.text} accent={theme.accent.primary} />
                             <CanvasTopBarTooltip label="导入第三方画布" suppressed={importMenuOpen}>
                                 <Dropdown
                                     trigger={["click"]}
