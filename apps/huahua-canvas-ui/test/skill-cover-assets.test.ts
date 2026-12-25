@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 
 test("the builtin skill catalog references images shipped by the web application", async () => {
-    const catalogUrl = new URL("../../backend/builtin/curated/covers.json", import.meta.url);
+    const catalogUrl = new URL("../../../services/yingce-engine/builtin/curated/covers.json", import.meta.url);
     const covers: Record<string, string> = JSON.parse(await readFile(catalogUrl, "utf8"));
     for (const [skillId, cover] of Object.entries(covers)) {
         const image = await readFile(new URL(`../public${cover}`, import.meta.url));

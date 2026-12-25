@@ -101,7 +101,7 @@ test("积分模板停用不把未填金额变成明确免费", () => {
 });
 
 test("后端 HTTP 往返 fixture 来自当前前端批量请求构造器", async () => {
-    const expected = await Bun.file(new URL("../../backend/internal/handler/testdata/batch_template_availability.json", import.meta.url)).json();
+    const expected = await Bun.file(new URL("../../../services/yingce-engine/internal/handler/testdata/batch_template_availability.json", import.meta.url)).json();
     const actual = batchTemplateAvailabilityPayloads().map(({ name, apply, disabled }) => ({ name, apply, reenable: { models: batchChannelModelUpdates([disabled], { pricingEnabled: true }, batchProtocols) } }));
     expect(actual).toEqual(expected);
 });
@@ -129,7 +129,7 @@ test("能力与积分模板组合按最终状态校验，单独不兼容的能�
 });
 
 test("内置能力模板不限定型号，批量 payload 不携带协议", async () => {
-    const manifest = await Bun.file(new URL("../../plugin-packages/openai-images/manifest.json", import.meta.url)).json();
+    const manifest = await Bun.file(new URL("../../../plugins/huahua-canvas-packages/openai-images/manifest.json", import.meta.url)).json();
     const protocols = [{ ...batchProtocols[1], value: "openai-image", imageParameters: manifest.contributes.providers[0].imageParameters }];
     const model = batchModel({ capability: "image", protocol: "openai-image", providerModelKey: "gpt-image-2", capabilityConfig: defaultModelCapabilityConfig("openai-image", "gpt-image-2") });
     const result = batchChannelModelUpdates([model], { capabilityTemplate: { builtin: "gpt-image-openai-v1" } }, protocols);

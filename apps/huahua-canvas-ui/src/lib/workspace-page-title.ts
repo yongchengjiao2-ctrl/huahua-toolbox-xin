@@ -9,6 +9,8 @@ const PAGE_TITLE_KEYS: Record<string, string> = {
     settings: "nav.pageTitles.settings",
     ecommerce: "nav.sidebar.ecommerce",
     referral: "shell.account.referral",
+    // 花花画布：关于与开源许可（文案在 src/huahua/i18n-overrides.ts）。
+    about: "nav.pageTitles.about",
 };
 const TOOLBOX_TITLE_KEYS: Record<string, string> = {
     image: "nav.pageTitles.toolboxImage",

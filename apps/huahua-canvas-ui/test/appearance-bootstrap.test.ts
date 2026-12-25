@@ -6,11 +6,13 @@ import { moduleGroupSource } from "./helpers/module-group-source";
 test("initial HTML exposes crawlable default metadata before the public appearance is resolved", async () => {
     const [html, mainSource] = await Promise.all([Bun.file(new URL("../index.html", import.meta.url)).text(), Bun.file(new URL("../src/main.tsx", import.meta.url)).text()]);
 
-    expect(html).toContain("<title>影策</title>");
-    expect(html).toContain('<meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />');
-    expect(html).toContain('<meta name="robots" content="index,follow" />');
-    expect(html).toContain('<link rel="canonical" href="/" vite-ignore />');
-    expect(html).toContain('<link rel="sitemap" type="application/xml" href="/sitemap.xml" />');
+    // 花花画布（HC-04）：页面由 core-engine 在 /yingce-canvas/ 下托管、嵌在花花工具箱里，默认元数据是花花品牌，
+    // 不做搜索引擎收录（不输出 canonical / sitemap）。上游原断言是「影策」与 index,follow。
+    expect(html).toContain("<title>花花画布</title>");
+    expect(html).toContain('<meta name="description" content="花花画布，面向 AI 影视与短剧创作的无限画布工作台。" />');
+    expect(html).toContain('<meta name="robots" content="noindex,nofollow" />');
+    expect(html).toContain('<link rel="manifest" href="/site.webmanifest" />');
+    expect(html).not.toContain("影策");
     expect(mainSource).toContain("bootstrapAppearance()");
     expect(mainSource).toContain('import("./application")');
     expect(mainSource.indexOf("bootstrapAppearance()")).toBeLessThan(mainSource.indexOf('import("./application")'));
@@ -49,7 +51,8 @@ test("appearance URLs reject executable and insecure remote schemes", () => {
         authVideoUrl: "http://example.com/brand.mp4",
     });
 
-    expect(appearance.logoUrl).toBe("/logo.svg");
+    // 花花画布（HC-04）：不安全地址回落到内置 Logo，内置 Logo 是花花小猫（上游为 /logo.svg）。
+    expect(appearance.logoUrl).toMatch(/\/brand\/huahua-logo-128\.png$/);
     expect(appearance.authVideoUrl).not.toContain("example.com");
 });
 

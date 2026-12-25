@@ -71,7 +71,7 @@ test("切换兼容图片协议保留能力、引用限制与价格选择器", as
         { name: "responseFormat", label: "响应格式", type: "string", values: ["url"], default: "url", enabled: false },
     ]);
     profile.image.size.presets = [{ tier: "2k", ratio: "16:9", size: "2752x1536", width: 2752, height: 1536 }];
-    const manifest = await Bun.file(new URL("../../plugin-packages/openai-images/manifest.json", import.meta.url)).json();
+    const manifest = await Bun.file(new URL("../../../plugins/huahua-canvas-packages/openai-images/manifest.json", import.meta.url)).json();
     profile.image.references.maxImageBytes = 10 * 1024 * 1024;
     profile.image.maxOutputs = 4;
     const values = {
@@ -102,7 +102,7 @@ test("切换兼容图片协议保留能力、引用限制与价格选择器", as
         { values: ["2752x1536"], default: "2752x1536" },
     );
     pixel.priceTiers[0].imageSelector.size = "2752x1536";
-    const gemini = await Bun.file(new URL("../../plugin-packages/google-gemini-image/manifest.json", import.meta.url)).json();
+    const gemini = await Bun.file(new URL("../../../plugins/huahua-canvas-packages/google-gemini-image/manifest.json", import.meta.url)).json();
     const ratio = changeChannelModelProtocol(pixel, "gemini-image", [{ ...definition("gemini-image", "image"), imageParameters: gemini.contributes.providers[0].imageParameters }]);
     expect(ratio.capabilityConfig!.image!.size.parameter).toBe("size");
     expect(ratio.capabilityConfig!.image!.size.values).toEqual(["2752x1536"]);
@@ -148,7 +148,7 @@ describe("channel model editor drafts", () => {
         expect(second.tags).toEqual([]);
     });
     test("图片协议切换版本时只使用所选版本的 Interactions 声明", async () => {
-        const manifest = await Bun.file(new URL("../../plugin-packages/google-gemini-image/manifest.json", import.meta.url)).json();
+        const manifest = await Bun.file(new URL("../../../plugins/huahua-canvas-packages/google-gemini-image/manifest.json", import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         const previous = { pluginId: manifest.id, version: "2.1.1", create: provider.create.path, sha256: "a".repeat(64), current: false };
         const current = { ...previous, version: manifest.version, sha256: "b".repeat(64), current: true, parameters: provider.parameters };

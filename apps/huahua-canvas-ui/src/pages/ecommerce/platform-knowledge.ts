@@ -1,4 +1,4 @@
-import knowledge from "../../../../backend/internal/ecommerceagent/platform_knowledge.json";
+import knowledge from "../../../../../services/yingce-engine/internal/ecommerceagent/platform_knowledge.json";
 
 export const commercePlatformKnowledge = knowledge;
 export function commerceKnowledgeFor(platform: string) {

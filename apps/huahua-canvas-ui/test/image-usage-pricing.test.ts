@@ -10,7 +10,7 @@ import type { ModelProtocolDefinition } from "../src/lib/model-protocols";
 
 describe("image usage pricing", () => {
     test("official plugin scopes the new controls to 5.5 and preserves older model sizes", async () => {
-        const manifest = await Bun.file(new URL("../../plugin-packages/volcengine-ark-seedream/manifest.json", import.meta.url)).json();
+        const manifest = await Bun.file(new URL("../../../plugins/huahua-canvas-packages/volcengine-ark-seedream/manifest.json", import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         const protocols = [{ value: "volcengine-ark-image", capability: "image", enabled: true, imageParameters: provider.imageParameters, create: "/api/v3/images/generations" }] as ModelProtocolDefinition[];
         for (const model of ["doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628"]) {

@@ -13,6 +13,7 @@ import { zhCN } from "./messages/zh-CN";
 import { personalAppearanceMessages } from "./personal-appearance-messages";
 import { personalAvatarMessages } from "./personal-avatar-messages";
 import { membershipMessages } from "./membership-messages";
+import { applyHuahuaMessageOverrides } from "@/huahua/i18n-overrides";
 
 const CORE_CATALOGS: Record<AppLocale, object> = { "zh-CN": zhCN, "en-US": enUS, "fr-FR": frFR, "de-DE": deDE, "ja-JP": jaJP, "ko-KR": koKR };
 
@@ -48,6 +49,8 @@ void i18n.use(initReactI18next).init({
     returnNull: false,
     interpolation: { escapeValue: false },
 });
+// 花花画布：品牌与改名文案覆盖（集中在 src/huahua/i18n-overrides.ts）。
+applyHuahuaMessageOverrides(i18n);
 
 useLocaleStore.subscribe((state, previous) => {
     if (state.locale !== previous.locale) void i18n.changeLanguage(state.locale);

@@ -17,6 +17,8 @@ import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { APP_BASE_PATH } from "@/huahua/brand";
+import { HuahuaAuthDialogHost, HuahuaAuthRedirect } from "@/huahua/auth-gate";
 
 const AdminPage = preloadableLazy(() => import("@/pages/admin"));
 const EcommerceManagementPage = lazyAdminPage(() => import("@/pages/admin/ecommerce-management-page"));
@@ -64,6 +66,7 @@ const StoryboardPromptsPage = lazyAdminPage(() => import("@/pages/admin/storyboa
 const AdminFeedbacksPage = lazyAdminPage(() => import("@/pages/admin/feedbacks/feedbacks-page"));
 const UsersPage = lazyAdminPage(() => import("@/pages/admin/users/users-page"));
 const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/user-groups-page"));
+const HuahuaAboutPage = preloadableLazy(() => import("@/huahua/about-page"));
 const AssetsPage = workspaceRoutePages.assets;
 const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
 const RegisterPage = preloadableLazy(() => import("@/pages/auth/register"));
@@ -97,6 +100,9 @@ const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").
 const TeamMembersPage = preloadableLazy<object>(() => import("@/pages/teams/members").then((module) => ({ default: module.TeamMembersPane })));
 const TeamWalletPage = preloadableLazy<object>(() => import("@/pages/teams/wallet").then((module) => ({ default: module.TeamWalletPane })));
 
+/** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
+const HUAHUA_SSO_ONLY = true;
+
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;
 }
@@ -124,7 +130,8 @@ function RootLayout() {
     return (
         <>
             <Outlet />
-            <AuthDialogHost />
+            {/* 花花画布：账号来自花花工具箱，不出现上游登录弹窗。 */}
+            {HUAHUA_SSO_ONLY ? <HuahuaAuthDialogHost /> : <AuthDialogHost />}
         </>
     );
 }
@@ -153,9 +160,9 @@ const routes: RouteObject[] = [
         element: <AuthScene />,
         errorElement: <RouteErrorPage />,
         children: [
-            { path: "/login", element: fullScreenDeferred(<LoginPage />) },
-            { path: "/register", element: fullScreenDeferred(<RegisterPage />) },
-            { path: "/forgot-password", element: fullScreenDeferred(<ForgotPasswordPage />) },
+            { path: "/login", element: HUAHUA_SSO_ONLY ? <HuahuaAuthRedirect /> : fullScreenDeferred(<LoginPage />) },
+            { path: "/register", element: HUAHUA_SSO_ONLY ? <HuahuaAuthRedirect /> : fullScreenDeferred(<RegisterPage />) },
+            { path: "/forgot-password", element: HUAHUA_SSO_ONLY ? <HuahuaAuthRedirect /> : fullScreenDeferred(<ForgotPasswordPage />) },
         ],
     },
     { path: "/share/canvas/:token", element: fullScreenDeferred(<SharedCanvasPage />), errorElement: <RouteErrorPage /> },
@@ -260,6 +267,8 @@ const routes: RouteObject[] = [
                 element: <RequireAuth>{null}</RequireAuth>,
             },
             { path: "/settings", element: <RequireAuth>{deferred(<SettingsPage />)}</RequireAuth> },
+            // 花花画布：关于 → 开源许可。
+            { path: "/about", element: deferred(<HuahuaAboutPage />) },
             { path: "/referral", element: <RequireAuth>{deferred(<ReferralPage />)}</RequireAuth> },
             {
                 path: "/projects",
@@ -381,4 +390,4 @@ export const router = createBrowserRouter([
         loader: ({ request }) => (teamIdFromPath(new URL(request.url).pathname) !== workspaceTeamId ? redirectDocument(request.url) : null),
         shouldRevalidate: ({ nextUrl }) => teamIdFromPath(nextUrl.pathname) !== workspaceTeamId,
     },
-]);
+], { basename: APP_BASE_PATH || undefined });

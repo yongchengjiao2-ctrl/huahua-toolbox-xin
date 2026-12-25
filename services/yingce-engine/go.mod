@@ -101,3 +101,7 @@ require (
 )
 
 replace github.com/casdoor/go-sms-sender => ./third_party/go-sms-sender
+
+// 花花画布：用纯 Go（modernc.org/sqlite）实现的 go-sqlite3 兼容替身代替 mattn/go-sqlite3，
+// 使整个后端可以 CGO_ENABLED=0 编译。说明见 third_party/go-sqlite3-purego/README.md。
+replace github.com/mattn/go-sqlite3 => ./third_party/go-sqlite3-purego

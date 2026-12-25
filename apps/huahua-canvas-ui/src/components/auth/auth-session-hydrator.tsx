@@ -11,6 +11,7 @@ import { assertCurrentUserSession, captureUserSession, isUserSessionInvalidated,
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore } from "@/stores/use-user-store";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { stripAppBase } from "@/huahua/brand";
 
 export function AuthSessionHydrator({ children }: { children: ReactNode }) {
     const hydrated = useUserStore((state) => state.hydrated);
@@ -64,7 +65,7 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
                     message: payload.user ? "登录工作区已解除启动阻塞" : "匿名页面已解除启动阻塞",
                     durationMs: performance.now() - startedAt,
                 });
-                if (payload.user) preloadWorkspaceRoute(window.location.pathname);
+                if (payload.user) preloadWorkspaceRoute(stripAppBase(window.location.pathname));
             } catch (error) {
                 if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) {
                     const failure = error instanceof PageResourceError ? error : phase;

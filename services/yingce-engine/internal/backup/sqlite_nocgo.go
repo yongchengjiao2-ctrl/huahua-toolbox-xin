@@ -1,4 +1,6 @@
-//go:build !cgo
+//go:build ignore
+
+// 花花画布：上游在无 CGO 构建时用此桩代码关闭 SQLite 在线备份；纯 Go 替身已提供在线备份，本文件不再参与构建。
 
 package backup
 

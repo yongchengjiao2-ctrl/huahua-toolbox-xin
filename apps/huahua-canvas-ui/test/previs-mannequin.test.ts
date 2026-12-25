@@ -177,7 +177,7 @@ describe("分层动作求值", () => {
 
     test("所有动作在任意时刻都产出有限旋转", () => {
         // 与后端 cloudAgentPrevisMotionIDs 一一对应：Agent 能写的动作，前端必须都能求值。
-        const backend = readFileSync(join(import.meta.dir, "../../backend/internal/app/cloud_agent_previs_mutation.go"), "utf8");
+        const backend = readFileSync(join(import.meta.dir, "../../../services/yingce-engine/internal/app/cloud_agent_previs_mutation.go"), "utf8");
         const backendIds = /var cloudAgentPrevisMotionIDs = \[\]string\{([^}]*)\}/
             .exec(backend)?.[1]
             .match(/"([a-z_]+)"/g)

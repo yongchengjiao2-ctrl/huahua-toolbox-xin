@@ -1,4 +1,5 @@
-//go:build cgo
+// 花花画布：go-sqlite3 已换成纯 Go 兼容替身（third_party/go-sqlite3-purego），
+// 在线备份不再依赖 CGO，所以去掉上游的 `//go:build cgo` 限制。
 
 package backup
 
