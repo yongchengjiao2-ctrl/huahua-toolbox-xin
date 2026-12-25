@@ -1,8 +1,11 @@
 // HC-10 无限画布走查：节点、连线、框选、对齐、背板/分组、小地图、缩放、撤销重做、复制粘贴、
 // 导入第三方画布、只读分享链接、协作层、画布列表/文件夹。
 // 每一步对应报告 docs/huahua-canvas/reports/HC-10.md 功能清单的一行，截图名与清单编号一致。
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { expect, test, type Locator, type Page } from "playwright/test";
-import { BASE, USER, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, waitEditor, waitServer, type ServerCanvas } from "./helpers";
+import { BASE, USER, USER2, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, waitEditor, waitServer, type ServerCanvas } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -456,4 +459,91 @@ test("24 协作层：同一账号两台设备打开同一画布，显示在线�
     await shot(page, "24-collab-synced");
     await second.context.close();
     await expect(page.locator(".canvas-collaboration-members summary")).toHaveCount(0, { timeout: 30_000 });
+});
+
+const zipDir = path.join(os.tmpdir(), `hc10-${process.pid}`);
+async function exportFromList(p: Page, mode: "站内轻量导出" | "完整导出") {
+    const card = p.getByRole("button", { name: `${TITLE} 画布操作` }).first();
+    await card.click();
+    await p.getByText("导出画布", { exact: true }).click();
+    const dialog = p.getByRole("dialog", { name: "导出画布" });
+    await dialog.getByText(mode).click();
+    const download = p.waitForEvent("download");
+    await dialog.getByRole("button", { name: "开始导出" }).click();
+    // 本地文件名用英文：Playwright 的 setInputFiles 对中文路径的文件不触发选择（产品本身接受中文文件名，已在页面内验证）
+    const file = path.join(zipDir, mode === "完整导出" ? "portable.zip" : "internal.zip");
+    await (await download).saveAs(file);
+    await expect(dialog).toBeHidden();
+    return file;
+}
+async function importZip(p: Page, file: string, opener: () => Promise<void>, target?: "加入" | "新建画布") {
+    await opener();
+    const dialog = p.getByRole("dialog", { name: "导入画布" });
+    await dialog.locator('input[type="file"]').setInputFiles(file);
+    if (target) await dialog.getByText(target === "加入" ? /^加入「/ : "新建画布").click();
+    await dialog.getByRole("button", { name: "一键导入" }).click();
+    return dialog;
+}
+
+let portableZip = "";
+let internalZip = "";
+test("25 画布列表：导出画布（完整包 / 站内轻量包）", async () => {
+    fs.mkdirSync(zipDir, { recursive: true });
+    await page.goto("/yingce-canvas/canvas");
+    await expect(page.getByRole("button", { name: `打开画布 ${TITLE}` })).toBeVisible({ timeout: 60_000 });
+    await shot(page, "25-canvas-list");
+    portableZip = await exportFromList(page, "完整导出");
+    internalZip = await exportFromList(page, "站内轻量导出");
+    expect(fs.statSync(portableZip).size).toBeGreaterThan(200);
+    expect(fs.statSync(internalZip).size).toBeGreaterThan(100);
+});
+
+test("26 画布列表：导入画布 ZIP（完整包 → 新画布）", async () => {
+    const before = await page.getByRole("button", { name: new RegExp(`^打开画布 ${TITLE}`) }).count();
+    const dialog = await importZip(page, portableZip, () => page.getByRole("button", { name: "导入", exact: true }).first().click());
+    await expect(page.getByText(/已导入 1 张画布|导入已完成/).first()).toBeVisible({ timeout: 60_000 });
+    await shot(page, "26-import-zip");
+    if (await dialog.isVisible()) await dialog.getByRole("button", { name: "关闭" }).click();
+    await expect(page.getByRole("button", { name: new RegExp(`^打开画布 ${TITLE}`) })).toHaveCount(before + 1, { timeout: 30_000 });
+});
+
+test("27 站内轻量包转交给另一个花花账号", async ({ browser }) => {
+    const other = await openCanvasContext(browser, USER2);
+    const p2 = other.page;
+    await expect(p2.getByRole("button", { name: "新建画布" }).first()).toBeVisible({ timeout: 60_000 });
+    const dialog = await importZip(p2, internalZip, () => p2.getByRole("button", { name: "导入", exact: true }).first().click());
+    await expect(p2.getByText(/已导入 1 张画布|导入已完成/).first()).toBeVisible({ timeout: 60_000 });
+    if (await dialog.isVisible()) await dialog.getByRole("button", { name: "关闭" }).click();
+    await expect(p2.getByRole("button", { name: new RegExp(`^打开画布 ${TITLE}`) }).first()).toBeVisible({ timeout: 30_000 });
+    await shot(p2, "27-import-other-account");
+    // 打开导入的副本：节点和连线都在
+    await p2.getByRole("button", { name: new RegExp(`^打开画布 ${TITLE}`) }).first().click();
+    await waitEditor(p2);
+    // 远景时文本节点只画占位（LOD），内容以服务端数据为准
+    const copy = await waitServer(p2, canvasIdFromUrl(p2), (c) => c.nodes.length > 0);
+    expect(copy.id).not.toBe(canvasId);
+    expect(copy.nodes.some((n) => n.type === "text" && String(n.metadata?.content ?? "").includes("第三声钟响"))).toBe(true);
+    expect(copy.connections.length).toBe(1);
+    await expect(p2.locator("path[data-connection-id]")).toHaveCount(1);
+    await shot(p2, "27-import-other-account-opened");
+    await other.context.close();
+});
+
+test("28 画布内「导入画布 ZIP」：加入当前画布", async () => {
+    await page.getByRole("button", { name: `打开画布 ${TITLE}` }).first().click();
+    await waitEditor(page);
+    const before = await nodes().count();
+    const dialog = await importZip(
+        page,
+        portableZip,
+        async () => {
+            await page.getByRole("button", { name: "导入第三方画布" }).click();
+            await page.getByRole("menuitem", { name: "导入画布 ZIP" }).click();
+        },
+        "加入",
+    );
+    await expect(page.getByText("已加入当前画布，可整组撤销")).toBeVisible({ timeout: 60_000 });
+    if (await dialog.isVisible()) await dialog.getByRole("button", { name: "关闭" }).click();
+    await expect.poll(async () => nodes().count(), { timeout: 30_000 }).toBeGreaterThan(before);
+    await shot(page, "28-import-zip-merge");
 });
