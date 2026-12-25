@@ -46,7 +46,15 @@ var voiceExtMIME = map[string]string{
 	".opus": "audio/opus",
 }
 
-// DetectAssetKindByExt classifies a filename extension as "image", "voice", or "".
+var videoExtMIME = map[string]string{
+	".mp4":  "video/mp4",
+	".m4v":  "video/mp4",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+	".mkv":  "video/x-matroska",
+}
+
+// DetectAssetKindByExt classifies a filename extension as "image", "voice", "video", or "".
 func DetectAssetKindByExt(filename string) string {
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
 	if _, ok := imageExtMIME[ext]; ok {
@@ -54,6 +62,9 @@ func DetectAssetKindByExt(filename string) string {
 	}
 	if _, ok := voiceExtMIME[ext]; ok {
 		return KindVoice
+	}
+	if _, ok := videoExtMIME[ext]; ok {
+		return KindVideo
 	}
 	return ""
 }
@@ -125,8 +136,23 @@ func probeMediaBytes(kind, filename, hintedMIME string, data []byte, hintedDurat
 		}
 		return meta, nil
 
+	case KindVideo:
+		if mime, ok := videoExtMIME[ext]; ok {
+			meta.MIMEType = mime
+		} else if meta.MIMEType == "" || !strings.HasPrefix(strings.ToLower(meta.MIMEType), "video/") {
+			return meta, newAssetError(http.StatusUnsupportedMediaType, ErrCodeUnsupportedMedia,
+				"仅支持 MP4 / MOV / WEBM / MKV 格式视频", map[string]string{"filename": filename})
+		}
+		if meta.Format == "" {
+			meta.Format = strings.TrimPrefix(meta.MIMEType, "video/")
+		}
+		if hintedDuration > 0 {
+			meta.DurationSec = math.Round(hintedDuration*100) / 100
+		}
+		return meta, nil
+
 	default:
-		return meta, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, "不支持的资产类型，必须为 image 或 voice", nil)
+		return meta, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, "不支持的资产类型，必须为 image、voice 或 video", nil)
 	}
 }
 
