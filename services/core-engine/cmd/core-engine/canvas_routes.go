@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -148,6 +149,7 @@ func registerHuahuaCanvasRoutes(
 					writeErr(w, http.StatusBadRequest, err.Error())
 					return
 				}
+				autoSyncCanvas(r)
 				matrix := yingcePricing.ComputeCanvasNodesMatrix(yingceChannels, yingceReg)
 				writeJSON(w, http.StatusOK, map[string]any{
 					"ok":      true,
@@ -195,6 +197,7 @@ func registerHuahuaCanvasRoutes(
 				writeYingceErr(w, err, nil)
 				return
 			}
+			autoSyncCanvas(r)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":      true,
 				"channel": view,
@@ -232,6 +235,7 @@ func registerHuahuaCanvasRoutes(
 			writeYingceErr(w, err, nil)
 			return
 		}
+		autoSyncCanvas(r)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"channel": view,
@@ -290,11 +294,15 @@ func registerHuahuaCanvasRoutes(
 			writeYingceErr(w, err, nil)
 			return
 		}
+		autoSyncCanvas(r)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":     true,
 			"matrix": yingcePricing.ComputeCanvasNodesMatrix(yingceChannels, yingceReg),
 		})
 	})
+
+	// HC-07 · 站长后台「花花画布」页：模型上下架、默认模型、积分单价、立即同步与同步状态
+	registerCanvasAdminRoutes(mux, resolveOptionalPrincipal, yingceReg, yingceChannels, yingcePricing)
 
 	// 4. POST /api/v1/yingce/pricing/estimate — Real-time multi-dimensional credit cost quote
 	mux.HandleFunc("/api/v1/yingce/pricing/estimate", func(w http.ResponseWriter, r *http.Request) {
@@ -571,4 +579,228 @@ func truncateScriptRune(s string, max int) string {
 		return string(r)
 	}
 	return string(r[:max]) + "…"
+}
+
+// ---------------------------------------------------------------------------
+// HC-07 · 站长后台「花花画布」页
+// ---------------------------------------------------------------------------
+
+// autoSyncCanvas 在站长改了模型、售价或渠道之后调用：引擎在运行就异步下发一次 huahua-sync；
+// 没在运行只记录「引擎未启动」，下次引擎启动时 ensureRunning 会自动同步。
+func autoSyncCanvas(r *http.Request) {
+	mgr := currentYingceSidecar()
+	if mgr == nil {
+		return
+	}
+	origin := resolveCoreLoopbackOrigin(r)
+	if mgr.runningTarget() == "" {
+		_ = mgr.TriggerSync(origin, "auto")
+		return
+	}
+	go func() { _ = mgr.TriggerSync(origin, "auto") }()
+}
+
+func canvasSyncStatusPayload() map[string]any {
+	mgr := currentYingceSidecar()
+	if mgr == nil {
+		return map[string]any{"engineRunning": false, "lastResult": "", "lastModelCount": 0}
+	}
+	st, running := mgr.SyncStatus()
+	out := map[string]any{
+		"engineRunning":  running,
+		"lastResult":     st.LastResult,
+		"lastError":      st.LastError,
+		"lastTrigger":    st.LastTrigger,
+		"lastModelCount": st.LastModelCount,
+		"lastDefaults":   st.LastDefaults,
+	}
+	if !st.LastAttemptAt.IsZero() {
+		out["lastAttemptAt"] = st.LastAttemptAt
+	}
+	if !st.LastSuccessAt.IsZero() {
+		out["lastSuccessAt"] = st.LastSuccessAt
+	}
+	return out
+}
+
+func registerCanvasAdminRoutes(
+	mux *http.ServeMux,
+	resolve func(r *http.Request) (*auth.UserAccount, string, bool),
+	yingceReg *yingce.Registry,
+	yingceChannels *yingce.ChannelStore,
+	yingcePricing *yingce.PricingStore,
+) {
+	// 只有站长（平台管理员）可用：与 /api/v1/portal/admin/yingce/pricing 相同的判定
+	requireCanvasAdmin := func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		u, _, isAdmin := resolve(r)
+		if !isAdmin {
+			if u == nil {
+				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+			} else {
+				writeErr(w, http.StatusForbidden, "仅站长可管理花花画布的模型与同步")
+			}
+			return "", false
+		}
+		actor := "admin"
+		if u != nil && u.Username != "" {
+			actor = u.Username
+		}
+		return actor, true
+	}
+	catalogPayload := func() map[string]any {
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		listed := 0
+		for _, m := range catalog {
+			if m.Listed {
+				listed++
+			}
+		}
+		cfg := yingcePricing.GetConfig()
+		return map[string]any{
+			"ok":               true,
+			"capabilities":     yingce.CanvasCapabilities,
+			"models":           catalog,
+			"listedCount":      listed,
+			"defaultModels":    yingce.CanvasDefaultModelMap(catalog),
+			"currencyUnitName": cfg.CurrencyUnitName,
+			"sync":             canvasSyncStatusPayload(),
+		}
+	}
+	writeCatalogErr := func(w http.ResponseWriter, err error) {
+		if errors.Is(err, yingce.ErrCanvasModelNotFound) {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+	}
+
+	// GET 模型目录（含已下架的），每项带 listed / isDefault / defaultPinned / 积分单价
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		if _, ok := requireCanvasAdmin(w, r); !ok {
+			return
+		}
+		writeJSON(w, http.StatusOK, catalogPayload())
+	})
+
+	// POST {modelKey, listed}：上架 / 下架
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models/listing", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		actor, ok := requireCanvasAdmin(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			ModelKey string `json:"modelKey"`
+			Listed   *bool  `json:"listed"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil || strings.TrimSpace(req.ModelKey) == "" || req.Listed == nil {
+			writeErr(w, http.StatusBadRequest, "需要 modelKey 和 listed")
+			return
+		}
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		if err := yingcePricing.SetCanvasModelListed(catalog, req.ModelKey, *req.Listed, actor); err != nil {
+			writeCatalogErr(w, err)
+			return
+		}
+		autoSyncCanvas(r)
+		writeJSON(w, http.StatusOK, catalogPayload())
+	})
+
+	// POST {capability, modelKey}：指定默认模型；modelKey 为空恢复自动
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models/default", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		actor, ok := requireCanvasAdmin(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Capability string `json:"capability"`
+			ModelKey   string `json:"modelKey"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求 JSON 无效")
+			return
+		}
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		if err := yingcePricing.SetCanvasDefaultModel(catalog, req.Capability, req.ModelKey, actor); err != nil {
+			writeCatalogErr(w, err)
+			return
+		}
+		autoSyncCanvas(r)
+		writeJSON(w, http.StatusOK, catalogPayload())
+	})
+
+	// POST {modelKey, basePoints}：改积分单价（写入价格规则）
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models/price", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		actor, ok := requireCanvasAdmin(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			ModelKey   string  `json:"modelKey"`
+			BasePoints float64 `json:"basePoints"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil || strings.TrimSpace(req.ModelKey) == "" {
+			writeErr(w, http.StatusBadRequest, "需要 modelKey 和 basePoints")
+			return
+		}
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		if err := yingcePricing.SetCanvasModelPrice(catalog, req.ModelKey, req.BasePoints, actor); err != nil {
+			writeCatalogErr(w, err)
+			return
+		}
+		autoSyncCanvas(r)
+		writeJSON(w, http.StatusOK, catalogPayload())
+	})
+
+	// POST：立即同步。引擎未运行时 200 + synced:false + message「引擎未启动，下次启动时自动同步」
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-sync", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if _, ok := requireCanvasAdmin(w, r); !ok {
+			return
+		}
+		mgr := currentYingceSidecar()
+		if mgr == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": false, "message": errCanvasEngineNotRunning.Error(), "status": canvasSyncStatusPayload()})
+			return
+		}
+		err := mgr.TriggerSync(resolveCoreLoopbackOrigin(r), "manual")
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": true, "message": "已同步给画布引擎", "status": canvasSyncStatusPayload()})
+		case errors.Is(err, errCanvasEngineNotRunning):
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": false, "message": err.Error(), "status": canvasSyncStatusPayload()})
+		default:
+			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "synced": false, "error": "同步失败：" + err.Error(), "status": canvasSyncStatusPayload()})
+		}
+	})
+
+	// GET：上次同步的时间与结果
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-sync/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		if _, ok := requireCanvasAdmin(w, r); !ok {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": canvasSyncStatusPayload()})
+	})
 }

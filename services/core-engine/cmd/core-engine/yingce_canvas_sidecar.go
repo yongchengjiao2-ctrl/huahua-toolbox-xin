@@ -48,6 +48,21 @@ type yingceSidecarManager struct {
 	proxy      *httputil.ReverseProxy
 	lastSyncAt time.Time
 	binMissing bool
+
+	// HC-07：同步状态（站长后台「花花画布 · 同步」分区展示）
+	syncMu    sync.Mutex
+	syncState canvasSyncState
+}
+
+// canvasSyncState 记录最近一次向画布引擎下发 huahua-sync 的情况。
+type canvasSyncState struct {
+	LastAttemptAt  time.Time         `json:"lastAttemptAt"`
+	LastSuccessAt  time.Time         `json:"lastSuccessAt"`
+	LastResult     string            `json:"lastResult"` // ok | failed | engine_not_running | ""（还没同步过）
+	LastError      string            `json:"lastError,omitempty"`
+	LastTrigger    string            `json:"lastTrigger,omitempty"` // startup | periodic | manual | auto
+	LastModelCount int               `json:"lastModelCount"`
+	LastDefaults   map[string]string `json:"lastDefaults,omitempty"`
 }
 
 var (
@@ -332,121 +347,138 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	return proxy, nil
 }
 
+// buildSyncedModels 只输出已上架的模型，每项带 isDefault（每种能力一个默认模型）。
+// 目录的来源、售价与上下架规则见 internal/yingce/canvas_models.go。
 func (m *yingceSidecarManager) buildSyncedModels() []map[string]any {
-	var models []map[string]any
-	seen := make(map[string]bool)
-
-	addModel := func(key, label, capName string, basePoints int64) {
-		key = strings.TrimSpace(key)
-		if key == "" || seen[key] {
-			return
-		}
-		seen[key] = true
-		capClean := strings.ToLower(strings.TrimSpace(capName))
-		if capClean != "image" && capClean != "video" && capClean != "audio" && capClean != "text" {
-			switch {
-			case strings.Contains(strings.ToLower(key), "image") || strings.Contains(strings.ToLower(key), "flux"):
-				capClean = "image"
-			case strings.Contains(strings.ToLower(key), "video") || strings.Contains(strings.ToLower(key), "seedance") || strings.Contains(strings.ToLower(key), "veo") || strings.Contains(strings.ToLower(key), "kling"):
-				capClean = "video"
-			case strings.Contains(strings.ToLower(key), "tts") || strings.Contains(strings.ToLower(key), "audio") || strings.Contains(strings.ToLower(key), "speech"):
-				capClean = "audio"
-			default:
-				capClean = "text"
-			}
-		}
-		if label == "" {
-			label = key
-		}
-		micros := basePoints * membership.MicrocreditScale
-		if micros <= 0 {
-			micros = 2 * membership.MicrocreditScale
-		}
-		billingMode := "fixed_request"
-		var unitMicros, inMicros, outMicros int64
-		switch capClean {
-		case "text":
-			billingMode = "token"
-			inMicros = micros
-			outMicros = micros * 2
-		case "video":
-			billingMode = "per_second"
-			unitMicros = micros
-		default:
-			billingMode = "fixed_request"
-			unitMicros = micros
-		}
-		models = append(models, map[string]any{
-			"modelKey":                     key,
-			"displayName":                  label,
-			"capability":                   capClean,
-			"billingMode":                  billingMode,
-			"unitPriceMicrocredits":        unitMicros,
-			"inputTokenPriceMicrocredits":  inMicros,
-			"outputTokenPriceMicrocredits": outMicros,
-		})
-	}
-
-	if m.yingceCh != nil {
-		for _, ch := range m.yingceCh.ListVisibleChannels("admin", true) {
-			if !ch.Enabled {
-				continue
-			}
-			if ch.DefaultModel != "" {
-				addModel(ch.DefaultModel, ch.Name+" · "+ch.DefaultModel, "", 3)
-			}
-		}
-	}
-	if m.yingceReg != nil {
-		for _, rec := range m.yingceReg.RecommendedModels() {
-			addModel(rec.ModelID, rec.Label, string(rec.Capability), rec.BasePoints)
-		}
-	}
-
-	// Ensure all 4 capabilities always have clean selectable models for the user
-	addModel("gpt-4.1", "GPT-4.1 官方旗舰文本", "text", 2)
-	addModel("deepseek-v3", "DeepSeek-V3 剧本与分镜推理", "text", 1)
-	addModel("gemini-2.5-pro", "Gemini 2.5 Pro 多模态导演", "text", 2)
-	addModel("claude-sonnet-4-20250514", "Claude Sonnet 4 创作精修", "text", 3)
-	addModel("gpt-image-1", "GPT-Image-1 影视分镜生图", "image", 4)
-	addModel("doubao-seedance-2.0", "即梦 Seedance 2.0 动态视频", "video", 5)
-	addModel("gpt-4o-mini-tts", "花花官方多情感配音 TTS", "audio", 2)
-
-	return models
+	return yingce.CanvasSyncedModels(yingce.BuildCanvasModelCatalog(m.yingcePrice, m.yingceCh, m.yingceReg))
 }
 
-func (m *yingceSidecarManager) doSyncOfficialConfig(sidecarBase, coreOrigin string) bool {
-	payload := map[string]any{
+// buildSyncPayload 组装 POST /api/internal/huahua-sync 的请求体。
+func (m *yingceSidecarManager) buildSyncPayload(coreOrigin string) map[string]any {
+	catalog := yingce.BuildCanvasModelCatalog(m.yingcePrice, m.yingceCh, m.yingceReg)
+	return map[string]any{
 		"channelName":    "花花官方统一算力网关",
 		"gatewayBaseUrl": strings.TrimRight(coreOrigin, "/") + "/api/v1/yingce/official-gateway/v1",
 		"gatewayApiKey":  m.gatewaySecret,
-		"models":         m.buildSyncedModels(),
+		"models":         yingce.CanvasSyncedModels(catalog),
+		"defaultModels":  yingce.CanvasDefaultModelMap(catalog),
 	}
+}
+
+func (m *yingceSidecarManager) doSyncOfficialConfig(sidecarBase, coreOrigin string) bool {
+	ok, _ := m.postSync(sidecarBase, coreOrigin, "startup")
+	return ok
+}
+
+// postSync 发送一次 huahua-sync 并记录结果。调用方可能持有 m.mu，所以这里用独立的 syncMu 记录状态。
+func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string) (bool, error) {
+	payload := m.buildSyncPayload(coreOrigin)
+	models, _ := payload["models"].([]map[string]any)
+	defaults, _ := payload["defaultModels"].(map[string]string)
 	body, _ := json.Marshal(payload)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
-	if err == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
+	err := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
+		client := &http.Client{Timeout: 5 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		_ = resp.Body.Close()
-		return resp.StatusCode >= 200 && resp.StatusCode < 300
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		}
+		return nil
+	}()
+	now := time.Now()
+	m.syncMu.Lock()
+	m.syncState.LastAttemptAt = now
+	m.syncState.LastTrigger = trigger
+	m.syncState.LastModelCount = len(models)
+	m.syncState.LastDefaults = defaults
+	if err != nil {
+		m.syncState.LastResult = "failed"
+		m.syncState.LastError = err.Error()
+	} else {
+		m.syncState.LastResult = "ok"
+		m.syncState.LastError = ""
+		m.syncState.LastSuccessAt = now
 	}
-	return false
+	m.syncMu.Unlock()
+	return err == nil, err
 }
 
 func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
-	if m.doSyncOfficialConfig(sidecarBase, coreOrigin) {
+	if ok, _ := m.postSync(sidecarBase, coreOrigin, "periodic"); ok {
 		m.mu.Lock()
 		m.lastSyncAt = time.Now()
 		m.mu.Unlock()
 	}
+}
+
+// errCanvasEngineNotRunning：引擎没有在运行，配置会在它下次启动时自动下发。
+var errCanvasEngineNotRunning = fmt.Errorf("引擎未启动，下次启动时自动同步")
+
+// runningTarget 返回正在运行的引擎地址；没在运行返回空串。
+func (m *yingceSidecarManager) runningTarget() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.proxy == nil || m.cmd == nil || m.targetURL == nil || (m.cmd.ProcessState != nil && m.cmd.ProcessState.Exited()) {
+		return ""
+	}
+	return m.targetURL.String()
+}
+
+// TriggerSync 立即向正在运行的引擎下发一次配置（站长后台「立即同步」与改模型/售价后的自动同步）。
+// 引擎未运行时不拉起它，只记录 engine_not_running 并返回 errCanvasEngineNotRunning。
+func (m *yingceSidecarManager) TriggerSync(coreOrigin, trigger string) error {
+	target := m.runningTarget()
+	if target == "" {
+		m.syncMu.Lock()
+		m.syncState.LastAttemptAt = time.Now()
+		m.syncState.LastTrigger = trigger
+		m.syncState.LastResult = "engine_not_running"
+		m.syncState.LastError = errCanvasEngineNotRunning.Error()
+		m.syncMu.Unlock()
+		return errCanvasEngineNotRunning
+	}
+	ok, err := m.postSync(target, coreOrigin, trigger)
+	if ok {
+		m.mu.Lock()
+		m.lastSyncAt = time.Now()
+		m.mu.Unlock()
+	}
+	return err
+}
+
+// SyncStatus 返回同步状态快照与引擎是否在运行。
+func (m *yingceSidecarManager) SyncStatus() (canvasSyncState, bool) {
+	running := m.runningTarget() != ""
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	st := m.syncState
+	if st.LastDefaults != nil {
+		cp := make(map[string]string, len(st.LastDefaults))
+		for k, v := range st.LastDefaults {
+			cp[k] = v
+		}
+		st.LastDefaults = cp
+	}
+	return st, running
+}
+
+// currentYingceSidecar 返回本进程的 sidecar 管理器（没注册时为 nil）。
+func currentYingceSidecar() *yingceSidecarManager {
+	globalYingceSidecarMu.RLock()
+	defer globalYingceSidecarMu.RUnlock()
+	return globalYingceSidecar
 }
 
 func decodeCookieVal(r *http.Request, name string) string {
