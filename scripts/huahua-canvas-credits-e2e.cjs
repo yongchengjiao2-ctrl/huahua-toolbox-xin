@@ -184,7 +184,7 @@ async function waitCanvas(p) {
   const after3 = await waitSettled(token, before3, 1, 150000);
   let videoReady = false;
   for (let i = 0; i < 60 && !videoReady; i++) {
-    videoReady = await f.evaluate(() => [...document.querySelectorAll('[data-node-kind="video"]')].some((n) => /点击播放视频/.test(n.innerText) || [...n.querySelectorAll('video')].some((v) => v.currentSrc || v.src)));
+    videoReady = await f.evaluate(() => [...document.querySelectorAll('[data-node-kind="video"]')].some((n) => /点击播放视频/.test(n.innerText) || [...n.querySelectorAll('video')].some((v) => v.currentSrc || v.src) || [...n.querySelectorAll('img')].some((i) => i.naturalWidth > 0)));
     if (!videoReady) await p.waitForTimeout(1000);
   }
   await shot('09-video-generated');

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/testpaths"
 )
 
 type recordingRunner struct {
@@ -253,7 +255,7 @@ func TestWriteComposeEnvOverrideReplacesImageRefs(t *testing.T) {
 // v1.5.8.x 的 Host Updater 只注入 backend/web 镜像，也不会生成 Agent Token。
 // 部署 Compose 中 Agent 相关变量必须有回退值，否则旧更新器的预检会直接失败。
 func TestDeployComposeAgentVariablesFallbackForLegacyUpdater(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docker-compose.deploy.yml"))
+	data, err := os.ReadFile(testpaths.UpstreamFile("docker-compose.deploy.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

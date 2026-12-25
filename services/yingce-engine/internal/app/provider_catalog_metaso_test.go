@@ -5,10 +5,11 @@ import (
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/providercatalog"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestMetasoCatalogBuild(t *testing.T) {
-	body, err := os.ReadFile("../../../scripts/provider-catalog/catalog.json")
+	body, err := os.ReadFile(testpaths.UpstreamFile("scripts", "provider-catalog", "catalog.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

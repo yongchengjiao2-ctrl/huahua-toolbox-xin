@@ -8,7 +8,6 @@ package huahua
 // 改为经 core-engine 读花花账本：
 //
 //	GET  /api/wallet                 → 花花余额 + 近期消耗（上游 WalletHistorySummary 形状）
-//	GET  /api/teams/credit-overview  → 个人花花余额（小组空间由 HC-09 补齐）
 //	POST /api/model-catalog/quote    → 花花报价（与网关扣费同源，官方渠道模型）
 //	POST /api/models/:id/quote       → 同上（花花前台模型 huahua-<modelKey>）
 //	POST /api/tasks                  → 提交前按同一报价检查余额，不足时 402 + 中文提示，不进入队列
@@ -18,7 +17,7 @@ package huahua
 //	GET  {gatewayBaseUrl}/huahua/wallet?limit=N
 //	POST {gatewayBaseUrl}/huahua/quote     请求体字段同网关生成请求（kind/model/prompt/duration/resolution/quality/imageCount/...）
 //
-// HC-09 的团队钱包沿用同一风格：读 /huahua/wallet 返回的 teams[]（小组积分池）。
+// /api/teams/credit-overview 与团队钱包由 HC-09 在 core-engine 侧直接读花花账本（个人余额 + 小组积分池）回答，不经过这里。
 
 import (
 	"bytes"
@@ -176,8 +175,6 @@ func (b *Bridge) handleCredits(c *gin.Context, ident Identity) bool {
 	switch {
 	case method == http.MethodGet && path == "/api/wallet":
 		b.serveWallet(c, ident)
-	case method == http.MethodGet && path == "/api/teams/credit-overview":
-		b.serveCreditOverview(c, ident)
 	case method == http.MethodPost && path == "/api/model-catalog/quote":
 		return b.serveChannelQuote(c, ident)
 	case method == http.MethodPost && strings.HasPrefix(path, "/api/models/") && strings.HasSuffix(path, "/quote"):
@@ -294,15 +291,6 @@ func (b *Bridge) serveWallet(c *gin.Context, ident Identity) {
 		// 花花扩展字段：前端钱包页据此显示「花花积分」与充值入口
 		"huahua": gin.H{"planName": w.PlanName, "billingEnabled": w.BillingEnabled, "rechargeUrl": w.RechargeURL, "teams": w.Teams, "source": "huahua-ledger"},
 	})
-}
-
-// serveCreditOverview：GET /api/teams/credit-overview。小组空间（spaces）由 HC-09 按花花团队补齐，这里只给个人余额。
-func (b *Bridge) serveCreditOverview(c *gin.Context, ident Identity) {
-	w, ready := b.readWallet(c, ident, 1)
-	if !ready {
-		return
-	}
-	ok(c, gin.H{"personal": gin.H{"availableMicrocredits": w.AvailableMicros, "reservedMicrocredits": w.ReservedMicros}, "spaces": []any{}})
 }
 
 // intentQuoteRequest 把上游 ModelRequestIntent 换成花花报价请求。

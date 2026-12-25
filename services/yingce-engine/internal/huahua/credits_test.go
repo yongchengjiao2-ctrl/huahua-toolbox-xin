@@ -122,10 +122,6 @@ func TestCreditsWalletReadsHuahuaLedger(t *testing.T) {
 		t.Fatalf("expenses filter: %s", res.Raw)
 	}
 
-	res = e.do(http.MethodGet, "/api/teams/credit-overview", alice.headers(), nil)
-	if res.Status != http.StatusOK || !strings.Contains(res.Raw, `"availableMicrocredits":100000000`) {
-		t.Fatalf("credit overview: %d %s", res.Status, res.Raw)
-	}
 }
 
 func TestCreditsLedgerNotReadyBeforeSync(t *testing.T) {

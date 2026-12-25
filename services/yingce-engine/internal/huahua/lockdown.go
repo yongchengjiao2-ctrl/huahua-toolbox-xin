@@ -109,12 +109,13 @@ func (b *Bridge) serveAuthSettings(c *gin.Context) {
 	c.Abort()
 }
 
-// lockedFeatures 是花花模式必须关闭的功能开关（json 字段名）。
+// lockedFeatures 是花花模式锁定的功能开关（json 字段名）。
 var lockedFeatures = map[string]bool{
 	"welcomeEnabled":        false, // 画布嵌在花花工具箱里打开，不显示上游的欢迎/落地页（与旧引擎一致）
 	"creditsEnabled":        false, // 积分走花花账本与官方算力网关，引擎内不重复计费
 	"customChannelsEnabled": false, // 不允许自建渠道、自填 Key
 	"frontendModelsEnabled": false, // 不允许浏览器直连模型
+	"teamsEnabled":          true,  // HC-09：团队来自花花团队（自动同步），团队空间始终可用
 }
 
 // EnforceFeatureLockdown 把花花模式要求关闭的功能写入上游功能开关；其余开关保持站长的设置。
