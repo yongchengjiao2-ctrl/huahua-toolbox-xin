@@ -25,6 +25,7 @@ const SOURCES: [Source, string, string][] = [
 
 /** 音乐音效：顶部 Seg 切换「AI 设计 / 本机库 / 洛雪」，选择记入设置（soundMode） */
 export function MusicTab() {
+  const inside = useCut(s => s.inside.length > 0);
   const saved = useCut(s => s.settings.soundMode) as Source | undefined;
   const [mode,setMode] = useState<Source>(saved==="local"||saved==="lx"?saved:"local");
   const [folder,setFolder] = useState({path:"",count:0});
@@ -68,7 +69,7 @@ export function MusicTab() {
         <Button size="sm" variant="ghost" disabled={scanning} onClick={()=>bind("")}>解绑</Button>
         <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
       </div>}
-      {mode==="lx" ? <MusicLibrary kind="lx"/> :
+      {mode==="lx" ? <MusicLibrary kind="lx"/> : inside ? <>{folder.path && <MusicLibrary key={revision} kind="local"/>}<small>自动配音效处理整条时间线，返回主时间线再用。</small></> :
         <SfxStudio key={mode} design={mode==="cloud"} local={mode==="local"}
           library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
     </div>

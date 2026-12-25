@@ -1,3 +1,4 @@
+import { everyClip } from "@/lib/compound";
 import type { Clip, Op, Project } from "@/lib/types";
 
 const volumeKeys = (c: Clip) => (c.keyframes || []).filter((k) => k.property === "volume");
@@ -10,6 +11,7 @@ export function clipSilent(c: Clip): boolean {
 
 /** 片段带着声音（不管现在静没静音） */
 export const hasSound = (p: Project, c: Clip): boolean =>
+  c.compound && c.kind === "compound" ? [...everyClip(c.compound.tracks)].some((x) => x.clip.kind !== "compound" && hasSound(p, x.clip)) :
   c.kind === "audio" || (c.kind === "video" && !!p.media.find((m) => m.id === c.mediaId)?.hasAudio);
 
 /** 静音 / 打开：有音量关键帧时连同关键帧一起去掉，否则关不掉 */

@@ -1,4 +1,5 @@
 import { ask, choose } from "@/fx/confirm";
+import { everyClip } from "@/lib/compound";
 import { livePlan, syncPlans, useCut } from "@/lib/store";
 import type { Media, Op, Project } from "@/lib/types";
 
@@ -6,8 +7,8 @@ import type { Media, Op, Project } from "@/lib/types";
 function usesOf(p: Project, ids: Set<string>) {
   let count = 0;
   const locked: string[] = [];
-  for (const t of p.tracks) {
-    const n = t.clips.filter((c) => c.mediaId && ids.has(c.mediaId)).length;
+  for (const t of (useCut.getState().whole ?? p).tracks) {
+    const n = [...everyClip([t])].filter(({ clip }) => clip.mediaId && ids.has(clip.mediaId)).length; // 复合片段里面的也算
     count += n;
     if (n && t.locked) locked.push(`「${t.name}」`);
   }

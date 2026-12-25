@@ -49,10 +49,8 @@ func (e *Engine) hearFirst(ctx context.Context, pid string, ops []Op) {
 		return
 	}
 	used := map[string]bool{}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			used[c.MediaID] = used[c.MediaID] || clipAudible(p, t, c)
-		}
+	for _, l := range leaves(p) {
+		used[l.clip.MediaID] = used[l.clip.MediaID] || !l.silent
 	}
 	for _, op := range ops { // 同一批里刚放上去的
 		var a struct {
@@ -87,30 +85,32 @@ func (e *Engine) hearFirst(ctx context.Context, pid string, ops []Op) {
 	}
 }
 
-// voiceLevels 时间线 [from, from+n 格) 里人声有多响，每格 5 毫秒。没有波形可看时返回 nil。
-func voiceLevels(p *Project, from int64, n int) []float64 {
+// voiceLevels 时间线 [from, from+n 格) 里人声有多响，每格 5 毫秒。没有波形可看时返回 nil。voices 是 leaves 的结果。
+func voiceLevels(p *Project, voices []*leaf, from int64, n int) []float64 {
 	var out []float64
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			if c.EndUs() <= from || c.StartUs >= from+int64(n)*peakStepUs || !clipAudible(p, t, c) || !isVoice(p, t, c) {
+	for _, l := range voices {
+		if l.b <= from || l.a >= from+int64(n)*peakStepUs || l.silent || l.solo {
+			continue
+		}
+		m := p.FindMedia(l.clip.MediaID)
+		if m == nil || !m.HasAudio && m.Kind != "audio" || !isVoice(p, l.track, l.clip) {
+			continue
+		}
+		peaks := peaksOf(m)
+		if len(peaks) == 0 {
+			return nil // 有一路听不到，不敢断定那里安静
+		}
+		if out == nil {
+			out = make([]float64, n)
+		}
+		for i := range out {
+			at := from + int64(i)*peakStepUs
+			if at < l.a || at >= l.b {
 				continue
 			}
-			m := p.FindMedia(c.MediaID)
-			peaks := peaksOf(m)
-			if len(peaks) == 0 {
-				return nil // 有一路听不到，不敢断定那里安静
-			}
-			if out == nil {
-				out = make([]float64, n)
-			}
-			for i := range out {
-				at := from + int64(i)*peakStepUs - c.StartUs
-				if at < 0 || at >= c.DurationUs {
-					continue
-				}
-				if k := int(srcAt(c, float64(at)) / float64(peakStepUs)); k >= 0 && k < len(peaks) {
-					out[i] = math.Max(out[i], float64(peaks[k])*clampProp("volume", AnimValue(c, "volume", at))*fadeAt(c, at))
-				}
+			local := l.local(at)
+			if k := int(srcAt(l.clip, float64(local)) / float64(peakStepUs)); k >= 0 && k < len(peaks) {
+				out[i] = math.Max(out[i], float64(peaks[k])*clampProp("volume", AnimValue(l.clip, "volume", local))*fadeAt(l.clip, local)*l.outerGain(at))
 			}
 		}
 	}
@@ -118,10 +118,10 @@ func voiceLevels(p *Project, from int64, n int) []float64 {
 }
 
 // onsetNear 离 at 最近的开口时刻。
-func onsetNear(p *Project, at int64) (int64, bool) {
+func onsetNear(p *Project, voices []*leaf, at int64) (int64, bool) {
 	const around = 2 * Second
 	from := at/peakStepUs*peakStepUs - around
-	lv := voiceLevels(p, from, int(2*around/peakStepUs))
+	lv := voiceLevels(p, voices, from, int(2*around/peakStepUs))
 	if lv == nil {
 		return 0, false
 	}
@@ -163,10 +163,10 @@ func onsetNear(p *Project, at int64) (int64, bool) {
 
 // leadCues 把晚于开口的字幕提前，前一条让出位置；不会压到轨道上原有的字幕 old。each 的下标按时间先后。返回提前了几条。
 func leadCues(p *Project, old []*Clip, n int, get func(int) (start, dur int64), set func(i int, start, dur int64)) int {
-	moved := 0
+	moved, voices := 0, leaves(p)
 	for i := 0; i < n; i++ {
 		start, dur := get(i)
-		on, ok := onsetNear(p, start)
+		on, ok := onsetNear(p, voices, start)
 		if !ok {
 			continue
 		}

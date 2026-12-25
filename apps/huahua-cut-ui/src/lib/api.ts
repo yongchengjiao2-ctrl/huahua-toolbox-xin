@@ -101,6 +101,11 @@ async function runPublished(projectId:string,taskId:string,agent?:AgentTurn,onAc
   throw Error(disabled);
 }
 
+/** 正在哪个复合片段里面编辑。发给引擎的操作自动带上它，引擎就改里面的内容 */
+export const editing: { project: string; compound: string } = { project: "", compound: "" };
+const scoped = (id: string, ops: Op[]): Op[] =>
+  editing.compound && editing.project === id ? ops.map((o) => ({ ...o, args: { compoundId: editing.compound, ...o.args } })) : ops;
+
 export const api = {
   taskProgress: (projectId: string, after: number) =>
     req<{ events: CutProgress[]; cursor: number; more: boolean }>("GET", "/api/cut/task-progress?" + new URLSearchParams({projectId, after: String(after)})),
@@ -158,10 +163,10 @@ export const api = {
   reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
   echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),
-  voiceSpans: (id: string, wait: boolean) => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans${wait ? "?wait=1" : ""}`),
+  voiceSpans: (id: string, wait: boolean, inside = "") => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans?wait=${wait ? 1 : 0}${inside && `&inside=${encodeURIComponent(inside)}`}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
-  ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
+  ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops: scoped(id, ops), label }),
   undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
   importMedia: (id: string, body: { paths?: string[]; folder?: string; items?: { path: string; folder: string }[]; batch?: string }, signal?: AbortSignal) => req<ImportDone>("POST", `/api/cut/projects/${id}/media`, body, signal).then((r) => ({ ...r, updated: r.updated || [], imported: r.imported || [], failed: r.failed || [], existing: r.existing || 0 })),
@@ -195,7 +200,7 @@ export const api = {
     if (!path.startsWith("/api/cut/sfx/")) throw Error("无效音效接口");
     return req<T>(body === undefined ? "GET" : "POST",path,body);
   },
-  sfxOps: (id: string, ops: Op[], label: string, expectedRev: number) => req<ProjectReply & {results: OpResult[]}>("POST", `/api/cut/projects/${encodeURIComponent(id)}/ops`, { ops, label, expectedRev }),
+  sfxOps: (id: string, ops: Op[], label: string, expectedRev: number) => req<ProjectReply & {results: OpResult[]}>("POST", `/api/cut/projects/${encodeURIComponent(id)}/ops`, { ops: scoped(id, ops), label, expectedRev }),
   sfxTags: (id: string, tags: string[], syncUs: number) => req("POST", "/api/cut/sfx/tags", { id, tags, syncUs }),
   sfxQuote: (body: unknown) => req<any>("POST", "/api/cut/sfx/quote", body),
   sfxJob: (body: unknown) => req<any>("POST", "/api/cut/sfx/jobs", body),

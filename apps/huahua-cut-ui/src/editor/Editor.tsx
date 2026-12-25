@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Seg } from "@hh/ui";
-import { timelineEnd, useCut } from "@/lib/store";
+import { findClip, timelineEnd, useCut } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
 import { barNames, type Pane, type Rect, resize, sizeOf, solve, touches, type View } from "@/lib/layout";
@@ -21,6 +21,8 @@ import { CrewLayer } from "./crew/CrewLayer";
 import { clipsAt, keyOps, sideClips } from "./ops";
 import { clearRegion, duplicateOps, escapeStep, markIn, markOut, regionFrom } from "./region";
 import { deletePicked } from "./mediaActions";
+import { enterCompound, makeCompound, openUp } from "./compoundOps";
+import { isCompound } from "@/lib/compound";
 
 /** 开着的菜单和弹出面板：Esc 先关它们 */
 const POPUPS = ".player.big, .hh-pop, .hh-menu, .menu, .skill-pop, .cadd-pop, .avm-pop";
@@ -56,7 +58,7 @@ export function Editor() {
   const [pane, setPane] = useState<"lib" | "insp">("lib");
   const [exporting, setExporting] = useState(false);
   useEffect(() => { // 计划卡上的「导出成片」
-    const open = () => setExporting(true);
+    const open = () => { useCut.getState().leave(0); setExporting(true); }; // 导出的总是整条时间线
     window.addEventListener(OPEN_EXPORT, open);
     return () => window.removeEventListener(OPEN_EXPORT, open);
   }, []);
@@ -115,6 +117,10 @@ export function Editor() {
       },
       copy: () => { if (!st().selection.length) return false; st().copyClips(st().selection); },
       paste: () => { if (!st().clipboard.length) return false; st().pasteClips(); },
+      "compound.new": () => void makeCompound(),
+      "compound.dissolve": () => void openUp(),
+      "compound.enter": () => { const id = st().selection.find((x) => isCompound(findClip(st().project, x)?.clip)); if (!id) return false; enterCompound(id); },
+      "compound.leave": () => { if (!st().inside.length) return false; st().leave(); },
       "select.all": () => st().select(clipsAt(st().project!).map((c) => c.id)),
       "select.none": () => escapeStep(),
       "select.left": () => selectSide("left"),
@@ -135,7 +141,7 @@ export function Editor() {
       "region.clip": () => void regionFrom(st().selection),
       "region.clip.alt": () => void regionFrom(st().selection),
       "region.clear": () => clearRegion(),
-      export: () => setExporting(true),
+      export: () => { st().leave(0); setExporting(true); },
       help: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)),
       "pane.left": () => stepActive("left"),
       "pane.right": () => stepActive("right"),
@@ -217,7 +223,7 @@ export function Editor() {
       <AppBar>
         <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起MCP 计划和任务" : "打开MCP 计划和任务"}
           onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>计划</span></button>
-        <button type="button" className="pill tb-export" data-cut-entry="top.export" title={keys.tip("导出成片", "export")} onClick={() => setExporting(true)}>导出</button>
+        <button type="button" className="pill tb-export" data-cut-entry="top.export" title={keys.tip("导出成片", "export")} onClick={() => { useCut.getState().leave(0); setExporting(true); }}>导出</button>
       </AppBar>
       <div className="studio-body">
         <div className="ed" ref={root} {...drag}>

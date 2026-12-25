@@ -114,7 +114,10 @@ func (e *Engine) reverseFrames(ctx context.Context, src string, info *srcInfo, i
 	}
 	fps := float64(num) / float64(den)
 	total := max(1, int(math.Round(spanSec*fps)))
-	w, h := info.W, info.H
+	w, h, pix, crf := info.W, info.H, "yuv420p", "12"
+	if info.Full && !o.preview { // 复合片段的中间视频：下半幅是透明度，压成 420 边缘会发虚
+		pix, crf = "yuv444p", "8"
+	}
 	if o.preview && min(w, h) > 720 {
 		k := 720 / float64(min(w, h))
 		w, h = even(float64(w)*k), even(float64(h)*k)
@@ -134,9 +137,9 @@ func (e *Engine) reverseFrames(ctx context.Context, src string, info *srcInfo, i
 		} else {
 			vf = append(vf, "scale=ceil(iw/2)*2:ceil(ih/2)*2") // yuv420p 要偶数边
 		}
-		vf = append(vf, "format=yuv420p", fmt.Sprintf("tpad=stop_mode=clone:stop=%d", count), fmt.Sprintf("trim=end_frame=%d", count), "reverse", "setpts=N")
+		vf = append(vf, "format="+pix, fmt.Sprintf("tpad=stop_mode=clone:stop=%d", count), fmt.Sprintf("trim=end_frame=%d", count), "reverse", "setpts=N")
 		part := filepath.Join(dir, fmt.Sprintf("p%05d.mov", i))
-		enc := []string{"-preset", "ultrafast", "-crf", "12"}
+		enc := []string{"-preset", "ultrafast", "-crf", crf}
 		if o.preview {
 			enc = []string{"-preset", "veryfast", "-crf", "23", "-g", strconv.Itoa(max(1, int(math.Round(fps/2)))), "-bf", "0"}
 		}
@@ -144,7 +147,7 @@ func (e *Engine) reverseFrames(ctx context.Context, src string, info *srcInfo, i
 		vf[len(vf)-1] = fmt.Sprintf("setpts=N/(%d/%d)/TB", num, den)
 		args := append([]string{"-hide_banner", "-loglevel", "error", "-y", "-ss", ff(at), "-t", ff(float64(count+2)/fps + 0.5), "-i", src, "-an", "-vf", strings.Join(vf, ","),
 			"-frames:v", strconv.Itoa(count), "-c:v", "libx264"}, enc...)
-		args = append(args, "-pix_fmt", "yuv420p", "-r", fmt.Sprintf("%d/%d", num, den), "-video_track_timescale", strconv.FormatInt(num*100, 10), part)
+		args = append(args, "-pix_fmt", pix, "-r", fmt.Sprintf("%d/%d", num, den), "-video_track_timescale", strconv.FormatInt(num*100, 10), part)
 		if log, err := ffOut(ctx, e, args...); err != nil {
 			return "", fmt.Errorf("%v %s", err, lastLine(log))
 		}
@@ -256,7 +259,7 @@ func revName(m *Media, from, to int64, sound bool) string {
 	return fmt.Sprintf("%s_%d_%d.%s", revKey(m), from, to, ext)
 }
 
-// ReverseProxies 草稿里每个倒放片段对应的预览文件；没有的马上开始在后台准备。
+// ReverseProxies 草稿里每个往回放的片段（自己倒放，或在倒放的复合片段里面）对应的预览文件；没有的马上开始在后台准备。
 func (e *Engine) ReverseProxies(projectID string) (map[string]RevProxy, error) {
 	p, err := e.GetProject(projectID)
 	if err != nil {
@@ -281,23 +284,21 @@ func (e *Engine) ReverseProxies(projectID string) (map[string]RevProxy, error) {
 		clips    []string
 	}
 	needs := map[string][]*need{}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			m := p.FindMedia(c.MediaID)
-			if !c.Reversed || m == nil || c.Kind != "video" && c.Kind != "audio" || m.Kind == "image" {
-				continue
-			}
-			from, to := max(0, c.InUs), min(m.DurationUs, c.InUs+sourceSpan(c))
-			if to <= from {
-				continue
-			}
-			if v, ok := e.findProxyLocked(dir, have, m, from, to); ok {
-				out[c.ID] = v
-				continue
-			}
-			from, to = max(0, from-revMargin), min(m.DurationUs, to+revMargin)
-			needs[m.ID] = append(needs[m.ID], &need{m, from, to, []string{c.ID}})
+	for _, l := range leaves(p) {
+		c, m := l.clip, p.FindMedia(l.clip.MediaID)
+		if !l.backward() || m == nil || m.Kind == "image" {
+			continue
 		}
+		from, to := max(0, c.InUs), min(m.DurationUs, c.InUs+sourceSpan(c))
+		if to <= from {
+			continue
+		}
+		if v, ok := e.findProxyLocked(dir, have, m, from, to); ok {
+			out[c.ID] = v
+			continue
+		}
+		from, to = max(0, from-revMargin), min(m.DurationUs, to+revMargin)
+		needs[m.ID] = append(needs[m.ID], &need{m, from, to, []string{c.ID}})
 	}
 	for _, list := range needs { // 同一素材挨着的几段（切开的、分离出来的声音）合成一个文件
 		sort.Slice(list, func(i, j int) bool { return list[i].from < list[j].from })
@@ -393,11 +394,9 @@ func (e *Engine) wantsProxy(projectID, mediaID string, job *RevProxy) bool {
 	if err != nil {
 		return false
 	}
-	for _, t := range p.Tracks {
-		for _, c := range t.Clips {
-			if c.Reversed && c.MediaID == mediaID && c.InUs < job.ToUs && c.InUs+sourceSpan(c) > job.FromUs {
-				return true
-			}
+	for _, l := range leaves(p) {
+		if c := l.clip; c.MediaID == mediaID && l.backward() && c.InUs < job.ToUs && c.InUs+sourceSpan(c) > job.FromUs {
+			return true
 		}
 	}
 	return false

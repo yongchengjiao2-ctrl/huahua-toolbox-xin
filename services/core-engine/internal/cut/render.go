@@ -105,7 +105,8 @@ type srcInfo struct {
 	HasVideo bool
 	Alpha    bool // 画面自带透明度
 	HasAudio bool
-	Channels int // 声道数
+	Channels int  // 声道数
+	Full     bool // 颜色没有压缩过（4:4:4）
 	// 画面帧率（分数）
 	FPSNum, FPSDen int64
 	Dur            float64
@@ -151,7 +152,7 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 			if info.HasVideo || s.Disposition["attached_pic"] == 1 {
 				continue
 			}
-			info.HasVideo, info.Alpha = true, alphaFmt(s.PixFmt)
+			info.HasVideo, info.Alpha, info.Full = true, alphaFmt(s.PixFmt), strings.HasPrefix(s.PixFmt, "yuv444p")
 			info.FPSNum, info.FPSDen = frameRate(s.AvgRate, s.RealRate)
 			info.Rotate = s.Turn()
 			info.W, info.H = editing.DisplaySize(s.Width, s.Height, info.Rotate)
@@ -362,6 +363,9 @@ type RenderSpec struct {
 	FromUs, ToUs int64
 	// TextSprites：文本轨分组 key → 时间表（覆盖整条时间线）。由界面渲染上传。
 	TextSprites map[string]*SpriteTrack
+	clear       bool            // 底是透明的，输出带透明度：渲染复合片段里面时用
+	single      bool            // 只要一帧图片，图片自己带透明度
+	voices      *voiceMap       // 摊平复合片段之前算好的人声区间
 	ctx         context.Context // prepareRender 填上，取消导出时不再画蒙版
 }
 
@@ -634,7 +638,11 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 	lenSec := float64(seg.b-seg.a) / fpsF
 	g := &graph{}
 	cur := g.lbl("base")
-	g.add(fmt.Sprintf("color=c=black:s=%dx%d:r=%d:d=%s,format=rgba[%s]", W, H, fps, ff(lenSec+1), cur))
+	floor := "black"
+	if spec.clear {
+		floor = "black@0"
+	}
+	g.add(fmt.Sprintf("color=c=%s:s=%dx%d:r=%d:d=%s,format=rgba[%s]", floor, W, H, fps, ff(lenSec+1), cur))
 	for _, l := range layers {
 		if l.textOnly {
 			list := spriteLists[l.textKey]
@@ -661,7 +669,16 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			}
 			s1, s2, e, nx := g.lbl("fa"), g.lbl("fb"), g.lbl("fe"), g.lbl("c")
 			g.add(fmt.Sprintf("[%s]split[%s][%s]", cur, s1, s2))
-			g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", s2, strings.Join(chain, ","), e))
+			if spec.clear && keepsAlpha(l.fx.Effects) {
+				colorOnly(g, s2, chain, e)
+			} else {
+				g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", s2, strings.Join(chain, ","), e))
+			}
+			if spec.clear { // 半透明的地方要换掉，不能叠上去
+				s0 := g.lbl("f0")
+				g.add(fmt.Sprintf("[%s]colorchannelmixer=aa=0:enable='between(t,%s,%s)'[%s]", s1, ff(a), ff(b), s0))
+				s1 = s0
+			}
 			g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb:enable='between(t,%s,%s)'[%s]", s1, e, ff(a), ff(b), nx))
 			cur = nx
 			continue
@@ -749,6 +766,9 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 				chain = append(chain, fmt.Sprintf("trim=end_pts=%d", fb-fa))
 			}
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
+			if v.media != nil && v.media.packed {
+				chain, srcH = unpack(g, chain), srcH/2
+			}
 		}
 		if srcW <= 0 || srcH <= 0 {
 			srcW, srcH = W, H
@@ -783,7 +803,12 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			if kind == "" {
 				kind = "fade"
 			}
-			g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			if spec.clear { // 底是透明的：先乘上透明度再过渡，边上才不会发黑
+				pp, cc = premul(g, pp), premul(g, cc)
+				g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s,unpremultiply=inplace=1,format=rgba[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			} else {
+				g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]", pp, cc, kind, ff(d), ff(off), nx))
+			}
 			cur = nx
 		}
 		if l.joined {
@@ -957,6 +982,16 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		nx := g.lbl("c")
 		g.add(fmt.Sprintf("[%s]trim=start_frame=%d,setpts=PTS-STARTPTS[%s]", cur, seg.skip, nx))
 		cur = nx
+	}
+	if spec.clear {
+		if spec.single {
+			g.add(fmt.Sprintf("[%s]trim=end_frame=1,format=rgba[vout]", cur))
+			return g.String()
+		}
+		nx := g.lbl("c")
+		g.add(fmt.Sprintf("[%s]trim=end_frame=%d,format=rgba[%s]", cur, seg.b-seg.a-seg.skip, nx))
+		pack(g, nx)
+		return g.String()
 	}
 	g.add(fmt.Sprintf("[%s]trim=end_frame=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]", cur, seg.b-seg.a-seg.skip))
 	return g.String()
@@ -1252,8 +1287,11 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 	if err != nil {
 		return nil, err
 	}
-	if note := roughNote(rough); note != "" {
+	if note := roughNote(rough); note != "" && spec.voices == nil {
 		out.warns = append(out.warns, note)
+	}
+	if spec.voices != nil {
+		spans = *spec.voices
 	}
 	for ti := len(p.Tracks) - 1; ti >= 0; ti-- {
 		t := p.Tracks[ti]
@@ -1300,6 +1338,10 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			}
 			isVisual := t.Kind == TrackVideo && !t.Hidden && (c.Kind == "video" || c.Kind == "image" || c.Kind == "freeze") && (info.HasVideo || c.Kind == "image")
 			if isVisual {
+				if m.packed {
+					i := *info
+					i.Alpha, info = true, &i
+				}
 				out.vis[c.ID] = &visClip{clip: withAnim(c), media: m, info: info, path: path, inUs: inUs, rev: rev}
 			}
 			hearable := !trackSilent(p, t) && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&

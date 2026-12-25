@@ -330,6 +330,14 @@ func (s *Server) Handler() http.Handler {
 			fail(w, 404, err)
 			return
 		}
+		if id := r.URL.Query().Get("inside"); id != "" { // 复合片段里面的
+			path := compoundPath(p.Tracks, id)
+			if path == nil {
+				fail(w, 404, errors.New("复合片段不存在"))
+				return
+			}
+			p = p.inside(path[len(path)-1].clip)
+		}
 		wait := r.URL.Query().Get("wait") == "1"
 		spans, rough, err := s.E.duckSpans(r.Context(), p, wait)
 		if err != nil {

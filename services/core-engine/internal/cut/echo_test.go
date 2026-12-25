@@ -211,7 +211,7 @@ func TestReverseTakesDetachedSound(t *testing.T) {
 	p = do(op("set_clip", map[string]any{"clipId": v, "patch": map[string]any{"reversed": true}}))
 	_, _, video := p.FindClip(v)
 	a := dialogueTracks(p)[0].Clips[0]
-	if !a.Reversed || a.StartUs != 6*Second || a.DurationUs != 2*Second || !sameMoment(video, a, a.StartUs) || !sameMoment(video, a, a.EndUs()) {
+	if !a.Reversed || a.StartUs != 6*Second || a.DurationUs != 2*Second || !sameMoment(&leaf{clip: video}, &leaf{clip: a}, a.StartUs) || !sameMoment(&leaf{clip: video}, &leaf{clip: a}, a.EndUs()) {
 		t.Fatalf("原声没有跟着倒放：%+v", a)
 	}
 	p = do(op("set_clip", map[string]any{"clipId": v, "patch": map[string]any{"reversed": false}}))

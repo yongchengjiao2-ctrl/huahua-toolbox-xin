@@ -83,6 +83,7 @@ func crewAction(p *Project, op Op) CrewStep {
 	if id == "" && len(a.ClipIDs) > 0 {
 		id = a.ClipIDs[0]
 	}
+	p = p.scoped(op.Args)
 	track, _, clip := p.FindClip(id)
 	sound := track != nil && track.Kind == TrackAudio
 	switch op.Type {
@@ -146,6 +147,10 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("edit", "删除片段")
 	case "duplicate_clip", "paste_clips":
 		return do("edit", "复制片段")
+	case "create_compound":
+		return do("edit", "合成复合片段")
+	case "dissolve_compound":
+		return do("edit", "解除复合片段")
 	case "freeze_frame":
 		return do("edit", "定格画面")
 	case "close_gaps":
@@ -248,8 +253,12 @@ func crewTarget(p *Project, r *OpResult) *CrewTarget {
 	for _, id := range r.ClipIDs {
 		t, _, c := p.FindClip(id)
 		if c == nil {
-			continue
+			if t, c = p.hostOf(id); c == nil { // 在复合片段里面改的，落在外面那一段上
+				continue
+			}
+			id = c.ID
 		}
+		out.ClipID = id
 		if !found {
 			found = true
 			out.TrackID, out.StartUs, out.EndUs = t.ID, c.StartUs, c.EndUs()
@@ -257,8 +266,12 @@ func crewTarget(p *Project, r *OpResult) *CrewTarget {
 			out.StartUs, out.EndUs = min(out.StartUs, c.StartUs), max(out.EndUs, c.EndUs())
 		}
 	}
-	if found && len(r.ClipIDs) == 1 {
-		out.ClipID = r.ClipIDs[0]
+	if !found && p.FindTrack(r.TrackID) == nil {
+		if t, c := p.hostOf(r.TrackID); c != nil {
+			found, out.TrackID, out.StartUs, out.EndUs, out.ClipID = true, t.ID, c.StartUs, c.EndUs(), c.ID
+		}
+	} else if !found || len(r.ClipIDs) != 1 {
+		out.ClipID = ""
 	}
 	if found {
 		out.AtUs = min(max(out.AtUs, out.StartUs), out.EndUs)
@@ -352,6 +365,9 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 	}
 	done := func(*Project, *OpResult) footprint { return f }
 	barrier := func() func(*Project, *OpResult) footprint { f.barrier = true; return done }
+	if scopeOf(op.Args) != "" { // 在复合片段里面改：外面的长度和位置都可能跟着变
+		return barrier()
+	}
 	if json.Unmarshal(op.Args, &a) != nil && len(op.Args) > 0 {
 		return barrier() // 例如时间写成了小数，执行时会取整；不为它单独分析
 	}
@@ -521,7 +537,10 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 	case "set_captions":
 		f.add(accessRead, resTracks, resProps)
 		for _, t := range p.Tracks { // 字幕会对齐人声，取决于声音放在哪里
-			if (t.Kind == TrackAudio || t.Kind == TrackVideo) && slices.ContainsFunc(t.Clips, func(c *Clip) bool { m := p.FindMedia(c.MediaID); return m != nil && peaksOf(m) != nil }) {
+			if (t.Kind == TrackAudio || t.Kind == TrackVideo) && slices.ContainsFunc(t.Clips, func(c *Clip) bool {
+				m := p.FindMedia(c.MediaID)
+				return c.Compound != nil || m != nil && peaksOf(m) != nil
+			}) {
 				f.add(accessRead, geoRes(t.ID))
 			}
 		}

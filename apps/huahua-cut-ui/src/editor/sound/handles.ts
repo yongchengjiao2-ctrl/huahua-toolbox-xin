@@ -1,9 +1,11 @@
 // 声音片段上直接调：两端上角的圆点拖出淡入、淡出，波形上的横线上下拖是音量。
 // 只有已经选中的片段才能调，没选中时按哪里都是选中和移动；横线上先往左右拖仍是移动片段。
-import type { Clip, Op, Project } from "@/lib/types";
+import { isCompound } from "@/lib/compound";
+import type { Clip, Op, Project, Track } from "@/lib/types";
 import { US } from "@/lib/util";
 import { animClamped, propKeys } from "../anim";
 import { DB_MAX, DB_MIN, toDb, toGain } from "../db";
+import { hasSound } from "./clips";
 import { fadeFactor } from "./level";
 import type { Patches } from "../stage/live";
 
@@ -14,8 +16,8 @@ const MIN_W = 52, MIN_H = 30, DOT = 4, INSET = 11;
 /** 太窄、太矮时收起 */
 export const roomy = (b: Box) => b.w >= MIN_W && b.h >= MIN_H;
 
-// 横线的高度：推子的刻度，0 分贝在中间偏上，越往下越密
-const lineY = (b: Box, gain: number) => b.y + b.h - 2 - Math.cbrt(Math.min(4, Math.max(0, gain)) / 4) * (b.h - 16);
+// 横线的高度（画面轨上的复合片段只用底下一截，不占着中间）：推子的刻度，0 分贝在中间偏上，越往下越密
+const lineY = (b: Box, gain: number) => b.y + b.h - 2 - Math.cbrt(Math.min(4, Math.max(0, gain)) / 4) * Math.min(23, b.h - 16);
 const dotX = (b: Box, c: Clip, side: "in" | "out") => {
   const px = ((side === "in" ? c.fadeInUs : c.fadeOutUs) || 0) * (b.w / Math.max(1, c.durationUs)), d = Math.min(b.w - INSET, Math.max(INSET, px));
   return side === "in" ? b.x + d : b.x + b.w - d;
@@ -34,8 +36,10 @@ export function soundHit(c: Clip, b: Box, x: number, y: number): Part | undefine
 
 export interface SoundDrag { part: Part; clip: Clip; /** 一起改的，含 clip */ all: Clip[]; x0: number; y0: number; /** 已经分清是在拖把手 */ on: boolean; patches: Patches; say: string }
 
-/** 选中的声音片段（没锁的声音轨上） */
-export const soundsOf = (p: Project, ids: string[]) => p.tracks.filter((t) => t.kind === "audio" && !t.locked).flatMap((t) => t.clips).filter((c) => c.kind === "audio" && ids.includes(c.id));
+/** 能在时间线上直接调声音的：声音轨上的片段，以及带声音的复合片段 */
+export const tunable = (p: Project, t: Track, c: Clip) => (t.kind === "audio" && (c.kind === "audio" || isCompound(c))) || (t.kind === "video" && isCompound(c) && hasSound(p, c));
+/** 选中的、没锁的里面能调的 */
+export const soundsOf = (p: Project, ids: string[]) => p.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.filter((c) => ids.includes(c.id) && tunable(p, t, c)));
 
 /** 音量曲线整体乘一个倍数：有关键帧时每个都乘，形状不变；最高点不超过 +12 分贝 */
 function scaled(c: Clip, k: number): Record<string, unknown> {

@@ -99,7 +99,7 @@ const SPOTS = [["左上", -1, -1], ["靠上", 0, -1], ["右上", 1, -1], ["靠�
 export function PictureTools({ clips, children }: { clips: Clip[]; children?: ReactNode }) {
   const t = useCut((s) => s.playheadUs), p = useCut((s) => s.project)!, fps = p.fps || 30;
   useTextScope();
-  const main = clips[0], onto = clips.length > 1 ? clips : targetsOf(p, main), videos = onto.filter((c) => c.kind === "video");
+  const main = clips[0], onto = clips.length > 1 ? clips : targetsOf(p, main), videos = onto.filter((c) => c.kind === "video" || c.kind === "compound");
   const spin = (by: number) => commitEdit(editPicture(main, onto, (c) => ({ rotation: tidyAngle(c, valueAt(c, "rotation", t) + by) }), t, fps), by > 0 ? "右转 90°" : "左转 90°");
   const flip = (k: "flipX" | "flipY", label: string) => commitLive(onto.map((c) => ({ type: "set_clip", args: { clipId: c.id, patch: { transform: { [k]: !main.transform[k] } } } })), label);
   const align = (col: -1 | 0 | 1, row: -1 | 0 | 1, name: string) => commitEdit(editPicture(main, onto, (c) => {

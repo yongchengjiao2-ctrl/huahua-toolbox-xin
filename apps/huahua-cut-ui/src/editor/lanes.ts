@@ -21,6 +21,8 @@ export const LANE_PATHS: Record<Lane, string> = {
   filter: `${circle(12, 8.5, 5)}${circle(8, 15, 5)}${circle(16, 15, 5)}`,
   transition: "M3 5l18 14V5L3 19z",
 };
+/** 复合片段用叠起来的图标，颜色仍按画面或声音 */
+export const COMPOUND_PATH = "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.8l9 5 9-5";
 export type Mark = "muted" | "hidden" | "locked";
 export const MARK_NAMES: Record<Mark, string> = { muted: "静音", hidden: "隐藏", locked: "锁定" };
 export const MARK_PATHS: Record<Mark, string> = {

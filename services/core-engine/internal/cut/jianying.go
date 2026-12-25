@@ -227,15 +227,15 @@ func (w *jyWriter) resource(name string) string {
 
 // mediaPath：素材在草稿里引用的路径（选择「复制素材」时拷进草稿目录）。
 func (w *jyWriter) mediaPath(src string) (string, error) {
+	if p, ok := w.copied[src]; ok { // 已经在草稿文件夹里：拷过的，或合成好的复合片段
+		return p, nil
+	}
 	if !w.copyMedia {
 		abs, err := filepath.Abs(src)
 		if err != nil {
 			abs = src
 		}
 		return filepath.ToSlash(abs), nil
-	}
-	if p, ok := w.copied[src]; ok {
-		return p, nil
 	}
 	dst := filepath.Join(w.stage, "Resources", "media", fmt.Sprintf("%02d_%s", len(w.copied)+1, badName.ReplaceAllString(filepath.Base(src), "_")))
 	if err := copyFile(src, dst); err != nil {
@@ -950,6 +950,9 @@ func (w *jyWriter) build() error {
 	}
 	if note := roughNote(rough); note != "" {
 		w.note(note)
+	}
+	if err := w.openCompounds(); err != nil {
+		return err
 	}
 	if w.to > 0 {
 		var notes []string

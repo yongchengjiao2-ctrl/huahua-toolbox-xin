@@ -668,6 +668,8 @@ function AITab() {
   const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
   const [redo, setRedo] = useState(false);
   const speechState = useSpeech((s) => s.status?.state);
+  const inside = useCut((s) => s.inside.length > 0);
+  if (inside) return <div className="placeholder"><Bot /><b>这些工具处理整条时间线</b><span>先从复合片段返回</span><button className="btn" onClick={() => useCut.getState().leave(0)}>返回主时间线</button></div>;
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
   if (!catalog.capabilities.some(c=>c.services.length)) return <div className="placeholder">
     <b>暂无可用的本机处理工具</b><span>仍可使用时间线手动剪辑</span>

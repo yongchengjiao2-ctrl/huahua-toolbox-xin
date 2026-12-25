@@ -22,57 +22,153 @@ const (
 	echoRamp  = 20_000  // 只静音一部分时，两头留一点渐变，避免爆音
 )
 
+// leaf 一段真正引用素材的视频或声音，可能在好几层复合片段里面。path 是外面套着的复合片段，自外向内。
+// [a,b) 是它在最外层时间线上露出来的范围。
+type leaf struct {
+	track  *Track
+	clip   *Clip
+	path   []compoundStep
+	a, b   int64
+	locked bool // 自己或外面哪一层的轨道锁定了
+	silent bool // 哪一层静音、隐藏，或音量是 0
+	solo   bool // 被别的轨道的独奏压住了
+}
+
+// inner 最外层时间 at 对应到这一段所在那条时间线的时间。
+func (l *leaf) inner(at int64) int64 {
+	for _, s := range l.path {
+		at = int64(math.Round(srcAt(s.clip, float64(at-s.clip.StartUs))))
+	}
+	return at
+}
+
+// local 最外层时间 at 对应到片段内的时间；source 对应到素材里的时间。
+func (l *leaf) local(at int64) int64    { return l.inner(at) - l.clip.StartUs }
+func (l *leaf) source(at int64) float64 { return srcAt(l.clip, float64(l.local(at))) }
+func (l *leaf) outerGain(at int64) float64 {
+	g := 1.0
+	for _, s := range l.path {
+		local := at - s.clip.StartUs
+		g *= clampProp("volume", AnimValue(s.clip, "volume", local)) * fadeAt(s.clip, local)
+		at = int64(math.Round(srcAt(s.clip, float64(local))))
+	}
+	return g
+}
+
+// backward 最终是不是往回放：每一层倒放翻一次。
+func (l *leaf) backward() bool {
+	back := l.clip.Reversed
+	for _, s := range l.path {
+		back = back != s.clip.Reversed
+	}
+	return back
+}
+
+// leaves 草稿里全部视频和声音片段，连同复合片段里面的。
+func leaves(p *Project) []*leaf {
+	var out []*leaf
+	var walk func(tracks []*Track, up leaf)
+	walk = func(tracks []*Track, up leaf) {
+		solo := slices.ContainsFunc(tracks, func(t *Track) bool { return t.Solo && (t.Kind == TrackAudio || t.Kind == TrackVideo) })
+		for _, t := range tracks {
+			if t.Kind != TrackVideo && t.Kind != TrackAudio {
+				continue
+			}
+			for _, c := range t.Clips {
+				l := leaf{track: t, clip: c, path: up.path, locked: up.locked || t.Locked, solo: up.solo || solo && !t.Solo,
+					silent: up.silent || t.Muted || t.Kind == TrackVideo && t.Hidden || !audible(c), a: c.StartUs, b: c.EndUs()}
+				if len(up.path) > 0 {
+					l.a, l.b = outerSpan(up, c)
+				}
+				if l.b <= l.a {
+					continue
+				}
+				if c.Kind == "compound" && c.Compound != nil {
+					l.path = append(slices.Clone(up.path), compoundStep{t, c})
+					walk(c.Compound.Tracks, l)
+				} else if c.MediaID != "" && (c.Kind == "video" || c.Kind == "audio") {
+					out = append(out, &l)
+				}
+			}
+		}
+	}
+	walk(p.Tracks, leaf{})
+	return out
+}
+
+// outerSpan 复合片段里面的 c 在最外层露出来的范围。里外的时间只会单向走，用二分找两头。
+func outerSpan(up leaf, c *Clip) (int64, int64) {
+	at := func(v int64) int64 { return up.inner(v) }
+	back := at(up.b-1) < at(up.a)
+	// first 最早的一刻，里面的时间已经走到 v
+	first := func(v int64) int64 {
+		lo, hi := up.a, up.b
+		for lo < hi {
+			mid := lo + (hi-lo)/2
+			if x := at(mid); !back && x >= v || back && x < v {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		return lo
+	}
+	if back {
+		return first(c.EndUs()), first(c.StartUs)
+	}
+	return first(c.StartUs), first(c.EndUs())
+}
+
 // echoSpan 视频片段 video 在 [a,b)（相对片段起点）和声音片段 audio 重复。
 type echoSpan struct {
-	track        *Track
 	video, audio *Clip
+	locked       bool
 	a, b         int64
 }
 
 func (s echoSpan) key() string { return s.video.ID + "|" + s.audio.ID }
 
-// echoes 全部重复的地方，不看独奏（独奏只是暂时听一条）。
+// echoes 全部重复的地方，不看独奏（独奏只是暂时听一条）。复合片段里面的、里外之间的都算。
 func echoes(p *Project) []echoSpan {
-	sounds := map[string][]*Clip{}
-	for _, t := range p.Tracks {
-		if t.Kind != TrackAudio || t.Muted {
+	sounds, videos := map[string][]*leaf{}, []*leaf{}
+	for _, l := range leaves(p) {
+		if l.silent || l.clip.Voice != "" || slices.ContainsFunc(l.path, func(s compoundStep) bool { return s.clip.Voice != "" }) {
 			continue
 		}
-		for _, c := range t.Clips {
-			if c.Kind == "audio" && c.SFXMeta == nil && c.Voice == "" && c.MediaID != "" && audible(c) {
-				sounds[c.MediaID] = append(sounds[c.MediaID], c)
-			}
+		if l.clip.Kind == "audio" && l.track.Kind == TrackAudio && l.clip.SFXMeta == nil {
+			sounds[l.clip.MediaID] = append(sounds[l.clip.MediaID], l)
+		}
+		if l.clip.Kind == "video" && l.track.Kind == TrackVideo {
+			videos = append(videos, l)
 		}
 	}
 	if len(sounds) == 0 {
 		return nil
 	}
 	for _, list := range sounds {
-		slices.SortFunc(list, func(a, b *Clip) int { return cmp.Compare(a.StartUs, b.StartUs) })
+		slices.SortFunc(list, func(a, b *leaf) int { return cmp.Compare(a.a, b.a) })
 	}
 	var out []echoSpan
-	for _, t := range p.Tracks {
-		if t.Kind != TrackVideo || t.Muted || t.Hidden {
+	for _, v := range videos {
+		list := sounds[v.clip.MediaID]
+		if m := p.FindMedia(v.clip.MediaID); len(list) == 0 || m == nil || !m.HasAudio {
 			continue
 		}
-		for _, c := range t.Clips {
-			if c.Kind != "video" || c.Voice != "" || len(sounds[c.MediaID]) == 0 || !audible(c) {
+		for _, s := range list {
+			if s.a >= v.b {
+				break
+			}
+			a, b := max(v.a, s.a), min(v.b, s.b)
+			if b-a < echoMin || v.backward() != s.backward() || !sameMoment(v, s, a) || !sameMoment(v, s, (a+b)/2) || !sameMoment(v, s, b) {
 				continue
 			}
-			if m := p.FindMedia(c.MediaID); m == nil || !m.HasAudio {
-				continue
+			la, lb := v.local(a), v.local(b)
+			if la > lb {
+				la, lb = lb, la
 			}
-			for _, s := range sounds[c.MediaID] {
-				if s.StartUs >= c.EndUs() {
-					break
-				}
-				a, b := max(c.StartUs, s.StartUs), min(c.EndUs(), s.EndUs())
-				if b-a < echoMin || !sameMoment(c, s, a) || !sameMoment(c, s, (a+b)/2) || !sameMoment(c, s, b) {
-					continue
-				}
-				if a, b = a-c.StartUs, b-c.StartUs; soundingUs(c, a, b) >= echoMin {
-					out = append(out, echoSpan{t, c, s, a, b})
-				}
+			la, lb = max(0, la), min(v.clip.DurationUs, lb)
+			if soundingUs(v.clip, la, lb) >= echoMin {
+				out = append(out, echoSpan{v.clip, s.clip, v.locked, la, lb})
 			}
 		}
 	}
@@ -80,9 +176,7 @@ func echoes(p *Project) []echoSpan {
 }
 
 // sameMoment 时间线 at 处，两份播到的是不是素材的同一处。
-func sameMoment(a, b *Clip, at int64) bool {
-	return a.Reversed == b.Reversed && math.Abs(srcAt(a, float64(at-a.StartUs))-srcAt(b, float64(at-b.StartUs))) <= echoSlack
-}
+func sameMoment(a, b *leaf, at int64) bool { return math.Abs(a.source(at)-b.source(at)) <= echoSlack }
 
 // soundingUs 片段在 [a,b)（相对片段起点）里音量不为 0 的时长。
 func soundingUs(c *Clip, a, b int64) int64 {
@@ -152,7 +246,7 @@ func silenceSpan(c *Clip, a, b int64) {
 func muteEchoes(list []echoSpan) (done []*Clip, locked int) {
 	seen := map[*Clip]bool{}
 	for _, s := range list {
-		if s.track.Locked {
+		if s.locked {
 			if !seen[s.video] {
 				locked++
 			}
@@ -202,6 +296,9 @@ func placesSound(op Op) bool {
 
 // applyPlaced 执行一步并静音它新带来的重复。原来就有的重复不动，由界面提示、用户决定。
 func applyPlaced(p *Project, op Op) (*OpResult, error) {
+	if op.Type == "fix_echoes" { // 里外一起看，在复合片段里面点也一样
+		return opFixEchoes(p, op.Args)
+	}
 	if !placesSound(op) {
 		return apply(p, op)
 	}
@@ -209,11 +306,17 @@ func applyPlaced(p *Project, op Op) (*OpResult, error) {
 	for _, s := range echoes(p) {
 		had[s.key()] = true
 	}
+	copied, old := op.Type == "paste_clips" || op.Type == "duplicate_clip", map[string]bool{}
+	if copied {
+		p.eachClip(func(_ *Track, c *Clip) { old[c.ID] = true })
+	}
 	res, err := apply(p, op)
 	if err != nil {
 		return res, err
 	}
-	fresh := slices.DeleteFunc(echoes(p), func(s echoSpan) bool { return had[s.key()] })
+	fresh := slices.DeleteFunc(echoes(p), func(s echoSpan) bool {
+		return had[s.key()] || copied && !old[s.video.ID] && !old[s.audio.ID] // 原来就有意叠着的，复制出来还是那样
+	})
 	if len(fresh) == 0 {
 		return res, nil
 	}
@@ -244,7 +347,7 @@ func echoReport(p *Project) EchoReport {
 	for _, s := range echoes(p) {
 		if !slices.Contains(r.ClipIDs, s.video.ID) {
 			r.ClipIDs = append(r.ClipIDs, s.video.ID)
-			if s.track.Locked {
+			if s.locked {
 				r.Locked++
 			}
 		}
@@ -278,8 +381,11 @@ func opFixEchoes(p *Project, raw json.RawMessage) (*OpResult, error) {
 	for _, c := range done {
 		res.ClipIDs = append(res.ClipIDs, c.ID)
 	}
-	t, _, c := p.FindClip(done[0].ID)
-	res.TrackID, res.AtUs = t.ID, c.StartUs
+	if t, _, c := p.FindClip(done[0].ID); c != nil {
+		res.TrackID, res.AtUs = t.ID, c.StartUs
+	} else if t, c := p.hostOf(done[0].ID); c != nil {
+		res.TrackID, res.AtUs = t.ID, c.StartUs
+	}
 	return res, nil
 }
 
@@ -294,30 +400,37 @@ func echoFootprint(p *Project, op Op, next func(*Project, *OpResult) footprint) 
 		back bool
 	}
 	old := map[string]sound{}
-	each := func(p *Project, f func(*Track, *Clip)) {
+	// f 的 host 是它在最外层的哪一段（自己就在最外层时是它自己）
+	each := func(p *Project, f func(host *Track, top, c *Clip)) {
 		for _, t := range p.Tracks {
-			for _, c := range t.Clips {
-				if c.MediaID != "" && (c.Kind == "video" || c.Kind == "audio") {
-					f(t, c)
-				}
+			for _, top := range t.Clips {
+				eachClipIn([]*Track{{Clips: []*Clip{top}}}, func(_ *Track, c *Clip) {
+					if c.MediaID != "" && (c.Kind == "video" || c.Kind == "audio") {
+						f(t, top, c)
+					}
+				})
 			}
 		}
 	}
-	each(p, func(_ *Track, c *Clip) { old[c.ID] = sound{c.Volume, len(c.Keyframes), c.Reversed} })
+	each(p, func(_ *Track, _, c *Clip) { old[c.ID] = sound{c.Volume, len(c.Keyframes), c.Reversed} })
 	return func(after *Project, r *OpResult) footprint {
 		f := next(after, r)
-		mine := map[string]string{} // 这一步动过的素材 → 片段类型
+		mine := map[string]bool{} // 这一步动过的素材
+		touched := map[string]bool{}
 		for _, id := range r.ClipIDs {
-			if _, _, c := after.FindClip(id); c != nil && c.MediaID != "" {
-				mine[c.MediaID] = c.Kind
-			}
+			touched[id] = true
 		}
-		each(after, func(t *Track, c *Clip) {
+		each(after, func(_ *Track, top, c *Clip) {
+			if touched[top.ID] || touched[c.ID] {
+				mine[c.MediaID] = true
+			}
+		})
+		each(after, func(t *Track, top, c *Clip) {
 			was, known := old[c.ID]
 			if known && was != (sound{c.Volume, len(c.Keyframes), c.Reversed}) {
-				f.add(accessWrite, clipRes(c.ID), geoRes(t.ID))
-			} else if kind, same := mine[c.MediaID]; same && kind != c.Kind {
-				f.add(accessRead, clipRes(c.ID), geoRes(t.ID))
+				f.add(accessWrite, clipRes(top.ID), geoRes(t.ID))
+			} else if mine[c.MediaID] && !touched[top.ID] {
+				f.add(accessRead, clipRes(top.ID), geoRes(t.ID))
 			}
 		})
 		return f
@@ -338,7 +451,7 @@ func turnDetached(p *Project, was, now *Clip) string {
 		mine := map[*Clip]bool{}
 		for _, c := range t.Clips {
 			if c.Kind == "audio" && c.MediaID == was.MediaID && c.Reversed == was.Reversed && c.SFXMeta == nil &&
-				c.StartUs >= was.StartUs-echoSlack && c.EndUs() <= was.EndUs()+echoSlack && sameMoment(was, c, c.StartUs) && sameMoment(was, c, c.EndUs()) {
+				c.StartUs >= was.StartUs-echoSlack && c.EndUs() <= was.EndUs()+echoSlack && sameMoment(&leaf{clip: was}, &leaf{clip: c}, c.StartUs) && sameMoment(&leaf{clip: was}, &leaf{clip: c}, c.EndUs()) {
 				mine[c] = true
 			}
 		}

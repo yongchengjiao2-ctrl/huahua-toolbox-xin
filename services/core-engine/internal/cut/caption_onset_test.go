@@ -75,7 +75,7 @@ func TestCaptionOnsetReal(t *testing.T) {
 	after := func(i int) float64 { return float64(frameOf(int64(at(i)*1e6), p.FPS)) / float64(p.FPS) }
 	stat("成片第一帧", after)
 	for i := range cues {
-		if on, ok := onsetNear(p, cues[i].StartUs); ok && after(i) > float64(on)/1e6 {
+		if on, ok := onsetNear(p, leaves(p), cues[i].StartUs); ok && after(i) > float64(on)/1e6 {
 			t.Errorf("第 %d 条仍晚于开口", i+1)
 		}
 	}
