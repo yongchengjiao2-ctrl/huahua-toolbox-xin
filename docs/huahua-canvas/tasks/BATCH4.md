@@ -1,0 +1,26 @@
+# 第 4 批任务卡（收尾）
+
+通用：从第 3 批全部合并后的 `claude/huahua-canvas` 拉出；遵守 `README.md`；报告 `reports/HC-XX.md`。
+
+## HC-18 · 画布运维迁入站长后台 — `claude/hc-18-ops-to-admin`
+- 把画布里站长可见的"画布运维"（上游 /admin：公告、横幅、灵感/发现画布、官方素材与推荐、技能与技能审核、提示词模板、姿势库、MCP、工作台工具、Agent 经验、存储资源、意见反馈等；用户、渠道、模型、支付、积分、兑换码等已由花花接管的除外）逐页迁到 `apps/webmaster-admin-ui` 的「花花画布」分组下：新后台页面经 core-engine 反代调用引擎的 admin 接口（带站长 SSO 头）。
+- 迁完后画布内的"画布运维"入口移除；引擎 admin 接口仍只接受站长。
+- 验收：每页在新后台能增删改查并在画布里生效（截图对照）；新后台构建通过。
+
+## HC-19 · 插件与资源精简 — `claude/hc-19-slim`
+- 统计 `plugins/huahua-canvas-packages`、前端 `public`（live2d、three、mediapipe、previs、ffmpeg 等）的体积与实际使用情况。只打包站长后台实际接入协议需要的插件；大资源改为首次使用时从花花服务器下载（下载地址可配置、带哈希校验、断点续传、失败中文提示）。
+- 验收：安装包体积前后对比表；精简后第 3 批 e2e 全部仍通过。
+
+## HC-20 · 旧版下线与数据迁移 — `claude/hc-20-retire-legacy`
+- 下线：内嵌影策个人版 v1.3.23（`tools/yingce-host/`、`apps/desktop-shell/YingceHost.cs` 及调用处、`modules/canvas/YingceNativePanel.tsx`、`YingceDocDeployPanel.tsx`），以及自研画布工作台 `modules/canvas/workbench/`、`CanvasStage.tsx` 等不再使用的代码（先列引用关系，确认无入口再删）。
+- 迁移：旧数据目录 `%LOCALAPPDATA%\HuahuaToolboxV6\YingceCanvas`（及旧 `HuahuaToolbox\YingceCanvas`）里的画布、素材 → 新引擎数据目录；首次启动检测到旧数据时提示"一键迁移"，迁移可重复执行、不覆盖新数据、保留旧目录。写迁移器单测（用构造的旧库样本）。
+- 验收：删除后工具箱前端、core-engine、桌面壳代码引用为零；迁移单测通过。
+
+## HC-21 · 云端模式 — `claude/hc-21-server`
+- core-engine `--mode server` 下 sidecar 引擎可用：数据库可选 PostgreSQL（上游支持），多用户并发、团队协作经服务器；`deploy/server`（Dockerfile、compose、nginx）加入引擎与 Agent，WebSocket 反代正确。
+- 验收：`docker compose` 在 Linux 上起整套，两账号协作截图；`install-server.sh` 健康检查包含画布引擎。
+
+## HC-22 · 上游同步手册与只读演练 — `claude/hc-22-upstream-drill`
+- **不更新 `claude/upstream-open-ai-canvas`，不合并任何上游新代码进集成分支。**
+- 在临时分支上用 `third_party/open-ai-canvas/sync-upstream.sh` 对上游最新提交做一次试合并（dry-run），记录：上游改了哪些目录、与花花改动冲突的文件清单、预计处理方法。产出 `docs/huahua-canvas/上游同步手册.md` 和一份"待用户决定是否同步"的摘要。
+- 验收：手册可照做；演练分支不推送到集成分支。
