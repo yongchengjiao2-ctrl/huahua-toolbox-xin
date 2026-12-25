@@ -72,7 +72,8 @@ export async function saveCanvasNodeToHuahua(node: CanvasNodeData) {
     const blob = await readNodeMediaBlob(node, kind);
     const canvasId = currentCanvasRoomId();
     const meta = node.metadata || {};
-    const model = meta.producedModel || meta.model || "";
+    // 画布里的模型带渠道前缀（CHANNEL_HUAHUA_OFFICIAL::gpt-image-1），素材库只记模型名。
+    const model = (meta.producedModel || meta.model || "").split("::").pop() || "";
     const prompt = typeof meta.prompt === "string" ? meta.prompt : "";
     const name = (node.title || prompt.slice(0, 32) || (kind === "image" ? "画布图片" : kind === "video" ? "画布视频" : "画布声音")).trim();
     return saveToHuahuaAssets({
