@@ -174,6 +174,7 @@ func (e *Engine) loadAll() error {
 		}
 		var p Project
 		if json.Unmarshal(b, &p) == nil && p.ID != "" {
+			e.recoverCompounds(&p)
 			e.projects[p.ID] = &p
 		}
 	}
@@ -293,6 +294,7 @@ func (e *Engine) saveLocked(p *Project) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	e.keepCompounds(p)
 	return os.Rename(tmp, e.projectPath(p.ID))
 }
 
