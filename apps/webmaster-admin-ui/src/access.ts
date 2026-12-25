@@ -111,7 +111,7 @@ const LEGACY: Record<string, Route> = {
 };
 
 /** 已在新版实现的页面（UI-05 的财务页合入前仍回旧版） */
-export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "agents", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch"]);
+export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "agents", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch", "canvas"]);
 
 /** 旧版 tab 名（可带 ?featureId=&routeId=）→ 新版路由；不认识的返回 null */
 export function mapLegacy(tab: string, params?: URLSearchParams): Route | null {
