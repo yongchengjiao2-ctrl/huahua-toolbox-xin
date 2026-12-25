@@ -7,6 +7,9 @@ type Step = Pick<MCPPreview, "batch" | "index" | "total"> & {
   patch: { base: number; order: string[]; tracks: Record<string, Track> };
 };
 
+/** 时间线画完一遍后置真 */
+export const putOn = { drawn: false };
+
 // Observe the existing SSE dispatch while the timeline is mounted. Tentative tracks
 // live in their own store field: the timeline, player and draft info read them,
 // while the project itself, history, edits and exports never do.
@@ -18,15 +21,19 @@ export function useMCPPreview(project: Project) {
     const clear = (batch?: string) => {
       if (!batch || useCut.getState().mcpPreview?.batch === batch) useCut.setState({ mcpPreview: undefined });
     };
-    // 引擎是一步一步写的，但界面卡一下时几步会一起到。每一帧最多放上一步，画面上才总是一段一段出现。
-    let queue: EngineEvent[] = [], raf = 0;
+    // 引擎是一步一步写的，但界面卡一下时几步会一起到。前一段真正上了屏幕，再放下一段，画面上才总是一段一段出现。
+    let queue: EngineEvent[] = [], raf = 0, waited = 0;
     const next = () => {
       raf = 0;
+      waited = 0;
       const ev = queue.shift();
       if (!ev) return;
+      putOn.drawn = false;
       show(ev);
-      raf = requestAnimationFrame(next);
+      raf = requestAnimationFrame(watch);
     };
+    // 时间线画好以后再过一次屏幕刷新才算看得到；时间线收起、没在画时最多等 10 次
+    const watch = () => { raf = requestAnimationFrame(putOn.drawn || ++waited >= 10 ? next : watch); };
     const flush = () => { cancelAnimationFrame(raf); raf = 0; queue = []; };
     const onEvent = (ev: EngineEvent) => {
       if (ev.type === "mcp.step" && ev.projectId === project.id) {

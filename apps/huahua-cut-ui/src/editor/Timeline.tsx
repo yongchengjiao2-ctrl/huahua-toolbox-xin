@@ -1,5 +1,5 @@
 
-import { useMCPPreview } from "./useMCPPreview";
+import { putOn, useMCPPreview } from "./useMCPPreview";
 import { afterZoom } from "./crew/state";
 import { useCrewTimeline } from "./crew/useCrewTimeline";
 import { ask } from "@/fx/confirm";
@@ -732,6 +732,7 @@ export function Timeline() {
       ctx.fill();
       if (drag?.kind === "sound" && drag.d.on) drawSay(ctx, drag.d.say, drag.x, drag.y, W);
       loadThumbs();
+      if (batch && batch === st().mcpPreview) putOn.drawn = true;
     };
     dirty.current = true;
     // Render temporary tracks in the same frame as their preview badge.
