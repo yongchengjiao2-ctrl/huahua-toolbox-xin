@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
 import { shownProject, timelineEnd, useCut } from "@/lib/store";
 import { follow } from "./crew/state";
-import type { Clip, Project, Track } from "@/lib/types";
+import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
+import type { Clip, Compound, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { Popover } from "@hh/ui";
 import { MenuKeys } from "./ContextMenu";
@@ -30,6 +31,14 @@ type El = HTMLVideoElement | HTMLAudioElement;
 class Pool {
   els = new Map<string, El>();
   imgs = new Map<string, HTMLImageElement>();
+  /** 复合片段里面画在这上面 */
+  sheets = new Map<string, HTMLCanvasElement>();
+  sheet(id: string, w: number, h: number) {
+    let cv = this.sheets.get(id);
+    if (!cv) this.sheets.set(id, (cv = document.createElement("canvas")));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    return cv;
+  }
   get(pid: string, clip: Clip, kind: "video" | "audio"): El {
     let el = this.els.get(clip.id);
     const src = mediaUrl(pid, clip.mediaId!);
@@ -55,6 +64,7 @@ class Pool {
   }
   sweep(alive: Set<string>) {
     for (const [id, el] of this.els) if (!alive.has(id)) { el.pause(); el.removeAttribute("src"); el.load(); this.els.delete(id); }
+    for (const id of this.sheets.keys()) if (!alive.has(id)) this.sheets.delete(id);
   }
   pauseExcept(active: Set<string>) {
     for (const [id, el] of this.els) if (!active.has(id) && !el.paused) el.pause();
@@ -77,7 +87,7 @@ function envelope(c: Clip, t: number, mix: number): number {
 }
 
 /** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
-function syncTail(el: El, c: Clip, t: number, playing: boolean) {
+function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1) {
   const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
   if (el.readyState > 0 && (el.ended || srcTime(c, t) >= last)) {
     el.muted = true;
@@ -85,11 +95,11 @@ function syncTail(el: El, c: Clip, t: number, playing: boolean) {
     if (!el.seeking && Math.abs(el.currentTime - last) > 0.1) el.currentTime = last;
     return;
   }
-  sync(el, c, t, playing, true, 0);
+  sync(el, c, t, playing, true, 0, rate);
 }
 
-/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法 */
-function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number) {
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍 */
+function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1) {
   const want = srcTime(c, t);
   const canPlay = playing && c.kind !== "freeze" && !c.reversed;
   el.muted = muted;
@@ -97,7 +107,7 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix:
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
-    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs))); // 曲线变速逐帧调速
+    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs) * k)); // 曲线变速逐帧调速
     if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
     if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
     if (el.paused) el.play().catch(() => undefined);
@@ -241,8 +251,9 @@ function active(track: Track, t: number) {
 // 特效轨：把已经画好的整幅画面加特效（与导出 frameEffectChain 对应）
 let fxCanvas: HTMLCanvasElement | null = null;
 let chCanvas: HTMLCanvasElement | null = null;
-function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: number, W: number, H: number) {
+function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: number, W: number, H: number, clear = false) {
   const cv = ctx.canvas;
+  const soft = ctx.globalCompositeOperation; // 复合片段里面：换掉原来的画面，透明的地方不上色
   if (!fxCanvas) fxCanvas = document.createElement("canvas");
   if (fxCanvas.width !== cv.width || fxCanvas.height !== cv.height) { fxCanvas.width = cv.width; fxCanvas.height = cv.height; }
   for (const f of effects) {
@@ -251,6 +262,7 @@ function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: num
     snap.clearRect(0, 0, cv.width, cv.height);
     snap.drawImage(cv, 0, 0);
     ctx.save();
+    if (clear && f !== "grain" && f !== "vignette") ctx.clearRect(0, 0, W, H);
     const draw = (filter = "none", dx = 0, dy = 0, k = 1) => {
       ctx.filter = filter;
       ctx.drawImage(fxCanvas!, 0, 0, cv.width, cv.height, dx + (W - W * k) / 2, dy + (H - H * k) / 2, W * k, H * k);
@@ -277,12 +289,15 @@ function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: num
           ctx.globalCompositeOperation = "lighter";
           ctx.drawImage(chCanvas, 0, 0, cv.width, cv.height, dx, 0, W, H);
         }
-        ctx.globalCompositeOperation = "source-over";
+        ctx.globalCompositeOperation = clear ? "destination-in" : soft;
+        if (clear) ctx.drawImage(fxCanvas, 0, 0, cv.width, cv.height, 0, 0, W, H);
+        ctx.globalCompositeOperation = soft;
         break;
       }
       case "grain": break;
       case "vignette": break;
     }
+    if (clear) ctx.globalCompositeOperation = "source-atop";
     if (f === "vignette") {
       const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
       g.addColorStop(0, "rgba(0,0,0,0)");
@@ -300,30 +315,53 @@ function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: num
   }
 }
 
+/** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（倒放、定格时一帧一帧跳） */
+interface Outer { gain: number; rate: number; runs: boolean; muted: boolean }
+const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false };
+interface Seen { live: Set<string>; alive: Set<string>; pending: boolean }
+
 function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, saved: Project) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
-  const live = new Set<string>();
-  const alive = new Set<string>();
-  let pending = false;
-  const spans = duckSpans(saved); // 人声区间由引擎按工程算，临时时间线沿用
+  const seen: Seen = { live: new Set(), alive: new Set(), pending: false };
+  paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
+  pool.pauseExcept(seen.live);
+  return seen;
+}
+
+const keepAlive = (c: Clip, alive: Set<string>) => {
+  alive.add(c.id);
+  if (c.compound) for (const t of c.compound.tracks) for (const x of t.clips) keepAlive(x, alive);
+};
+
+/** 快播到的一段：先把画面跳到它的开头，接上时不停顿 */
+function warm(pool: Pool, p: Project, c: Clip, from: number) {
+  if (isCompound(c)) {
+    const at = srcAt(c, from - c.startUs);
+    for (const t of c.compound.tracks) if (t.kind === "video" || t.kind === "audio") for (const x of t.clips) if (at >= x.startUs && at < x.startUs + x.durationUs) warm(pool, p, x, at);
+    return;
+  }
+  if (!c.mediaId || (c.kind !== "video" && c.kind !== "audio")) return;
+  const el = pool.get(p.id, c, c.kind), first = srcTime(c, from);
+  if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - first) > 0.02) el.currentTime = Math.max(0, first);
+}
+
+/** 画一条时间线在 t 时刻的样子，并对好声音。复合片段里面也走这里，画在一张透明的画布上 */
+function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, spans: ReturnType<typeof duckSpans>, seen: Seen, outer: Outer) {
+  const clear = outer !== TOP;
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
     for (const c of tr.clips) {
-      if (c.startUs+c.durationUs >= t-500000 && c.startUs <= t+1500000) alive.add(c.id);
+      if (c.startUs + c.durationUs >= t - 500000 && c.startUs <= t + 1500000) keepAlive(c, seen.alive);
     }
     if (tr.hidden && tr.kind !== "audio") continue;
-    if (playing && (tr.kind==="video" || tr.kind==="audio")) {
-      const next=tr.clips.find(c=>c.startUs>t && c.startUs<=t+1200000 && c.mediaId && (c.kind==="video" || c.kind==="audio"));
-      if (next) {
-        const el=pool.get(p.id,next,next.kind==="audio"?"audio":"video");
-        const first=srcTime(next,next.startUs);
-        if(!el.seeking && el.readyState>=1 && Math.abs(el.currentTime-first)>.02) el.currentTime=Math.max(0,first);
-      }
+    if (playing && (tr.kind === "video" || tr.kind === "audio")) {
+      const next = tr.clips.find((c) => c.startUs > t && c.startUs <= t + 1200000);
+      if (next) warm(pool, p, next, next.startUs);
     }
     if (tr.kind === "effect") {
-      for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H);
+      for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H, clear);
       continue;
     }
     // 背景填充 → 片段；有入场转场时合成过渡画面，紧挨着上一段时背景也跟着转场出现
@@ -336,21 +374,24 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         drawVisual(ctx, src, sw, sh, c, t, W, H, color);
       };
       if (k === null) draw();
-      else drawTransition(ctx, c.transitionIn!.kind, k, draw);
+      else drawTransition(ctx, c.transitionIn!.kind, k, draw, clear);
     };
     for (const c of visibleAt(tr, t)) {
-      live.add(c.id);
-      const tail = t >= c.startUs + c.durationUs;
-      if (c.kind === "audio") {
+      seen.live.add(c.id);
+      const tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs;
+      if (isCompound(c) || (c.kind === "freeze" && c.compound)) {
+        const cv = paintInside(ctx, pool, p, tr, c as Clip & { compound: Compound }, t, playing, tail, spans, seen, outer, W, H);
+        if (cv) paint(cv, cv.width, cv.height, c);
+      } else if (c.kind === "audio") {
         const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans(c)));
+        sync(el, c, t, runs, !!tr.muted || outer.muted, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
       } else if (c.kind === "video" || c.kind === "freeze") {
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        if (tail) syncTail(el, c, t, playing);
-        else sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)));
+        if (tail) syncTail(el, c, t, runs, outer.rate);
+        else sync(el, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) paint(el, el.videoWidth, el.videoHeight, c);
-        else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
+        else if (!el.error) seen.pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
         if (im.complete && im.naturalWidth) paint(im, im.naturalWidth, im.naturalHeight, c);
@@ -361,8 +402,25 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
       }
     }
   }
-  pool.pauseExcept(live);
-  return { alive, pending };
+}
+
+/** 复合片段此刻里面的画面；声音按外面的音量、快慢一起播。纯声音的不返回画面 */
+function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: Track, c: Clip & { compound: Compound }, t: number, playing: boolean, tail: boolean, spans: ReturnType<typeof duckSpans>, seen: Seen, outer: Outer, W: number, H: number) {
+  const sub = insideOf(p, c), local = t - c.startUs, still = c.kind === "freeze", last = tracksEnd(sub.tracks) - US / (p.fps || 30) / 2;
+  const at = Math.max(0, Math.min(last, still ? c.inUs : srcAt(c, local)));
+  const scale = ctx.getTransform().a || 1, w = W * (sub.width / p.width), h = H * (sub.height / p.height);
+  const cv = pool.sheet(c.id, Math.max(2, Math.round(w * scale)), Math.max(2, Math.round(h * scale)));
+  const g = cv.getContext("2d")!;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0);
+  paintTracks(g, pool, sub, at, playing, w, h, duckSpans(sub, c.id), seen, {
+    gain: still || tail ? 0 : outer.gain * envelope(c, t, mixGain(p, tr, c, t, spans(c))),
+    rate: outer.rate * speedAt(c, local),
+    runs: outer.runs && !still && !c.reversed,
+    muted: outer.muted || still || tail || !!tr.muted,
+  });
+  return tr.kind === "audio" ? undefined : cv;
 }
 
 export function Player() {

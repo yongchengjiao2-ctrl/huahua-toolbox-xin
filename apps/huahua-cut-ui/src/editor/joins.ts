@@ -43,8 +43,8 @@ function sheet(i: number, w: number, h: number) {
   return { cv, g };
 }
 
-/** 在 ctx 上画出转场进度 k 的画面。draw 照常画这一段（不带转场） */
-export function drawTransition(ctx: CanvasRenderingContext2D, kind: string, k: number, draw: () => void) {
+/** 在 ctx 上画出转场进度 k 的画面。draw 照常画这一段（不带转场）。clear：底是透明的（复合片段里面），两幅按透明度相加，不叠出多余的颜色 */
+export function drawTransition(ctx: CanvasRenderingContext2D, kind: string, k: number, draw: () => void, clear = false) {
   const { width: w, height: h } = ctx.canvas;
   const a = sheet(0, w, h), b = sheet(1, w, h);
   a.g.drawImage(ctx.canvas, 0, 0);
@@ -56,11 +56,13 @@ export function drawTransition(ctx: CanvasRenderingContext2D, kind: string, k: n
   ctx.globalCompositeOperation = "source-over";
   ctx.filter = "none";
   const put = (src: HTMLCanvasElement, alpha: number) => { ctx.globalAlpha = alpha; ctx.drawImage(src, 0, 0); };
+  if (clear) ctx.clearRect(0, 0, w, h);
   if (kind === "wipe_left" || kind === "wipe_right") {
     put(a.cv, 1);
     ctx.beginPath();
     ctx.rect(kind === "wipe_left" ? 0 : w * p, 0, w * k, h);
     ctx.clip();
+    if (clear) ctx.clearRect(0, 0, w, h);
     put(b.cv, 1);
   } else if (kind === "fade_black" || kind === "flash") {
     const wa = p * smooth(0.8, 1, p), wb = k * (1 - smooth(0.2, 1, p));
@@ -85,6 +87,10 @@ export function drawTransition(ctx: CanvasRenderingContext2D, kind: string, k: n
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(small.cv, 0, 0, cols * size, rows * size);
     }
+  } else if (clear) {
+    ctx.globalCompositeOperation = "lighter";
+    put(a.cv, 1 - k);
+    put(b.cv, k);
   } else {
     put(a.cv, 1);
     put(b.cv, k);

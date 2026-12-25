@@ -56,6 +56,7 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
   const edit = { prep: base, see: main, back: undo };
   const tool = () => c.locator('.tl-sel > button').first().getAttribute('data-tool'), useTool = async (n) => { await c.locator('.tl-sel > button').first().click(); await c.locator('.tl-toolmenu').getByRole('menuitemradio', { name: n }).first().click(); await sleep(120); };
   const unzone = () => c.locator('.tl-zone-x').click();
+  const comp = async () => { await base(); await c.locator('.tl-more > button').click(); await c.locator('.tl-menu button', { hasText: '新建复合片段' }).click(); await sleep(400); }, outside = async () => { await c.locator('.tl-crumbs button', { hasText: '主时间线' }).click(); await sleep(250); };
   const OPS = {
     play: ['Space', { prep: base, see: playing, back: () => c.locator('.playbtn').click() }],
     'frame.prev': ['ArrowLeft', { prep: base, see: time }], 'frame.next': ['ArrowRight', { prep: base, see: time }],
@@ -84,10 +85,14 @@ const api = async (p, body, method) => { const r = await fetch(C + p, { method: 
     'tool.select': ['a', { prep: () => useTool('切割'), see: tool }], 'tool.blade': ['b', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }],
     'tool.left': ['[', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }], 'tool.right': [']', { prep: () => useTool('选择'), see: tool, back: () => useTool('选择') }],
     'select.left': ['Shift+BracketLeft', { prep: async () => { await seek(9); await pick(); }, see: picked }], 'select.right': ['Shift+BracketRight', { prep: async () => { await seek(9); await pick(); }, see: picked }],
+    // AE-19 加的复合片段
+    'compound.new': ['Alt+g', edit], 'compound.dissolve': ['Alt+Shift+G', { prep: comp, see: main, back: undo, clean: undo }],
+    'compound.enter': ['Alt+BracketRight', { prep: comp, see: () => c.locator('.tl-crumbs').count(), back: outside, clean: undo }],
+    'compound.leave': ['Alt+BracketLeft', { prep: async () => { await comp(); const p = await P(), i = p.tracks.findIndex((t) => t.main), h = await heads().nth(i).boundingBox(), { X } = await geo(); await c.mouse.dblclick(X(1), h.y + h.height / 2); await sleep(400); }, see: () => c.locator('.tl-crumbs').count(), clean: undo }],
     'region.clip': ['x', { prep: base, see: () => text('.tl-zone'), back: unzone }], 'region.clip.alt': ['Shift+x', { prep: base, see: () => text('.tl-zone'), back: unzone }],
   };
   // 新键：都没有和默认键重复
-  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'F6', 'F8', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'F9', 'Shift+b', 'Alt+b', 'Alt+n', 'Alt+m', 'Alt+g', 'Alt+h', 'Alt+j', 'Alt+k', 'Alt+l', 'Shift+g', 'Shift+h', 'Shift+n', 'Shift+m', 'Shift+j', 'Shift+k', 'Shift+l', 'Alt+y', 'Alt+r', 'Alt+t', 'Alt+1', 'Alt+2', 'Alt+3', 'Alt+4'];
+  const NEW = ['Control+k', '1', '2', '3', '4', '5', '6', 'k', 'n', 'm', 'F6', 'F8', 'Control+Shift+x', 'j', 'l', 'Alt+c', 'Alt+v', 'Alt+a', 'Alt+d', 'Control+ArrowUp', 'Control+ArrowDown', 'u', 'Shift+u', 'Alt+u', '=', '-', 'F2', 'F4', 'h', 'g', 'F9', 'Shift+b', 'Alt+b', 'Alt+n', 'Alt+m', 'Alt+5', 'Alt+h', 'Alt+j', 'Alt+k', 'Alt+l', 'Shift+g', 'Shift+h', 'Shift+n', 'Shift+m', 'Shift+j', 'Shift+k', 'Shift+l', 'Alt+y', 'Alt+r', 'Alt+t', 'Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+6', 'Alt+7', 'Alt+8', 'Alt+9'];
   const works = async (k, key) => { const o = OPS[k][1]; await o.prep(); const a = await o.see(); await press(key); const z = await o.see(); if (a !== z) await o.back?.(); await o.clean?.(); return a !== z; };
 
   await open();

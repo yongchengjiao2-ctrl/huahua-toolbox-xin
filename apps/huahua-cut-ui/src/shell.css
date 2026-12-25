@@ -724,3 +724,19 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .speech-redo { display: flex; align-items: center; gap: 6px; color: var(--hh-text-2); font-size: 12px; }
 .speech-license pre { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; }
 .speech-license summary { cursor: pointer; padding: 6px 0; font-size: 12.5px; }
+
+/* 复合片段里面：时间线顶上一行返回和层级 */
+.timeline.is-inside { grid-template-rows: 32px 42px minmax(0, 1fr); }
+.tl-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 14px; background: color-mix(in srgb, var(--hh-lane-video) 16%, var(--hh-surface)); border-bottom: 1px solid var(--hh-border); font-size: var(--hh-fs-12); color: var(--hh-text-2); overflow: hidden; }
+.tl-crumbs span { display: flex; align-items: center; min-width: 0; }
+.tl-crumbs svg { width: 13px; height: 13px; flex: none; }
+.tl-crumbs button { height: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.tl-crumbs button:hover { background: var(--hh-hover); color: var(--hh-text); }
+.tl-crumbs button.on { color: var(--hh-text); font-weight: 600; }
+.tl-crumbs .tl-back { display: flex; align-items: center; gap: 2px; padding: 0 9px 0 5px; margin-right: 6px; background: var(--hh-accent); color: var(--hh-on-accent); font-weight: 600; flex: none; }
+.tl-crumbs .tl-back:hover { background: var(--hh-accent-hover); color: var(--hh-on-accent); }
+.tl-crumbs small { margin-left: auto; padding-left: 10px; color: var(--hh-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-name { display: flex; align-items: center; gap: 10px; font-size: var(--hh-fs-13); }
+.cmp-name input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: var(--hh-field); color: var(--hh-text); font: inherit; }
+.cmp-name input:focus { border-color: var(--hh-border-strong); outline: 0; }
+.draft-info > .ins-h { padding: 0 0 6px; height: auto; }
