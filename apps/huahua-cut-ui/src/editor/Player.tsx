@@ -15,6 +15,7 @@ import { animClamped, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
 import { clockWait, followClock } from "./sound/follow";
+import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -31,9 +32,9 @@ type El = HTMLVideoElement | HTMLAudioElement;
 class Pool {
   els = new Map<string, El>();
   imgs = new Map<string, HTMLImageElement>();
-  get(pid: string, clip: Clip, kind: "video" | "audio"): El {
+  get(pid: string, clip: Clip, kind: "video" | "audio", file?: string): El {
     let el = this.els.get(clip.id);
-    const src = mediaUrl(pid, clip.mediaId!);
+    const src = file || mediaUrl(pid, clip.mediaId!);
     if (!el || el.getAttribute("src") !== src) {
       el?.pause();
       el = document.createElement(kind);
@@ -63,7 +64,9 @@ class Pool {
 }
 
 /** 时间线 t 对应的素材秒数（曲线变速、倒放与导出同一套映射） */
-function srcTime(c: Clip, t: number): number {
+type At = (t: number) => number;
+function srcTime(c: Clip, t: number, at?: At): number {
+  if (at) return at(t); // 倒放文件里的时刻
   if (c.kind === "freeze") return c.inUs / US;
   return srcAt(c, t - c.startUs) / US;
 }
@@ -78,21 +81,21 @@ function envelope(c: Clip, t: number, mix: number): number {
 }
 
 /** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
-function syncTail(el: El, c: Clip, t: number, playing: boolean) {
+function syncTail(el: El, c: Clip, t: number, playing: boolean, at?: At) {
   const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
-  if (el.readyState > 0 && (el.ended || srcTime(c, t) >= last)) {
+  if (el.readyState > 0 && (el.ended || srcTime(c, t, at) >= last)) {
     el.muted = true;
     if (!el.paused) el.pause();
     if (!el.seeking && Math.abs(el.currentTime - last) > 0.1) el.currentTime = last;
     return;
   }
-  sync(el, c, t, playing, true, 0);
+  sync(el, c, t, playing, true, 0, at);
 }
 
 /** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法 */
-function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number) {
-  const want = srcTime(c, t);
-  const canPlay = playing && c.kind !== "freeze" && !c.reversed;
+function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, at?: At) {
+  const want = srcTime(c, t, at);
+  const canPlay = playing && c.kind !== "freeze" && (!c.reversed || !!at);
   el.muted = muted;
   el.volume = envelope(c, t, mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
@@ -316,8 +319,9 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
     if (playing && (tr.kind==="video" || tr.kind==="audio")) {
       const next=tr.clips.find(c=>c.startUs>t && c.startUs<=t+1200000 && c.mediaId && (c.kind==="video" || c.kind==="audio"));
       if (next) {
-        const el=pool.get(p.id,next,next.kind==="audio"?"audio":"video");
-        const first=srcTime(next,next.startUs);
+        const back=reversedFile(p,next);
+        const el=pool.get(p.id,next,next.kind==="audio"?"audio":"video",back?.src);
+        const first=srcTime(next,next.startUs,back?.at);
         if(!el.seeking && el.readyState>=1 && Math.abs(el.currentTime-first)>.02) el.currentTime=Math.max(0,first);
       }
     }
@@ -340,14 +344,15 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
     for (const c of visibleAt(tr, t)) {
       live.add(c.id);
       const tail = t >= c.startUs + c.durationUs;
+      const back = reversedFile(p, c);
       if (c.kind === "audio") {
-        const el = pool.get(p.id, c, "audio");
-        sync(el, c, t, playing, !!tr.muted, mixGain(p, tr, c, t, spans(c)));
+        const el = pool.get(p.id, c, "audio", back?.src);
+        sync(el, c, t, playing, !!tr.muted || (!!c.reversed && !back), mixGain(p, tr, c, t, spans(c)), back?.at);
       } else if (c.kind === "video" || c.kind === "freeze") {
-        const el = pool.get(p.id, c, "video") as HTMLVideoElement;
+        const el = pool.get(p.id, c, "video", back?.src) as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        if (tail) syncTail(el, c, t, playing);
-        else sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)));
+        if (tail) syncTail(el, c, t, playing, back?.at);
+        else sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)), back?.at);
         if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) paint(el, el.videoWidth, el.videoHeight, c);
         else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
@@ -392,6 +397,8 @@ export function Player() {
     return () => window.removeEventListener(PREVIEW_BIG, toggleBig);
   }, [toggleBig]);
   const end = timelineEnd(project);
+  useEffect(() => void askReverse(project), [project]);
+  const reversing = reverseSay(project, useReverse());
 
   // 画布按画幅适配容器
   useEffect(() => {
@@ -492,6 +499,7 @@ export function Player() {
       <div className="stagebox" ref={boxRef}>
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
         <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
+        {reversing && <div className="rev-say" role="status">{reversing}</div>}
       </div>
       <div className="pbar">
         <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div></div>

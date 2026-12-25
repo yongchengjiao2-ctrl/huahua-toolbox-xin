@@ -1287,6 +1287,7 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	for _, forbidden := range []string{"id", "mediaId", "startUs", "inUs", "durationUs"} {
 		delete(probe, forbidden)
 	}
+	was := *c
 	oldSpan := sourceSpan(c)
 	oldSpeed := c.Speed
 	oldDur := c.DurationUs
@@ -1359,7 +1360,11 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		c.Transition.DurationUs = defaultTransitionDur.Load()
 	}
 	normalizeClipLook(c)
-	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
+	res := &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}
+	if c.Reversed != was.Reversed {
+		res.Info = turnDetached(p, &was, c)
+	}
+	return res, nil
 }
 
 func opSetProject(p *Project, raw json.RawMessage) (*OpResult, error) {

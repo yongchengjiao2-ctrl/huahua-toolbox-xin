@@ -105,7 +105,10 @@ type srcInfo struct {
 	HasVideo bool
 	Alpha    bool // 画面自带透明度
 	HasAudio bool
-	Dur      float64
+	Channels int // 声道数
+	// 画面帧率（分数）
+	FPSNum, FPSDen int64
+	Dur            float64
 }
 
 func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
@@ -123,6 +126,9 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 		Streams []struct {
 			CodecType   string         `json:"codec_type"`
 			PixFmt      string         `json:"pix_fmt"`
+			Channels    int            `json:"channels"`
+			AvgRate     string         `json:"avg_frame_rate"`
+			RealRate    string         `json:"r_frame_rate"`
 			Width       int            `json:"width"`
 			Height      int            `json:"height"`
 			Disposition map[string]int `json:"disposition"`
@@ -146,9 +152,13 @@ func (e *Engine) probeSrc(ctx context.Context, path string) (*srcInfo, error) {
 				continue
 			}
 			info.HasVideo, info.Alpha = true, alphaFmt(s.PixFmt)
+			info.FPSNum, info.FPSDen = frameRate(s.AvgRate, s.RealRate)
 			info.Rotate = s.Turn()
 			info.W, info.H = editing.DisplaySize(s.Width, s.Height, info.Rotate)
 		case "audio":
+			if !info.HasAudio {
+				info.Channels = s.Channels
+			}
 			info.HasAudio = true
 		}
 	}
@@ -1050,6 +1060,7 @@ type audClip struct {
 	path   string
 	inUs   int64
 	start  float64 // 容器起始
+	mono   bool
 	speedK float64
 	gain   float64    // 整轨音量倍数，0 = 不变
 	duck   []Keyframe // 人声处压低的曲线
@@ -1127,7 +1138,11 @@ func audioRange(clips []*audClip, fromSec, totalSec float64) string {
 		} else {
 			chain = append(chain, atempoChain(speed)...)
 		}
-		chain = append(chain, "aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo")
+		chain = append(chain, "aresample=48000")
+		if a.mono {
+			chain = append(chain, "pan=stereo|c0=c0|c1=c0") // 直接转成立体声会轻 3 分贝，和预览、剪映不一致
+		}
+		chain = append(chain, "aformat=sample_fmts=fltp:channel_layouts=stereo")
 		chain = append(chain, voiceFilters(c)...)
 		if hasKeys(c, "volume") {
 			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe(propExpr(c, "volume", "t", 1, 0))))
@@ -1290,66 +1305,9 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			hearable := !trackSilent(p, t) && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
 				(t.Kind == TrackAudio || (t.Kind == TrackVideo && !t.Hidden && c.Kind == "video"))
 			if hearable {
-				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start, gain: dbGain(t.VolumeDB), duck: duckKeys(spans.of(c), c)})
+				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start, mono: info.Channels == 1, gain: dbGain(t.VolumeDB), duck: duckKeys(spans.of(c), c)})
 			}
 		}
-	}
-	return out, nil
-}
-
-// reverseSegment 把源素材的一段分块倒放成中间文件（内存可控），返回文件路径。
-func (e *Engine) reverseSegment(ctx context.Context, src string, info *srcInfo, inSec, spanSec float64, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	key := cacheKey(src, ff(inSec), ff(spanSec))
-	out := filepath.Join(dir, key+".mkv")
-	if _, err := os.Stat(out); err == nil {
-		return out, nil
-	}
-	const chunk = 4.0
-	n := int(math.Ceil(spanSec / chunk))
-	if n < 1 {
-		n = 1
-	}
-	var parts []string
-	for i := n - 1; i >= 0; i-- { // 从后往前
-		st := inSec + float64(i)*chunk
-		ln := math.Min(chunk, inSec+spanSec-st)
-		if ln <= 0.001 {
-			continue
-		}
-		part := filepath.Join(dir, fmt.Sprintf("%s_%03d.mkv", key, i))
-		args := []string{"-hide_banner", "-loglevel", "error", "-y", "-ss", ff(st), "-t", ff(ln), "-i", src}
-		if info.HasVideo {
-			args = append(args, "-vf", "reverse", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p")
-		} else {
-			args = append(args, "-vn")
-		}
-		if info.HasAudio {
-			args = append(args, "-af", "areverse", "-c:a", "pcm_s16le")
-		} else {
-			args = append(args, "-an")
-		}
-		args = append(args, part)
-		if _, err := ffOut(ctx, e, args...); err != nil {
-			return "", err
-		}
-		parts = append(parts, part)
-	}
-	list := filepath.Join(dir, key+".txt")
-	var b strings.Builder
-	for _, p := range parts {
-		fmt.Fprintf(&b, "file %s\n", fq2concat(p))
-	}
-	if err := os.WriteFile(list, []byte(b.String()), 0o644); err != nil {
-		return "", err
-	}
-	if o, err := ffOut(ctx, e, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", out); err != nil {
-		return "", fmt.Errorf("%v %s", err, lastLine(o))
-	}
-	for _, p := range parts {
-		_ = os.Remove(p)
 	}
 	return out, nil
 }

@@ -291,6 +291,7 @@ func echoFootprint(p *Project, op Op, next func(*Project, *OpResult) footprint) 
 	type sound struct {
 		vol  float64
 		keys int
+		back bool
 	}
 	old := map[string]sound{}
 	each := func(p *Project, f func(*Track, *Clip)) {
@@ -302,7 +303,7 @@ func echoFootprint(p *Project, op Op, next func(*Project, *OpResult) footprint) 
 			}
 		}
 	}
-	each(p, func(_ *Track, c *Clip) { old[c.ID] = sound{c.Volume, len(c.Keyframes)} })
+	each(p, func(_ *Track, c *Clip) { old[c.ID] = sound{c.Volume, len(c.Keyframes), c.Reversed} })
 	return func(after *Project, r *OpResult) footprint {
 		f := next(after, r)
 		mine := map[string]string{} // 这一步动过的素材 → 片段类型
@@ -313,12 +314,62 @@ func echoFootprint(p *Project, op Op, next func(*Project, *OpResult) footprint) 
 		}
 		each(after, func(t *Track, c *Clip) {
 			was, known := old[c.ID]
-			if known && was != (sound{c.Volume, len(c.Keyframes)}) {
-				f.add(accessWrite, clipRes(c.ID))
+			if known && was != (sound{c.Volume, len(c.Keyframes), c.Reversed}) {
+				f.add(accessWrite, clipRes(c.ID), geoRes(t.ID))
 			} else if kind, same := mine[c.MediaID]; same && kind != c.Kind {
 				f.add(accessRead, clipRes(c.ID), geoRes(t.ID))
 			}
 		})
 		return f
 	}
+}
+
+// turnDetached 视频倒放（或取消倒放）时，已经分离出去的原声跟着一起：每一段在视频范围里前后对调，再倒过来。
+// 只动和视频对得上的那几段；声音伸到视频外面、轨道锁定、对调后会压到别的声音时不动，并说明。
+func turnDetached(p *Project, was, now *Clip) string {
+	if now.Kind != "video" || was.DurationUs != now.DurationUs {
+		return ""
+	}
+	moved, stuck := 0, 0
+	for _, t := range p.Tracks {
+		if t.Kind != TrackAudio {
+			continue
+		}
+		mine := map[*Clip]bool{}
+		for _, c := range t.Clips {
+			if c.Kind == "audio" && c.MediaID == was.MediaID && c.Reversed == was.Reversed && c.SFXMeta == nil &&
+				c.StartUs >= was.StartUs-echoSlack && c.EndUs() <= was.EndUs()+echoSlack && sameMoment(was, c, c.StartUs) && sameMoment(was, c, c.EndUs()) {
+				mine[c] = true
+			}
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		to := map[*Clip]int64{}
+		free := !t.Locked
+		for c := range mine {
+			to[c] = max(0, was.StartUs+was.EndUs()-c.EndUs())
+			for _, o := range t.Clips {
+				if !mine[o] && to[c] < o.EndUs() && o.StartUs < to[c]+c.DurationUs {
+					free = false
+				}
+			}
+		}
+		if !free {
+			stuck += len(mine)
+			continue
+		}
+		for c, at := range to {
+			c.StartUs, c.Reversed = at, now.Reversed
+			moved++
+		}
+		sortClips(t)
+	}
+	switch {
+	case stuck > 0:
+		return "分离出去的原声没有跟着倒放：声音轨已锁定，或位置被别的声音占着"
+	case moved > 0:
+		return "分离出去的原声已跟着一起倒放"
+	}
+	return ""
 }

@@ -190,3 +190,32 @@ func TestNormalizeKeepsMuted(t *testing.T) {
 		t.Fatal(err, c.Volume, b.Volume)
 	}
 }
+
+// 视频倒放时，分离出去、又切成几段的原声要跟着：内容仍和画面对得上；再点一次恢复原样。
+func TestReverseTakesDetachedSound(t *testing.T) {
+	e, id, main := echoProject(t)
+	do := func(ops ...Op) *Project {
+		t.Helper()
+		p, _, err := e.Do(id, Actor{Kind: "ui"}, "", ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := do(op("add_clip", map[string]any{"mediaId": "mb", "durationUs": 2 * Second}), op("add_clip", map[string]any{"mediaId": "ma", "inUs": Second, "durationUs": 6 * Second}))
+	v := p.FindTrack(main).Clips[1].ID
+	p = do(op("detach_audio", map[string]any{"clipId": v}))
+	snd := dialogueTracks(p)[0]
+	p = do(op("split_clip", map[string]any{"trackId": snd.ID, "atUs": 4 * Second}))
+	p = do(op("delete_clips", map[string]any{"clipIds": []string{dialogueTracks(p)[0].Clips[1].ID}}))
+	p = do(op("set_clip", map[string]any{"clipId": v, "patch": map[string]any{"reversed": true}}))
+	_, _, video := p.FindClip(v)
+	a := dialogueTracks(p)[0].Clips[0]
+	if !a.Reversed || a.StartUs != 6*Second || a.DurationUs != 2*Second || !sameMoment(video, a, a.StartUs) || !sameMoment(video, a, a.EndUs()) {
+		t.Fatalf("原声没有跟着倒放：%+v", a)
+	}
+	p = do(op("set_clip", map[string]any{"clipId": v, "patch": map[string]any{"reversed": false}}))
+	if a = dialogueTracks(p)[0].Clips[0]; a.Reversed || a.StartUs != 2*Second {
+		t.Fatalf("取消倒放后没有回到原位：%+v", a)
+	}
+}
