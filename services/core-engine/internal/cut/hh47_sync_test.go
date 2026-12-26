@@ -48,7 +48,7 @@ func TestHH47DesktopRelease(t *testing.T) {
 
 func TestHH47LegacyLoopback(t *testing.T) {
 	v, fs := ClientProfile()
-	if v != "6.9.25" || !slices.Contains(fs, "cut.copywrite") || !slices.Contains(fs, "cut.agent") || !slices.Contains(fs, "cut.sfx.video") {
+	if v != "6.9.26" || !slices.Contains(fs, "cut.copywrite") || !slices.Contains(fs, "cut.agent") || !slices.Contains(fs, "cut.sfx.video") {
 		t.Fatal(v, fs)
 	}
 	var state atomic.Int32
@@ -83,7 +83,7 @@ func TestHH47LegacyLoopback(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: "6.9.25"}
+	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: "6.9.26"}
 	h := NewAIHub(e)
 	e.AI = h
 	h.client = server.Client()
