@@ -1,0 +1,38 @@
+✅ 爱丽丝 打开画布即为本人：hh_alice
+✅ 鲍勃 打开画布即为本人：hh_bob
+✅ 卡萝 打开画布即为本人：hh_carol
+✅ 爱丽丝 团队列表角色 = 所有者
+✅ 团队页没有上游「创建空间」「团队邀请」按钮
+✅ 团队页入口改为「在工具箱创建或加入团队」
+📸 01-teams-owner
+✅ 鲍勃 团队列表角色 = 管理员
+📸 02-teams-admin
+✅ 卡萝 团队列表角色 = 成员
+成员页 ["成员 账号 角色 权限","爱丽丝 hh_alice 所有者 全部画布与素材权限（含删除）","鲍勃 hh_bob 管理员 全部画布与素材权限（含删除）","卡萝 hh_carol 成员 查看、新建和编辑团队画布与素材"]
+✅ 成员页显示 所有者/管理员/成员
+📸 03-members-roles
+✅ 宿主收到 huahua:open-team 跳到工具箱团队管理：http://127.0.0.1:18792/?tool=membership-center&tab=team&teamId=team_4fcc4ef98d2fd01a
+✅ 工具箱已切到会员中心（画布 iframe 不再显示）
+📸 04-open-team-in-toolbox
+✅ 邀请接口 403 + 花花团队 ID：{"code":403,"data":{"action":"huahua:open-team","teamId":"team_4fcc4ef98d2fd01a"},"msg":"花花画布的团队由花花工具箱统一管理：创建团队、邀请或移除成员、退出团队、积分划转请在花花工具箱「会员中心 → 团队」中操作","reason":"huahua_team_managed"}
+✅ 画布里建团队 403：花花画布的团队由花花工具箱统一管理：创建团队、邀请或移除成员、退出团队、积分划转请在花花工具箱「会员中心 → 团队」中操作
+✅ 所有者团队钱包显示花花积分池：1,000积分
+📸 05-wallet-owner
+✅ 钱包接口来自花花账本：poolAvailableMicros=1000000000
+✅ 成员（月额度 50）我可使用：50积分
+📸 06-wallet-member
+✅ 所有者新建团队画布 hc09-my3ny068：200
+✅ 鲍勃 能看到团队画布
+✅ 卡萝 能看到团队画布
+✅ 成员删除团队画布被拒：团队画布和团队素材只能由团队所有者或管理员删除
+鲍勃看到的协作层 {"members":2,"summary":"2 devices online, view devices","graphics":367}
+✅ 鲍勃的协作成员里有爱丽丝（2 devices online, view devices）
+✅ 鲍勃的画布上画出了爱丽丝的光标
+📸 07-collab-bob-sees-alice-cursor
+✅ 爱丽丝加的文本节点出现在鲍勃的画布上（爱丽丝 2 / 鲍勃 2）
+📸 08-collab-alice-added-node
+📸 09-collab-bob-sees-node
+✅ 爱丽丝的画布上画出了鲍勃的光标
+📸 10-collab-alice-sees-bob-cursor
+✅ 管理员删除不受角色限制（不存在的画布返回 200）
+EXIT 0

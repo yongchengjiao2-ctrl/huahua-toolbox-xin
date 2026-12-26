@@ -1,0 +1,30 @@
+✅ 工具箱素材库上传成功：ast_ima_6255c437 HC08 女主定妆 my3n84pk
+📸 hc08-01-toolbox-library-seed
+✅ 工具箱「资产与 Skill 库」里能看到这张图
+✅ 素材选择器里有「花花素材库」来源
+📸 hc08-02a-picker-huahua-all
+✅ 我的 + 图片 + 搜索「HC08 女主定妆 my3n84pk」找到工具箱里放的图
+📸 hc08-02b-picker-huahua-selected
+📸 hc08-02c-inserted-into-canvas
+画布 tYfody2yvxQr-x8SggDPW [{"id":"image-1798242658071-zpg3y","kind":"image","text":"HC08 女主定妆 my3n84pk\n384 × 512\n已上传"}]
+✅ 画布里多了一个图片节点
+插入节点图片 {"src":"blob:http://127.0.0.1:18790/7068ccb6-ede7-424e-b27d-02faa5cf8648","w":384}
+✅ 插入的图片已复制成画布自己的资源并正常显示
+生成节点 image-1798242666047-5nfds 模型 OpenAI GPT-Image-1 (高精构图与设定) · gpt-image-1
+选择 1024×1024： false
+图像设置 图像设置：1:1 · 自动 · 1 张
+📸 hc08-03-canvas-generated
+生成结果 {"src":"/yingce-canvas/api/public/resources/063f1b33366e707be36b975bc0a7dec7/file?expires=1798254000&signature=hqSlqCN5gKTKhCBIlpzjZ79Tfla-e0_ZhZiKQmEavvI&variant=original","w":1024,"h":1024}
+✅ 画布用「OpenAI GPT-Image-1 (高精构图与设定) · gpt-image-1」生成了一张图（1024×1024）
+生成节点元数据 {"title":"一只橘色花花小猫坐在月亮上，绘本风","model":"CHANNEL_HUAHUA_OFFICIAL::gpt-image-1","produced":"CHANNEL_HUAHUA_OFFICIAL::gpt-image-1","prompt":"一只橘色花花小猫坐在月亮上，绘本风","storageKey":"resource:063f1b33366e707be36b975bc0a7dec7"}
+📸 hc08-04a-context-menu-save
+📸 hc08-04b-saved-toast
+工具箱素材库里的存回结果 [{"id":"ast_ima_59cf7d2b","name":"一只橘色花花小猫坐在月亮上，绘本风","kind":"image","visibility":"local","source":{"app":"huahua-canvas","canvasId":"tYfody2yvxQr-x8SggDPW","canvasName":"自由画布 2","nodeId":"image-1798242666047-5nfds","model":"gpt-image-1"},"recommendedModel":"gpt-image-1","prompt":"一只橘色花花小猫坐在月亮上，绘本风","w":1024,"h":1024}]
+✅ 工具箱素材库接口里有这张生成图，带来源画布、节点与模型
+📸 hc08-05-after-reload
+刷新后图片节点 [{"id":"image-1798242658071-zpg3y","w":384},{"id":"image-1798242666047-5nfds","w":512}]
+✅ 刷新后插入的素材图和生成图都正常显示
+📸 hc08-04c-toolbox-library-saved
+✅ 工具箱「资产与 Skill 库」里看到「一只橘色花花小猫坐在月亮上，绘本风」
+pageErrors []
+EXIT 0
