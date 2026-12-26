@@ -11,7 +11,7 @@ import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 import { fetchHuahuaAssetBlob, saveToHuahuaAssets, type HuahuaAsset, type HuahuaAssetKind } from "./assets";
-import { currentCanvasRoomId } from "./host-bridge";
+import { currentCanvasRoomId, notifyHuahuaAssetsChanged } from "./host-bridge";
 
 /**
  * 素材库文件先存进画布自己的资源（和本机上传同一条路），节点里存的是画布资源，不是素材库地址：
@@ -76,7 +76,7 @@ export async function saveCanvasNodeToHuahua(node: CanvasNodeData) {
     const model = (meta.producedModel || meta.model || "").split("::").pop() || "";
     const prompt = typeof meta.prompt === "string" ? meta.prompt : "";
     const name = (node.title || prompt.slice(0, 32) || (kind === "image" ? "画布图片" : kind === "video" ? "画布视频" : "画布声音")).trim();
-    return saveToHuahuaAssets({
+    const saved = await saveToHuahuaAssets({
         blob,
         kind,
         name,
@@ -88,6 +88,8 @@ export async function saveCanvasNodeToHuahua(node: CanvasNodeData) {
         nodeId: node.id,
         durationSec: meta.durationMs ? meta.durationMs / 1000 : undefined,
     });
+    notifyHuahuaAssetsChanged(saved.id, kind);
+    return saved;
 }
 
 /** 右键菜单用：保存并提示结果（菜单关闭后提示仍由 App 的 message 显示）。 */
