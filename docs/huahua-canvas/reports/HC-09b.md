@@ -76,6 +76,7 @@ $ npm run build                        → ✓ built in 1.50s
 | HC-09b 新增 `HC-09b/hc09b/` | 15 | 0 | `pageErrors []` `EXIT 0` |
 | 合并 HC-10 后：主端到端 `HC-09b/final-main/` | 20 | 0 | `pageErrors []` `EXIT 0` |
 | 合并 HC-10 后：HC-09b `HC-09b/final-hc09b/` | 15 | 0 | `pageErrors []` `EXIT 0` |
+| 合并 HC-10 后：HC-10 走查 `HC-09b/hc10/` | 33 passed | 0 | `EXIT 0` |
 
 ### 3.1 HC-09b 端到端输出（原样）
 
@@ -119,6 +120,18 @@ EXIT 0
 | --- | --- | --- | --- |
 | 主端到端 `HC-09b/final-main/e2e-output.txt` | 20 | 0 | `pageErrors []` `EXIT 0` |
 | HC-09b `HC-09b/final-hc09b/e2e-output.txt` | 15 | 0 | `工具箱窗口自动重新读取素材列表次数 1 同名视频卡片 2`、`pageErrors []` `EXIT 0` |
+
+HC-10 新增的走查脚本 `apps/huahua-canvas-ui/e2e/huahua/HC-10-canvas.spec.ts` 也在合并后的产物上复跑（全新数据目录，`--web-dir` 为本分支提交的 `apps/workspace-web`，原样输出 `HC-09b/hc10/e2e-output.txt`）：
+
+```
+$ cd apps/huahua-canvas-ui && NODE_PATH=$(npm root -g) BASE=http://127.0.0.1:18790 node $(npm root -g)/playwright/cli.js test -c e2e/huahua --trace off
+  ✓  32 e2e/huahua/HC-10-canvas.spec.ts:661:5 › 32 画布列表：搜索、排序、重命名、删除 (3.6s)
+  ✓  33 e2e/huahua/HC-10-canvas.spec.ts:690:5 › 33 整个走查过程没有页面脚本错误 (2ms)
+  33 passed (1.6m)
+EXIT 0
+```
+
+（第三方导入步骤里代理拒绝了 `jimeng.jianying.com`、`app.tapnow.media`，脚本按 HC-10 设计断言「返回可读原因」，属预期。截图与 HC-10 报告相同，未提交。）
 
 HC-10 只改画布前端（走查修复）与引擎两行错误返回，不涉及积分、团队、素材接口，HC-06/08/09 端到端没有在合并后重跑。
 
