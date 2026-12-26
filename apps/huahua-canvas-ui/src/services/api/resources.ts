@@ -2,6 +2,7 @@ import { getActiveUserScope } from "@/lib/user-scope";
 import { workspaceApiPath } from "@/lib/workspace-routes";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { http, apiBaseURL, ApiError } from "@/services/api/request";
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import type { OSSConnectionTestInput, OSSConnectionTestResult, OSSProvider, S3Preset } from "@/lib/oss-settings";
 
 export type RemoteResource = {
@@ -187,7 +188,7 @@ async function readPersistedDisplayAccess(scope: string, resourceId: string, var
             await localForageStorageForScope(scope).removeItem(persistedDisplayAccessKey(resourceId, variant));
             return undefined;
         }
-        return parsed as CachedResourceAccess;
+        return { ...parsed, value: { ...parsed.value, url: withHuahuaApiPrefix(parsed.value.url) } } as CachedResourceAccess;
     } catch {
         // 签名地址缓存只是性能优化，存储不可用或数据损坏时继续走后端签发。
         return undefined;
@@ -459,7 +460,8 @@ function enqueueResourceAccess(entry: Omit<PendingResourceAccess, "resolve" | "r
 async function completeResourceAccessBatchEntry(entry: PendingResourceAccess, item: ResourceAccessBatchItem | undefined) {
     if (entry.generation !== accessGeneration || entry.scope !== getActiveUserScope()) throw resourceAccessAbortError();
     if (!item?.access?.url) throw new Error(item?.error?.msg || "后端未返回资源访问地址");
-    const value = item.access;
+    // 花花画布：引擎签发的是 /api/... 站内路径，接口挂在 /yingce-canvas/api 下，补上前缀（见 huahua/brand.ts）。
+    const value = { ...item.access, url: withHuahuaApiPrefix(item.access.url) };
     const cachedEntry = { value, expiresAt: resourceAccessCacheExpiry(value) } satisfies CachedResourceAccess;
     if (cachedEntry.expiresAt > Date.now()) {
         accessCache.set(entry.key, cachedEntry);
@@ -578,8 +580,18 @@ export async function getResourceInputURL(storageKey?: string) {
 export function resolveResourceAccessURL(url: string) {
     if (!url || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)) return url;
     const base = String(apiBaseURL).trim();
-    if (!/^https?:\/\//i.test(base)) return url;
+    if (!/^https?:\/\//i.test(base)) return huahuaPrefixEngineApiPath(url, base);
     return new URL(url, `${base.replace(/\/+$/, "")}/`).toString();
+}
+
+/**
+ * 花花画布（HC-08）：引擎签发的资源地址是 /api/public/resources/…，前端部署在子路径（apiBaseURL=/yingce-canvas/api）
+ * 时要补上前缀，否则刷新后所有已存资源图都 404。上游根路径部署（apiBaseURL=/api）时原样返回。
+ */
+export function huahuaPrefixEngineApiPath(url: string, base: string) {
+    const prefix = base.replace(/\/+$/, "");
+    if (!prefix.endsWith("/api") || prefix === "/api" || !url.startsWith("/api/")) return url;
+    return prefix + url.slice("/api".length);
 }
 
 function resourceCacheKey(id: string) {

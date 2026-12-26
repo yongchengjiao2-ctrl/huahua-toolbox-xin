@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/testpaths"
 )
 
 func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
@@ -33,7 +34,7 @@ func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
 	if manifest := pluginsByID["kling-v4-official"].Manifest; manifest.APIVersion != "yingce.plugin/v2" || manifest.Version != "1.2.1" {
 		t.Fatalf("Kling manifest schema=%q release=%q", manifest.APIVersion, manifest.Version)
 	}
-	packages, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.yingce-plugin"))
+	packages, err := filepath.Glob(testpaths.Plugin("*.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
 }
 
 func TestPluginRuntimeRefreshesExistingOfficialPackageDocumentation(t *testing.T) {
-	packagePath := filepath.Join("..", "..", "..", "plugin-packages", "openai-images.yingce-plugin")
+	packagePath := testpaths.Plugin("openai-images.yingce-plugin")
 	packageData, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +159,7 @@ func TestSeedanceUpgradeRetainsInstalledRelease(t *testing.T) {
 			if _, err := previous.setEnabled(id, test.status == "enabled"); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", filepath.Join("..", "..", "..", "plugin-packages"))
+			t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", testpaths.PluginDir())
 			for range 2 {
 				current, err := newPluginRuntime(dataDir)
 				if err != nil {
@@ -738,7 +739,7 @@ func TestDeclarativeNewAPIChannel2TaskNotExistExhaustion(t *testing.T) {
 
 func TestDeclarativeMiniMaxFailureReachesTaskError(t *testing.T) {
 	allowLoopbackProviderTest(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-hailuo-video-v2.yingce-plugin"))
+	data, err := os.ReadFile(testpaths.Plugin("minimax-hailuo-video-v2.yingce-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}

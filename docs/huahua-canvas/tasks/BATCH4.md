@@ -18,6 +18,7 @@
 
 ## HC-21 · 云端模式 — `claude/hc-21-server`
 - core-engine `--mode server` 下 sidecar 引擎可用：数据库可选 PostgreSQL（上游支持），多用户并发、团队协作经服务器；`deploy/server`（Dockerfile、compose、nginx）加入引擎与 Agent，WebSocket 反代正确。
+- **按真实操作者计费（必须）**：HC-06 报告第 224 行：引擎调官方网关不带用户，core-engine 用 `lastActiveUID` 兜底，多人时会记错账。让引擎出网请求带 `X-Huahua-Acting-User`（任务所属用户，改上游 `internal/app` 协议执行处，改动最小化），server 模式下网关缺操作者直接拒绝；单测覆盖两用户并发生成各扣各的。
 - 验收：`docker compose` 在 Linux 上起整套，两账号协作截图；`install-server.sh` 健康检查包含画布引擎。
 
 ## HC-22 · 上游同步手册与只读演练 — `claude/hc-22-upstream-drill`

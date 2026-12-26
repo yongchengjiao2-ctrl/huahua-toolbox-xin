@@ -6,6 +6,7 @@ import { Select } from "@/components/ui/base/select";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { createCanvasShare, deleteCanvasShare, getCanvasShare, type CanvasShareStatus } from "@/services/api/canvas-share";
 import { createAdminDiscoverCanvas } from "@/services/api/discover";
+import { appUrl } from "@/huahua/brand";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -29,7 +30,7 @@ export function CanvasShareModal({ projectId, open, onClose, beforeCreate }: { p
     const [discoverPublishNow, setDiscoverPublishNow] = useState(true);
     const [publishingDiscover, setPublishingDiscover] = useState(false);
 
-    const shareUrl = useMemo(() => (share.token ? `${window.location.origin}/share/canvas/${share.token}` : ""), [share.token]);
+    const shareUrl = useMemo(() => (share.token ? `${window.location.origin}${appUrl(`/share/canvas/${share.token}`)}` : ""), [share.token]);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -63,7 +64,7 @@ export function CanvasShareModal({ projectId, open, onClose, beforeCreate }: { p
             if (saved === false) return;
             const result = await createCanvasShare(projectId, { expiresDays, rotate });
             setShare(result.share);
-            const url = result.share.token ? `${window.location.origin}/share/canvas/${result.share.token}` : "";
+            const url = result.share.token ? `${window.location.origin}${appUrl(`/share/canvas/${result.share.token}`)}` : "";
             await copy(url);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "创建分享链接失败");

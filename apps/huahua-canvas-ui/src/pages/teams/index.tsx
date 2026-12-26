@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Input, Select, Tag } from "antd";
-import { ArrowRight, Building2, Plus, UserPlus, Users } from "lucide-react";
+import { ArrowRight, Building2, Users } from "lucide-react";
 import { Link, Outlet, useNavigate, useParams, useSearchParams } from "react-router";
 import { WorkspacePage, PageHeader } from "@/components/layout/workspace-page";
 import { WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
 import "./teams.css";
-import { openTeamInvitations } from "@/components/layout/team-invitation-center";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { teamKeys } from "@/lib/team-query-keys";
 import { createTeam, createTeamGroup, getTeam, listTeams } from "@/services/api/teams";
 import { ApiError } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
+import { HUAHUA_TEAM_MANAGED_HINT, HuahuaTeamManageButton, huahuaTeamRole, huahuaTeamRoleLabel } from "@/huahua/teams";
 
 export function TeamQueryError({ error, retry }: { error: Error; retry: () => unknown }) {
     return <Alert type="error" showIcon title="读取失败" description={error.message} action={<Button onClick={() => void retry()}>重试</Button>} />;
@@ -30,10 +30,6 @@ export default function TeamsPage() {
     const owned = roots.filter((team) => team.role === "owner");
     const canCreateHere = !parentId || owned.some((team) => team.id === parentId);
     const [name, setName] = useState("");
-    const openCreate = (parent?: string) => {
-        setName("");
-        setParams(parent ? { create: "1", parent } : { create: "1" });
-    };
     const create = useMutation({
         mutationFn: () => (parentId ? createTeamGroup(parentId, name.trim()) : createTeam(name.trim())),
         onSuccess: async (team) => {
@@ -47,17 +43,10 @@ export default function TeamsPage() {
             <div className="studio-band teams-studio-band">
                 <PageHeader
                     title="公司与团队"
-                    description="进入已加入的公司和小组，管理成员与共享素材。"
+                    description={HUAHUA_TEAM_MANAGED_HINT}
                     meta={<span className="app-projects-header-meta">{roots.length} 个空间</span>}
                     actions={
-                        <>
-                            <Button icon={<UserPlus className="size-4" />} onClick={openTeamInvitations}>
-                                团队邀请
-                            </Button>
-                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
-                                创建空间
-                            </Button>
-                        </>
+                        <HuahuaTeamManageButton type="primary" label="在工具箱创建或加入团队" />
                     }
                 />
             </div>
@@ -68,12 +57,8 @@ export default function TeamsPage() {
                     <WorkspaceState
                         icon="projects"
                         title="还没有加入团队"
-                        description="创建自己的团队，或在「团队邀请」中接受他人的邀请。"
-                        action={
-                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
-                                创建空间
-                            </Button>
-                        }
+                        description="在花花工具箱创建团队或用邀请码加入团队后，这里会自动出现团队空间。"
+                        action={<HuahuaTeamManageButton type="primary" label="在工具箱创建或加入团队" />}
                     />
                 ) : null}
                 <div className="grid items-start gap-4 md:grid-cols-2">
@@ -85,7 +70,7 @@ export default function TeamsPage() {
                                         <Building2 aria-hidden />
                                     </span>
                                     <h2 className="min-w-0 flex-1 truncate font-semibold">{team.name}</h2>
-                                    <Tag className={team.role === "owner" ? "team-role-pill is-owner" : "team-role-pill"}>{team.role === "owner" ? "所有者" : "成员"}</Tag>
+                                    <Tag className={huahuaTeamRole(team) !== "member" ? "team-role-pill is-owner" : "team-role-pill"}>{huahuaTeamRoleLabel(team)}</Tag>
                                     <ArrowRight className="team-space-arrow size-4" aria-hidden />
                                 </Link>
                                 <ul className="team-group-list">
@@ -101,11 +86,7 @@ export default function TeamsPage() {
                                             </li>
                                         ))}
                                 </ul>
-                                {team.role === "owner" ? (
-                                    <Button type="text" size="small" className="team-create-group" icon={<Plus className="size-3.5" />} onClick={() => openCreate(team.id)}>
-                                        创建小组
-                                    </Button>
-                                ) : null}
+
                             </section>
                         ))}
                 </div>
