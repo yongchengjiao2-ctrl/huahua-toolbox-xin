@@ -39,3 +39,79 @@
 .profile-security-grid {
     display: none !important;
 }
+
+/*
+ * 世界引擎（HC-16）：上游属性面板里「常用焦段」与动画分步引导用了 previs-focal-chip(s)、previs-anim-guide/step
+ * 这些类名，但上游没有对应样式，焦段按钮会挤成一串数字（"1824355085135"）、步骤编号和标题粘在一起。
+ * 这里只补排版，颜色沿用世界引擎自己的 --pd-* 变量。
+ */
+.previs-focal-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+.previs-focal-chip {
+    min-width: 36px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--pd-b0, rgba(127, 127, 127, 0.25));
+    border-radius: var(--pd-r-sm, 6px);
+    background: var(--pd-s1, transparent);
+    color: var(--pd-t1, inherit);
+    font-size: var(--pd-ts-sm, 12px);
+    font-variant-numeric: tabular-nums;
+}
+.previs-focal-chip:hover {
+    background: var(--pd-s2, rgba(127, 127, 127, 0.1));
+}
+.previs-focal-chip.is-active {
+    border-color: var(--pd-a-bd, currentColor);
+    background: var(--pd-a-bg, rgba(127, 127, 127, 0.12));
+    color: var(--pd-a0, inherit);
+    font-weight: 600;
+}
+.previs-anim-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.previs-anim-step__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.previs-anim-step__index {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--pd-s2, rgba(127, 127, 127, 0.15));
+    font-size: 11px;
+    font-weight: 600;
+}
+.previs-anim-step.is-done .previs-anim-step__index {
+    background: var(--pd-a-bg, rgba(127, 127, 127, 0.15));
+    color: var(--pd-a0, inherit);
+}
+.previs-anim-step__title {
+    font-weight: 600;
+}
+.previs-anim-step__state {
+    margin-left: auto;
+    color: var(--pd-t2, rgba(127, 127, 127, 0.9));
+    font-size: 11px;
+}
+.previs-anim-step__hint {
+    margin: 4px 0 6px;
+    color: var(--pd-t2, rgba(127, 127, 127, 0.9));
+    font-size: 12px;
+    line-height: 1.5;
+}
+.previs-anim-guide__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+}

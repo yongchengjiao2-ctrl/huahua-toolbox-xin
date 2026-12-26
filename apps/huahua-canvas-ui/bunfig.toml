@@ -1,2 +1,4 @@
 [test]
 preload = ["./test/preload-locale.ts"]
+# e2e/huahua 下是 Playwright 走查脚本（*.spec.ts），不属于 bun 单测。
+pathIgnorePatterns = ["e2e/**"]
