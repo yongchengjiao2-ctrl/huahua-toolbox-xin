@@ -210,3 +210,57 @@ func TestBrandSeededAsHuahuaCanvas(t *testing.T) {
 		t.Fatalf("admin brand overwritten: %s", r.Raw[:min(len(r.Raw), 400)])
 	}
 }
+
+type skinView struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Tokens map[string]any `json:"tokens"`
+}
+
+func checkHuahuaSkin(t *testing.T, skin skinView) {
+	t.Helper()
+	light, _ := skin.Tokens["light"].(map[string]any)
+	dark, _ := skin.Tokens["dark"].(map[string]any)
+	comp, _ := skin.Tokens["components"].(map[string]any)
+	if skin.ID != huahua.SkinID || skin.Name != "花花" || light["controlFocus"] != "#1f56b8" || dark["info"] != "#6aa9ff" || comp["cardRadius"] != float64(14) {
+		t.Fatalf("huahua skin wrong: id=%s name=%s focus=%v comp=%v", skin.ID, skin.Name, light["controlFocus"], comp)
+	}
+}
+
+func TestHuahuaSkinSeededAsDefault(t *testing.T) {
+	e := newTestEngine(t)
+	var public struct {
+		Appearance struct {
+			BrandName  string   `json:"brandName"`
+			SkinID     string   `json:"skinId"`
+			ActiveSkin skinView `json:"activeSkin"`
+		} `json:"appearance"`
+	}
+	e.do(http.MethodGet, "/api/public/appearance", alice.headers(), nil).decode(t, &public)
+	if public.Appearance.SkinID != huahua.SkinID || public.Appearance.BrandName != huahua.BrandName {
+		t.Fatalf("appearance %+v", public.Appearance)
+	}
+	checkHuahuaSkin(t, public.Appearance.ActiveSkin)
+	if r := e.do(http.MethodGet, "/api/public/appearance", alice.headers(), nil); !strings.Contains(r.Raw, `"logoUrl":"`+huahua.LogoURL+`"`) || !strings.Contains(r.Raw, `"darkLogoUrl":"`+huahua.LogoURL+`"`) {
+		t.Fatalf("logo should be huahua cat: %s", r.Raw[:min(len(r.Raw), 400)])
+	}
+	// 站长后台的皮肤库里能看到「花花」，可以选回来。
+	r := e.do(http.MethodGet, "/api/admin/settings/appearance", boss.headers(), nil)
+	if r.Status != http.StatusOK || !strings.Contains(r.Raw, `"id":"huahua"`) {
+		t.Fatalf("admin skin library: %d %s", r.Status, r.Raw[:min(len(r.Raw), 300)])
+	}
+	// 站长换成别的皮肤后再次启动：不改回花花，但花花皮肤仍在库里。
+	var setting model.SystemSetting
+	e.db.Where("key = ?", "appearance").First(&setting)
+	e.db.Model(&setting).Update("value_json", strings.Replace(setting.ValueJSON, `"skinId":"huahua"`, `"skinId":"classic"`, 1))
+	if err := e.bridge.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	e.do(http.MethodGet, "/api/public/appearance", alice.headers(), nil).decode(t, &public)
+	if public.Appearance.SkinID != "classic" {
+		t.Fatalf("admin skin choice overwritten: %s", public.Appearance.SkinID)
+	}
+	if r := e.do(http.MethodGet, "/api/admin/settings/appearance", boss.headers(), nil); !strings.Contains(r.Raw, `"id":"huahua"`) {
+		t.Fatal("huahua skin should stay in library")
+	}
+}

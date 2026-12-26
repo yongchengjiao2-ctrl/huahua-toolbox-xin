@@ -86,16 +86,43 @@ const (
 	BrandSlug = "huahua-canvas"
 )
 
-// seedBrand 在外观从未配置过时，把上游默认品牌（影策 / open-ai-canvas）换成花花画布。
-// 站长之后在画布后台改过外观的，以站长的设置为准，不再覆盖。
+// LogoURL 是花花画布的默认 Logo（HC-04 前端静态包里的花花小猫）。
+const LogoURL = "/yingce-canvas/brand/huahua-logo-128.png"
+
+// upstreamDefaultLogoURL 是上游没上传 Logo 时返回的默认地址。
+const upstreamDefaultLogoURL = "/logo.svg"
+
+// servePublicAppearance 与上游 GET /api/public/appearance 相同，只把上游默认 Logo 换成花花小猫；
+// 站长上传过的 Logo 原样返回。
+func (b *Bridge) servePublicAppearance(c *gin.Context) {
+	setting, err := b.svc.Appearance()
+	if err != nil || setting == nil {
+		c.Next()
+		return
+	}
+	value := *setting
+	if value.LogoURL == "" || value.LogoURL == upstreamDefaultLogoURL {
+		value.LogoURL = LogoURL
+	}
+	if value.DarkLogoURL == "" || value.DarkLogoURL == upstreamDefaultLogoURL {
+		value.DarkLogoURL = LogoURL
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"code": service.CodeOK, "data": gin.H{"appearance": value}, "msg": "ok"})
+	c.Abort()
+}
+
+// seedBrand 准备花花外观：
+//   - 外观从未配置过时，品牌改为「花花画布 / huahua-canvas」，并把默认皮肤设为「花花」；
+//   - 皮肤库里没有「花花」皮肤时补上（站长删掉后下次启动会补回，但不会改站长选中的皮肤）。
+//
+// 站长之后在画布后台改过的品牌和皮肤选择以站长为准，不再覆盖。
 func (b *Bridge) seedBrand() error {
 	var count int64
 	if err := b.db.Model(&model.SystemSetting{}).Where(&model.SystemSetting{Key: "appearance"}).Count(&count).Error; err != nil {
 		return err
 	}
-	if count > 0 {
-		return nil
-	}
+	firstSeed := count == 0
 	actor, err := b.systemActor()
 	if err != nil {
 		return err
@@ -105,8 +132,40 @@ func (b *Bridge) seedBrand() error {
 		return err
 	}
 	value := current.AppearanceSetting
-	value.BrandName = BrandName
-	value.BrandSlug = BrandSlug
+	changed := false
+	hasSkin := false
+	var classic *service.AppearanceSkinTheme
+	for i := range value.SkinThemes {
+		switch value.SkinThemes[i].ID {
+		case SkinID:
+			hasSkin = true
+		case "classic":
+			classic = &value.SkinThemes[i]
+		}
+	}
+	if !hasSkin {
+		base := service.AppearanceSkinTheme{}
+		if classic != nil {
+			base = *classic
+		} else if len(value.SkinThemes) > 0 {
+			base = value.SkinThemes[0]
+		}
+		skin, err := buildHuahuaSkin(base)
+		if err != nil {
+			return err
+		}
+		value.SkinThemes = append(value.SkinThemes, skin)
+		changed = true
+	}
+	if firstSeed {
+		value.BrandName = BrandName
+		value.BrandSlug = BrandSlug
+		value.SkinID = SkinID
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
 	_, err = b.svc.UpdateAppearance(actor, value)
 	return err
 }
@@ -214,6 +273,9 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 		switch {
 		case c.Request.Method == http.MethodGet && path == "/api/auth/settings":
 			b.serveAuthSettings(c)
+			return
+		case c.Request.Method == http.MethodGet && path == "/api/public/appearance":
+			b.servePublicAppearance(c)
 			return
 		case c.Request.Method == http.MethodPost && path == "/api/auth/logout":
 			// 登录态由花花工具箱统一管理；画布内退出不吊销会话，避免下一次请求又被自动登录造成闪烁。
