@@ -49,6 +49,7 @@ export function EmbeddedYingceCanvasHost({
   modeRef.current = mode;
   // 画布请求登录后，等工具箱登录完成（token 变化）再重新加载 iframe，让画布带着新账号重新进入。
   const loginRequestedRef = useRef(false);
+  const rechargePendingRef = useRef(false);
   const [reloadSeq, setReloadSeq] = useState(0);
   useEffect(() => {
     if (!loginRequestedRef.current || !token) return;
@@ -101,6 +102,8 @@ export function EmbeddedYingceCanvasHost({
         case "huahua:open-recharge":
           // 工具箱「充值中心」目前不分栏，category 先不区分。
           // 独立大窗（花花画布.exe / --canvas）里只有画布，充值中心另开一个工具窗口。
+          // HC-06：充值回来（窗口重新获得焦点）时通知画布刷新花花积分余额。
+          rechargePendingRef.current = true;
           if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
           else navigate("recharge-center");
           break;
@@ -121,8 +124,18 @@ export function EmbeddedYingceCanvasHost({
           break;
       }
     };
+    // HC-06：从充值中心回到画布时，让画布重新读取花花积分（画布内收到后触发 wallet:updated）。
+    const onFocus = () => {
+      if (!rechargePendingRef.current) return;
+      rechargePendingRef.current = false;
+      iframeRef.current?.contentWindow?.postMessage({ type: "huahua:wallet-changed" }, window.location.origin);
+    };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   return (

@@ -190,7 +190,7 @@ func fetchTapNowDetail(shareID string) (*tapNowDetail, string, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, "", errors.New("TapNow 请求失败，请检查网络或分享链接")
+		return nil, "", kernel.NewAppError(http.StatusBadGateway, "TapNow 请求失败，请检查网络或分享链接") // 花花 HC-10：与即梦一致返回 502 + 可读原因，原来被统一处理成「系统处理失败」
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, tapNowMaxResponseBytes+1))

@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";import{a as t,o as n}from"./chunk-BO2N2NFS-AGB8T7Bm.js";e((()=>{t()}))();export{n as Mermaid};

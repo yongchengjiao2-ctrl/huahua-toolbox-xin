@@ -1,0 +1,41 @@
+📸 01-home-entry
+✅ 侧栏有「花花画布」入口："花花画布"
+✅ 首页不再出现「敬请期待」
+📸 02-command-palette
+📸 03-canvas-embedded
+✅ 画布内没有登录提示/登录框
+✅ 画布当前用户 = 工具箱账号：usr_da4a010522374441 huahua_e2e 花花测试员 role=user
+✅ iframe 地址已去掉 hh_*：http://127.0.0.1:18793/yingce-canvas/canvas/Ec4BaYsYAiWFVP9Pprxkl?embedded=1
+✅ iframe title = 花花画布
+📸 04-canvas-home-user
+✅ 画布主页显示账号名「花花测试员」
+📸 05-canvas-text-image-connected
+画布 FFZR1e5EIf5u9Wu5SJR8v {"nodes":["image","text"],"conns":1}
+✅ 画布里有文本、图片两个节点和 1 条连线
+📸 06-after-reload-persisted
+刷新后 {"url":"/yingce-canvas/canvas/FFZR1e5EIf5u9Wu5SJR8v","nodes":["text","image"],"conns":1,"text":true}
+✅ 刷新后自动回到刚才的画布
+✅ 刷新后文本（含内容）、图片节点和连线都还在
+✅ 服务端画布数据里有文本内容和连线
+改之前模型数 20 含 flux-1.1-pro: true
+📸 07-models-before
+📸 08-admin-canvas-before
+📸 09-admin-delisted
+✅ 站长后台里 flux-1.1-pro 已下架
+改之后模型数 19 含 flux-1.1-pro: false
+✅ 站长下架后，画布模型目录少了 flux-1.1-pro
+📸 10-models-after
+✅ 重新上架后画布目录恢复
+✅ 跨源/非画布来源的消息被忽略（http://127.0.0.1:18793/?tool=yingce-collab-canvas）
+📸 11-open-recharge-from-canvas
+✅ 画布发 huahua:open-recharge → 打开充值中心（http://127.0.0.1:18793/?tool=recharge-center）
+📸 12-request-login-from-canvas
+✅ 画布发 huahua:request-login → 弹出工具箱登录框
+📸 13-standalone-canvas
+✅ 独立大窗同一账号：huahua_e2e
+✅ 独立大窗里不再显示「独立大窗」按钮
+📸 14-onboarding-step3-canvas
+✅ 新手引导第 3 步是「花花画布」
+📸 15-onboarding-opened-canvas
+pageErrors []
+EXIT 0

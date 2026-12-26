@@ -7,7 +7,8 @@ export type HuahuaHostMessage =
     | { type: "huahua:open-recharge"; category: "all" | "credits" | "storage" }
     | { type: "huahua:request-login"; next: string }
     | { type: "huahua:open-team"; teamId: string }
-    | { type: "huahua:canvas-ready"; path: string };
+    | { type: "huahua:canvas-ready"; path: string }
+    | { type: "huahua:assets-changed"; assetId: string; kind: string };
 
 function inIframe() {
     try {
@@ -46,4 +47,22 @@ export function openStandaloneCanvasWindow(roomId = currentCanvasRoomId()) {
 export function canOpenStandaloneCanvas() {
     const entry = huahuaEntry();
     return entry.embedded && !entry.standalone;
+}
+
+/** HC-09b：素材库有变化（画布「存到花花素材库」成功）时通知工具箱「资产与 Skill 库」刷新。
+ *  BroadcastChannel 覆盖内嵌与独立大窗（同源的所有窗口）；内嵌时再给宿主发一次 postMessage。 */
+export const HUAHUA_ASSETS_CHANNEL = "huahua-assets";
+
+export function notifyHuahuaAssetsChanged(assetId: string, kind: string) {
+    const message: HuahuaHostMessage = { type: "huahua:assets-changed", assetId, kind };
+    if (typeof BroadcastChannel !== "undefined") {
+        try {
+            const channel = new BroadcastChannel(HUAHUA_ASSETS_CHANNEL);
+            channel.postMessage(message);
+            channel.close();
+        } catch {
+            // 忽略：旧环境没有 BroadcastChannel 时，工具箱页面会在重新可见时刷新。
+        }
+    }
+    postToHost(message);
 }

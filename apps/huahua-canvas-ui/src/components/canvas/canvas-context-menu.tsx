@@ -44,6 +44,7 @@ import { resolveAddNodeMenuCommands, type AddNodeMenuContext } from "@/lib/canva
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { CanvasNodeType, type CanvasFrameColor, type CanvasNodeData, type CanvasNodeTypeId, type CanvasWorkspaceMode, type ContextMenuState, type Position } from "@/types/canvas";
+import { canSaveNodeToHuahua, useSaveNodeToHuahua } from "@/huahua/canvas-assets";
 import "./canvas-context-menu.css";
 
 type CanvasAssetCategory = NonNullable<NonNullable<CanvasNodeData["metadata"]>["assetCategory"]>;
@@ -178,6 +179,7 @@ export function CanvasNodeContextMenu({
         setFrameColorOpen(false);
     }, [menu]);
 
+    const saveToHuahua = useSaveNodeToHuahua();
     const runAction = (action: () => void) => {
         action();
         onClose();
@@ -322,6 +324,7 @@ export function CanvasNodeContextMenu({
                                     {versionMenuButton}
                                     <MenuButton icon={<Tags />} label="设置资产分类" chevron onClick={() => setCategoryOpen(true)} />
                                     {isImage ? <MenuButton icon={<CloudUpload />} label="上传到方舟素材库" onClick={() => runAction(onUploadToArkPrivateAsset)} /> : null}
+                                    <MenuButton icon={<FolderPlus />} label="存到花花素材库" detail="工具箱「资产与 Skill 库」可见" disabled={!canSaveNodeToHuahua(node)} onClick={() => runAction(() => saveToHuahua(node))} />
                                     <MenuDivider />
                                     <MenuSection label="节点" />
                                     <MenuButton icon={<AtSign />} label="发送到 Agent" disabled={!onSendToAgent} onClick={() => onSendToAgent && runAction(onSendToAgent)} />
@@ -346,7 +349,10 @@ export function CanvasNodeContextMenu({
                                             {!isFolder ? <MenuButton icon={<PanelTop />} label="设置背板颜色" chevron onClick={() => setFrameColorOpen(true)} /> : null}
                                         </>
                                     ) : (
-                                        <MenuButton icon={<FolderPlus />} label="保存到我的素材" disabled={!canSaveAsset} onClick={() => runAction(onSaveAsset)} />
+                                        <>
+                                            <MenuButton icon={<FolderPlus />} label="保存到我的素材" disabled={!canSaveAsset} onClick={() => runAction(onSaveAsset)} />
+                                            {isAudio ? <MenuButton icon={<FolderPlus />} label="存到花花素材库" detail="工具箱「资产与 Skill 库」可见" disabled={!canSaveNodeToHuahua(node)} onClick={() => runAction(() => saveToHuahua(node))} /> : null}
+                                        </>
                                     )}
                                     {isText ? <MenuButton icon={<Maximize2 />} label="放大编辑" onClick={() => runAction(onEditText)} /> : null}
                                     {isDrawing ? <MenuButton icon={<Pencil />} label="打开绘图" onClick={() => runAction(onOpenDrawing)} /> : null}

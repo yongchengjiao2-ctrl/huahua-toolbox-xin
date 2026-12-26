@@ -223,7 +223,7 @@ func (session *libTVMCPSession) post(payload mcpRPCRequest, expectResult bool) (
 	outbound.ApplyDefaultOutboundHeaders(req)
 	resp, err := session.rt.client.Do(req)
 	if err != nil {
-		return nil, 0, errors.New("LibTV MCP 请求失败，请检查网络或重新连接账号")
+		return nil, 0, kernel.NewAppError(http.StatusBadGateway, "LibTV MCP 请求失败，请检查网络或重新连接账号") // 花花 HC-10：同上
 	}
 	defer resp.Body.Close()
 	if id := strings.TrimSpace(resp.Header.Get("Mcp-Session-Id")); id != "" {

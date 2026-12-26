@@ -203,7 +203,11 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
     const [importMenuOpen, setImportMenuOpen] = useState(false);
 
+    // 只响应挂载之后的新请求：退出专注模式时顶栏会重新挂载，计数仍大于 0，原来会把快捷键面板再弹出来（HC-10）。
+    const handledShortcutRequest = useRef(shortcutRequestNonce);
     useEffect(() => {
+        if (shortcutRequestNonce === handledShortcutRequest.current) return;
+        handledShortcutRequest.current = shortcutRequestNonce;
         if (shortcutRequestNonce > 0) setShortcutsOpen(true);
     }, [shortcutRequestNonce]);
 

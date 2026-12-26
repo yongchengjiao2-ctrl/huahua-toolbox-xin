@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-DAXXjFlN.js";import{X as t}from"./vendor-react-BO80AgyG.js";import{n,t as r}from"./image-workbench-page-CO4XJcAQ.js";function i(){return(0,a.jsx)(r,{kind:`image`})}var a;e((()=>{n(),a=t()}))();export{i as default};

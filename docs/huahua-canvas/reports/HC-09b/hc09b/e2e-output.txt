@@ -1,0 +1,27 @@
+✅ 工具箱素材库上传视频成功：ast_vid_6b769547 kind=video s
+✅ 左栏有「视频素材」
+视频卡片 [{"video":true,"ready":4,"w":640,"paused":true,"brokenImg":false}]
+✅ 视频卡片用 <video> 显示首帧封面，不是坏图
+✅ 卡片类型标为「视频」
+✅ 「视频素材」页只列视频（不混入 Skill、图片、声音）
+📸 hc09b-01-toolbox-video-card
+✅ 鼠标悬停在卡片上静音预览播放
+📸 hc09b-02-video-card-hover-preview
+全屏播放 {"w":640,"t":1.4267,"paused":false}
+✅ 全屏播放视频（带控制条，已在播放）
+📸 hc09b-03-video-lightbox
+详情页播放器 {"w":640,"ready":4}
+✅ 素材详情里是视频播放器
+✅ 详情里类型为「视频素材」
+📸 hc09b-04-video-detail
+✅ 画布素材选择器「我的 + 视频」找到「HC09b 片头 my3nlnd4」
+✅ 画布里插入了视频节点
+📸 hc09b-05-standalone-canvas-saved-video
+✅ 素材库接口里有存回的视频（kind=video，来源节点 video-1798243298229-yxyfs）
+工具箱窗口自动重新读取素材列表次数 1 同名视频卡片 2
+✅ 工具箱收到 huahua:assets-changed 后自动重新读取素材列表
+✅ 工具箱「视频素材」里不用刷新就多了画布存回的视频（共 2 张卡片）
+✅ 两张视频卡片封面都正常
+📸 hc09b-06-toolbox-auto-refreshed
+pageErrors []
+EXIT 0

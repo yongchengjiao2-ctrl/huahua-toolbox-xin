@@ -325,6 +325,30 @@ func registerHuahuaCanvasRoutes(
 			req.PromptChars = len([]rune(req.Prompt))
 		}
 
+		// HC-06：报价与扣费同源。有任务管理器时走 TaskManager.QuoteForTask（Submit 冻结积分用的同一函数），
+		// 渠道、倍率、会员/小组折扣、首月免扣都由服务端决定，客户端传来的 discountBps / executionMode 不再生效。
+		if yingceTasks != nil && userID != "" {
+			nodeKind := strings.TrimSpace(req.NodeKind)
+			plan, err := yingceTasks.QuoteForTask(yingce.SubmitTaskInput{
+				UserID: userID, TeamID: req.TeamID, NodeKind: nodeKind, GenMode: req.GenMode,
+				SelectedModel: req.SelectedModel, ChannelID: req.ChannelID,
+				Resolution: req.Resolution, Quality: req.Quality, AspectRatio: req.AspectRatio,
+				ImageCount: req.ImageCount, Duration: req.DurationSec, GenerateAudio: req.GenerateAudio,
+				Prompt: quotePromptPlaceholder(req.Prompt, req.PromptChars),
+				Images: make([]yingce.MediaInput, req.RefImageCount),
+			})
+			if err == nil && plan.Quote != nil {
+				payload := map[string]any{"ok": true, "quote": plan.Quote}
+				if memberEngine != nil {
+					wallet := yingce.HuahuaWalletFor(memberEngine, userID, 1, "")
+					payload["availableMicros"] = wallet.AvailableMicros
+					payload["sufficient"] = wallet.AvailableMicros >= plan.Quote.PayableMicros
+				}
+				writeJSON(w, http.StatusOK, payload)
+				return
+			}
+		}
+
 		// Resolve effective channel execution mode & rate multiplier
 		execMode := "local_synth"
 		rateMult := 1.0
@@ -803,4 +827,15 @@ func registerCanvasAdminRoutes(
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": canvasSyncStatusPayload()})
 	})
+}
+
+// quotePromptPlaceholder 报价只需要字数：没有原文时用等长占位串。
+func quotePromptPlaceholder(prompt string, chars int) string {
+	if prompt != "" || chars <= 0 {
+		return prompt
+	}
+	if chars > 200000 {
+		chars = 200000
+	}
+	return strings.Repeat("字", chars)
 }

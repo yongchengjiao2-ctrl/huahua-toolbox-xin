@@ -1,4 +1,23 @@
-export type MediaAssetKind = "image" | "voice";
+export type MediaAssetKind = "image" | "voice" | "video";
+
+/** 素材库默认分类（与 core-engine assethub 的默认分类一致）。 */
+export function defaultAssetCategory(kind?: string): string {
+  if (kind === "voice") return "角色配音";
+  if (kind === "video") return "视频片段";
+  return "角色设定";
+}
+
+/** 卡片上的类型短名。 */
+export function assetKindLabel(kind?: string): string {
+  if (kind === "voice") return "声音";
+  if (kind === "video") return "视频";
+  return "资产图";
+}
+
+/** 视频封面：浏览器按 #t= 取第一帧附近的画面作封面（只预读元数据与首帧，不整段下载）。 */
+export function videoPosterSrc(url: string): string {
+  return url.includes("#") ? url : `${url}#t=0.1`;
+}
 export type AssetVisibility = "public" | "team" | "local";
 export type AssetScopeFilter = "all" | "shared" | "local";
 

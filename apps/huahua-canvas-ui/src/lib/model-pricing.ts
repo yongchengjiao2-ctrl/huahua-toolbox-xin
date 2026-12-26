@@ -1,4 +1,5 @@
 import { modelRequestOptions, resolveVideoOperation, type ModelRequirements } from "@/lib/model-selection";
+import { HUAHUA_OFFICIAL_CHANNEL_ID } from "@/huahua/wallet-events";
 import { mediaSettingIssues, resolvedMediaConfig } from "@/lib/media-settings";
 import { videoResolutionComparisonKey } from "@/lib/video-generation-options";
 import { imagePriceSelector, normalizeImagePriceSelector } from "@/lib/image-pricing";
@@ -125,6 +126,8 @@ export function modelQuoteRequest(config: AiConfig, value: string, capability?: 
     if (!capability || !value) return undefined;
     const channel = resolveModelChannel(config, value);
     const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
+    // 花花画布（HC-06）：花花官方渠道的模型一律取服务端报价（花花账本同源：分辨率、质量、张数、时长都在服务端折算），不用本地单价估算。
+    if (channel.id === HUAHUA_OFFICIAL_CHANNEL_ID) return systemModelQuoteRequest(config, value, capability, requirements);
     if (channel.scope === "system" && cost && !cost.logicalModelId && capability !== "video" && cost.billingMode !== "image_usage" && !cost.logicalPriceTiers?.some((tier) => tier.billingMode === "image_usage")) return undefined;
     return systemModelQuoteRequest(config, value, capability, requirements);
 }

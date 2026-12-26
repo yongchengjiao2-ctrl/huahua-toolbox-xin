@@ -21,6 +21,10 @@ import { listProjectAssetsPage, type ProjectAsset } from "@/services/api/project
 import { deleteAssetsWithRemoteSync, loadAssetLibraryPage, loadAssetsForUse, localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { fetchOfficialAssets, importOfficialAssetToProject, type OfficialAsset } from "@/services/api/official-assets";
 
+import type { HuahuaAsset } from "@/huahua/assets";
+import { HuahuaScopeNav, useHuahuaPickerSource } from "@/huahua/asset-picker-source";
+import { HUAHUA_LOGO } from "@/huahua/brand";
+
 import "./asset-library-picker-modal.css";
 
 export type AssetPickerMediaKind = "image" | "video" | "audio" | "entity" | "text";
@@ -72,6 +76,8 @@ export type AssetLibraryPickerItem = {
     folderId?: string;
     external?: ExternalAssetPickerReference;
     officialAsset?: OfficialAsset;
+    /** 花花素材库条目（HC-08）；插入时由调用方转成画布节点。 */
+    huahuaAsset?: HuahuaAsset;
 };
 
 export function officialAssetToPickerItem(asset: OfficialAsset): AssetLibraryPickerItem {
@@ -150,6 +156,8 @@ function useAssetPickerSurfaceTone(open: boolean): AssetPickerSurfaceTone {
 
 type Props = {
     remoteLibrary?: boolean;
+    /** 显示「花花素材库」来源（HC-08）：调用方需能把 huahuaAsset 条目转成插入内容。 */
+    huahuaLibrary?: boolean;
     /** 按项目分页读取图片，复用服务端搜索与分类，不加载全项目媒体。 */
     projectId?: string;
     remoteKind?: string;
@@ -199,6 +207,7 @@ type Props = {
 
 export function AssetLibraryPickerModal({
     remoteLibrary = false,
+    huahuaLibrary = false,
     projectId,
     remoteKind,
     includeLocalItemsWithRemote = false,
@@ -234,7 +243,7 @@ export function AssetLibraryPickerModal({
     const [category, setCategory] = useState(initialCategory);
     const [mediaKind, setMediaKind] = useState<AssetPickerMediaKind | "all">("all");
     const [folderId, setFolderId] = useState(initialFolderId);
-    const [source, setSource] = useState<"local" | "plugin" | "official">("local");
+    const [source, setSource] = useState<"local" | "plugin" | "official" | "huahua">("local");
     const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
     const [keyword, setKeyword] = useState("");
     const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -263,6 +272,7 @@ export function AssetLibraryPickerModal({
         return () => window.clearTimeout(timer);
     }, [keyword]);
     useEffect(() => setRemotePage(1), [category, mediaKind, remoteKeyword, open]);
+    const huahua = useHuahuaPickerSource({ open, enabled: huahuaLibrary && !remoteKind, active: source === "huahua", mediaKind, keyword: remoteKeyword });
     useEffect(() => setOfficialPage(1), [category, mediaKind, remoteKeyword, open]);
     const officialQuery = useQuery({
         queryKey: ["official-assets-picker", userId, officialPage, officialPageSize, category, officialMediaKind, remoteKeyword],
@@ -351,7 +361,9 @@ export function AssetLibraryPickerModal({
     const remoteTotal = remoteQuery.data?.total ?? 0;
     const remoteReady = remoteEnabled && remoteQuery.isSuccess;
     const useRemoteItems = source === "local" && remoteReady;
-    const effectivePagination = useRemoteItems
+    const effectivePagination = source === "huahua"
+        ? huahua.pagination
+        : useRemoteItems
         ? {
               current: remotePage,
               pageSize: remotePageSize,
@@ -366,6 +378,7 @@ export function AssetLibraryPickerModal({
     const hasPluginSource = useMemo(() => Object.keys(categoryLabels).some((value) => value.startsWith("external:")) || pluginItems.some((item) => item.category.startsWith("external:")), [categoryLabels, pluginItems]);
     // 媒体类型在分类之前收窄数据源，让左侧分类计数、网格和分页始终描述同一批素材。
     const sourceItems = useMemo(() => {
+        if (source === "huahua") return huahua.items;
         const base =
             source === "official"
                 ? importedPickerItems
@@ -379,12 +392,12 @@ export function AssetLibraryPickerModal({
         const kind = remoteKind || mediaKind;
         if (kind === "all") return base;
         return base.filter((item) => pickerItemMediaKind(item) === kind);
-    }, [includeLocalItemsWithRemote, importedPickerItems, localItems, mediaKind, remoteKind, pluginItems, useRemoteItems, remoteItems, source]);
+    }, [includeLocalItemsWithRemote, importedPickerItems, localItems, mediaKind, remoteKind, pluginItems, useRemoteItems, remoteItems, source, huahua.items]);
     const activeSourceItems = useMemo(() => sourceItems.filter((item) => !item.archived), [sourceItems]);
     const archivedItems = useMemo(() => sourceItems.filter((item) => item.archived), [sourceItems]);
-    const mediaKindOptions = useMemo(() => (remoteKind ? [] : Array.from(new Set(mediaKinds))), [mediaKinds, remoteKind]);
+    const mediaKindOptions = useMemo(() => (remoteKind ? [] : Array.from(new Set(mediaKinds)).filter((kind) => source !== "huahua" || kind === "image" || kind === "video" || kind === "audio")), [mediaKinds, remoteKind, source]);
     const sourceFolders = source === "plugin" ? folders : [];
-    const showCategories = source === "local" || !sourceFolders.length;
+    const showCategories = source !== "huahua" && (source === "local" || !sourceFolders.length);
     const normalCategories = useMemo(
         () =>
             useRemoteItems
@@ -398,8 +411,9 @@ export function AssetLibraryPickerModal({
     const isRecycleBin = category === "archived";
 
     const visibleItems = useMemo(() => {
+        if (source === "huahua") return sourceItems;
         return filterPickerItems(sourceItems, category, folderId, useRemoteItems ? "" : keyword);
-    }, [category, folderId, keyword, sourceItems, useRemoteItems]);
+    }, [category, folderId, keyword, source, sourceItems, useRemoteItems]);
     const selectedIds = useMemo(
         () =>
             Array.from(selected).filter((id) => {
@@ -439,16 +453,16 @@ export function AssetLibraryPickerModal({
             setSource("local");
             return;
         }
-        if (hasPluginSource || source === "local" || source === "official") return;
+        if (hasPluginSource || source === "local" || source === "official" || (source === "huahua" && huahua.enabled)) return;
         setSource("local");
-    }, [hasPluginSource, officialAvailable, source]);
+    }, [hasPluginSource, officialAvailable, source, huahua.enabled]);
 
     useEffect(() => {
         if (mediaKind === "all" || mediaKindOptions.includes(mediaKind)) return;
         setMediaKind("all");
     }, [mediaKind, mediaKindOptions]);
 
-    const selectSource = (nextSource: "local" | "plugin" | "official") => {
+    const selectSource = (nextSource: "local" | "plugin" | "official" | "huahua") => {
         if (nextSource === "plugin" && !hasPluginSource) return;
         if (nextSource === "official" && !officialAvailable) return;
         setSource(nextSource);
@@ -498,7 +512,7 @@ export function AssetLibraryPickerModal({
     const toggle = (item: AssetLibraryPickerItem) => {
         if (item.disabledReason || working) return;
         // 远端分页条目翻页后就不在列表里了；选中时记下来，确认时仍能转成插入内容。
-        if (item.remoteAssetId || !allItems.some((known) => known.id === item.id)) pickedRemoteRef.current.set(item.id, item);
+        if (item.remoteAssetId || item.huahuaAsset || !allItems.some((known) => known.id === item.id)) pickedRemoteRef.current.set(item.id, item);
         setError("");
         setSelected((current) => {
             if (!multiple) return current.has(item.id) ? new Set() : new Set([item.id]);
@@ -623,12 +637,12 @@ export function AssetLibraryPickerModal({
         if (remoteCategoryCounts) return value === "all" ? Object.values(remoteCategoryCounts).reduce((sum, count) => sum + count, 0) : remoteCategoryCounts[value] || 0;
         return value === "all" ? activeSourceItems.length : activeSourceItems.filter((item) => item.category === value).length;
     };
-    const activeUpload = isRecycleBin || source === "official" ? undefined : source === "plugin" ? upload?.external : upload;
+    const activeUpload = isRecycleBin || source === "official" || source === "huahua" ? undefined : source === "plugin" ? upload?.external : upload;
     const uploading = uploadingCount > 0;
-    const refreshing = useRemoteItems && remoteQuery.isFetching;
+    const refreshing = (useRemoteItems && remoteQuery.isFetching) || (source === "huahua" && huahua.refreshing);
     // 已选条目可能来自之前的分页或刚上传的素材，托盘按 ID 在所有已知来源里找回缩略图。
     const itemById = new Map<string, AssetLibraryPickerItem>();
-    for (const item of [...pickedRemoteRef.current.values(), ...remoteItems, ...allItems]) itemById.set(item.id, item);
+    for (const item of [...pickedRemoteRef.current.values(), ...remoteItems, ...huahua.items, ...allItems]) itemById.set(item.id, item);
     const trayItems = selectedIds.map((id) => itemById.get(id)).filter((item): item is AssetLibraryPickerItem => Boolean(item));
     const totalCount = effectivePagination ? effectivePagination.total : visibleItems.length;
     const localSourceCount = remoteEnabled && !remoteQuery.isError ? (remoteQuery.isPlaceholderData || !remoteQuery.data ? "…" : remoteQuery.data.total) : filterPickerItems(localItems, category, folderId, keyword, remoteKind || mediaKind).length;
@@ -689,6 +703,13 @@ export function AssetLibraryPickerModal({
                                         <em>{officialSourceCount}</em>
                                     </button>
                                 ) : null}
+                                {huahua.enabled ? (
+                                    <button type="button" role="tab" aria-selected={source === "huahua"} data-huahua-asset-source className={cn("asset-picker-source-tab", source === "huahua" && "is-active")} onClick={() => selectSource("huahua")}>
+                                        <img src={HUAHUA_LOGO.small} alt="" aria-hidden="true" style={{ width: 16, height: 16, borderRadius: 4 }} />
+                                        <span>花花素材库</span>
+                                        <em>{huahua.countLabel}</em>
+                                    </button>
+                                ) : null}
                                 {hasPluginSource ? (
                                     <Dropdown
                                         trigger={["click"]}
@@ -743,6 +764,7 @@ export function AssetLibraryPickerModal({
                                 {renderPickerFolders(sourceFolders, activeSourceItems, folderId, setFolderId)}
                             </>
                         ) : null}
+                        {source === "huahua" ? <HuahuaScopeNav source={huahua} /> : null}
                         {showCategories ? (
                             <>
                                 <span className="asset-picker-nav-label">{t("library.picker.category")}</span>
@@ -798,6 +820,19 @@ export function AssetLibraryPickerModal({
                                     <strong>{emptyTitle}</strong>
                                     <span>{emptyDescription}</span>
                                 </div>
+                            ) : source === "huahua" && huahua.error ? (
+                                <div className="asset-picker-empty" role="alert">
+                                    <LibraryBig />
+                                    <strong>花花素材库读取失败</strong>
+                                    <span>{huahua.error}</span>
+                                    <Button onClick={huahua.refetch}>重试</Button>
+                                </div>
+                            ) : source === "huahua" && !visibleItems.length && !huahua.loading ? (
+                                <div className="asset-picker-empty">
+                                    <LibraryBig />
+                                    <strong>花花素材库里没有符合条件的素材</strong>
+                                    <span>可在花花工具箱「资产与 Skill 库」上传或共享图片、声音；画布里的结果可右键「存到花花素材库」。</span>
+                                </div>
                             ) : source === "local" && remoteEnabled && remoteQuery.isError && !localItems.length ? (
                                 <div className="asset-picker-empty" role="alert">
                                     <FolderOpen />
@@ -805,7 +840,7 @@ export function AssetLibraryPickerModal({
                                     <span>{t("library.picker.loadFailedDescription")}</span>
                                     <Button onClick={() => void remoteQuery.refetch()}>{t("common.retry")}</Button>
                                 </div>
-                            ) : loading || (source === "local" && remoteEnabled && remoteQuery.isPending) || (refreshing && !visibleItems.length) ? (
+                            ) : loading || (source === "local" && remoteEnabled && remoteQuery.isPending) || (source === "huahua" && huahua.loading) || (refreshing && !visibleItems.length) ? (
                                 // 首次读取或切换后还没有可显示的条目：骨架卡片占位，不再整块换成转圈。
                                 <div className="asset-picker-grid" aria-busy="true" aria-label={t("library.picker.loadingTitle")}>
                                     {Array.from({ length: PICKER_SKELETON_CARDS }, (_, index) => (

@@ -3,6 +3,7 @@ import axios, { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse, type 
 import { translate } from "@/i18n";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { localizedApiErrorMessage } from "@/services/api/error-codes";
+import { notifyHuahuaApiError } from "@/huahua/wallet-events";
 import { workspaceApiPath } from "@/lib/workspace-routes";
 
 export type ApiParams = Record<string, string | string[] | number | number[] | undefined>;
@@ -82,6 +83,8 @@ function unwrapTransportError(error: unknown): never {
         const status = error.response?.status;
         const code = error.response?.data?.code;
         const reason = error.response?.data?.reason;
+        // 花花画布：余额不足（huahua_insufficient_credits）弹出「去充值」
+        notifyHuahuaApiError(reason, error.response?.data?.msg || "", error.response?.data?.data);
         throw new ApiError(localizedApiErrorMessage(reason, error.response?.data?.msg || transportFailureMessage(status, error.message)), {
             status,
             code,

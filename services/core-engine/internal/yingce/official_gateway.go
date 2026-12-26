@@ -2,8 +2,6 @@ package yingce
 
 import (
 	"bytes"
-	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,6 +66,13 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 		g.handleVideoGenerations(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/audio/speech" || cleanPath == "/audio/speech") && r.Method == http.MethodPost:
 		g.handleAudioSpeech(w, r, userID, actorName, teamID)
+	case r.Method == http.MethodGet && gatewayVideoPathRe.MatchString(cleanPath):
+		g.handleVideoQuery(w, r, gatewayVideoPathRe.FindStringSubmatch(cleanPath)[1], userID)
+	case (cleanPath == "/v1/huahua/wallet" || cleanPath == "/huahua/wallet") && r.Method == http.MethodGet:
+		g.handleHuahuaWallet(w, r, userID)
+	case (cleanPath == "/v1/huahua/quote" || cleanPath == "/huahua/quote") && r.Method == http.MethodPost:
+		g.handleHuahuaQuote(w, r, userID, teamID)
+	case gatewayMediaPathRe.MatchString(cleanPath) && g.ServeSignedMedia(w, r, cleanPath):
 	default:
 		writeOpenAIError(w, http.StatusNotFound, "unsupported_endpoint", "花花官方算力网关暂未开放该子路径: "+cleanPath)
 	}
@@ -248,11 +253,10 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	baseMicros := g.priceForTextModel(selectedModel, len([]rune(promptText)))
 	reqID := "ogw_" + randHex(8)
-	res, err := g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, baseMicros, false)
+	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID)
 	if err != nil {
-		writeOpenAIError(w, http.StatusPaymentRequired, "insufficient_quota", err.Error())
+		writeOpenAIError(w, http.StatusPaymentRequired, "insufficient_quota", insufficientCreditsMessage(err))
 		return
 	}
 
@@ -516,55 +520,17 @@ func (g *OfficialGateway) handleImageGenerations(w http.ResponseWriter, r *http.
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
 			status = http.StatusPaymentRequired
 		}
-		writeOpenAIError(w, status, "image_generation_failed", err.Error())
+		writeOpenAIError(w, status, "image_generation_failed", insufficientCreditsMessage(err))
 		return
 	}
-	item := map[string]any{"url": task.MediaURL}
-	if strings.EqualFold(req.ResponseFormat, "b64_json") && g.tasks != nil && strings.HasPrefix(task.MediaURL, "/api/v1/yingce/media/") {
-		fn := filepath.Base(task.MediaURL)
-		if raw, rErr := os.ReadFile(filepath.Join(g.tasks.MediaDir(), fn)); rErr == nil {
-			item["b64_json"] = base64.StdEncoding.EncodeToString(raw)
-		}
-	}
+	// HC-06：结果给签名绝对地址（引擎下载不带登录态）；演练网关的 SVG 预览换成 PNG；按需附 b64_json
+	item := g.imageItemFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"))
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"created": time.Now().Unix(),
 		"data":    []map[string]any{item},
 		"task":    task,
-	})
-}
-
-func (g *OfficialGateway) handleVideoGenerations(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
-	var req SubmitTaskInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid_json", "视频生成请求参数无效")
-		return
-	}
-	req.UserID = userID
-	req.TeamID = teamID
-	req.ActorName = actorName
-	req.NodeKind = "video"
-	if idx := strings.LastIndex(req.SelectedModel, "::"); idx >= 0 {
-		req.SelectedModel = req.SelectedModel[idx+2:]
-	}
-	task, err := g.tasks.Submit(context.Background(), req)
-	if err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
-			status = http.StatusPaymentRequired
-		}
-		writeOpenAIError(w, status, "video_generation_failed", err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"id":        task.ID,
-		"status":    task.Status,
-		"video_url": task.MediaURL,
-		"data":      []map[string]any{{"url": task.MediaURL}},
-		"task":      task,
 	})
 }
 
@@ -599,7 +565,7 @@ func (g *OfficialGateway) handleAudioSpeech(w http.ResponseWriter, r *http.Reque
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
 			status = http.StatusPaymentRequired
 		}
-		writeOpenAIError(w, status, "audio_generation_failed", err.Error())
+		writeOpenAIError(w, status, "audio_generation_failed", insufficientCreditsMessage(err))
 		return
 	}
 	if g.tasks != nil && strings.HasPrefix(task.MediaURL, "/api/v1/yingce/media/") {
