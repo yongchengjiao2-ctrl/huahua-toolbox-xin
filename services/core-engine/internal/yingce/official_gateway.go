@@ -62,6 +62,8 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 		g.handleResponsesAPI(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/images/generations" || cleanPath == "/images/generations") && r.Method == http.MethodPost:
 		g.handleImageGenerations(w, r, userID, actorName, teamID)
+	case (cleanPath == "/v1/images/edits" || cleanPath == "/images/edits") && r.Method == http.MethodPost:
+		g.handleImageEdits(w, r, userID, actorName, teamID) // HC-11：带参考图的图片生成（画布图生图、工作台商品图）
 	case (cleanPath == "/v1/videos/generations" || cleanPath == "/videos/generations") && r.Method == http.MethodPost:
 		g.handleVideoGenerations(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/audio/speech" || cleanPath == "/audio/speech") && r.Method == http.MethodPost:
@@ -524,12 +526,13 @@ func (g *OfficialGateway) handleImageGenerations(w http.ResponseWriter, r *http.
 		return
 	}
 	// HC-06：结果给签名绝对地址（引擎下载不带登录态）；演练网关的 SVG 预览换成 PNG；按需附 b64_json
-	item := g.imageItemFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"))
+	// HC-11：n 张图都返回（之前只回第一张）
+	items := g.imageItemsFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"), req.N)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"created": time.Now().Unix(),
-		"data":    []map[string]any{item},
+		"data":    items,
 		"task":    task,
 	})
 }

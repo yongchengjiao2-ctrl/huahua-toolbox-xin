@@ -97,6 +97,10 @@ func resourceBaseAddress(configured string) (string, string) {
 	if value := strings.TrimSpace(os.Getenv("CANVAS_PUBLIC_BASE_URL")); value != "" {
 		return value, "environment"
 	}
+	// 花花 HC-11：sidecar 给的引擎本机地址，只用于签发参考素材地址（同机官方网关取用）。
+	if value := strings.TrimSpace(os.Getenv("HUAHUA_YINGCE_RESOURCE_BASE_URL")); value != "" {
+		return value, "environment"
+	}
 	return "", "none"
 }
 

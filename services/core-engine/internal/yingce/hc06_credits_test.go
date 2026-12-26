@@ -62,7 +62,7 @@ func newHC06Env(t *testing.T, billing BillingMode) *hc06Env {
 		env.upCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/images/generations":
+		case r.Method == http.MethodPost && (r.URL.Path == "/v1/images/generations" || r.URL.Path == "/v1/images/edits"):
 			if env.upFail.Load() {
 				w.WriteHeader(http.StatusBadGateway)
 				_, _ = w.Write([]byte(`{"error":{"code":"upstream_bad_gateway","message":"上游算力节点繁忙"}}`))

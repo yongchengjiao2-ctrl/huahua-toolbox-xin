@@ -417,3 +417,105 @@ test("21 灵感管理：导出本地灵感 / 导入灵感", async () => {
     await shot(page, "21-inspiration-imported");
     await hall().getByLabel("搜索灵感").first().fill("");
 });
+
+// ───────────── 图片 / 视频工作台 ─────────────
+const promptBox = () => page.getByRole("region", { name: "画面描述" }).locator("textarea, [contenteditable=true]").first();
+const gallery = () => page.getByRole("region", { name: "作品" }).or(page.locator("section.wb-gallery"));
+
+test("22 图片工作台：侧栏入口、出品场景列表、切换场景", async () => {
+    await freshCreate();
+    await page.getByRole("link", { name: "图片生成" }).click();
+    await page.waitForURL(/\/toolbox\/image/);
+    await expect(page.getByRole("button", { name: /生成图片/ })).toBeVisible({ timeout: 30_000 });
+    await shot(page, "22-image-workbench");
+    await page.getByRole("group", { name: "常用场景" }).first().getByRole("button", { name: /商品白底主图/ }).first().click();
+    await expect(page.locator(".wb-scene-current")).toContainText("商品白底主图");
+    // 该场景要求商品原图：没传图时不能提交
+    await expect(page.locator(".wb-submit")).toBeDisabled();
+    await shot(page, "22-image-scene");
+});
+
+test("23 图片工作台：上传商品图 + 灵感词 + 比例/数量 → 生成 → 作品", async () => {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator(".wb-drop, .wb-ref-add").first().click()]);
+    await chooser.setFiles(productPng);
+    await expect(page.locator(".wb-ref-thumb, [class*=wb-ref]").filter({ has: page.locator("img") }).first()).toBeVisible({ timeout: 30_000 });
+    await promptBox().fill(`白色陶瓷杯，木纹背景 ${RUN}`);
+    await page.getByRole("group", { name: /灵感词/ }).getByRole("button").first().click().catch(() => undefined);
+    const spec = page.getByRole("region", { name: "模型与规格" });
+    await spec.getByRole("button", { name: "3:4 服饰主图" }).click();
+    await expect(spec.getByRole("status")).toContainText("3:4");
+    await spec.getByRole("radiogroup", { name: "画质" }).getByRole("radio", { name: "高" }).click();
+    await page.getByRole("group", { name: /^生成数量/ }).getByRole("button", { name: "2", exact: true }).click();
+    await expect(page.locator(".wb-submit")).toBeEnabled();
+    await expect(page.getByText(/(出|^) ?2 张/).first()).toBeVisible();
+    await shot(page, "23-image-ready");
+    await page.locator(".wb-submit").click();
+    await expect(gallery().locator(".wb-batch").first()).toContainText(`白色陶瓷杯，木纹背景 ${RUN}`, { timeout: 30_000 });
+    await expect(gallery().locator(".wb-batch").first().locator("img")).toHaveCount(2, { timeout: 120_000 });
+    await shot(page, "23-image-generated");
+});
+
+test("24 图片工作台：作品查看、下载原图、复用参数、做成视频", async () => {
+    await gallery().locator(".wb-batch").first().locator("img").first().click();
+    const viewer = page.getByRole("dialog").last();
+    await expect(viewer.getByRole("button", { name: /下载原图/ })).toBeVisible();
+    await shot(page, "24-image-viewer");
+    const [download] = await Promise.all([page.waitForEvent("download"), viewer.getByRole("button", { name: /下载原图/ }).click()]);
+    expect(download.suggestedFilename()).toBeTruthy();
+    await viewer.getByRole("button", { name: "复用参数" }).click();
+    await expect(promptBox()).toContainText(`白色陶瓷杯，木纹背景 ${RUN}`);
+    await gallery().locator(".wb-batch").first().locator("img").first().click();
+    await page.getByRole("dialog").last().getByRole("button", { name: "做成视频" }).click();
+    await page.waitForURL(/\/toolbox\/video/);
+    await expect(page.locator(".wb-ref-thumb, [class*=wb-ref]").filter({ has: page.locator("img") }).first()).toBeVisible({ timeout: 30_000 });
+    await shot(page, "24-make-video");
+});
+
+test("25 视频工作台：首帧 + 描述 + 时长/画幅 → 生成 → 作品可播放", async () => {
+    await promptBox().fill(`杯子缓慢旋转展示 ${RUN}`);
+    const spec = page.getByRole("region", { name: "模型与规格" });
+    await spec.getByRole("radiogroup", { name: "画幅" }).getByRole("radio", { name: /^9:16/ }).click();
+    await spec.getByRole("combobox", { name: "时长" }).click();
+    await selectOption(/^5 秒|^4 秒|^8 秒|^10 秒/);
+    await spec.getByRole("radiogroup", { name: "清晰度" }).getByRole("radio", { name: /720p/ }).click().catch(() => undefined);
+    await expect(page.locator(".wb-submit")).toBeEnabled();
+    await shot(page, "25-video-ready");
+    await page.locator(".wb-submit").click();
+    await expect(gallery().locator(".wb-batch").first()).toContainText(`杯子缓慢旋转展示 ${RUN}`, { timeout: 30_000 });
+    await expect(gallery().locator(".wb-batch").first().locator("video, img").first()).toBeVisible({ timeout: 150_000 });
+    await expect(gallery().locator(".wb-batch").first()).not.toContainText(/进行中|排队/, { timeout: 150_000 });
+    await shot(page, "25-video-generated");
+});
+
+test("26 工作台作品列表：筛选（全部/进行中/已完成/失败）、搜索、刷新", async () => {
+    if (!/\/toolbox\//.test(page.url())) await page.goto("/yingce-canvas/toolbox/video");
+    await expect(gallery().locator(".wb-batch").first()).toBeVisible({ timeout: 30_000 });
+    // 右上角「生成完成」通知会盖住筛选条，先关掉
+    for (const close of await page.locator(".ant-notification-notice-close").all()) await close.click().catch(() => undefined);
+    const tabs = gallery().getByRole("radiogroup", { name: "按状态筛选" });
+    for (const tab of ["已完成", "失败", "进行中", "全部"]) {
+        await tabs.getByRole("radio", { name: new RegExp(`^${tab}`) }).dispatchEvent("click"); // 新的「生成完成」通知可能还会弹出来盖住
+        await expect(tabs.getByRole("radio", { name: new RegExp(`^${tab}`) })).toHaveAttribute("aria-checked", "true");
+        await page.waitForTimeout(300);
+    }
+    await gallery().getByRole("textbox", { name: "搜索作品" }).fill("杯子缓慢旋转展示");
+    await expect(gallery().locator(".wb-batch").first()).toContainText("杯子缓慢旋转展示");
+    await gallery().getByRole("textbox", { name: "搜索作品" }).fill("不存在的作品关键字zzz");
+    await expect(gallery().locator(".wb-batch")).toHaveCount(0);
+    await gallery().getByRole("textbox", { name: "搜索作品" }).fill("");
+    await gallery().getByRole("button", { name: "刷新作品列表" }).dispatchEvent("click");
+    await expect(gallery().locator(".wb-batch").first()).toBeVisible();
+    await shot(page, "26-workbench-gallery");
+});
+
+test("27 工作台：站长关闭后用户侧隐藏入口并提示「暂未开放」，再打开恢复", async () => {
+    const at = await adminToken();
+    expect((await api("PATCH", "/yingce-canvas/api/admin/settings/features", at, { imageWorkbenchEnabled: false })).status).toBe(200);
+    await page.goto("/yingce-canvas/toolbox/image");
+    await expect(page.getByText("生图暂未开放")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("link", { name: "图片生成" })).toHaveCount(0);
+    await shot(page, "27-workbench-closed");
+    expect((await api("PATCH", "/yingce-canvas/api/admin/settings/features", at, { imageWorkbenchEnabled: true })).status).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("button", { name: /生成图片/ })).toBeVisible({ timeout: 30_000 });
+});
