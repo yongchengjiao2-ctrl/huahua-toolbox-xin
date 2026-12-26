@@ -226,7 +226,7 @@ func (s *Service) handleUploadAsset(w http.ResponseWriter, r *http.Request, opts
 			writeAssetErr(w, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, fmt.Sprintf("打开上传文件失败: %v", err), nil))
 			return
 		}
-		data, err := io.ReadAll(io.LimitReader(f, MaxVoiceFileBytes+1))
+		data, err := io.ReadAll(io.LimitReader(f, MaxVideoFileBytes+1))
 		_ = f.Close()
 		if err != nil {
 			writeAssetErr(w, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, fmt.Sprintf("读取上传文件失败: %v", err), nil))

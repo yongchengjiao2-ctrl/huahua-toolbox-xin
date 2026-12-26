@@ -6,6 +6,7 @@ export type HuahuaHostMessage =
     | { type: "huahua:open-standalone-canvas"; roomId: string }
     | { type: "huahua:open-recharge"; category: "all" | "credits" | "storage" }
     | { type: "huahua:request-login"; next: string }
+    | { type: "huahua:open-team"; teamId: string }
     | { type: "huahua:canvas-ready"; path: string };
 
 function inIframe() {

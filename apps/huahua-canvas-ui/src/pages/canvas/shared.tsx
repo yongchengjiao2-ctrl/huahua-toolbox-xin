@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "antd";
-import { Eye, LogIn, Share2 } from "lucide-react";
+import { Eye, Share2 } from "lucide-react";
 import { Link, useParams } from "react-router";
 
-import { AuthLoginLink } from "@/components/auth/auth-login-link";
 import { ReadOnlyCanvasStage } from "@/components/canvas/read-only-canvas-stage";
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { WorkspaceState } from "@/components/layout/workspace-state";
@@ -86,15 +85,13 @@ export default function SharedCanvasPage() {
                         只读分享
                     </span>
                 </div>
-                <AuthLoginLink className="pointer-events-auto">
-                    <Button type="text" icon={<LogIn className="size-4" />}>
-                        登录
-                    </Button>
-                </AuthLoginLink>
+                {/* 花花画布只用工具箱账号登录（画布里没有登录页），访客页不显示「登录」（HC-10）。 */}
             </header>
 
             <ReadOnlyCanvasStage
                 project={project}
+                // 分享数据里的视口是默认值（不带分享人的视口），不自动适配时访客常常看到一片空白（HC-10）。
+                autoFit
                 allowTempNodes
                 readOnlyMessage="未授权：分享画布仅供查看，该操作不会执行。"
                 className="relative h-dvh overflow-hidden"

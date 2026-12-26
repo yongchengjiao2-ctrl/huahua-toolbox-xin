@@ -26,6 +26,13 @@ describe("花花画布 · 外观", () => {
         expect(appearance.seoDescription).not.toContain("影策");
     });
 
+    test("画布助手名：上游默认「影策」换成花花画布，站长自定义的名字不动（HC-10）", () => {
+        const upstream = normalizePublicAppearance({ canvas: { agentName: "影策" } as never });
+        expect(upstream.canvas?.agentName).toBe("花花画布");
+        const custom = normalizePublicAppearance({ canvas: { agentName: "小花" } as never });
+        expect(custom.canvas?.agentName).toBe("小花");
+    });
+
     test("站长自定义的品牌、Logo 和皮肤保持不变", () => {
         const base = normalizePublicAppearance({});
         const custom = applyHuahuaAppearance({ ...base, brandName: "我的画布", brandSlug: "my-canvas", logoUrl: "/uploads/logo.png", logoConfigured: true, configured: true, activeSkin: { ...base.activeSkin, id: "longying-ink" } });

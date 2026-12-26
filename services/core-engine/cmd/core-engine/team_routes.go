@@ -37,6 +37,7 @@ func initAndRegisterTeam(
 	if err != nil {
 		return nil, fmt.Errorf("init team sqlite service: %w", err)
 	}
+	setYingceTeamSeatSource(teamSvc) // HC-09：花花画布团队角色读取席位上的“管理员”
 
 	// Hook 1: Membership settle/refund/recharge -> Team SQLite spend ledger
 	if memberEngine != nil {

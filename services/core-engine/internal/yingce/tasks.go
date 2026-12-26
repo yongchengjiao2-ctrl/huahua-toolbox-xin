@@ -441,86 +441,15 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	userID := defaultStr(in.UserID, "local-admin")
 	actor := defaultStr(in.ActorName, userID)
 
-	capKind, providerID, selectedModel, scene, baseMicros := tm.resolveProviderAndPricing(in)
-
-	chRec, creds, err := tm.channels.ResolveForTaskWithModel(userID, in.ChannelID, providerID, selectedModel)
+	// HC-06：报价与扣费同源——/pricing/estimate 也调用 QuoteForTask，冻结金额就是报价里的应付积分。
+	plan, err := tm.QuoteForTask(in)
 	if err != nil {
 		return nil, err
 	}
-	// Critical connectivity fix: when a concrete channel is selected (either explicitly via channelId
-	// or auto-routed to a compatible relay channel) and it binds a specific protocol provider (not "*"),
-	// use that channel's canonical provider protocol rather than mismatching against another vendor's manifest!
-	if chRec.ProviderID != "" && chRec.ProviderID != "*" {
-		chCanon := chRec.ProviderID
-		if tm.registry != nil {
-			chCanon = tm.registry.CanonicalProviderID(chCanon)
-		}
-		if strings.TrimSpace(in.ChannelID) != "" || strings.TrimSpace(in.ProviderID) == "" {
-			providerID = chCanon
-		}
-	}
-	if strings.TrimSpace(in.SelectedModel) == "" && strings.TrimSpace(chRec.DefaultModel) != "" {
-		selectedModel = strings.TrimSpace(chRec.DefaultModel)
-	}
+	capKind, providerID, selectedModel, scene := plan.Capability, plan.ProviderID, plan.SelectedModel, plan.Scene
+	chRec, creds, quotePtr, baseMicros := plan.Channel, plan.Creds, plan.Quote, plan.ChargeMicros
 
 	taskID := "ytask_" + randHex(6)
-
-	var quotePtr *PriceQuote
-	tm.mu.Lock()
-	ps := tm.pricing
-	tm.mu.Unlock()
-	if ps != nil {
-		discBps := int64(10000)
-		acctScope := "personal"
-		if tm.membership != nil {
-			if _, plan, _, _ := tm.membership.GetState(userID); plan.DiscountBps > 0 {
-				discBps = int64(plan.DiscountBps)
-			}
-			if _, activeTeam, _ := tm.membership.ListUserTeams(userID); activeTeam != nil && (in.TeamID != "" || activeTeam.ID != "") {
-				acctScope = "team"
-				if activeTeam.DiscountBps > 0 {
-					discBps = int64(activeTeam.DiscountBps)
-				}
-			}
-		}
-		genMode := strings.TrimSpace(in.GenMode)
-		if genMode == "" && capKind == CapabilityVideo && len(in.Images) > 0 {
-			hasFirst, hasLast := false, false
-			for _, im := range in.Images {
-				if im.Role == "first_frame" {
-					hasFirst = true
-				} else if im.Role == "last_frame" {
-					hasLast = true
-				}
-			}
-			if hasFirst && hasLast {
-				genMode = "flf_control"
-			} else if len(in.Images) >= 2 {
-				genMode = "multi_ref"
-			} else {
-				genMode = "i2v_first"
-			}
-		}
-		q := ps.EstimateQuote(QuoteInput{
-			NodeKind:              defaultStr(in.NodeKind, string(capKind)),
-			SelectedModel:         selectedModel,
-			GenMode:               genMode,
-			Resolution:            in.Resolution,
-			Quality:               in.Quality,
-			AspectRatio:           in.AspectRatio,
-			ImageCount:            in.ImageCount,
-			DurationSec:           in.Duration,
-			GenerateAudio:         in.GenerateAudio,
-			PromptChars:           len([]rune(in.Prompt)),
-			RefImageCount:         len(in.Images),
-			ExecutionMode:         chRec.ExecutionMode,
-			ChannelRateMultiplier: chRec.RateMultiplier,
-			DiscountBps:           discBps,
-			AccountScope:          acctScope,
-		})
-		quotePtr = &q
-		baseMicros = q.FormalMicros
-	}
 
 	var resID, resScope, resTeamID, resTeamName string
 	var reservedMicros int64

@@ -13,6 +13,7 @@ import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { fetchOfficialAssetReference, type OfficialAsset, type OfficialAssetReference } from "@/services/api/official-assets";
 import { resourceFileUrl } from "@/services/api/resources";
 import { compileCharacterReferencePrompt } from "@/lib/canvas/canvas-character-reference";
+import { huahuaAssetToInsertPayload } from "@/huahua/canvas-assets";
 
 type InsertableAsset = Extract<Asset, { kind: "text" | "image" | "video" | "audio" }>;
 
@@ -75,6 +76,7 @@ export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: P
     return (
         <AssetLibraryPickerModal
             remoteLibrary
+            huahuaLibrary
             allowCharacters
             acceptRemoteItems
             open={open}
@@ -106,6 +108,7 @@ export async function assetPickerSelectionToInsertPayloads(ids: string[], items:
                 return projectCharacterToInsertPayload({ ...detail.asset, character: detail.character });
             }
             if (item?.officialAsset) return officialAssetToInsertPayload(item.officialAsset);
+            if (item?.huahuaAsset) return huahuaAssetToInsertPayload(item.huahuaAsset);
             return assetPickerItemsToInsertPayloads([id], items)[0];
         }),
     );
