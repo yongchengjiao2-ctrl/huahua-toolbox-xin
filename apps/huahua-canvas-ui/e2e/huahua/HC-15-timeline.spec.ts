@@ -1,41 +1,22 @@
 // HC-15 走查：时间线剪辑、拆分修剪、字幕、成片导出、音频分轨（花花画布，真实 core-engine + yingce-engine）。
 //
-// 前提：按 docs/huahua-canvas/reports/HC-05b.md §2.1 起好本机整套（core-engine --mode local，引擎已编出），
-// 并注册好普通账号 huahua_e2e / E2e-pass-2026。脚本自己准备数据：
-//   1. 用分镜表（直通保真）新建一部短剧，启动后得到 3 个剧情段；
-//   2. 本机 ffmpeg 生成 3 段 4 秒测试视频（VP9 + Opus 的 MP4：容器里的 Chromium 不带 H.264 解码）和一段配乐，
+// 前提：按 e2e/huahua/README.md 起好整套环境。脚本自己准备数据：
+//   1. 用分镜表（直通保真）新建一部短剧，确认剧情段后得到 3 段；
+//   2. 本机 ffmpeg 生成 3 段 4 秒测试视频（VP9 + Opus 的 MP4：容器里的 Chromium 不带 H.264 解码）、配乐、画中画、SRT，
 //      上传为资源后「采用为剧情段视频」；
-//   3. 打开「成片」页逐项操作，再到画布里对视频节点做提取音频 / 提取画面。
-//
-// 运行（不依赖 @playwright/test，直接用 node 跑；需要全局 playwright 与 ffmpeg）：
-//   BASE=http://127.0.0.1:18790 OUT=<截图目录> node apps/huahua-canvas-ui/e2e/huahua/HC-15-timeline.spec.ts
-// 每一项输出 ✅/❌，任一 ❌ 退出码非 0。
-import { createRequire } from "node:module";
+//   3. 打开「成片」页逐项操作（T01–T24，对应报告 docs/huahua-canvas/reports/HC-15.md 功能清单）。
+// 需要本机 ffmpeg / ffprobe / unzip。运行见 README（SHOT_DIR 设到 docs/huahua-canvas/reports/HC-15 即落截图）。
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { expect, test } from "playwright/test";
+import { BASE, USER, openCanvasContext, shot, toolboxToken } from "./helpers";
 
-const require = createRequire(import.meta.url);
-function loadPlaywright() {
-    const candidates = ["playwright", join(dirname(process.execPath), "..", "lib", "node_modules", "playwright")];
-    for (const name of candidates) {
-        try {
-            return require(name);
-        } catch {
-            /* 试下一个 */
-        }
-    }
-    throw new Error("找不到 playwright：请全局安装或在本目录安装");
-}
-const { chromium } = loadPlaywright();
-
-const BASE = process.env.BASE || "http://127.0.0.1:18790";
-const OUT = process.env.OUT || mkdtempSync(join(tmpdir(), "hc15-"));
-const USER = { username: process.env.HC_USER || "huahua_e2e", password: process.env.HC_PASS || "E2e-pass-2026" };
+const OUT = process.env.SHOT_DIR || mkdtempSync(join(tmpdir(), "hc15-"));
 mkdirSync(OUT, { recursive: true });
 const WORK = mkdtempSync(join(tmpdir(), "hc15-media-"));
-
+void USER;
 type Result = { id: string; name: string; ok: boolean; note: string };
 const results: Result[] = [];
 const log = (...args: unknown[]) => console.log(...args);
@@ -135,14 +116,14 @@ async function seedDrama(token: string, media: ReturnType<typeof makeMedia>) {
     return { projectId, episodeId, readopted };
 }
 
-(async () => {
-    const login = await json("/api/v1/auth/login", { method: "POST", body: JSON.stringify(USER) });
-    const token: string = login.token || login.accessToken;
+test.setTimeout(1_800_000);
+
+test("HC-15 成片剪辑走查（T01–T24）", async ({ browser }) => {
+    const token = await toolboxToken();
     const media = makeMedia();
     const { projectId, episodeId, readopted } = await seedDrama(token, media);
     log("短剧", projectId, "第 1 集", episodeId, readopted.length ? `重新采用了第 ${readopted.map((i) => i + 1).join("、")} 段` : "三段一次采用成功");
 
-    const browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true });
     await context.addCookies([{ name: "huahua_canvas_token", value: token, url: BASE }]);
     const page = await context.newPage();
@@ -176,7 +157,6 @@ async function seedDrama(token: string, media: ReturnType<typeof makeMedia>) {
             const note = [lines[0], ...lines.filter((line) => /intercepts pointer|not enabled|not visible|waiting for/.test(line)).slice(-2)].join(" / ");
             results.push({ id, name, ok: false, note: `${note}；截图 ${file}` });
             log("❌", id, name, note);
-            process.exitCode = 1;
         }
     }
     const status = () => page.locator(".cut-save[role=status]").first();
@@ -508,12 +488,66 @@ async function seedDrama(token: string, media: ReturnType<typeof makeMedia>) {
         return `${summary}；${file.suggestedFilename()} ${(readFileSync(saved).length / 1024).toFixed(0)} KB（${entries}）`;
     });
 
-    writeFileSync(join(OUT, "HC-15-results.json"), JSON.stringify({ projectId, episodeId, results, pageErrors, badResponses: [...new Set(badResponses)] }, null, 2));
+    writeFileSync(join(OUT, "HC-15-results.json"), JSON.stringify({ projectId, episodeId, readopted, results, pageErrors, badResponses: [...new Set(badResponses)] }, null, 2));
     log("pageErrors", JSON.stringify(pageErrors));
     log("badResponses", JSON.stringify([...new Set(badResponses)]));
-    await browser.close();
-    if (!existsSync(OUT)) process.exitCode = 1;
-})().catch((error) => {
-    console.error("❌ 脚本中断：", error);
-    process.exit(1);
+    await context.close();
+    expect(results.filter((item) => !item.ok).map((item) => `${item.id} ${item.note}`)).toEqual([]);
+    expect(pageErrors).toEqual([]);
+});
+
+// 画布上的视频节点：音频分轨（提取音频）、提取画面、截取参考片段（只打开对话框，不发起计费生成）。
+test("HC-15 画布视频节点：提取音频 / 提取画面 / 参考片段（T25–T27）", async ({ browser }) => {
+    const { context, page, errors } = await openCanvasContext(browser);
+    const video = join(WORK, "node.mp4");
+    ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=540x960:rate=24:duration=4", "-f", "lavfi", "-i", "sine=frequency=520:duration=4", "-c:v", "libvpx-vp9", "-b:v", "600k", "-deadline", "realtime", "-cpu-used", "8", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-shortest", video]);
+    await page.getByRole("button", { name: "新建画布" }).first().click();
+    await page.getByRole("button", { name: "添加节点" }).waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(1500);
+    const viewport = (await page.locator("[data-canvas-viewport]").boundingBox())!;
+    await page.mouse.click(viewport.x + viewport.width - 60, viewport.y + 160);
+    await page.getByRole("button", { name: "添加节点" }).click();
+    await page.getByText("视频", { exact: true }).last().click();
+    await page.keyboard.press("Escape");
+    const node = page.locator('[data-node-kind="video"]').first();
+    await node.click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: /上传视频/ }).first().click();
+    await (await chooser).setFiles(video);
+    await page.getByRole("button", { name: "视频工具" }).waitFor({ timeout: 60_000 }).catch(async () => {
+        await node.click();
+    });
+    const tools = async (item: string) => {
+        await node.click();
+        await page.getByRole("button", { name: "视频工具" }).click();
+        await page.getByText(item, { exact: true }).last().click();
+    };
+
+    await tools("提取音频");
+    await page.getByRole("button", { name: "使用全部" }).click();
+    await page.getByRole("button", { name: "保存声音样本" }).click();
+    await page.locator('[data-node-kind="audio"]').first().waitFor({ timeout: 120_000 });
+    await page.waitForTimeout(1500);
+    await shot(page, "25-canvas-extract-audio");
+    log("✅ T25 提取音频：新建音频节点并连线");
+
+    await tools("提取画面");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "首帧" }).click();
+    await dialog.getByRole("button", { name: "尾帧" }).click();
+    await shot(page, "26-canvas-extract-frames-dialog");
+    await dialog.getByRole("button", { name: "提取 2 帧" }).click();
+    await expect(page.locator('[data-node-id][data-node-kind="image"]')).toHaveCount(2, { timeout: 120_000 });
+    await shot(page, "26-canvas-extract-frames");
+    log("✅ T26 提取画面：首帧、尾帧 → 2 个图片节点");
+
+    await node.click();
+    await page.getByRole("button", { name: "参考片段" }).click();
+    await page.getByRole("dialog").waitFor();
+    await shot(page, "27-canvas-reference-clip");
+    await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    log("✅ T27 参考片段：截取对话框可打开（确认会发起计费的视频生成，走查只到对话框）");
+
+    expect(errors.filter((line) => !/\/assets\/|agent\/profile|sync-status/.test(line))).toEqual([]);
+    await context.close();
 });
