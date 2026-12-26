@@ -270,7 +270,9 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 	if chRec.ExecutionMode == "local_synth" {
 		synthText := fmt.Sprintf("【花花官方算力网关 · %s】已完成剧本/画布分析与创作响应：\n%s", selectedModel, truncateRunes(promptText, 260))
 		if rf, ok := payload["response_format"].(map[string]any); ok && strings.EqualFold(fmt.Sprint(rf["type"]), "json_object") {
-			synthText = `{"status":"ok","summary":"花花官方算力网关已完成结构化提取","items":[]}`
+			synthText = rehearsalStructuredJSON(promptText)
+		} else if rehearsalWantsJSON(msgs) {
+			synthText = rehearsalStructuredJSON(promptText) // HC-12：画布短剧流水线的结构化工序（作品圣经、拆集、分镜脚本）
 		}
 		_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
 		if stream {

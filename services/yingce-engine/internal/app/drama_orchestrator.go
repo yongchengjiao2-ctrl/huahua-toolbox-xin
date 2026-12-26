@@ -1266,7 +1266,9 @@ func (r *dramaRun) applyBible(task *model.Task) error {
 	}
 	bible, err := production.ParseBible(text)
 	if err != nil {
-		return fmt.Errorf("作品圣经解析失败：%w", err)
+		// 花花（HC-12）：模型返回不可解析的内容属于结果问题，按分镜脚本解析失败同样处理（作业失败、写明原因、可重试），
+		// 否则会落到「未分类错误」分支被当成数据库瞬时失败，每轮重放、界面一直「等待中」且看不到原因。
+		return &dramaResultIssue{message: "作品圣经解析失败：" + err.Error() + "，请重试或更换文本模型"}
 	}
 	existing, err := r.s.repo.DramaCasts(r.project.ID)
 	if err != nil {
