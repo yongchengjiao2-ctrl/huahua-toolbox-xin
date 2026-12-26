@@ -310,7 +310,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   // Instant 0ms client-side filtering for Skills / SOPs / BGM Skills
   const visibleSkills = useMemo(() => {
-    if (collection === "image" || collection === "voice") return [];
+    if (collection === "image" || collection === "voice" || collection === "video") return [];
     return allSkills.filter((sk) => {
       if (collection === "skill" && sk.kind === "workflow_sop") return false;
       if (collection === "workflow_sop" && sk.kind !== "workflow_sop") return false;
