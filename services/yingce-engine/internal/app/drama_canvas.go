@@ -629,7 +629,10 @@ func (s *Service) backfillDramaSegmentTail(userID string, segment model.DramaSeg
 		if seconds <= 0 {
 			fields = map[string]any{"video_status": model.DramaMediaFailed, "video_error": "无法读取采用视频的时长，请重新采用或重新生成本段"}
 		} else {
-			fields = map[string]any{"tail_frame_resource_id": facts.TailResourceID, "video_seconds": seconds, "video_error": ""}
+			// 花花（HC-12）：采用接口与调度循环可能同时为同一段补抽尾帧（两者各拿同一版本的快照）。
+			// 一方失败先写入 failed+原因、另一方成功只清原因时，段会停在「failed 且没有原因」。
+			// 写回以 tail_frame_resource_id='' 和段版本做 CAS，成功一方同时把状态恢复为 ready，结果与先后顺序无关。
+			fields = map[string]any{"tail_frame_resource_id": facts.TailResourceID, "video_seconds": seconds, "video_status": model.DramaMediaReady, "video_error": ""}
 		}
 	}
 	_, err = s.repo.UpdateDramaSegmentTail(segment, fields)
