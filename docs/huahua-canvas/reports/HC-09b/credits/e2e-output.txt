@@ -1,0 +1,37 @@
+✅ 站长把计费模式设为 enforced（HTTP 200）
+📸 01-balance-before
+✅ 画布顶栏积分 = 花花账本余额（100 / 100）
+📸 02-wallet-before
+✅ 花花积分弹窗余额 = 花花账本（100）
+✅ 花花积分弹窗里没有上游兑换码、签到
+✅ 上游兑换码接口已关闭（HTTP 403）
+📸 03-image-quote
+✅ 生成前报价显示花花积分：「6 积分」，/pricing/estimate = 6
+📸 04-image-generated
+✅ 图片生成完成，余额 100 → 94，扣 6 = 报价 6
+✅ 一次生成只冻结一次、结算一次（reserve 1，settle/refund 1）
+📸 04b-image-result
+✅ 图片节点显示生成结果
+📸 05-wallet-after-image
+✅ 花花积分弹窗里有这次「生成消耗 -6」
+✅ 站长添加不可达的演练上游（ych_22b7b3f55374）
+📸 06-image-failed-refunded
+✅ 上游失败：冻结 6 后全额退回，余额仍为 94
+📸 07-wallet-refund
+✅ 花花积分弹窗里有「失败退回」
+📸 08-video-quote
+✅ 视频报价「18 积分」= 5 秒基准 × 6/5 = 18
+📸 09-video-generated
+✅ 视频生成完成，扣 18 = 报价 18
+✅ 视频节点显示生成结果
+✅ 站长把 gpt-image-1 单价改为 500（模拟余额不足）
+📸 10-insufficient-quote
+✅ 报价超过余额时生成按钮旁显示「积分不足 · 去充值」
+📸 11-insufficient-dialog
+✅ 点生成被拦下，弹出中文提示：「花花积分不足：本次生成需要 500 积分，当前可用 76 积分。请到花花工具箱「充值中心」充值后再生成」
+✅ 余额不足时没有冻结、没有扣费
+📸 12-recharge-center
+✅ 「去充值」打开工具箱充值中心（http://127.0.0.1:18791/?tool=recharge-center）
+引擎 /api/features creditsEnabled = false
+pageErrors []
+EXIT 0

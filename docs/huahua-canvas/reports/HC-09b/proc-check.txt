@@ -1,0 +1,14 @@
+$ scripts/huahua-canvas-proc-check.sh core-engine yingce-engine
+[stdin] ✅ core-engine 结束后 yingce-engine (pid 28822) 已退出
+[term] ✅ core-engine 结束后 yingce-engine (pid 28860) 已退出
+scripts/huahua-canvas-proc-check.sh: line 22: 28881 Killed                  env HUAHUA_YINGCE_ENGINE_BIN="$eng_bin" "${extra[@]}" "$core_bin" --mode local --watch-stdin --addr "127.0.0.1:$port" --data-dir "$d/data" --web-dir "$root/apps/workspace-web" < "$d/in" > "$d/core.log" 2>&1
+[kill9] ✅ core-engine 结束后 yingce-engine (pid 28903) 已退出
+EXIT 0
+
+$ ENGINE_WATCH=1 scripts/huahua-canvas-proc-check.sh core-engine yingce-engine
+[stdin] ✅ core-engine 结束后 yingce-engine (pid 28995) 已退出
+[term] ✅ core-engine 结束后 yingce-engine (pid 29061) 已退出
+scripts/huahua-canvas-proc-check.sh: line 22: 29079 Killed                  env HUAHUA_YINGCE_ENGINE_BIN="$eng_bin" "${extra[@]}" "$core_bin" --mode local --watch-stdin --addr "127.0.0.1:$port" --data-dir "$d/data" --web-dir "$root/apps/workspace-web" < "$d/in" > "$d/core.log" 2>&1
+[kill9] ✅ core-engine 结束后 yingce-engine (pid 29099) 已退出
+EXIT 0
+$ pgrep -a yingce-engine
