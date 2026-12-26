@@ -118,6 +118,17 @@ var lockedFeatures = map[string]bool{
 	"teamsEnabled":          true,  // HC-09：团队来自花花团队（自动同步），团队空间始终可用
 }
 
+// huahuaFeatureDefaults 是花花版与上游默认值不同、但站长可以改的开关（HC-11）。
+// 只在第一次（标记 huahuaFeatureDefaultsKey 不存在时）写入一次；之后站长关掉就一直关着。
+// 图片 / 视频工作台：上游默认关闭等站长开；花花的模型与计费都已由官方网关统一配置好，工作台的出品场景也是内置的，
+// 默认关闭会让侧栏「图片生成 / 视频生成」和创作首页的两个工作台卡片对所有用户都打不开。
+var huahuaFeatureDefaults = map[string]bool{
+	"imageWorkbenchEnabled": true,
+	"videoWorkbenchEnabled": true,
+}
+
+const huahuaFeatureDefaultsKey = "huahua_feature_defaults_v1"
+
 // EnforceFeatureLockdown 把花花模式要求关闭的功能写入上游功能开关；其余开关保持站长的设置。
 func (b *Bridge) EnforceFeatureLockdown() error {
 	var setting model.SystemSetting
@@ -142,22 +153,41 @@ func (b *Bridge) EnforceFeatureLockdown() error {
 		_ = json.Unmarshal(encoded, &values)
 	}
 	changed := setting.ValueJSON == ""
+	var marker model.SystemSetting
+	markerErr := b.db.Where(&model.SystemSetting{Key: huahuaFeatureDefaultsKey}).First(&marker).Error
+	if markerErr != nil && !errors.Is(markerErr, gorm.ErrRecordNotFound) {
+		return markerErr
+	}
+	applyDefaults := errors.Is(markerErr, gorm.ErrRecordNotFound)
+	if applyDefaults {
+		for key, want := range huahuaFeatureDefaults {
+			if current, ok := values[key].(bool); !ok || current != want {
+				values[key] = want
+				changed = true
+			}
+		}
+	}
 	for key, want := range lockedFeatures {
 		if current, ok := values[key].(bool); !ok || current != want {
 			values[key] = want
 			changed = true
 		}
 	}
-	if !changed {
-		return nil
+	if changed {
+		encoded, err := json.Marshal(values)
+		if err != nil {
+			return err
+		}
+		setting.ValueJSON = string(encoded)
+		setting.UpdatedBy = SystemActorID
+		if err := b.db.Save(&setting).Error; err != nil {
+			return err
+		}
 	}
-	encoded, err := json.Marshal(values)
-	if err != nil {
-		return err
+	if applyDefaults {
+		return b.db.Save(&model.SystemSetting{Key: huahuaFeatureDefaultsKey, ValueJSON: `{"applied":true}`, UpdatedBy: SystemActorID}).Error
 	}
-	setting.ValueJSON = string(encoded)
-	setting.UpdatedBy = SystemActorID
-	return b.db.Save(&setting).Error
+	return nil
 }
 
 const featureAvailabilityKey = "feature_availability"

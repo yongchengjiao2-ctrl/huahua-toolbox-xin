@@ -210,3 +210,31 @@ func TestBrandSeededAsHuahuaCanvas(t *testing.T) {
 		t.Fatalf("admin brand overwritten: %s", r.Raw[:min(len(r.Raw), 400)])
 	}
 }
+
+// HC-11：图片 / 视频工作台在花花版默认打开（只写一次），站长关掉后同步和重启都不会再打开。
+func TestWorkbenchesDefaultOnButAdminChoiceSticks(t *testing.T) {
+	e := newTestEngine(t)
+	read := func() map[string]any {
+		var features struct {
+			Features map[string]any `json:"features"`
+		}
+		e.do(http.MethodGet, "/api/features", alice.headers(), nil).decode(t, &features)
+		return features.Features
+	}
+	f := read()
+	if f["imageWorkbenchEnabled"] != true || f["videoWorkbenchEnabled"] != true {
+		t.Fatalf("workbenches should default on in huahua mode: %v", f)
+	}
+	r := e.do(http.MethodPatch, "/api/admin/settings/features", boss.headers(), map[string]any{"imageWorkbenchEnabled": false, "videoWorkbenchEnabled": false})
+	if r.Status != http.StatusOK {
+		t.Fatalf("admin patch features: %d %s", r.Status, r.Raw)
+	}
+	e.sync(sampleSync())
+	if err := e.bridge.EnforceFeatureLockdown(); err != nil {
+		t.Fatal(err)
+	}
+	f = read()
+	if f["imageWorkbenchEnabled"] != false || f["videoWorkbenchEnabled"] != false {
+		t.Fatalf("admin's choice to close workbenches must stick: %v", f)
+	}
+}
