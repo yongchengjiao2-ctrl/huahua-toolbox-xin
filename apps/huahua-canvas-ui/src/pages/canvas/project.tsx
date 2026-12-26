@@ -786,6 +786,11 @@ function CanvasViewportPage() {
         setDialogNodeId,
     });
 
+    const fitHandoffSelectionRef = useRef(fitCanvasSelection);
+    useLayoutEffect(() => {
+        fitHandoffSelectionRef.current = fitCanvasSelection;
+    }, [fitCanvasSelection]);
+
     const emptyViewportNotice = useCanvasEmptyViewportNotice({
         enabled: projectLoaded && canvasView === "canvas",
         nodes: nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
@@ -971,6 +976,8 @@ function CanvasViewportPage() {
                 },
             });
             setSearchParams(finalized.searchParams, { replace: true });
+            // 花花 HC-11：从创作首页「添加到画布」进来时画布还没完成首次居中，新节点会落在可视区左上角外；插入后把它们框进视野。
+            if (createdNodes.length) window.requestAnimationFrame(() => window.requestAnimationFrame(() => fitHandoffSelectionRef.current()));
         };
         const insertion = pendingPayloads.length ? handleProjectAssetsInsert(pendingPayloads) : Promise.resolve([] as CanvasNodeData[]);
         void insertion.then(persistHandoff).catch((error: unknown) => {
