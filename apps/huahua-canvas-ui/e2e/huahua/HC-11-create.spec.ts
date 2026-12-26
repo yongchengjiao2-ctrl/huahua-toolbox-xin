@@ -272,3 +272,148 @@ test("15 首页快捷入口：新建自由画布 / 图片工作台 / 视频工�
     await expect(editor()).not.toBeEmpty();
     await shot(page, "15-skill-prompt");
 });
+
+// ───────────── 灵感大厅 ─────────────
+const hall = () => page.locator("#creation-inspirations");
+const hallCount = async () => Number(((await hall().locator(".inspiration-hall-count").innerText()).match(/共\s*([\d,]+)/)?.[1] || "0").replace(/,/g, ""));
+const INSP_TITLE = `HC-11 自建灵感 ${RUN}`;
+/** antd 下拉是虚拟列表，读屏树里只有前几项，按可见选项文字点。 */
+async function selectOption(text: string | RegExp) {
+    await page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: text }).first().click();
+    await page.waitForTimeout(300);
+}
+
+test("16 灵感大厅：按类型筛选（全部 / 图片 / 视频 / 文本）", async () => {
+    await freshCreate();
+    await hall().scrollIntoViewIfNeeded();
+    await expect(hall().locator(".inspiration-card").first()).toBeVisible({ timeout: 60_000 });
+    const all = await hallCount();
+    expect(all).toBeGreaterThan(100);
+    // 内置目录的本地封面（/yingce-canvas/inspiration-thumbs/…）能正常显示
+    await expect(hall().locator('img[src*="/yingce-canvas/inspiration-thumbs/"]').first()).toBeVisible({ timeout: 30_000 });
+    const modes = hall().getByRole("group", { name: "按创作类型筛选灵感" }).or(hall().locator(".inspiration-hall-modes"));
+    const counts: Record<string, number> = {};
+    for (const label of ["图片", "视频", "文本"]) {
+        await modes.getByText(label, { exact: true }).click();
+        await page.waitForTimeout(500);
+        counts[label] = await hallCount();
+        expect(counts[label]).toBeGreaterThan(0);
+        expect(counts[label]).toBeLessThan(all);
+    }
+    expect(counts["图片"] + counts["视频"] + counts["文本"]).toBe(all);
+    await modes.getByText("全部", { exact: true }).click();
+    await shot(page, "16-inspiration-filter");
+});
+
+test("17 灵感大厅：搜索", async () => {
+    const search = hall().getByRole("searchbox", { name: "搜索灵感" }).or(hall().getByLabel("搜索灵感"));
+    await search.first().fill("人像");
+    await page.waitForTimeout(600);
+    const n = await hallCount();
+    expect(n).toBeGreaterThan(0);
+    await expect(hall().locator(".inspiration-card").first()).toContainText(/人像/);
+    await shot(page, "17-inspiration-search");
+    await search.first().fill("");
+});
+
+test("18 灵感大厅：更多筛选（来源 / 分类 / 收藏视图 / 排序）与清除", async () => {
+    await hall().getByRole("button", { name: /更多筛选/ }).click();
+    const filters = page.locator("#inspiration-hall-filters");
+    await expect(filters).toBeVisible();
+    await shot(page, "18-inspiration-more-filters");
+    const all = await hallCount();
+    // 来源：选第一个具体来源
+    await filters.getByRole("combobox", { name: "按来源筛选灵感" }).click();
+    await selectOption(/^原创提示词/);
+    await page.waitForTimeout(500);
+    const bySource = await hallCount();
+    expect(bySource).toBeGreaterThan(0);
+    expect(bySource).toBeLessThan(all);
+    await expect(hall().getByRole("button", { name: /更多筛选 · 1/ })).toBeVisible();
+    // 排序：最新上架
+    await filters.getByRole("combobox", { name: "灵感排序" }).click();
+    await selectOption("最新上架");
+    await page.waitForTimeout(300);
+    await expect(hall().getByRole("button", { name: /更多筛选 · 2/ })).toBeVisible();
+    await shot(page, "18-inspiration-filtered");
+    await filters.getByRole("button", { name: /重置|清除/ }).first().click();
+    await expect.poll(hallCount).toBe(all);
+});
+
+test("19 灵感详情：复制提示词、收藏、用这个创意创作", async () => {
+    await hall().locator(".inspiration-card-open").first().click();
+    const dialog = page.getByRole("dialog").last();
+    await expect(dialog.getByRole("button", { name: "用这个创意创作" })).toBeVisible();
+    await shot(page, "19-inspiration-detail");
+    await dialog.getByRole("button", { name: "收藏灵感" }).click();
+    await expect(dialog.getByRole("button", { name: "取消收藏灵感" })).toBeVisible();
+    await dialog.getByRole("button", { name: /复制/ }).first().click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied.length).toBeGreaterThan(10);
+    await dialog.getByRole("button", { name: "用这个创意创作" }).click();
+    await expect(editor()).toContainText(copied.slice(0, 12), { timeout: 15_000 });
+    await shot(page, "19-inspiration-used");
+    // 收藏视图里能看到
+    await freshCreate();
+    await hall().getByRole("button", { name: /更多筛选/ }).click();
+    await page.locator("#inspiration-hall-filters").getByRole("combobox", { name: /收藏/ }).click();
+    await selectOption(/^收藏$/);
+    await expect.poll(hallCount).toBeGreaterThanOrEqual(1);
+    await shot(page, "19-inspiration-favorites");
+    await page.locator("#inspiration-hall-filters").getByRole("button", { name: /重置|清除/ }).first().click();
+});
+
+test("20 新建灵感（本机自建）→ 卡片出现 → 编辑 → 删除", async () => {
+    await freshCreate();
+    await hall().getByRole("button", { name: "新建灵感" }).click();
+    const dialog = page.getByRole("dialog", { name: "新建灵感" });
+    await page.waitForTimeout(800); // 弹窗打开动画结束时表单会按条目重置一次，提前填会被清空
+    await dialog.getByLabel("标题").fill(INSP_TITLE);
+    await dialog.getByLabel("封面地址").fill("/yingce-canvas/inspiration-thumbs/seedance/seedance-25-diner-frozen-time-rewind.webp");
+    await dialog.getByLabel("提示词正文").fill("一只戴着围巾的柴犬在雪地里奔跑，电影感，慢动作");
+    await shot(page, "20-inspiration-new");
+    await dialog.getByRole("button", { name: "创建" }).click();
+    await expect(dialog).toBeHidden();
+    await hall().getByLabel("搜索灵感").first().fill(RUN);
+    await expect(hall().locator(".inspiration-card", { hasText: INSP_TITLE })).toBeVisible();
+    await shot(page, "20-inspiration-created");
+    await hall().getByRole("button", { name: `查看灵感：${INSP_TITLE}` }).click();
+    let detail = page.getByRole("dialog").last();
+    await detail.getByRole("button", { name: "编辑灵感" }).click();
+    const edit = page.getByRole("dialog", { name: "编辑灵感" });
+    await page.waitForTimeout(800);
+    await edit.getByLabel("标题").fill(`${INSP_TITLE} 改`);
+    await edit.getByRole("button", { name: "保存" }).click();
+    await expect(hall().locator(".inspiration-card", { hasText: `${INSP_TITLE} 改` })).toBeVisible();
+    await hall().getByRole("button", { name: `查看灵感：${INSP_TITLE} 改` }).click();
+    detail = page.getByRole("dialog").last();
+    await detail.getByRole("button", { name: "删除灵感" }).click();
+    await page.getByRole("button", { name: /^(删除|确定|确认)/ }).last().click();
+    await expect(hall().locator(".inspiration-card", { hasText: INSP_TITLE })).toHaveCount(0);
+    await hall().getByLabel("搜索灵感").first().fill("");
+});
+
+test("21 灵感管理：导出本地灵感 / 导入灵感", async () => {
+    await hall().getByRole("button", { name: "更多灵感管理操作" }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "导出本地灵感" }).click()]);
+    const file = path.join(tmp, "inspirations.json");
+    await download.saveAs(file);
+    const exported = JSON.parse(fs.readFileSync(file, "utf8"));
+    expect(exported).toBeTruthy();
+    // 导入一条新的自建灵感
+    const importFile = path.join(tmp, "import.json");
+    const payload = JSON.parse(JSON.stringify(exported));
+    const custom = { id: `custom-hc11-${RUN}`, title: `HC-11 导入灵感 ${RUN}`, description: "", image: "/yingce-canvas/inspiration-thumbs/seedance/seedance-25-diner-frozen-time-rewind.webp", mode: "image", prompt: "导入的测试提示词", sourceId: "original" };
+    if (Array.isArray(payload.custom)) payload.custom.push(custom);
+    else if (Array.isArray(payload.created)) payload.created.push(custom);
+    else payload.custom = [custom];
+    fs.writeFileSync(importFile, JSON.stringify(payload));
+    await hall().getByRole("button", { name: "更多灵感管理操作" }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "导入灵感" }).click()]);
+    await chooser.setFiles(importFile);
+    await expect(page.getByText(/导入完成/).first()).toBeVisible();
+    await hall().getByLabel("搜索灵感").first().fill(`导入灵感 ${RUN}`);
+    await expect(hall().locator(".inspiration-card", { hasText: `HC-11 导入灵感 ${RUN}` })).toBeVisible();
+    await shot(page, "21-inspiration-imported");
+    await hall().getByLabel("搜索灵感").first().fill("");
+});
