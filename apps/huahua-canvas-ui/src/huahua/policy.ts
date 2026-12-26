@@ -48,6 +48,8 @@ export function applyHuahuaAppearance(appearance: PublicAppearance): PublicAppea
         next.darkLogoConfigured = true;
         next.logoFrameEnabled = false;
     }
+    // 画布助手名：后端没配置时返回上游默认「影策」（Agent 悬浮形象的「打开/收起…」、输入框提示里会读出来）。
+    if (next.canvas && UPSTREAM_BRAND_NAMES.has((next.canvas.agentName ?? "").trim())) next.canvas = { ...next.canvas, agentName: HUAHUA_BRAND.name };
     if (next.activeSkin.id === "classic") {
         next.activeSkin = HUAHUA_SKIN;
         next.skinId = HUAHUA_SKIN.id;
