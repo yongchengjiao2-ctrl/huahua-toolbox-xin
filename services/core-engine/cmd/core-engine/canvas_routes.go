@@ -737,6 +737,33 @@ func registerCanvasAdminRoutes(
 		writeJSON(w, http.StatusOK, catalogPayload())
 	})
 
+	// POST {modelKey, supported}：文本模型是否支持图片输入；supported 为 null 恢复自动识别（HC-13）
+	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models/image-input", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		actor, ok := requireCanvasAdmin(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			ModelKey  string `json:"modelKey"`
+			Supported *bool  `json:"supported"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil || strings.TrimSpace(req.ModelKey) == "" {
+			writeErr(w, http.StatusBadRequest, "需要 modelKey")
+			return
+		}
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		if err := yingcePricing.SetCanvasImageInput(catalog, req.ModelKey, req.Supported, actor); err != nil {
+			writeCatalogErr(w, err)
+			return
+		}
+		autoSyncCanvas(r)
+		writeJSON(w, http.StatusOK, catalogPayload())
+	})
+
 	// POST {capability, modelKey}：指定默认模型；modelKey 为空恢复自动
 	mux.HandleFunc("/api/v1/portal/admin/yingce/canvas-models/default", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

@@ -12,12 +12,12 @@ import (
 // 花花官方渠道同步时给这类图片模型补上 defaultTier（优先 1k，与花花报价的 1K 基准一致）。
 
 // capabilityConfigFor 返回同步用的能力参数：上游按协议给的默认预设 + 图片默认尺寸组。
-func capabilityConfigFor(protocol, modelKey string) *service.ModelCapabilityConfig {
+func capabilityConfigFor(protocol, modelKey string, imageInput bool) *service.ModelCapabilityConfig {
 	cfg := service.DefaultModelCapabilityConfigForModel(protocol, modelKey)
 	if cfg != nil && cfg.Image != nil && cfg.Image.Size.DefaultTier == "" && !cfg.Image.Resolution.Supported {
 		cfg.Image.Size.DefaultTier = defaultImageTier(cfg.Image.Size.Presets)
 	}
-	if cfg != nil && cfg.Text != nil && textModelSeesImages(modelKey) {
+	if cfg != nil && cfg.Text != nil && imageInput {
 		cfg.Text.References.MaxImages = visionMaxImages
 		cfg.Text.References.MaxImageBytes = visionMaxImageBytes
 	}

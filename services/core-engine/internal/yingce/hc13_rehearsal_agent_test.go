@@ -39,6 +39,10 @@ func TestHC13RehearsalAgentScript(t *testing.T) {
 	if call := resumed.next(); call != nil {
 		t.Fatalf("审批恢复后不该重复动手：%+v", call)
 	}
+	looked := hc13Turn(t, `[{"role":"user","content":"看看画布上有什么"},{"role":"assistant","tool_calls":[{"id":"c3","function":{"name":"canvas_get_state","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c3","content":"{}"},{"role":"user","content":[{"type":"text","text":"上一步 canvas_inspect_image 读取到的画布素材画面，生成图片"},{"type":"image_url"}]}]`)
+	if call := looked.next(); call != nil || looked.images != 1 || looked.prompt != "看看画布上有什么" {
+		t.Fatalf("引擎补发的画面不是新要求：%+v prompt=%q", call, looked.prompt)
+	}
 	list := `{"role":"assistant","tool_calls":[{"id":"c2","function":{"name":"model_list","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c2","content":"{\"models\":[{\"selection\":{\"channelId\":\"C\",\"channelModelKey\":\"gpt-image-1\"}}]}"}`
 	call = hc13Turn(t, `[{"role":"user","content":"生成一张图"},`+list+`]`).next()
 	if call == nil || call.Name != "generate_media" || call.Args["channelId"] != "C" || call.Args["channelModelKey"] != "gpt-image-1" {

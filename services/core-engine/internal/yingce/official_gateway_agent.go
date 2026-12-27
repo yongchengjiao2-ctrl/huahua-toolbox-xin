@@ -80,6 +80,10 @@ func parseRehearsalAgentTurn(payload map[string]any) (*rehearsalAgentTurn, bool)
 					turn.focus = append(turn.focus, m[1])
 				}
 			}
+			if strings.HasPrefix(text, "上一步 canvas_inspect_image") {
+				turn.images += images // 看图工具的画面由引擎以用户消息补发，仍属于本轮原来的要求
+				continue
+			}
 			turn.resumed = rehearsalResumed(text)
 			if turn.resumed != "" {
 				continue // 审批恢复、待办催办等由引擎代发的续跑提示：不是用户的新要求，直接按回执收尾
@@ -174,6 +178,21 @@ func (t *rehearsalAgentTurn) next() *rehearsalToolCall {
 			map[string]any{"id": "2", "title": "整理故事梗概", "status": "doing"},
 			map[string]any{"id": "3", "title": "生成关键帧", "status": "pending"},
 		}})
+	case containsAny(text, "世界引擎", "预演台"):
+		// 与真实 Agent 相同的顺序：先看图，再读场景目录取画布版本，最后建场景。
+		if len(t.focus) > 0 {
+			if look := t.call("canvas_inspect_image", map[string]any{"nodeIds": t.focus[len(t.focus)-1:], "purpose": "复现构图"}); look != nil && t.images == 0 {
+				return look
+			}
+		}
+		if read := t.call("previs_scene_read", map[string]any{}); read != nil {
+			return read
+		}
+		m := rehearsalSnapshotRe.FindStringSubmatch(t.results["previs_scene_read"])
+		if m == nil {
+			return nil
+		}
+		return t.call("previs_scene_create", map[string]any{"canvasSnapshotHash": m[1], "sceneId": "agent-scene-" + randHex(4), "title": "按图生成的场景", "templateId": "empty"})
 	case containsAny(text, "看图", "看看这张图", "图里有什么") && len(t.focus) > 0:
 		return t.call("canvas_inspect_image", map[string]any{"nodeIds": t.focus[len(t.focus)-1:], "purpose": "描述画面内容"})
 	case containsAny(text, "查技能", "找技能"):

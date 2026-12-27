@@ -171,7 +171,7 @@ test("HC-13 一组：对话与动手（A01–A12）", async ({ browser }) => {
     await context.close();
 });
 
-test("HC-13 二组：媒体生成、附件、引用（B01–B07）", async ({ browser }) => {
+test("HC-13 二组：媒体生成、附件、引用（B01–B08）", async ({ browser }) => {
     const { context, page, errors, step, finish } = await newCanvas(browser, "media");
     const id = canvasIdFromUrl(page);
     await openAgent(page);
@@ -180,6 +180,17 @@ test("HC-13 二组：媒体生成、附件、引用（B01–B07）", async ({ br
         await approve(page);
         const canvas = await waitServer(page, id, (c) => c.nodes.some((n) => n.type === "image" && n.metadata?.storageKey));
         return `${canvas.nodes.length} 个节点`;
+    });
+    await step("B08", "图片节点「镜头 → 生成预演台」：Agent 看图后建世界引擎场景（HC-16 A5 复测）", async () => {
+        await page.locator('[data-node-kind="image"]').first().click();
+        await page.waitForTimeout(600);
+        await page.getByRole("toolbar", { name: "节点快捷工具" }).getByRole("button", { name: "镜头" }).click();
+        await page.getByRole("menuitem", { name: /预演台/ }).dispatchEvent("click");
+        await expect(panel(page).getByText("根据此图生成世界引擎场景").first()).toBeVisible();
+        await expect(status(page)).toHaveText(/等待审批/, { timeout: 40_000 });
+        await expect(panel(page)).not.toContainText("没有配置支持图片输入");
+        await approve(page);
+        await expect(panel(page)).toContainText("世界引擎场景已创建");
     });
     await step("B02", "审批卡里改规格（16:9）再同意", async () => {
         await say(page, "再生成一张图：「清晨官道」", /等待审批/);
