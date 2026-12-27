@@ -7,9 +7,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { expect, test, type Page } from "playwright/test";
 import { startFakeGitHub } from "./fake-github.cjs";
-import { BASE, openCanvasContext, shot, toolboxToken, USER } from "./helpers";
+import { BASE, openCanvasContext, shot as rawShot, toolboxToken, USER } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
+
+/** 等弹窗 / 列表动画结束再截图。 */
+const shot = async (page: Page, name: string) => {
+    if (process.env.SHOT_DIR) await page.waitForTimeout(600);
+    await rawShot(page, name);
+};
 
 const RUN = Date.now().toString(36);
 const ADMIN = { username: "zhanzhang", password: "Admin-pass-2026", displayName: "站长" };
@@ -627,11 +633,14 @@ test("31 导入素材包：恢复刚才导出的素材；坏包提示", async ()
 });
 
 test("32 账号容量「购买空间」打开花花充值，不出现上游支付", async () => {
-    await user.getByRole("button", { name: /购买空间|扩容/ }).first().click();
-    await user.waitForTimeout(800);
-    await expect(user.locator("body")).not.toContainText(/兑换码|支付宝|微信支付/);
+    // 独立打开画布时新窗口打开工具箱「充值中心」；在工具箱里由宿主接管（postMessage huahua:open-recharge）
+    const popup = user.waitForEvent("popup");
     await shot(user, "32-asset-storage");
-    await user.keyboard.press("Escape");
+    await user.getByRole("button", { name: /购买空间|扩容/ }).first().click();
+    const recharge = await popup;
+    expect(recharge.url()).toContain("tool=recharge-center");
+    await recharge.close();
+    await expect(user.getByRole("dialog")).toHaveCount(0);
 });
 
 test("33 从网址导入素材不能访问本机 / 内网（SSRF）", async () => {
@@ -764,6 +773,7 @@ test("39 视图：列表 / 网格、按画布分组，刷新后保持", async ()
     await expect(user.locator(".task-center-card").first()).toBeVisible();
     await user.reload();
     await expect(user.locator(".task-center-card").first()).toBeVisible({ timeout: 30_000 });
+    await expect(user.locator(".task-center-card .task-center-video-thumb img").first()).toBeVisible({ timeout: 30_000 }); // 视频首帧缩略图
     await shot(user, "39-task-grid");
     await user.locator("[title='列表视图'], [aria-label='列表视图']").first().click();
     if ((await user.getByRole("switch").first().getAttribute("aria-checked")) === "true") await user.getByRole("switch").first().click();
@@ -783,7 +793,7 @@ test("40 任务详情：结果播放、日志、复制任务 ID；失败任务�
     await taskRow(`乙任务${RUN}`).getByRole("button", { name: "查看详情" }).click();
     await user.locator(".task-detail").getByRole("button", { name: "导出诊断包" }).click();
     await user.waitForURL(/settings\?section=diagnostics/);
-    await expect(user.locator("main, body").first()).toContainText("诊断");
+    await expect(user.locator("main").first()).toContainText("导出日志协助排查", { timeout: 30_000 });
     await shot(user, "40-task-diagnostics");
 });
 
