@@ -369,9 +369,8 @@ test("HC-17 S 设置页", async ({ browser }) => {
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
         const title = `走查反馈 ${Date.now()}`;
-        const inputs = dialog.locator("input[type=text], input:not([type]), textarea");
-        await inputs.first().fill(title);
-        await inputs.last().fill("HC-17 走查：反馈提交是否正常，请忽略。");
+        await dialog.locator("input[type=text], input:not([type])").first().fill(title);
+        await dialog.locator("textarea").first().fill("HC-17 走查：反馈提交是否正常，请忽略。");
         await dialog.getByRole("button", { name: /^提交/ }).last().click();
         await expect(content.getByText(title)).toBeVisible({ timeout: 10_000 });
     });
@@ -549,6 +548,36 @@ test("HC-17 A 画布运维：各页面", async ({ browser }) => {
     });
     console.log("画布运维异常", problems);
     expect(problems).toEqual([]);
+    await context.close();
+    finish();
+});
+
+// 同步部分失败的显示：需要另起一个「引擎旁边没有插件目录」的实例（把 yingce-engine 复制到仓库外再指给 HUAHUA_YINGCE_ENGINE_BIN），
+// 所有模型都会报「请选择有效的模型请求协议」。地址用 BROKEN_BASE 传入，没传就跳过。
+test("HC-17 G 同步失败数量与原因", async ({ browser }) => {
+    const base = process.env.BROKEN_BASE || "";
+    test.skip(!base, "没有 BROKEN_BASE");
+    const { item, finish } = recorder("sync-failure");
+    await fetch(`${base}/api/v1/auth/admin-setup`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(ADMIN) });
+    const login = (await (await fetch(`${base}/api/v1/auth/login`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(ADMIN) })).json()) as { token: string };
+    const context = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 }, locale: "zh-CN", deviceScaleFactor: Number(process.env.SHOT_SCALE || 1) });
+    const page = await context.newPage();
+    await item(page, "G01", "画布运维 → 渠道与模型：部分失败、数量与原因", async () => {
+        await page.goto(`${APP}/admin/channels?hh_token=${login.token}`);
+        await expect(page.getByTestId("huahua-ops-sync")).toContainText("部分失败", { timeout: 30_000 });
+        await expect(page.getByText(/\d+ 个模型没有同步成功/).first()).toBeVisible();
+        await expect(page.locator(".huahua-ops-failures")).toContainText("请选择有效的模型请求协议");
+    });
+    await item(page, "G02", "站长后台「花花画布 → 同步」：部分失败、数量与原因", async () => {
+        await page.addInitScript((token) => localStorage.setItem("hh-webmaster-admin-token", token), login.token);
+        await page.goto("/admin/next/#/canvas");
+        const sync = page.locator(".hc7-sync");
+        await expect(sync).toContainText("部分失败", { timeout: 30_000 });
+        await page.getByRole("button", { name: "立即同步" }).click();
+        await expect(page.getByText(/有 \d+ 个模型没有同步成功/).first()).toBeVisible();
+        await expect(page.locator(".hc7-sync__fails")).toContainText("请选择有效的模型请求协议");
+        await page.locator(".hc7-sync__err").scrollIntoViewIfNeeded();
+    });
     await context.close();
     finish();
 });

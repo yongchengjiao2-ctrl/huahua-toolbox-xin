@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -104,7 +103,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		c.Header("Content-Type", "application/zip")
-		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "电商图片.zip"}))
+		c.Header("Content-Disposition", `attachment; filename="ecommerce-images.zip"; filename*=UTF-8''%E7%94%B5%E5%95%86%E5%9B%BE%E7%89%87.zip`) // HC-17：补 ASCII 兜底名，部分浏览器只认 filename=
 		c.Header("Cache-Control", "private, no-store")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("X-Accel-Buffering", "no")
