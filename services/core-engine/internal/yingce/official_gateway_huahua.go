@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -16,6 +17,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -243,6 +245,12 @@ func (g *OfficialGateway) handleVideoGenerations(w http.ResponseWriter, r *http.
 	}
 	if v, ok := loose["generate_audio"].(bool); ok && !req.GenerateAudio {
 		req.GenerateAudio = v
+	}
+	for _, list := range [][]MediaInput{req.Images, req.Videos, req.Audios} {
+		if err := inlineLoopbackMedia(r.Context(), list); err != nil {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_media", err.Error())
+			return
+		}
 	}
 	req.UserID = userID
 	req.TeamID = teamID
@@ -476,6 +484,54 @@ func (g *OfficialGateway) imageItemFor(r *http.Request, task *GenerationTask, si
 	return item
 }
 
+// imageItemsFor 组装 n 张图的结果（HC-11）：真实上游返回多张时逐张给签名地址；
+// 演练网关只产出一张 SVG 预览，按 n 生成 n 张不同的 PNG（之前不论 n 是几都只回 1 张，按 n 张报价却只拿到 1 张）。
+func (g *OfficialGateway) imageItemsFor(r *http.Request, task *GenerationTask, size string, wantB64 bool, n int) []map[string]any {
+	var urls []string
+	for _, o := range task.Outputs {
+		if (o.Kind == "" || o.Kind == "image") && strings.TrimSpace(o.URL) != "" {
+			urls = append(urls, o.URL)
+		}
+	}
+	if len(urls) > 1 {
+		items := make([]map[string]any, 0, len(urls))
+		for _, u := range urls {
+			one := *task
+			one.MediaURL = u
+			items = append(items, g.imageItemFor(r, &one, size, wantB64))
+		}
+		return items
+	}
+	items := []map[string]any{g.imageItemFor(r, task, size, wantB64)}
+	name, ok := mediaFileName(task.MediaURL)
+	if n <= 1 || !ok || !strings.EqualFold(filepath.Ext(name), ".svg") || g.tasks == nil {
+		return items
+	}
+	if n > 10 {
+		n = 10
+	}
+	w, h := parsePixelSize(size)
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	for i := 2; i <= n; i++ {
+		out := fmt.Sprintf("%s-%d.png", base, i)
+		path := filepath.Join(g.tasks.MediaDir(), out)
+		if _, err := os.Stat(path); err != nil {
+			raw, err := rehearsalPNG(w, h, fmt.Sprintf("%s|%s|%d", task.Prompt, task.SelectedModel, i))
+			if err != nil || os.WriteFile(path, raw, 0o644) != nil {
+				break
+			}
+		}
+		item := map[string]any{"url": signedMediaURL(r, out)}
+		if wantB64 {
+			if raw, err := os.ReadFile(path); err == nil {
+				item["b64_json"] = base64.StdEncoding.EncodeToString(raw)
+			}
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
 // reserveTextCredits 文本对话按与 /pricing/estimate 相同的规则冻结（QuoteForTask）；免扣时返回空冻结单（结算/退回对空单号无操作）。
 func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqID string) (*membership.BillingReservation, error) {
 	base := g.priceForTextModel(model, len([]rune(prompt)))
@@ -489,6 +545,194 @@ func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqI
 		}
 	}
 	return g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, base, false)
+}
+
+// HC-11 · POST /v1/images/edits：OpenAI Images 编辑协议（multipart/form-data）。
+// 画布引擎在图片任务带参考图时走这里（创作首页「用作参考图」、图片工作台上传商品图、画布图生图）；
+// 之前网关只开了 /v1/images/generations，这类任务一律 404「暂未开放该子路径」。
+// 字段：model、prompt、n、size、quality、response_format，参考图 image / image[]（可多张），可选 mask。
+// 参考图转成 data URL 交给 TaskManager（角色 reference_image），计费、结算、退款与 generations 完全相同。
+var errEditImageTooLarge = fmt.Errorf("参考图超过 %d MB 上限", maxEditImageBytes>>20)
+
+func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "request_too_large", "图片编辑请求超过 64 MB 上限")
+			return
+		}
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_form", "图片编辑请求格式无效（需要 multipart/form-data）")
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	field := func(key string) string { return strings.TrimSpace(r.FormValue(key)) }
+	var images []MediaInput
+	readPart := func(key, role string) error {
+		for _, fh := range r.MultipartForm.File[key] {
+			f, err := fh.Open()
+			if err != nil {
+				return err
+			}
+			data, err := io.ReadAll(io.LimitReader(f, maxEditImageBytes+1))
+			_ = f.Close()
+			if err != nil {
+				return err
+			}
+			if len(data) > maxEditImageBytes {
+				return errEditImageTooLarge
+			}
+			mime := strings.TrimSpace(fh.Header.Get("Content-Type"))
+			if mime == "" || mime == "application/octet-stream" {
+				mime = http.DetectContentType(data)
+			}
+			images = append(images, MediaInput{
+				DataURL:  "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
+				Role:     role,
+				MIMEType: mime,
+				Name:     fh.Filename,
+				Order:    len(images),
+			})
+		}
+		return nil
+	}
+	for _, key := range []string{"image", "image[]"} {
+		if err := readPart(key, "reference_image"); err != nil {
+			msg := "参考图读取失败"
+			if err == errEditImageTooLarge {
+				msg = err.Error()
+			}
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_image", msg)
+			return
+		}
+	}
+	if len(images) == 0 {
+		writeOpenAIError(w, http.StatusBadRequest, "missing_image", "图片编辑至少需要一张参考图")
+		return
+	}
+	if err := readPart("mask", "mask"); err != nil {
+		msg := "蒙版读取失败"
+		if err == errEditImageTooLarge {
+			msg = err.Error()
+		}
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_image", msg)
+		return
+	}
+	model := field("model")
+	if idx := strings.LastIndex(model, "::"); idx >= 0 {
+		model = model[idx+2:]
+	}
+	n, _ := strconv.Atoi(field("n"))
+	size := field("size")
+	task, err := g.tasks.Submit(r.Context(), SubmitTaskInput{
+		UserID:        userID,
+		TeamID:        teamID,
+		ActorName:     actorName,
+		NodeKind:      "image",
+		Prompt:        field("prompt"),
+		SelectedModel: model,
+		Resolution:    size,
+		AspectRatio:   field("aspect_ratio"),
+		Quality:       field("quality"),
+		ImageCount:    n,
+		Images:        images,
+	})
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
+			status = http.StatusPaymentRequired
+		}
+		writeOpenAIError(w, status, "image_edit_failed", insufficientCreditsMessage(err))
+		return
+	}
+	items := g.imageItemsFor(r, task, size, strings.EqualFold(field("response_format"), "b64_json"), n)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"created": time.Now().Unix(),
+		"data":    items,
+		"task":    task,
+	})
+}
+
+// HC-11 · 参考素材内联（防 SSRF）：只认画布引擎签发的素材地址——
+// host:port 必须是 sidecar 登记的引擎地址（或 core-engine 自己的地址，HC-15 把 /api/public/resources/ 转发给引擎），
+// 路径必须以 /api/public/resources/ 开头；不跟随重定向；超过上限明确报错，不截断。
+const (
+	inlineMediaPathPrefix = "/api/public/resources/"
+	maxInlineMediaBytes   = 64 << 20
+	maxEditImageBytes     = 32 << 20
+)
+
+var (
+	trustedMediaMu    sync.RWMutex
+	trustedMediaHosts = map[string]bool{}
+)
+
+// SetTrustedMediaHosts 登记可以内联取素材的本机 host:port（sidecar 启动引擎时调用）。
+func SetTrustedMediaHosts(hosts ...string) {
+	trustedMediaMu.Lock()
+	defer trustedMediaMu.Unlock()
+	trustedMediaHosts = map[string]bool{}
+	for _, h := range hosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			trustedMediaHosts[h] = true
+		}
+	}
+}
+
+func trustedMediaURL(raw string) (*url.URL, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "http" || u.User != nil || !strings.HasPrefix(u.EscapedPath(), inlineMediaPathPrefix) || strings.Contains(u.Path, "..") {
+		return nil, false
+	}
+	trustedMediaMu.RLock()
+	ok := trustedMediaHosts[strings.ToLower(u.Host)]
+	trustedMediaMu.RUnlock()
+	return u, ok
+}
+
+var inlineMediaClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// inlineLoopbackMedia 把引擎签发的本机素材地址取回内联成 data URL（云端上游拿不到本机地址）。
+// 不是引擎签发的地址原样保留（外网地址由上游自己取；其它本机地址不读）。取回失败或超限返回错误。
+func inlineLoopbackMedia(ctx context.Context, items []MediaInput) error {
+	for i := range items {
+		if items[i].DataURL != "" || strings.TrimSpace(items[i].URL) == "" {
+			continue
+		}
+		u, ok := trustedMediaURL(items[i].URL)
+		if !ok {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return fmt.Errorf("参考素材地址无效")
+		}
+		resp, err := inlineMediaClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("读取参考素材失败")
+		}
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxInlineMediaBytes+1))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || readErr != nil || len(data) == 0 {
+			return fmt.Errorf("读取参考素材失败（HTTP %d）", resp.StatusCode)
+		}
+		if len(data) > maxInlineMediaBytes {
+			return fmt.Errorf("参考素材超过 %d MB 上限", maxInlineMediaBytes>>20)
+		}
+		mime := strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0])
+		if mime == "" || mime == "application/octet-stream" {
+			mime = http.DetectContentType(data)
+		}
+		items[i].DataURL = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+		items[i].MIMEType = mime
+		items[i].URL = ""
+	}
+	return nil
 }
 
 // ===== HC-12：演练网关的结构化文本 =====

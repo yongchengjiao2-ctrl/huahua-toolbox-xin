@@ -196,19 +196,6 @@ func pickFreeLoopbackPort() (int, error) {
 	return addr.Port, nil
 }
 
-// withYingcePublicBaseURL（HC-12）：引擎把本地存储的资源（短剧首尾帧衔接用的上一段尾帧、参考图）交给生成网关时，
-// 要用 CANVAS_PUBLIC_BASE_URL 拼签名下载地址；没配置时引擎直接拒绝「服务器本地存储尚未配置服务器访问地址」，
-// 第 2 段起的剧情段视频全部失败。花花把 core-engine 的回环地址交给它：core-engine 的
-// /api/public/resources/ 转发到引擎（HC-15），签名与有效期仍由引擎校验。调用方已设置时不覆盖。
-func withYingcePublicBaseURL(env []string, coreOrigin string) []string {
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "CANVAS_PUBLIC_BASE_URL=") && strings.TrimSpace(strings.TrimPrefix(kv, "CANVAS_PUBLIC_BASE_URL=")) != "" {
-			return env
-		}
-	}
-	return append(env, "CANVAS_PUBLIC_BASE_URL="+strings.TrimRight(coreOrigin, "/"))
-}
-
 func resolveCoreLoopbackOrigin(r *http.Request) string {
 	if r != nil {
 		if srvAddr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && srvAddr != nil {
@@ -285,10 +272,16 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
 		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
 		"HUAHUA_YINGCE_FAST_BOOT=1",
+		// HC-11：引擎给 JSON 视频协议（图生视频首帧、参考图）签发素材地址时要有根地址，否则一律失败
+		// 「服务器本地存储尚未配置服务器访问地址」。花花里取素材的是同机 core-engine 官方网关，给引擎自己的本机地址即可；
+		// 网关转给真实上游前会把本机地址的素材内联成 data URL（official_gateway_huahua.go inlineLoopbackMedia）。
+		// 只影响素材地址，不设 CANVAS_PUBLIC_BASE_URL（那个还影响 LibTV 回调、邮件链接等）。
+		"HUAHUA_YINGCE_RESOURCE_BASE_URL=http://"+addr,
 		"GIN_MODE=release",
 	)
-	env = withYingcePublicBaseURL(env, resolveCoreLoopbackOrigin(r))
 	cmd.Env = env
+	// HC-11：网关只内联引擎签发的素材地址（引擎本机地址，或经 core-engine 转发的 /api/public/resources/）。
+	yingce.SetTrustedMediaHosts(addr, strings.TrimPrefix(resolveCoreLoopbackOrigin(r), "http://"))
 	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
