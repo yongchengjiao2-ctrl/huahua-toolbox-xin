@@ -83,7 +83,7 @@ function setup(encode: (file: string, report: SendProgress) => number | Promise<
         }
     }
     const module = { exports: {} as { renderEpisodeCut: typeof renderEpisodeCut } };
-    runInNewContext(renderer, { module, FFmpeg, cutAssetBlob: read, crypto, Blob, Uint8Array, performance: { now: () => now } });
+    runInNewContext(renderer, { module, FFmpeg, cutAssetBlob: read, setTimeout, clearTimeout, crypto, Blob, Uint8Array, performance: { now: () => now } });
     return { controller, commands, updates, listeners, stops: () => stops, render: () => module.exports.renderEpisodeCut(cut, "key", "9:16", controller.signal, (state) => updates.push(state)) };
 }
 
