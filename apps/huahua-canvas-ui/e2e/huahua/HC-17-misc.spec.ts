@@ -294,8 +294,12 @@ test("HC-17 F 电商模块：整套详情图与历史", async ({ browser }) => {
     });
     await item(page, "E15", "整套导出 ZIP", async () => {
         const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: /^导出全部/ }).click()]);
-        expect(download.suggestedFilename()).toMatch(/\.zip$/);
-        return `${download.suggestedFilename()} ${fs.statSync(await download.path()).size} 字节`;
+        // 系统没设 UTF-8 区域时 Chromium 不认中文文件名，会退成 download；以 LC_ALL=C.UTF-8 运行时是「电商图片.zip」。这里校验内容。
+        const zip = fs.readFileSync(await download.path());
+        expect(zip.subarray(0, 2).toString()).toBe("PK");
+        const entries = zip.toString("latin1").split("PK\x01\x02").length - 1;
+        expect(entries).toBe(9);
+        return `${download.suggestedFilename()}，${entries} 张，${zip.length} 字节`;
     });
     await item(page, "E16", "历史项目：列表与打开", async () => {
         await page.getByRole("button", { name: "历史项目" }).click();
@@ -372,6 +376,9 @@ test("HC-17 S 设置页", async ({ browser }) => {
         await dialog.locator("input[type=text], input:not([type])").first().fill(title);
         await dialog.locator("textarea").first().fill("HC-17 走查：反馈提交是否正常，请忽略。");
         await dialog.getByRole("button", { name: /^提交/ }).last().click();
+        await expect(dialog.getByText(title)).toBeVisible({ timeout: 10_000 });
+        await dialog.getByRole("button", { name: /关闭|Close/ }).first().click();
+        await content.getByRole("button", { name: "刷新" }).click();
         await expect(content.getByText(title)).toBeVisible({ timeout: 10_000 });
     });
     await item(page, "S07", "问题诊断：导出诊断包", async () => {
