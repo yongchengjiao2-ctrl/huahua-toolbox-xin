@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("HC-19 大文件按需下载提示", () => {
     test("只认画布自己的静态文件", () => {
-        expect(huahuaResourcePath("/yingce-canvas/ecommerce-models/cn-man.png?x=1")).toBe("ecommerce-models/cn-man.png");
+        expect(huahuaResourcePath("/yingce-canvas/lighting-presets/sunset.png?x=1")).toBe("lighting-presets/sunset.png");
         expect(huahuaResourcePath("/yingce-canvas/api/resources/1/file")).toBe("");
         expect(huahuaResourcePath("/yingce-canvas/hh-assets/media/1/2")).toBe("");
         expect(huahuaResourcePath("https://example.com/yingce.png")).toBe("");

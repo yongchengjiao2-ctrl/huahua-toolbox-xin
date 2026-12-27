@@ -18,7 +18,6 @@ const GROUPS = [
     { label: "视频处理组件", pattern: /^assets\/ffmpeg-core-[^/]+\.wasm$/ },
     { label: "人声分离组件", pattern: /^assets\/ort-wasm-[^/]+\.wasm$/ },
     { label: "人脸识别组件", pattern: /^mediapipe\/wasm\/[^/]+\.wasm$/ },
-    { label: "电商模特图", pattern: /^ecommerce-models\/[^/]+\.png$/ },
     { label: "打光预设图", pattern: /^lighting-presets\/[^/]+\.png$/ },
 ];
 
