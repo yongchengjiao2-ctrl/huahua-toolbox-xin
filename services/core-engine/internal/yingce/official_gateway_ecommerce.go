@@ -127,6 +127,9 @@ func rehearsalEcommercePlan(prompt string) map[string]any {
 	}
 	setTypes := []string{"main", "scene", "selling", "material", "size"}
 	components := []string{"标题导语", "卖点总览", "细节放大窗", "场景注释", "规格卡", "图标组", "步骤编号", "双栏对照", "侧栏目录", "留白收束"}
+	// 前端对整套图有节奏检查：说服角度、机位、景别不能千篇一律。
+	angles := []string{"可见设计｜外形简洁，依据为商品图可见结构", "场景体验｜放在日常场景里看大小与搭配", "选购决策｜帮助判断外形是否合适"}
+	shots := []string{"平视中景，主体居中", "俯视全景，主体偏左", "微距特写，局部放大", "斜侧近景，主体偏右", "仰视半身，上方留白"}
 	images := make([]map[string]any, 0, count)
 	for i := range count {
 		n := start + i
@@ -136,10 +139,10 @@ func rehearsalEcommercePlan(prompt string) map[string]any {
 		}
 		image := map[string]any{
 			"id": fmt.Sprintf("image-%d", n), "imageType": kind,
-			"goal": fmt.Sprintf("演练第 %d 张的展示目标", n), "theme": fmt.Sprintf("演练主题 %d", n), "composition": "主体居中，四周留白",
+			"goal": fmt.Sprintf("演练第 %d 张的展示目标", n), "theme": fmt.Sprintf("演练主题 %d", n), "composition": fmt.Sprintf("第 %d 种机位：%s", n, shots[(n-1)%len(shots)]),
 			"mainVisual": "商品主体", "verifiedClaims": "", "copy": fmt.Sprintf("演练标题第%d张\n看得见的简洁外形", n), "lighting": "柔和主光",
-			"fidelity": "保持商品外形、颜色与标识不变", "prompt": fmt.Sprintf("商品置于画面中央，第 %d 种机位，柔和主光，背景干净", n), "negativePrompt": "变形，多余文字",
-			"performanceAngle":     "可见设计｜外形简洁，依据为商品图可见结构",
+			"fidelity": "保持商品外形、颜色与标识不变", "prompt": fmt.Sprintf("第 %d 张，%s，柔和主光，背景干净", n, shots[(n-1)%len(shots)]), "negativePrompt": "变形，多余文字",
+			"performanceAngle":     angles[(n-1)%len(angles)],
 			"informationComponent": components[(n-1)%len(components)] + "｜标题在上方居中，说明在下方，间距充足，手机上清晰可读",
 		}
 		for key, value := range fixed {

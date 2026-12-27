@@ -170,7 +170,7 @@ test("HC-17 E 电商模块", async ({ browser }) => {
     const { item, finish } = recorder("ecommerce");
     const product = { name: "product.png", mimeType: "image/png", buffer: productPng() };
     const confirm = async () => {
-        const button = page.getByRole("button", { name: "确认并开始" });
+        const button = page.getByRole("button", { name: /^确认并(开始|策划)$/ });
         await button.waitFor({ timeout: 4_000 }).catch(() => undefined);
         if (await button.isVisible()) await button.click();
     };
@@ -256,23 +256,48 @@ test("HC-17 E 电商模块", async ({ browser }) => {
         await expect(page.locator("main")).toContainText("视频");
         return page.url().replace(BASE, "");
     });
-    await item(page, "E12", "新建项目 → 详情图 9 张分批策划（跳过选方向）并全部出图", async () => {
+    await item(page, "E12", "商品视频面板", async () => {
+        await open(page, "/ecommerce");
+        await page.getByRole("navigation", { name: "创作类型" }).getByText("商品视频").click();
+        await page.waitForTimeout(800);
+        await expect(page.locator("main")).toContainText("视频");
+    });
+    console.log("电商异常", problems);
+    expect(problems).toEqual([]);
+    await context.close();
+    finish();
+});
+
+test("HC-17 F 电商模块：整套详情图与历史", async ({ browser }) => {
+    test.setTimeout(240_000);
+    const { context, page } = await openCanvasContext(browser, USER2);
+    const problems = watch(page);
+    const { item, finish } = recorder("ecommerce-detail");
+    await item(page, "E13", "详情图 9 张：跳过选方向 → 直接策划 → 审阅方案", async () => {
         await open(page, "/ecommerce");
         await page.getByRole("button", { name: "新建项目" }).click();
         await page.getByRole("group", { name: "创作场景" }).getByRole("button", { name: /^详情图/ }).click();
-        await page.locator("main input[type=file]").first().setInputFiles(product);
+        await page.locator("main input[type=file]").first().setInputFiles({ name: "product.png", mimeType: "image/png", buffer: productPng() });
         await expect(page.getByRole("button", { name: "移除第 1 张参考图" })).toBeVisible({ timeout: 20_000 });
         await page.locator("main textarea").first().fill("陶瓷保温杯，外形简洁");
-        const label = await page.getByRole("group", { name: "图片张数" }).innerText();
         await page.getByRole("button", { name: "跳过选方向" }).click();
-        await confirm();
-        const review = page.getByRole("button", { name: /确认.*(生成|出图)|开始生成|生成.*张/ }).first();
-        await expect(page.getByText(/本轮 \d+ 张已全部完成/).or(review)).toBeVisible({ timeout: 90_000 });
-        if (await review.isVisible()) await review.click();
-        await expect(page.getByText(/本轮 \d+ 张已全部完成/)).toBeVisible({ timeout: 90_000 });
-        return label.replace(/\s+/g, " ");
+        await page.getByRole("button", { name: "确认并策划" }).click();
+        await expect(page.getByText("审阅图片方案").first()).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole("region", { name: /^第 \d+ 张图片方案$/ })).toHaveCount(9);
     });
-    await item(page, "E13", "历史项目：列表与打开", async () => {
+    await item(page, "E14", "确认方案 → 9 张全部出图", async () => {
+        await page.getByRole("button", { name: /^按方案生成 9 张图片/ }).click();
+        const again = page.getByRole("dialog").getByRole("button", { name: /^确认/ });
+        await again.waitFor({ timeout: 2_000 }).catch(() => undefined);
+        if (await again.isVisible()) await again.click();
+        await expect(page.getByText("本轮 9 张已全部完成")).toBeVisible({ timeout: 120_000 });
+    });
+    await item(page, "E15", "整套导出 ZIP", async () => {
+        const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: /^导出全部/ }).click()]);
+        expect(download.suggestedFilename()).toMatch(/\.zip$/);
+        return `${download.suggestedFilename()} ${fs.statSync(await download.path()).size} 字节`;
+    });
+    await item(page, "E16", "历史项目：列表与打开", async () => {
         await page.getByRole("button", { name: "历史项目" }).click();
         const history = page.getByRole("region", { name: "我的电商项目" });
         await expect(history).toBeVisible();
@@ -347,7 +372,7 @@ test("HC-17 S 设置页", async ({ browser }) => {
         const inputs = dialog.locator("input[type=text], input:not([type]), textarea");
         await inputs.first().fill(title);
         await inputs.last().fill("HC-17 走查：反馈提交是否正常，请忽略。");
-        await dialog.getByRole("button", { name: /提交/ }).click();
+        await dialog.getByRole("button", { name: /^提交/ }).last().click();
         await expect(content.getByText(title)).toBeVisible({ timeout: 10_000 });
     });
     await item(page, "S07", "问题诊断：导出诊断包", async () => {
@@ -480,7 +505,7 @@ test("HC-17 A 画布运维：各页面", async ({ browser }) => {
     });
     await item(page, "A09", "系统公告：发布后普通用户能看到，再关闭", async () => {
         const title = `走查公告 ${Date.now()}`;
-        const created = await callApi(page, "POST", "/admin/announcements", { title, content: "HC-17 走查", type: "notice", displayMode: "modal" });
+        const created = await callApi(page, "POST", "/admin/announcements", { title, content: "HC-17 走查", level: "info" });
         expect(created.body?.code, created.body?.msg).toBe(0);
         await open(page, "/admin/announcements");
         await expect(page.getByText(title).first()).toBeVisible();

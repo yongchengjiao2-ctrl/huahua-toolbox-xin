@@ -84,7 +84,8 @@ export function startEcommerceDownload(items: EcommerceExportItem[]): boolean {
     const url = `${resourceFileUrl(items[0].resourceId!)}?download=1`;
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "";
+    // HC-17：带上序号和类型，否则浏览器一律存成 file.png
+    anchor.download = `${String(items[0].index + 1).padStart(2, "0")}-${safeName(items[0].image.imageType)}`;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
