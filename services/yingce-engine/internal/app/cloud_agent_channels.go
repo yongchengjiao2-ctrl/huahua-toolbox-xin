@@ -152,7 +152,7 @@ func applyAgentChannelUpdate(repo *repository.Repository, userID string, _ *Clou
 		} else if err != nil {
 			return err
 		}
-		if err := (&Service{repo: tx}).appendAdminAudit(actor, "agent.channel.update", "channel", row.ID, "小影审批修改系统渠道", preview.Items); err != nil {
+		if err := (&Service{repo: tx}).appendAdminAudit(actor, "agent.channel.update", "channel", row.ID, "花花助手审批修改系统渠道", preview.Items); err != nil {
 			return err
 		}
 		preview.Status = "applied"

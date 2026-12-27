@@ -12,7 +12,7 @@ export function creationHistoryMedia(scope: string, signal: AbortSignal, active:
     async function remoteKey(key = "", fallback = "", type = "") {
         assertActive();
         if (resourceIdFromStorageKey(key)) return key;
-        const path = fallback.match(/^\/api\/resources\/([a-zA-Z0-9_:-]+)\/file(?:[?#].*)?$/);
+        const path = fallback.match(/^(?:\/[\w-]+)?\/api\/resources\/([a-zA-Z0-9_:-]+)\/file(?:[?#].*)?$/);
         if (path) return `resource:${path[1]}`;
         const identity = key || fallback;
         if (uploaded.has(identity)) return uploaded.get(identity)!;

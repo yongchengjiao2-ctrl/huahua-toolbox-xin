@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { Alert, App } from "antd";
 import {
     AlertTriangle,
@@ -459,7 +460,7 @@ export function BridgeJobDetailModal({ job, onClose }: { job: BridgeJob | null; 
                             </div>
                             <div className="bridge-tool-grid">
                                 {job.outputArtifacts.map((art) => (
-                                    <a key={art.artifactId} href={`/api/bridge/artifacts/${encodeURIComponent(art.artifactId)}/download`} className="bridge-tool-card no-underline">
+                                    <a key={art.artifactId} href={withHuahuaApiPrefix(`/api/bridge/artifacts/${encodeURIComponent(art.artifactId)}/download`)} className="bridge-tool-card no-underline">
                                         <span className="bridge-icon-tile is-green" aria-hidden="true">
                                             <Download className="size-4" />
                                         </span>

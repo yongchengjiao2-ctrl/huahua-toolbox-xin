@@ -56,7 +56,7 @@ func requestOrigin(c *gin.Context) string {
 			scheme = "http"
 		}
 	}
-	host := strings.TrimSpace(c.Request.Host)
+	host := strings.TrimSpace(huahuaRequestHost(c))
 	host = strings.ReplaceAll(strings.ReplaceAll(host, "\r", ""), "\n", "")
 	if host == "" {
 		return ""

@@ -31,6 +31,7 @@ describe("花花画布 · public 根路径补前缀", () => {
 
 describe("花花画布 · 品牌文案替换", () => {
     test("中文品牌替换且不出现重复词", () => {
+        expect(replaceBrandText("与小影讨论、打开小影助手、小影制作助手")).toBe("与花花助手讨论、打开花花助手、花花制作助手");
         expect(replaceBrandText("在线影策画布、影策画布、影策工作台")).toBe("在线花花画布、花花画布、花花画布工作台");
     });
 

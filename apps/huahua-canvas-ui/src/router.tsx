@@ -82,11 +82,11 @@ function AuthenticatedWorkspaceLayout() {
 function RootLayout() {
     return (
         <>
+            {/* 花花画布：花花积分弹窗与「积分不足 · 去充值」（HC-06）。放在页面前面：直接打开 /wallet 时页面一挂载就发出打开事件，监听要先就位。 */}
+            <HuahuaWalletHost />
             <Outlet />
             {/* 花花画布：账号来自花花工具箱，不出现上游登录弹窗。 */}
             {HUAHUA_SSO_ONLY ? <HuahuaAuthDialogHost /> : <AuthDialogHost />}
-            {/* 花花画布：花花积分弹窗与「积分不足 · 去充值」（HC-06）。 */}
-            <HuahuaWalletHost />
         </>
     );
 }
@@ -120,6 +120,8 @@ const routes: RouteObject[] = [
             { path: "/forgot-password", element: HUAHUA_SSO_ONLY ? <HuahuaAuthRedirect /> : fullScreenDeferred(<ForgotPasswordPage />) },
         ],
     },
+    // 花花画布没有上游欢迎页；与上游关闭欢迎页时一样回到首页。
+    { path: "/welcome", element: <Navigate to="/" replace /> },
     { path: "/share/canvas/:token", element: fullScreenDeferred(<SharedCanvasPage />), errorElement: <RouteErrorPage /> },
     // H5 真人认证回跳页：多在未登录的手机上打开，不进入工作区登录守卫。
     { path: "/ark-portrait/result", element: fullScreenDeferred(<ArkPortraitResultPage />), errorElement: <RouteErrorPage /> },

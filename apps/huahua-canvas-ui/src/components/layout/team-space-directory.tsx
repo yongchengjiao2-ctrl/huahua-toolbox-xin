@@ -10,12 +10,12 @@ import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { listTeams, type SpaceCreditOverview, type TeamSpaceCredit } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 import "./team-spaces.css";
-import { openHuahuaTeamManager } from "@/huahua/teams";
+import { huahuaTeamRole, huahuaTeamRoleLabel, openHuahuaTeamManager, type HuahuaTeamFields } from "@/huahua/teams";
 
 const DIRECTORY_EVENT = "teams:open-space-directory";
 export const openSpaceDirectory = () => window.dispatchEvent(new Event(DIRECTORY_EVENT));
 
-type SpaceRow = { id: string; name: string; parentId?: string; parentName?: string; role?: TeamSpaceCredit["role"]; availableMicrocredits?: number; poolAvailableMicrocredits?: number };
+type SpaceRow = { id: string; name: string; parentId?: string; parentName?: string; role?: TeamSpaceCredit["role"]; availableMicrocredits?: number; poolAvailableMicrocredits?: number } & HuahuaTeamFields;
 
 function creditRows(overview: SpaceCreditOverview): SpaceRow[] {
     return overview.spaces.map((space) => ({ ...space, id: space.teamId }));
@@ -53,7 +53,8 @@ function SpaceRows({ spaces, personalBalance, filter = "", activeId, onChoose }:
                                 <strong>{space.name}</strong>
                                 <small>
                                     {space.parentId ? `${space.parentName} · 小组` : space.id ? "公司 / 独立团队" : "个人钱包"}
-                                    {space.role === "owner" ? " · 所有者或管理员" : ""}
+                                    {/* 花花团队区分所有者和管理员（两者在引擎里都是 owner）。 */}
+                                    {space.id && huahuaTeamRole(space) !== "member" ? ` · ${huahuaTeamRoleLabel(space)}` : ""}
                                 </small>
                             </span>
                             {current ? <Check className="size-4 shrink-0" aria-label="当前空间" /> : null}

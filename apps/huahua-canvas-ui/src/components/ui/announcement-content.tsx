@@ -1,3 +1,4 @@
+import { appUrl } from "@/huahua/brand";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -35,7 +36,8 @@ export function AnnouncementContent({ content, className }: AnnouncementContentP
 function safeHref(value?: string) {
     if (!value || typeof window === "undefined") return null;
     try {
-        const url = new URL(value, window.location.href);
+        // 公告里写的站内地址（/skills 这类）要补上部署前缀。
+        const url = new URL(value.startsWith("/") && !value.startsWith("//") ? appUrl(value) : value, window.location.href);
         return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
     } catch {
         return null;
