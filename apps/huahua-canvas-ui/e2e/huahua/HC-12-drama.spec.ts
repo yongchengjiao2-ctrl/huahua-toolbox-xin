@@ -70,14 +70,21 @@ test("HC-12 短剧流水线走查（D01–D20）", async ({ browser }) => {
     });
 
     // D01 作品列表与状态筛选
-    await expect(page.getByRole("radio", { name: /^全部/ }).first()).toBeVisible({ timeout: 60_000 });
-    await page.getByRole("radio", { name: /^已暂停/ }).first().click();
-    await page.waitForTimeout(800);
-    await shot(page, "D01-projects-paused");
-    await page.getByRole("radio", { name: /^全部/ }).first().click();
-    await page.waitForTimeout(800);
-    await shot(page, "D01-projects");
-    record("D01", "短剧作品列表、状态筛选（全部/制作中/已暂停/未开始）", true);
+    // 全新数据目录里一部作品都没有时只显示空状态（没有状态筛选），这时跳过筛选检查（HC-11 用全新数据目录复跑时发现）
+    const allFilter = page.getByRole("radio", { name: /^全部/ }).first();
+    await expect(allFilter.or(page.getByRole("heading", { name: "拖入一本小说，开始做短剧" }))).toBeVisible({ timeout: 60_000 });
+    if (await allFilter.isVisible()) {
+        await page.getByRole("radio", { name: /^已暂停/ }).first().click();
+        await page.waitForTimeout(800);
+        await shot(page, "D01-projects-paused");
+        await allFilter.click();
+        await page.waitForTimeout(800);
+        await shot(page, "D01-projects");
+        record("D01", "短剧作品列表、状态筛选（全部/制作中/已暂停/未开始）", true);
+    } else {
+        await shot(page, "D01-projects-empty");
+        record("D01", "短剧作品列表（空数据目录：只有空状态，无筛选）", true);
+    }
 
     // D02 新建：三种来源（小说原文/剧本/分镜）
     await page.goto("/yingce-canvas/projects/new");
