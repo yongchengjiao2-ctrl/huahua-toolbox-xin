@@ -1,0 +1,17 @@
+
+Running 2 tests using 1 worker
+
+  ✓  1 e2e/huahua/HC-17b-verify.spec.ts:21:5 › A6 短剧剧情段 → 世界引擎打开 (15.3s)
+接口：GET /admin | GET /admin/users | GET /admin/channels | GET /admin/settings/runtime-policy | PUT /admin/settings/appearance | POST /admin/huahua-sync | GET /admin/huahua-sync | GET /internal | GET /internal/huahua-status | POST /internal/huahua-sync | GET /%69nternal/huahua-status | GET //internal/huahua-status | GET /public/../internal/huahua-status | GET /public/..%2fadmin/users
+普通用户：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+普通用户+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+普通用户+伪造请求头：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+普通用户+伪造 Cookie：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+普通用户+全部伪造(Bearer)：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+无令牌：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+无令牌+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+无令牌+全部伪造：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+  ✓  2 e2e/huahua/HC-17b-verify.spec.ts:80:5 › S 安全回归：/admin、/internal 只认真实站长身份 (210ms)
+
+  2 passed (16.3s)
+EXIT 0

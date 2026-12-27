@@ -44,6 +44,10 @@ func TestHC21ServerCanvasRequiresLogin(t *testing.T) {
 	e := newHC21Env(t, "server")
 	var got http.Header
 	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 后台的模型同步也会打到这里，和被测请求无关；不忽略的话偶发把 got 冲掉（HC-17b）
+		if strings.HasPrefix(r.URL.Path, "/api/internal/") {
+			return
+		}
 		got = r.Header.Clone()
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -79,6 +79,7 @@ type AppConfig struct {
 type AppComponents struct {
 	applications   *catalog.Registry
 	adminAccess    *adminaccess.Store
+	stopDramaDaily func()
 	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
 	Auth           *auth.Service
@@ -117,6 +118,9 @@ func (a *AppComponents) Shutdown() {
 	}
 	// HC-05：花花画布引擎（yingce-engine 子进程）随 core-engine 一起退出。
 	stopYingceSidecar()
+	if a.stopDramaDaily != nil {
+		a.stopDramaDaily()
+	}
 	if a.applications != nil {
 		_ = a.applications.Close()
 	}
@@ -2635,7 +2639,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
 	registerDramaDailyRoutes(mux, mode)
-	startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
+	stopDramaDaily := startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
@@ -3788,7 +3792,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		return "", false
 	}, authSvc)
 	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, secured))))
-	return &AppComponents{applications: apps, CutGateway: cutGateway, adminAccess: access,
+	return &AppComponents{applications: apps, CutGateway: cutGateway, adminAccess: access, stopDramaDaily: stopDramaDaily,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,

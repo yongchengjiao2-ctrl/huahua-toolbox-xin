@@ -1,0 +1,10 @@
+[stdin] ✅ core-engine 结束后 yingce-engine (pid 5676) 已退出
+[term] ✅ core-engine 结束后 yingce-engine (pid 5760) 已退出
+scripts/huahua-canvas-proc-check.sh: line 22:  5784 Killed                  env HUAHUA_YINGCE_ENGINE_BIN="$eng_bin" "${extra[@]}" "$core_bin" --mode local --watch-stdin --addr "127.0.0.1:$port" --data-dir "$d/data" --web-dir "$root/apps/workspace-web" < "$d/in" > "$d/core.log" 2>&1
+[kill9] ✅ core-engine 结束后 yingce-engine (pid 5827) 已退出
+EXIT 0
+[stdin] ✅ core-engine 结束后 yingce-engine (pid 5675) 已退出
+[term] ✅ core-engine 结束后 yingce-engine (pid 5752) 已退出
+scripts/huahua-canvas-proc-check.sh: line 22:  5796 Killed                  env HUAHUA_YINGCE_ENGINE_BIN="$eng_bin" "${extra[@]}" "$core_bin" --mode local --watch-stdin --addr "127.0.0.1:$port" --data-dir "$d/data" --web-dir "$root/apps/workspace-web" < "$d/in" > "$d/core.log" 2>&1
+[kill9] ✅ core-engine 结束后 yingce-engine (pid 5835) 已退出
+EXIT 0

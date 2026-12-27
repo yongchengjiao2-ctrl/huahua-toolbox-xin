@@ -111,7 +111,8 @@ func (r *Repository) Skills(filter SkillListFilter) ([]model.Skill, int64, error
 	case "new":
 		order = "skills.created_at desc"
 	case "popular":
-		order = "(skills.initial_added_count + (SELECT COUNT(*) FROM user_skill_states metric_states WHERE metric_states.skill_id = skills.id AND metric_states.added = true)) desc, skills.updated_at desc"
+		// 花花画布（HC-17b）：人气相同时先看推荐权重。全新安装时所有内置技能人气都是 0，只按更新时间会把主打的短剧工作流排到第 2 页。
+		order = "(skills.initial_added_count + (SELECT COUNT(*) FROM user_skill_states metric_states WHERE metric_states.skill_id = skills.id AND metric_states.added = true)) desc, skills.sort_weight desc, skills.updated_at desc"
 	}
 	var skills []model.Skill
 	err := query.Select("skills.*").Order(order + ", skills.id").Limit(filter.Limit).Offset(filter.Offset).Find(&skills).Error

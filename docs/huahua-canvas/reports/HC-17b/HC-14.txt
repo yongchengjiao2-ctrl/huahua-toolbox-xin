@@ -1,0 +1,52 @@
+
+Running 42 tests using 1 worker
+
+  ✓   1 e2e/huahua/HC-14-library.spec.ts:98:5 › 01 技能广场：内置技能、封面图正常、没有上游品牌名 (4.5s)
+  ✓   2 e2e/huahua/HC-14-library.spec.ts:111:5 › 02 技能分类、搜索、排序、清除筛选 (4.9s)
+  ✓   3 e2e/huahua/HC-14-library.spec.ts:130:5 › 03 技能详情：文件树、预览 / 源码、原始文件 (4.9s)
+  ✓   4 e2e/huahua/HC-14-library.spec.ts:147:5 › 04 加入 / 移除我的技能，收藏 / 取消收藏 (4.8s)
+  ✓   5 e2e/huahua/HC-14-library.spec.ts:168:5 › 05 我的分类：新建、归类、筛选、删除 (4.9s)
+  ✓   6 e2e/huahua/HC-14-library.spec.ts:191:5 › 06 按行业推荐：切换行业、安装推荐技能 (5.9s)
+  ✓   7 e2e/huahua/HC-14-library.spec.ts:211:5 › 07 普通用户没有安装 / 管理入口，接口同样拒绝 (85ms)
+  ✓   8 e2e/huahua/HC-14-library.spec.ts:226:5 › 08 站长安装 Markdown 技能 (5.6s)
+
+  ✓   9 e2e/huahua/HC-14-library.spec.ts:235:5 › 09 站长安装 ZIP 技能包；坏包给出可读原因 (9.3s)
+  ✓  10 e2e/huahua/HC-14-library.spec.ts:252:5 › 10 GitHub 安装：地址校验（非 GitHub、本机地址一律拒绝） (3.8s)
+
+  ✓  11 e2e/huahua/HC-14-library.spec.ts:264:5 › 11 GitHub 安装：选子目录安装、多文件、来源与提交版本 (7.7s)
+  ✓  12 e2e/huahua/HC-14-library.spec.ts:284:5 › 12 GitHub 同步：仓库有新提交后更新到新版本 (4.3s)
+  ✓  13 e2e/huahua/HC-14-library.spec.ts:300:5 › 13 GitHub 重定向到本机地址时拒绝，本机服务收不到请求 (53ms)
+  ✓  14 e2e/huahua/HC-14-library.spec.ts:309:5 › 14 从空白创建单文件技能；公开后普通用户能看到 (4.1s)
+  ✓  15 e2e/huahua/HC-14-library.spec.ts:333:5 › 15 技能工作台：改文件、保存、预览 (7.6s)
+  ✓  16 e2e/huahua/HC-14-library.spec.ts:352:5 › 16 删除技能 (10.4s)
+  ✓  17 e2e/huahua/HC-14-library.spec.ts:369:5 › 17 插件中心：分类、搜索、状态 / 来源 / 上游筛选、刷新 (6.0s)
+  ✓  18 e2e/huahua/HC-14-library.spec.ts:395:5 › 18 插件文档弹窗 (3.3s)
+  ✓  19 e2e/huahua/HC-14-library.spec.ts:406:5 › 19 启用 / 停用插件，刷新后保持；系统插件普通用户不能切换 (3.1s)
+  ✓  20 e2e/huahua/HC-14-library.spec.ts:419:5 › 20 Eagle 设置：保存配置、打开 Eagle 素材库（本机没装 Eagle 时给出提示） (4.6s)
+  ✓  21 e2e/huahua/HC-14-library.spec.ts:451:5 › 21 素材库：新增文本素材 (3.0s)
+  ✓  22 e2e/huahua/HC-14-library.spec.ts:464:5 › 22 上传图片（批量弹窗：多选、分类、标签、完成） (2.8s)
+  ✓  23 e2e/huahua/HC-14-library.spec.ts:480:5 › 23 上传 3D 模型 (205ms)
+  ✓  24 e2e/huahua/HC-14-library.spec.ts:490:5 › 24 改名、编辑、复制文本、下载图片 (4.9s)
+  ✓  25 e2e/huahua/HC-14-library.spec.ts:509:5 › 25 素材档案：预览抽屉、图片缩放 (1.5s)
+  ✓  26 e2e/huahua/HC-14-library.spec.ts:520:5 › 26 我的分类：新建、移动、筛选、重命名、删除 (5.3s)
+  ✓  27 e2e/huahua/HC-14-library.spec.ts:547:5 › 27 按类型 / 业务分类筛选、搜索、显示密度 (2.3s)
+  ✓  28 e2e/huahua/HC-14-library.spec.ts:566:5 › 28 推荐为官方素材：授权说明用花花画布，站长后台能收到 (2.4s)
+
+  ✓  29 e2e/huahua/HC-14-library.spec.ts:578:5 › 29 批量选择：全选、导出、移入回收站 (2.5s)
+  ✓  30 e2e/huahua/HC-14-library.spec.ts:599:5 › 30 回收站：还原、彻底删除、清空 (4.4s)
+
+  ✓  31 e2e/huahua/HC-14-library.spec.ts:616:5 › 31 导入素材包：恢复刚才导出的素材；坏包提示 (3.4s)
+  ✓  32 e2e/huahua/HC-14-library.spec.ts:635:5 › 32 账号容量「购买空间」打开花花充值，不出现上游支付 (259ms)
+  ✓  33 e2e/huahua/HC-14-library.spec.ts:646:5 › 33 从网址导入素材不能访问本机 / 内网（SSRF） (97ms)
+  ✓  34 e2e/huahua/HC-14-library.spec.ts:675:5 › 34 新建任务：表单校验、创建视频任务 (9.9s)
+  ✓  35 e2e/huahua/HC-14-library.spec.ts:691:5 › 35 取消排队中的任务：继续等待 / 确认取消；详情里也能取消 (5.1s)
+  ✓  36 e2e/huahua/HC-14-library.spec.ts:716:5 › 36 已提交给模型的任务不显示取消，接口拒绝取消 (2.6s)
+  ✓  37 e2e/huahua/HC-14-library.spec.ts:732:5 › 37 重试已取消的任务 → 重新排队并完成 (35.5s)
+  ✓  38 e2e/huahua/HC-14-library.spec.ts:748:5 › 38 筛选：状态、类型、模型、画布、搜索；清除 (2.8s)
+  ✓  39 e2e/huahua/HC-14-library.spec.ts:768:5 › 39 视图：列表 / 网格、按画布分组，刷新后保持 (2.9s)
+  ✓  40 e2e/huahua/HC-14-library.spec.ts:782:5 › 40 任务详情：结果播放、日志、复制任务 ID；失败任务可导出诊断 (3.2s)
+  ✓  41 e2e/huahua/HC-14-library.spec.ts:800:5 › 41 生成的视频自动进素材库：封面能显示、档案里能播放 (2.7s)
+  ✓  42 e2e/huahua/HC-14-library.spec.ts:812:5 › 42 全程没有页面脚本错误，本模块没有 404 (5ms)
+
+  42 passed (3.3m)
+EXIT 0

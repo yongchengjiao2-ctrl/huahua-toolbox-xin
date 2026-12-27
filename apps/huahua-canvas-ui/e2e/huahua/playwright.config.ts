@@ -17,6 +17,8 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         locale: "zh-CN",
         actionTimeout: Number(process.env.ACTION_TIMEOUT || 15_000),
+        // 没有 UTF-8 语言环境时（容器默认 LANG 为空），Chromium 会丢掉含中文的下载文件名，suggestedFilename() 恒为 "download"。
+        launchOptions: { env: { ...process.env, LC_ALL: process.env.LC_ALL || "C.UTF-8" } as Record<string, string> },
         trace: "off",
         screenshot: "off",
     },

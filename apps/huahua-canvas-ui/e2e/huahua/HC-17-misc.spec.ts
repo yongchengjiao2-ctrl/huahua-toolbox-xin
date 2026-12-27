@@ -454,8 +454,9 @@ test.skip("HC-17 A 画布运维：权限", async ({ browser }) => {
     await item(noToken.page, "A03", "无令牌冒充站长 ID", async () => {
         await denied(noToken.page, /请从.*打开花花画布/);
         const me = await callApi(noToken.page, "GET", "/auth/session");
-        expect(me.status).toBe(401);
-        expect(me.body?.data?.user).toBeUndefined();
+        // HC-21 起未登录时会话接口返回 200 + 空用户（页面据此提示从工具箱打开），读数据的接口仍是 401
+        expect(me.body?.data?.user ?? null).toBeNull();
+        expect((await callApi(noToken.page, "GET", "/canvas-projects")).status).toBe(401);
     });
     await noToken.context.close();
     finish();
@@ -572,7 +573,7 @@ test.skip("HC-17 B 画布运维：操作", async ({ browser }) => {
     finish();
 });
 
-// 同步部分失败的显示：需要另起一个「引擎旁边没有插件目录」的实例（把 yingce-engine 复制到仓库外再指给 HUAHUA_YINGCE_ENGINE_BIN），
+// 同步部分失败的显示：需要另起一个「引擎旁边没有插件目录」的实例（把 yingce-engine 复制到仓库外再指给 HUAHUA_YINGCE_ENGINE_BIN，并且从仓库外的目录启动 core-engine，否则会按当前目录找到 plugins/），
 // 所有模型都会报「请选择有效的模型请求协议」。地址用 BROKEN_BASE 传入，没传就跳过。
 test("HC-17 G 同步失败数量与原因", async ({ browser }) => {
     const base = process.env.BROKEN_BASE || "";

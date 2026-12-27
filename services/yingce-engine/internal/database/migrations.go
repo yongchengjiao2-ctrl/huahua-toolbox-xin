@@ -1240,7 +1240,7 @@ func MigrateSchema(db *gorm.DB) error {
 			return fmt.Errorf("初始化数据库迁移记录：%w", err)
 		}
 		if err := tx.AutoMigrate(&yingceSchemaMigration{}); err != nil {
-			return fmt.Errorf("初始化出彩迁移记录：%w", err)
+			return fmt.Errorf("初始化花花画布迁移记录：%w", err)
 		}
 		if err := relocateLegacyOfficialMigrations(tx); err != nil {
 			return err
@@ -1285,7 +1285,7 @@ func MigrateSchema(db *gorm.DB) error {
 				return err
 			}
 			if err := item.apply(tx); err != nil {
-				return fmt.Errorf("执行出彩迁移 %d（%s）：%w", item.version, item.name, err)
+				return fmt.Errorf("执行花花画布迁移 %d（%s）：%w", item.version, item.name, err)
 			}
 			if err := tx.Create(&yingceSchemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now().UTC()}).Error; err != nil {
 				return err
@@ -1352,7 +1352,7 @@ func relocateLegacyOfficialMigrations(tx *gorm.DB) error {
 			return err
 		}
 		if count != 0 {
-			return fmt.Errorf("出彩迁移记录已存在，拒绝转换")
+			return fmt.Errorf("花花画布迁移记录已存在，拒绝转换")
 		}
 		for i, row := range rows {
 			if err := tx.Create(&yingceSchemaMigration{Version: int64(i + 1), Name: row.Name, Checksum: row.Checksum, AppliedAt: row.AppliedAt}).Error; err != nil {
@@ -1382,7 +1382,7 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 	hasYingceMigrations := db.Migrator().HasTable(&yingceSchemaMigration{})
 	if hasYingceMigrations {
 		if err := db.Model(&yingceSchemaMigration{}).Select("COALESCE(MAX(version), 0)").Scan(&status.YingceCurrent).Error; err != nil {
-			return status, fmt.Errorf("读取出彩数据库结构版本：%w", err)
+			return status, fmt.Errorf("读取花花画布数据库结构版本：%w", err)
 		}
 	}
 	if status.Current != status.Expected {
@@ -1456,7 +1456,7 @@ func RequireSchemaVersion(db *gorm.DB) error {
 		return fmt.Errorf("数据库结构版本 %d 高于程序支持的 %d，拒绝使用旧程序连接新数据库", status.Current, status.Expected)
 	}
 	if !status.Ready {
-		return fmt.Errorf("出彩数据库迁移尚未完成，请先执行 migrate-schema up")
+		return fmt.Errorf("花花画布数据库迁移尚未完成，请先执行 migrate-schema up")
 	}
 	return nil
 }

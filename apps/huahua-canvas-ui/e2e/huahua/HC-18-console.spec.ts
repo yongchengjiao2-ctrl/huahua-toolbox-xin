@@ -45,6 +45,10 @@ async function openConsole(browser: Browser, hash = "/canvasData/overview") {
     const token = await toolboxToken(ADMIN);
     const context = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 }, locale: "zh-CN", deviceScaleFactor: Number(process.env.SHOT_SCALE || 1) });
     await context.addInitScript((value) => localStorage.setItem("hh-webmaster-admin-token", value), token);
+    // 记下内嵌页渲染完成后报告的地址，goTab 用
+    await context.addInitScript(() => {
+        if (window.parent === window) window.addEventListener("message", (event) => { if (event.data?.type === "huahua-ops:route") (window as any).__opsRoute = event.data.path; });
+    });
     const page = await context.newPage();
     const problems: string[] = [];
     page.on("pageerror", (error) => problems.push(`pageerror ${error.message}`));
@@ -64,6 +68,8 @@ async function goTab(page: Page, ops: FrameLocator, key: keyof typeof OPS_PAGES,
     await page.locator(".adm-sidebar").getByRole("link", { name: def.label, exact: true }).click();
     await page.getByLabel(`${def.label}分栏`).getByText(tab.label, { exact: true }).click();
     await expect.poll(() => page.frames().find((frame) => frame.url().includes("/yingce-canvas-admin/"))?.url().replace(/.*yingce-canvas-admin/, "").replace(/[?#].*/, ""), { timeout: 15_000 }).toBe(tab.path);
+    // 地址先变、内容渲染完才换页（HC-17b）：只等地址会提前返回，马上切回原分栏时原页面没卸载过，列表不会重读
+    await expect.poll(() => page.evaluate(() => (window as any).__opsRoute), { timeout: 15_000 }).toBe(tab.path);
     await ops.locator(".admin-page-title").waitFor({ timeout: 15_000 });
     return tab;
 }
