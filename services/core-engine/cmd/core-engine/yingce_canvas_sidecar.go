@@ -570,9 +570,10 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cDisp == "" {
 			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
 		}
-		// HC-17：hh_uid 冒充本机站长账号时不认（即使只给普通权限，也会读到站长本人的画布和素材）。
+		// HC-17：hh_uid 指向本机站长账号、却没有有效令牌时不认（冒充，或站长自己的令牌已失效）：
+		// 即使只给普通权限，也会读到站长本人的画布和素材。返回空 uid，接口据此回 401 让宿主重新登录。
 		if m.claimsLocalAdmin(cUID) {
-			cUID, cUname = "", ""
+			return "", "", "", "user", false
 		}
 		if cUID != "" || cUname != "" {
 			if cUID == "" {
@@ -776,6 +777,15 @@ func registerEmbeddedYingceCanvasRoutes(
 					})
 					return
 				}
+			}
+
+			if uid == "" {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"code": http.StatusUnauthorized,
+					"data": nil,
+					"msg":  "登录已失效，请在花花工具箱重新登录后再打开画布",
+				})
+				return
 			}
 
 			// HC-17：「画布运维」里的模型同步状态（只有站长能走到这里）。

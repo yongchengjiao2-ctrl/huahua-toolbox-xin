@@ -138,6 +138,9 @@ func TestHC17CanvasOpsPermissionsAndPartialSync(t *testing.T) {
 	if uid, isAdmin := idOf("?hh_uid=" + adminID); uid == adminID || isAdmin {
 		t.Fatalf("未验证的 hh_uid 拿到了站长身份：%s %v", uid, isAdmin)
 	}
+	if code, body := do("GET", "/canvas-projects?hh_uid="+adminID, nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("没有有效令牌的站长 ID 应 401：%d %s", code, body)
+	}
 	if uid, _ := idOf("?hh_uid=" + memberID); uid != memberID {
 		t.Fatalf("普通 hh_uid 应保留：%s", uid)
 	}

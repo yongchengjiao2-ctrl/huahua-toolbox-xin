@@ -40,6 +40,9 @@ export interface CanvasModel {
   listed: boolean;
   isDefault: boolean;
   defaultPinned: boolean;
+  /** HC-13：文本模型能否接收图片；pinned = 站长指定，否则按型号自动识别 */
+  imageInput: boolean;
+  imageInputPinned: boolean;
 }
 interface SyncStatus {
   engineRunning: boolean;
@@ -197,6 +200,31 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
         </div>
       ),
     },
+    {
+      key: "imageInput",
+      title: "支持图片输入",
+      width: 176,
+      render: (m) =>
+        m.capability === "text" ? (
+          <Seg
+            size="sm"
+            aria-label={`${m.displayName} 支持图片输入`}
+            value={m.imageInputPinned ? (m.imageInput ? "on" : "off") : "auto"}
+            onChange={(v) => {
+              if (busy) return;
+              const label = v === "auto" ? "改为自动识别" : v === "on" ? "设为支持" : "设为不支持";
+              post("/canvas-models/image-input", { modelKey: m.modelKey, supported: v === "auto" ? null : v === "on" }, "i:" + m.modelKey, `${m.displayName} 图片输入${label}`);
+            }}
+            options={[
+              { value: "auto", label: m.imageInputPinned ? "自动" : `自动（${m.imageInput ? "支持" : "不支持"}）` },
+              { value: "on", label: "开" },
+              { value: "off", label: "关" },
+            ]}
+          />
+        ) : (
+          <span className="hh-muted">—</span>
+        ),
+    },
     { key: "source", title: "来源", width: 104, muted: true, render: (m) => SOURCE_LABEL[m.source] || m.source },
     {
       key: "listed",
@@ -241,7 +269,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
       padding="md"
       title="模型"
       icon={<Waypoints />}
-      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。只有上架的模型会同步给画布；每种能力一个默认模型。` : "正在读取…"}
+      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。只有上架的模型会同步给画布；每种能力一个默认模型。「支持图片输入」决定画布 Agent 和电商能不能用这个文本模型看图。` : "正在读取…"}
       actions={
         <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={reload}>
           刷新
@@ -269,7 +297,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
           options={[{ value: "all", label: "全部", count: catalog?.models.length }, ...CAPS.map((c) => ({ value: c, label: CAP_LABEL[c], count: counts[c] || 0 }))]}
         />
       </div>
-      <Table aria-label="画布模型" columns={columns} rows={rows} rowKey={(m) => m.modelKey} loading={!catalog} minWidth={760} dense />
+      <Table aria-label="画布模型" columns={columns} rows={rows} rowKey={(m) => m.modelKey} loading={!catalog} minWidth={960} dense />
       <PriceDialog model={editing} unit={unit} onClose={() => setEditing(null)} onSave={(m, pts) => post("/canvas-models/price", { modelKey: m.modelKey, basePoints: pts }, "p:" + m.modelKey, `${m.displayName} 单价改为 ${pts} ${unit}`)} />
     </Card>
   );

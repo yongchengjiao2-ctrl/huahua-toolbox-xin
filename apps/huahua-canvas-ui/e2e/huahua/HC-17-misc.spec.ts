@@ -427,8 +427,8 @@ test("HC-17 A 画布运维：权限", async ({ browser }) => {
     const bossId = ((await (await fetch(`${BASE}/api/v1/auth/me`, { headers: { authorization: `Bearer ${bossToken}` } })).json().catch(() => ({}))) as { user?: { id?: string }; id?: string });
     const adminId = bossId.user?.id || bossId.id || "local-admin";
     const memberToken = await toolboxToken(USER);
-    const denied = async (page: Page) => {
-        await expect(page.getByRole("heading", { name: "无权限" })).toBeVisible({ timeout: 20_000 });
+    const denied = async (page: Page, heading: string | RegExp = "无权限") => {
+        await expect(page.getByRole("heading", { name: heading })).toBeVisible({ timeout: 20_000 });
         await expect(page.locator(".admin-sidebar")).toHaveCount(0);
         for (const [method, route] of [
             ["GET", "/admin/users"], ["GET", "/admin/channels"], ["GET", "/admin/huahua-sync"], ["POST", "/admin/huahua-sync"], ["PATCH", "/admin/settings/features"],
@@ -451,10 +451,10 @@ test("HC-17 A 画布运维：权限", async ({ browser }) => {
     await withToken.context.close();
     const noToken = await forgedContext(browser, "", adminId);
     await item(noToken.page, "A03", "无令牌冒充站长 ID", async () => {
-        await denied(noToken.page);
+        await denied(noToken.page, /请从.*打开花花画布/);
         const me = await callApi(noToken.page, "GET", "/auth/session");
-        expect(me.body?.data?.user?.id).not.toBe(adminId);
-        expect(me.body?.data?.user?.role).toBe("user");
+        expect(me.status).toBe(401);
+        expect(me.body?.data?.user).toBeUndefined();
     });
     await noToken.context.close();
     finish();
@@ -501,6 +501,18 @@ test("HC-17 A 画布运维：各页面", async ({ browser }) => {
             expect((await callApi(page, method, route, {})).status, route).toBe(403);
         problems.splice(0);
     });
+    console.log("画布运维页面异常", problems);
+    expect(problems).toEqual([]);
+    await context.close();
+    finish();
+});
+
+test("HC-17 B 画布运维：操作", async ({ browser }) => {
+    test.setTimeout(240_000);
+    await adminToken();
+    const { context, page } = await openCanvasContext(browser, ADMIN);
+    const { item, finish } = recorder("admin-ops");
+    const problems = watch(page);
     await item(page, "A08", "渠道与模型：同步状态、立即同步、搜索", async () => {
         await open(page, "/admin/channels");
         await expect(page.getByTestId("huahua-ops-sync")).toContainText("没同步成功");
@@ -548,6 +560,30 @@ test("HC-17 A 画布运维：各页面", async ({ browser }) => {
         await expect(row.getByText("已启用")).toBeVisible();
         expect((await callApi(user.page, "GET", "/canvas-projects")).body?.code).toBe(0);
         await user.context.close();
+    });
+    await item(page, "A13", "站长后台「花花画布」：支持图片输入 自动 / 开 / 关，同步到画布", async () => {
+        // 用画布这边的令牌：同一账号再次登录会让之前的令牌失效。
+        const token = (await context.cookies()).find((cookie) => cookie.name === "huahua_canvas_token")!.value;
+        const web = await context.newPage();
+        await web.addInitScript((value) => localStorage.setItem("hh-webmaster-admin-token", value), token);
+        await web.goto("/admin/next/#/canvas");
+        const seg = web.getByLabel("DeepSeek V3 (短剧爽点扩写与提示词) 支持图片输入");
+        await expect(seg).toBeVisible({ timeout: 20_000 });
+        await expect(seg).toContainText("自动（不支持）");
+        const vision = async () => {
+            const models = (await callApi(page, "GET", "/admin/channel-models")).body?.data?.models as Array<{ modelKey: string; capabilityConfig?: { text?: { references?: { maxImages?: number } } } }>;
+            return models.find((entry) => entry.modelKey === seen)?.capabilityConfig?.text?.references?.maxImages ?? 0;
+        };
+        const seen = await seg.locator("xpath=ancestor::tr").locator(".hc7-model__key").innerText();
+        expect(await vision()).toBe(0);
+        await seg.getByText("开", { exact: true }).click();
+        await expect.poll(vision, { timeout: 15_000 }).toBeGreaterThan(0);
+        await seg.scrollIntoViewIfNeeded();
+        if (process.env.SHOT_DIR) await web.screenshot({ path: path.join(process.env.SHOT_DIR, "A13-webmaster.png") });
+        await seg.getByText("自动", { exact: true }).click();
+        await expect.poll(vision, { timeout: 15_000 }).toBe(0);
+        await web.close();
+        return seen;
     });
     await item(page, "A12", "电商 Agent 配置：上线检查全部就绪", async () => {
         await open(page, "/admin/ecommerce/agent");
