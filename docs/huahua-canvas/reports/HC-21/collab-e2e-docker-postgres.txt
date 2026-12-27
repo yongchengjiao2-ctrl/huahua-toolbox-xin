@@ -1,0 +1,18 @@
+✅ 画布健康检查：{"ok":true,"installed":true,"running":true,"synced":true,"plugins":true,"agent":true,"database":"postgres"}
+✅ 未登录：HTTP 401「请先登录花花工具箱，再打开花花画布」
+✅ 未登录页面提示从花花工具箱打开
+📸 01-guest
+✅ 爱丽丝新建团队画布：HTTP 200 ok
+✅ 协作 WebSocket 走访问域名：ws://172.17.0.1:8088/yingce-canvas/api/teams/team_46683000a6d145e3/workspace/canvas-projects/hc21-my5x5xf2/realtime
+✅ 鲍勃看到爱丽丝在线和她的光标（在线 2）
+📸 02-bob-sees-alice-cursor
+✅ 爱丽丝加的文本节点出现在鲍勃的画布上（2）
+✅ 爱丽丝看到鲍勃的光标
+📸 03-alice-canvas
+📸 04-bob-canvas
+✅ Agent 对话：已完成
+✅ Agent 各步只扣爱丽丝：爱丽丝 100 → 96，鲍勃 100 → 100
+📸 05-agent
+pageErrors [] badResponses []
+✅ 没有页面错误，登录后没有 4xx/5xx
+全部通过

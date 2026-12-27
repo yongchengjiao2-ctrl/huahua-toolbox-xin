@@ -2,6 +2,8 @@
 // 只走 HTTP（等同画布前端的请求）。用法：BASE=http://127.0.0.1:18790 node scripts/huahua-canvas-hc21-billing-e2e.cjs
 // 需要：core-engine 以 HUAHUA_ENABLE_POINTS_BILLING=true 启动。站长账号默认 zhanzhang / Admin-pass-2026（没有就创建）。
 const BASE = process.env.BASE || "http://127.0.0.1:18790";
+// 模拟「本机工具箱登录云端账号」：BASE 是本机进程（HUAHUA_OFFICIAL_API_SERVER 指向 CLOUD），账号、积分都在 CLOUD。
+const CLOUD = process.env.CLOUD || "";
 const ADMIN = { username: process.env.ADMIN_USER || "zhanzhang", password: process.env.ADMIN_PASS || "Admin-pass-2026", displayName: "站长" };
 const ROUNDS = Number(process.env.ROUNDS || 3);
 let failed = 0;
@@ -10,7 +12,8 @@ const points = (micros) => micros / 1e6;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function call(method, path, { token, canvasToken, body, headers } = {}) {
-    const res = await fetch(BASE + path, {
+    const host = CLOUD && !path.startsWith("/yingce-canvas/") ? CLOUD : BASE;
+    const res = await fetch(host + path, {
         method,
         headers: {
             ...(body ? { "Content-Type": "application/json" } : {}),
@@ -122,6 +125,20 @@ async function run(user, body, path = "/tasks", headers) {
     const guess = await call("POST", `${gw}/images/generations`, { token: "hhgw_guess", headers: { "X-Huahua-Acting-User": b.id }, body: { model: "gpt-image-1", prompt: "x" } });
     const untouched = (await wallet(b)).available === lastB.available;
     check(untouched && (process.env.MODE !== "server" || guess.status === 401), `猜网关 Key 并伪造操作者：乙的余额不变（HTTP ${guess.status}）`);
+
+    if (CLOUD) {
+        // 冒充：本机只写 hh_uid，不带令牌
+        const fake = await fetch(`${BASE}/yingce-canvas/api/wallet?hh_uid=${b.id}`);
+        check(fake.status === 401, `只写别人的 hh_uid、不带令牌：HTTP ${fake.status}`);
+        // 乙的令牌配甲的 hh_uid：扣乙，不扣甲
+        const [a2, b2] = [await wallet(a), await wallet(b)];
+        const mix = await fetch(`${BASE}/yingce-canvas/api/tasks?hh_uid=${a.id}`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: `huahua_canvas_token=${b.token}; huahua_canvas_uid=${a.id}` }, body: JSON.stringify(taskBody(channelId, "image", "gpt-image-1", "混用身份", { size: "1024x1024" })) });
+        await sleep(6000);
+        const [a3, b3] = [await wallet(a), await wallet(b)];
+        check(mix.status === 200 && a3.available === a2.available && b3.available < b2.available, `乙的令牌配甲的 hh_uid：甲不变（${points(a3.available)}），扣乙 ${points(b2.available - b3.available)}`);
+        console.log(failed ? `失败 ${failed} 项` : "全部通过");
+        process.exit(failed ? 1 : 0);
+    }
 
     // 团队任务
     const team = await call("POST", "/api/v1/teams/create", { token: a.token, body: { name: "HC21 小组" } });

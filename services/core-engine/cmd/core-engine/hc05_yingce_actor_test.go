@@ -56,8 +56,8 @@ func TestHC05LocalCanvasActorIgnoresForgedRole(t *testing.T) {
 		wantID    string
 		wantAdmin bool
 	}{
-		{"伪造 Cookie 角色，无令牌", req("", map[string]string{"huahua_canvas_uid": "evil", "huahua_canvas_role": "admin"}), "evil", false},
-		{"伪造地址栏角色，无令牌", req("?hh_uid=evil2&hh_role=admin", nil), "evil2", false},
+		{"伪造 Cookie 角色，无令牌", req("", map[string]string{"huahua_canvas_uid": "evil", "huahua_canvas_role": "admin"}), "", false},
+		{"伪造地址栏角色，无令牌", req("?hh_uid=evil2&hh_role=admin", nil), "", false},
 		{"会员令牌 + 伪造角色/身份", req("", map[string]string{"huahua_canvas_token": memberTok, "huahua_canvas_uid": "evil", "huahua_canvas_role": "admin"}), memberID, false},
 		{"站长令牌", req("", map[string]string{"huahua_canvas_token": adminTok}), "", true},
 	}
@@ -66,7 +66,7 @@ func TestHC05LocalCanvasActorIgnoresForgedRole(t *testing.T) {
 		if isAdmin != c.wantAdmin || (role == "admin") != c.wantAdmin {
 			t.Errorf("%s: isAdmin=%v role=%s, want admin=%v", c.name, isAdmin, role, c.wantAdmin)
 		}
-		if c.wantID != "" && uid != c.wantID {
+		if !c.wantAdmin && uid != c.wantID {
 			t.Errorf("%s: uid=%s, want %s", c.name, uid, c.wantID)
 		}
 	}

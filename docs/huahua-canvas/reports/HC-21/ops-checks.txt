@@ -1,0 +1,15 @@
+== 杀掉引擎进程
+{"ok":false,"installed":true,"running":false,"synced":true,"plugins":true,"agent":true,"database":"postgres","message":"画布引擎没有运行"}
+
+16 秒内恢复：{"ok":true,"installed":true,"running":true,"synced":true,"plugins":true,"agent":true,"database":"postgres"}
+== 引擎进程环境里的 core-engine 密钥条数
+0
+huahua   yingce-engine
+== 只重建 huahua-server、不重启 nginx
+ Container huahua-core-server Started 
+2 秒后经 nginx 可用
+== PostgreSQL 备份与恢复
+  画布数据库 : /tmp/claude-0/s/107489383674/scratchpad/bkpg/huahua-server-data-20261227-140520.canvas-postgres.tar.gz
+  灾难恢复示例（画布数据库的恢复见 README「花花画布」）:
+原库 12|2
+恢复到新库 12|2
