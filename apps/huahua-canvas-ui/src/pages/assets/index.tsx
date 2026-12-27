@@ -393,7 +393,8 @@ export default function AssetsPage() {
     };
 
     const saveAsset = async () => {
-        const values = await form.validateFields();
+        const values = await form.validateFields().catch(() => null);
+        if (!values) return; // 校验不通过：表单已标红，不再抛出未处理的异常
         let imageData = imageDraft;
         if (values.kind === "image" && imageFile) {
             setImageUploading(true);

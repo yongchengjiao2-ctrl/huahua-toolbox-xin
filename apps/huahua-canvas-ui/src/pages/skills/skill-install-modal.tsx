@@ -42,7 +42,8 @@ export function SkillInstallModal({ open, onClose, onInstalled, onManualCreate }
     }, [form, open]);
 
     const install = async () => {
-        const values = await form.validateFields();
+        const values = await form.validateFields().catch(() => null);
+        if (!values) return; // 校验不通过：表单已标红，不再抛出未处理的异常
         const file = fileList[0]?.originFileObj;
         if (mode !== "github" && !file) {
             message.warning(`请选择一个 ${mode === "zip" ? "ZIP 技能包" : "Markdown 文件"}`);

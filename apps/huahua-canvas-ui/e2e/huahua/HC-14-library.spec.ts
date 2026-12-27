@@ -75,6 +75,11 @@ test.beforeAll(async ({ browser }) => {
         });
     }
 });
+// 页面脚本错误记下是哪一步触发的，第 42 步统一检查
+const scriptErrors: string[] = [];
+test.afterEach(({}, info) => {
+    for (const list of errors) for (const message of list.splice(0)) scriptErrors.push(`${info.title.slice(0, 2)}：${message}`);
+});
 test.afterAll(async () => {
     if (savedPolicy) await setConcurrency(null);
     github?.close();
@@ -118,6 +123,7 @@ test("02 技能分类、搜索、排序、清除筛选", async () => {
 
 test("03 技能详情：文件树、预览 / 源码、原始文件", async () => {
     await user.goto("/yingce-canvas/skills");
+    await user.getByLabel("搜索技能或作者").first().fill("短剧制作工作流"); // 每页 20 个，可能在第 2 页
     await tile(user, "花花画布短剧制作工作流").getByRole("button", { name: /花花画布短剧制作工作流/ }).first().click();
     const dialog = user.getByRole("dialog");
     await expect(dialog.getByRole("complementary", { name: "技能文件" })).toBeVisible();
@@ -781,7 +787,20 @@ test("40 任务详情：结果播放、日志、复制任务 ID；失败任务�
     await shot(user, "40-task-diagnostics");
 });
 
-test("41 全程没有页面脚本错误，本模块没有 404", async () => {
-    expect(errors.flat()).toEqual([]);
-    expect([...new Set(notFound)]).toEqual([]);
+test("41 生成的视频自动进素材库：封面能显示、档案里能播放", async () => {
+    await user.goto("/yingce-canvas/assets");
+    await user.getByRole("complementary", { name: "素材分类" }).getByRole("button", { name: /^视频/ }).click();
+    const card = assetCard(user, `甲任务${RUN}`);
+    const ready = (root: ReturnType<Page["locator"]>) => expect.poll(() => root.locator("video").first().evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 30_000 }).toBeGreaterThan(0);
+    await ready(card);
+    await card.getByRole("button", { name: /^查看素材/ }).click();
+    await ready(user.locator(".library-drawer"));
+    await shot(user, "41-asset-video");
+    await user.keyboard.press("Escape");
+});
+
+test("42 全程没有页面脚本错误，本模块没有 404", async () => {
+    expect(scriptErrors).toEqual([]);
+    // 新素材首次同步前，前端会先 GET /assets/<id> 探测服务端有没有（404 = 没有，随后创建），属上游设计
+    expect([...new Set(notFound)].filter((line) => !/^GET \/yingce-canvas\/api\/assets\/[^/]+$/.test(line))).toEqual([]);
 });
