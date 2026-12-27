@@ -22,6 +22,8 @@ import { ApiError } from "@/services/api/request";
 import { profileWechatURL } from "@/services/api/wechat";
 import { getNotificationSettings, updateNotificationSettings } from "@/services/api/email";
 import { Switch } from "@/components/ui/base/switch";
+import { HUAHUA_SSO_ONLY } from "@/huahua/policy";
+import { HuahuaAccountNotice } from "@/huahua/account-notice";
 import { useUserStore } from "@/stores/use-user-store";
 import { profileAvatarError, profilePasswordError, profileReauthReady, profileSecondsRemaining } from "./profile-validation";
 import "./profile-pane.css";
@@ -332,221 +334,227 @@ export function ProfilePane() {
 
                     <PersonalSpaceCreditOverview />
 
-                    {profile.wechatEnabled || profile.wechatBound ? (
-                        <Callout
-                            title={t("auth.wechat.title")}
-                            icon={ShieldCheck}
-                            action={
-                                !profile.wechatBound ? (
-                                    <Button disabled={!!pending || !profile.wechatEnabled} onClick={() => window.location.assign(profileWechatURL("bind"))}>
-                                        {t("auth.wechat.bind")}
-                                    </Button>
-                                ) : undefined
-                            }
-                        >
-                            {profile.wechatBound ? t("auth.wechat.boundHint") : t("auth.wechat.bindHint")}
-                        </Callout>
-                    ) : null}
-
-                    {!profile.hasPassword ? (
-                        <Callout
-                            tone={reauthReady ? "success" : "info"}
-                            title={t("account.settings.profile.verifyTitle")}
-                            icon={ShieldCheck}
-                            action={
-                                profile.wechatEnabled && profile.wechatBound ? (
-                                    <Button disabled={!!pending} onClick={() => window.location.assign(profileWechatURL("reauth"))}>
-                                        {t("auth.wechat.verify")}
-                                    </Button>
-                                ) : profile.linuxdoEnabled && profile.linuxdoBound ? (
-                                    <Button disabled={!!pending} onClick={() => window.location.assign(profileLinuxDOReauthURL())}>
-                                        {reauthReady ? t("account.settings.profile.reverify") : t("account.settings.profile.verifyLinuxdo")}
-                                    </Button>
-                                ) : undefined
-                            }
-                        >
-                            {reauthReady
-                                ? t("account.settings.profile.verified", { seconds: profileSecondsRemaining(Date.parse(profile.reauthenticatedUntil!), now) })
-                                : (profile.wechatEnabled && profile.wechatBound) || (profile.linuxdoEnabled && profile.linuxdoBound)
-                                  ? t("auth.wechat.verifyHint")
-                                  : t("account.settings.profile.verifyUnavailable")}
-                            {reauthResult === "error" && !reauthReady ? (
-                                <p className="profile-reauth-error" role="alert">
-                                    {t("account.settings.profile.verifyFailed")}
-                                </p>
-                            ) : null}
-                        </Callout>
-                    ) : null}
-
-                    <div className="profile-security-heading">
-                        <h3>{t("account.settings.profile.securityTitle")}</h3>
-                        <p>{t("account.settings.profile.securityDescription")}</p>
-                    </div>
-                    <div className="profile-security-grid">
-                        <section className="profile-security-card" aria-labelledby="profile-password-title">
-                            <div className="profile-card-heading">
-                                <span className="profile-card-icon">
-                                    <KeyRound className="size-5" />
-                                </span>
-                                <div>
-                                    <h4 id="profile-password-title">{profile.hasPassword ? t("account.settings.profile.changePassword") : t("account.settings.profile.setPassword")}</h4>
-                                    <p>{t("account.settings.profile.passwordHint")}</p>
-                                </div>
-                            </div>
-                            <Form
-                                form={passwordForm}
-                                name="profile-password"
-                                layout="vertical"
-                                requiredMark={false}
-                                className="profile-form"
-                                disabled={!!pending || !identityReady}
-                                onFinish={(values) => void savePassword(values)}
-                                onValuesChange={() => setError("password", "")}
-                            >
-                                {profile.hasPassword ? (
-                                    <Form.Item name="currentPassword" label={t("account.settings.profile.currentPassword")} rules={[{ required: true, message: t("account.settings.profile.currentPasswordRequired") }]}>
-                                        <Input.Password autoComplete="current-password" />
-                                    </Form.Item>
-                                ) : null}
-                                <Form.Item
-                                    name="newPassword"
-                                    label={t("account.settings.profile.newPassword")}
-                                    rules={[
-                                        {
-                                            validator: async (_, value: string = "") => {
-                                                const error = profilePasswordError(value);
-                                                if (error) throw new Error(error);
-                                            },
-                                        },
-                                    ]}
+                    {HUAHUA_SSO_ONLY ? (
+                        <HuahuaAccountNotice />
+                    ) : (
+                        <>
+                            {profile.wechatEnabled || profile.wechatBound ? (
+                                <Callout
+                                    title={t("auth.wechat.title")}
+                                    icon={ShieldCheck}
+                                    action={
+                                        !profile.wechatBound ? (
+                                            <Button disabled={!!pending || !profile.wechatEnabled} onClick={() => window.location.assign(profileWechatURL("bind"))}>
+                                                {t("auth.wechat.bind")}
+                                            </Button>
+                                        ) : undefined
+                                    }
                                 >
-                                    <Input.Password autoComplete="new-password" placeholder={t("account.settings.profile.passwordPlaceholder")} />
-                                </Form.Item>
-                                <Form.Item
-                                    name="confirmPassword"
-                                    label={t("account.settings.profile.confirmPassword")}
-                                    dependencies={["newPassword"]}
-                                    rules={[
-                                        { required: true, message: t("account.settings.profile.confirmRequired") },
-                                        {
-                                            validator: async (_, value) => {
-                                                if (value && value !== passwordForm.getFieldValue("newPassword")) throw new Error(t("auth.register.mismatch"));
-                                            },
-                                        },
-                                    ]}
-                                >
-                                    <Input.Password autoComplete="new-password" />
-                                </Form.Item>
-                                {errors.password ? (
-                                    <Callout tone="error" role="alert" className="profile-feedback">
-                                        {errors.password}
-                                    </Callout>
-                                ) : null}
-                                <Button type="primary" htmlType="submit" loading={pending === "password"} disabled={!!pending || !identityReady}>
-                                    {profile.hasPassword ? t("account.settings.profile.updatePassword") : t("account.settings.profile.setPasswordSubmit")}
-                                </Button>
-                            </Form>
-                        </section>
-
-                        <ProfilePhone
-                            key={profile.user.id}
-                            profile={profile}
-                            onSaved={(user) => {
-                                if (useUserStore.getState().user?.id !== user.id) return;
-                                useUserStore.getState().setUser(user);
-                                queryClient.setQueryData<UserProfile>(queryKey, (old) => (old ? { ...old, user } : old));
-                                void profileQuery.refetch();
-                            }}
-                        />
-                        <section className="profile-security-card" aria-labelledby="profile-email-title">
-                            <div className="profile-card-heading">
-                                <span className="profile-card-icon">
-                                    <Mail className="size-5" />
-                                </span>
-                                <div>
-                                    <h4 id="profile-email-title">{t("account.settings.profile.changeEmail")}</h4>
-                                    <p>{t("account.settings.profile.emailHint")}</p>
-                                </div>
-                            </div>
-                            <div className="profile-current-email">
-                                <span>{t("account.settings.profile.currentEmail")}</span>
-                                <strong>{profile.user.email || t("account.settings.profile.emailUnbound")}</strong>
-                                {profile.user.email ? (
-                                    <span className={`profile-email-status${profile.user.emailVerifiedAt ? " is-verified" : ""}`}>
-                                        {profile.user.emailVerifiedAt ? <BadgeCheck className="size-3.5" /> : null}
-                                        {profile.user.emailVerifiedAt ? t("account.settings.profile.verifiedStatus") : t("account.settings.profile.unverifiedStatus")}
-                                    </span>
-                                ) : null}
-                            </div>
-                            {!profile.emailEnabled ? (
-                                <Callout tone="warning" title={t("account.settings.profile.emailDisabledTitle")}>
-                                    {t("account.settings.profile.emailDisabled")}
+                                    {profile.wechatBound ? t("auth.wechat.boundHint") : t("auth.wechat.bindHint")}
                                 </Callout>
-                            ) : (
-                                <Form
-                                    form={emailForm}
-                                    name="profile-email"
-                                    layout="vertical"
-                                    requiredMark={false}
-                                    className="profile-form"
-                                    disabled={!!pending || !identityReady}
-                                    onValuesChange={resetEmailTicket}
-                                    onFinish={(values) => void saveEmail(values)}
+                            ) : null}
+
+                            {!profile.hasPassword ? (
+                                <Callout
+                                    tone={reauthReady ? "success" : "info"}
+                                    title={t("account.settings.profile.verifyTitle")}
+                                    icon={ShieldCheck}
+                                    action={
+                                        profile.wechatEnabled && profile.wechatBound ? (
+                                            <Button disabled={!!pending} onClick={() => window.location.assign(profileWechatURL("reauth"))}>
+                                                {t("auth.wechat.verify")}
+                                            </Button>
+                                        ) : profile.linuxdoEnabled && profile.linuxdoBound ? (
+                                            <Button disabled={!!pending} onClick={() => window.location.assign(profileLinuxDOReauthURL())}>
+                                                {reauthReady ? t("account.settings.profile.reverify") : t("account.settings.profile.verifyLinuxdo")}
+                                            </Button>
+                                        ) : undefined
+                                    }
                                 >
-                                    {profile.hasPassword ? (
-                                        <Form.Item name="currentPassword" label={t("account.settings.profile.currentPassword")} rules={[{ required: true, message: t("account.settings.profile.currentPasswordVerify") }]}>
-                                            <Input.Password autoComplete="current-password" />
-                                        </Form.Item>
-                                    ) : null}
-                                    <Form.Item
-                                        name="email"
-                                        label={t("account.settings.profile.newEmail")}
-                                        rules={[
-                                            { required: true, whitespace: true, message: t("account.settings.profile.newEmailRequired") },
-                                            { type: "email", transform: (value: string) => value?.trim(), message: t("account.settings.profile.emailInvalid") },
-                                            {
-                                                validator: async (_, value: string = "") => {
-                                                    if (profile.user.emailVerifiedAt && value.trim().toLowerCase() === profile.user.email?.toLowerCase()) throw new Error(t("account.settings.profile.emailSame"));
-                                                },
-                                            },
-                                        ]}
-                                    >
-                                        <Input type="email" autoComplete="email" />
-                                    </Form.Item>
-                                    <div className="profile-code-row">
-                                        <Form.Item
-                                            name="emailCode"
-                                            label={t("auth.recovery.code")}
-                                            rules={[
-                                                { required: true, message: t("account.settings.profile.codeRequired") },
-                                                { pattern: /^\d{6}$/, message: t("account.settings.profile.codeInvalid") },
-                                            ]}
-                                        >
-                                            <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
-                                        </Form.Item>
-                                        <Button loading={pending === "email-code"} disabled={!!pending || !identityReady || retrySeconds > 0} onClick={() => void sendEmailCode()}>
-                                            {retrySeconds ? t("auth.verification.resendIn", { seconds: retrySeconds }) : emailTicket ? t("auth.recovery.resend") : t("auth.recovery.send")}
-                                        </Button>
-                                    </div>
-                                    {emailTicket ? (
-                                        <p className="profile-hint" role="status">
-                                            {ticketSeconds ? t("account.settings.profile.codeValid", { minutes: Math.ceil(ticketSeconds / 60) }) : t("account.settings.profile.codeExpired")}
+                                    {reauthReady
+                                        ? t("account.settings.profile.verified", { seconds: profileSecondsRemaining(Date.parse(profile.reauthenticatedUntil!), now) })
+                                        : (profile.wechatEnabled && profile.wechatBound) || (profile.linuxdoEnabled && profile.linuxdoBound)
+                                          ? t("auth.wechat.verifyHint")
+                                          : t("account.settings.profile.verifyUnavailable")}
+                                    {reauthResult === "error" && !reauthReady ? (
+                                        <p className="profile-reauth-error" role="alert">
+                                            {t("account.settings.profile.verifyFailed")}
                                         </p>
                                     ) : null}
-                                    {errors.email ? (
-                                        <Callout tone="error" role="alert" className="profile-feedback">
-                                            {errors.email}
-                                        </Callout>
-                                    ) : null}
-                                    <Button type="primary" htmlType="submit" loading={pending === "email"} disabled={!!pending || !identityReady || !ticketSeconds}>
-                                        {t("account.settings.profile.changeEmail")}
-                                    </Button>
-                                </Form>
-                            )}
-                        </section>
+                                </Callout>
+                            ) : null}
 
-                        <ConsumptionReportCard />
-                    </div>
+                            <div className="profile-security-heading">
+                                <h3>{t("account.settings.profile.securityTitle")}</h3>
+                                <p>{t("account.settings.profile.securityDescription")}</p>
+                            </div>
+                            <div className="profile-security-grid">
+                                <section className="profile-security-card" aria-labelledby="profile-password-title">
+                                    <div className="profile-card-heading">
+                                        <span className="profile-card-icon">
+                                            <KeyRound className="size-5" />
+                                        </span>
+                                        <div>
+                                            <h4 id="profile-password-title">{profile.hasPassword ? t("account.settings.profile.changePassword") : t("account.settings.profile.setPassword")}</h4>
+                                            <p>{t("account.settings.profile.passwordHint")}</p>
+                                        </div>
+                                    </div>
+                                    <Form
+                                        form={passwordForm}
+                                        name="profile-password"
+                                        layout="vertical"
+                                        requiredMark={false}
+                                        className="profile-form"
+                                        disabled={!!pending || !identityReady}
+                                        onFinish={(values) => void savePassword(values)}
+                                        onValuesChange={() => setError("password", "")}
+                                    >
+                                        {profile.hasPassword ? (
+                                            <Form.Item name="currentPassword" label={t("account.settings.profile.currentPassword")} rules={[{ required: true, message: t("account.settings.profile.currentPasswordRequired") }]}>
+                                                <Input.Password autoComplete="current-password" />
+                                            </Form.Item>
+                                        ) : null}
+                                        <Form.Item
+                                            name="newPassword"
+                                            label={t("account.settings.profile.newPassword")}
+                                            rules={[
+                                                {
+                                                    validator: async (_, value: string = "") => {
+                                                        const error = profilePasswordError(value);
+                                                        if (error) throw new Error(error);
+                                                    },
+                                                },
+                                            ]}
+                                        >
+                                            <Input.Password autoComplete="new-password" placeholder={t("account.settings.profile.passwordPlaceholder")} />
+                                        </Form.Item>
+                                        <Form.Item
+                                            name="confirmPassword"
+                                            label={t("account.settings.profile.confirmPassword")}
+                                            dependencies={["newPassword"]}
+                                            rules={[
+                                                { required: true, message: t("account.settings.profile.confirmRequired") },
+                                                {
+                                                    validator: async (_, value) => {
+                                                        if (value && value !== passwordForm.getFieldValue("newPassword")) throw new Error(t("auth.register.mismatch"));
+                                                    },
+                                                },
+                                            ]}
+                                        >
+                                            <Input.Password autoComplete="new-password" />
+                                        </Form.Item>
+                                        {errors.password ? (
+                                            <Callout tone="error" role="alert" className="profile-feedback">
+                                                {errors.password}
+                                            </Callout>
+                                        ) : null}
+                                        <Button type="primary" htmlType="submit" loading={pending === "password"} disabled={!!pending || !identityReady}>
+                                            {profile.hasPassword ? t("account.settings.profile.updatePassword") : t("account.settings.profile.setPasswordSubmit")}
+                                        </Button>
+                                    </Form>
+                                </section>
+
+                                <ProfilePhone
+                                    key={profile.user.id}
+                                    profile={profile}
+                                    onSaved={(user) => {
+                                        if (useUserStore.getState().user?.id !== user.id) return;
+                                        useUserStore.getState().setUser(user);
+                                        queryClient.setQueryData<UserProfile>(queryKey, (old) => (old ? { ...old, user } : old));
+                                        void profileQuery.refetch();
+                                    }}
+                                />
+                                <section className="profile-security-card" aria-labelledby="profile-email-title">
+                                    <div className="profile-card-heading">
+                                        <span className="profile-card-icon">
+                                            <Mail className="size-5" />
+                                        </span>
+                                        <div>
+                                            <h4 id="profile-email-title">{t("account.settings.profile.changeEmail")}</h4>
+                                            <p>{t("account.settings.profile.emailHint")}</p>
+                                        </div>
+                                    </div>
+                                    <div className="profile-current-email">
+                                        <span>{t("account.settings.profile.currentEmail")}</span>
+                                        <strong>{profile.user.email || t("account.settings.profile.emailUnbound")}</strong>
+                                        {profile.user.email ? (
+                                            <span className={`profile-email-status${profile.user.emailVerifiedAt ? " is-verified" : ""}`}>
+                                                {profile.user.emailVerifiedAt ? <BadgeCheck className="size-3.5" /> : null}
+                                                {profile.user.emailVerifiedAt ? t("account.settings.profile.verifiedStatus") : t("account.settings.profile.unverifiedStatus")}
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    {!profile.emailEnabled ? (
+                                        <Callout tone="warning" title={t("account.settings.profile.emailDisabledTitle")}>
+                                            {t("account.settings.profile.emailDisabled")}
+                                        </Callout>
+                                    ) : (
+                                        <Form
+                                            form={emailForm}
+                                            name="profile-email"
+                                            layout="vertical"
+                                            requiredMark={false}
+                                            className="profile-form"
+                                            disabled={!!pending || !identityReady}
+                                            onValuesChange={resetEmailTicket}
+                                            onFinish={(values) => void saveEmail(values)}
+                                        >
+                                            {profile.hasPassword ? (
+                                                <Form.Item name="currentPassword" label={t("account.settings.profile.currentPassword")} rules={[{ required: true, message: t("account.settings.profile.currentPasswordVerify") }]}>
+                                                    <Input.Password autoComplete="current-password" />
+                                                </Form.Item>
+                                            ) : null}
+                                            <Form.Item
+                                                name="email"
+                                                label={t("account.settings.profile.newEmail")}
+                                                rules={[
+                                                    { required: true, whitespace: true, message: t("account.settings.profile.newEmailRequired") },
+                                                    { type: "email", transform: (value: string) => value?.trim(), message: t("account.settings.profile.emailInvalid") },
+                                                    {
+                                                        validator: async (_, value: string = "") => {
+                                                            if (profile.user.emailVerifiedAt && value.trim().toLowerCase() === profile.user.email?.toLowerCase()) throw new Error(t("account.settings.profile.emailSame"));
+                                                        },
+                                                    },
+                                                ]}
+                                            >
+                                                <Input type="email" autoComplete="email" />
+                                            </Form.Item>
+                                            <div className="profile-code-row">
+                                                <Form.Item
+                                                    name="emailCode"
+                                                    label={t("auth.recovery.code")}
+                                                    rules={[
+                                                        { required: true, message: t("account.settings.profile.codeRequired") },
+                                                        { pattern: /^\d{6}$/, message: t("account.settings.profile.codeInvalid") },
+                                                    ]}
+                                                >
+                                                    <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+                                                </Form.Item>
+                                                <Button loading={pending === "email-code"} disabled={!!pending || !identityReady || retrySeconds > 0} onClick={() => void sendEmailCode()}>
+                                                    {retrySeconds ? t("auth.verification.resendIn", { seconds: retrySeconds }) : emailTicket ? t("auth.recovery.resend") : t("auth.recovery.send")}
+                                                </Button>
+                                            </div>
+                                            {emailTicket ? (
+                                                <p className="profile-hint" role="status">
+                                                    {ticketSeconds ? t("account.settings.profile.codeValid", { minutes: Math.ceil(ticketSeconds / 60) }) : t("account.settings.profile.codeExpired")}
+                                                </p>
+                                            ) : null}
+                                            {errors.email ? (
+                                                <Callout tone="error" role="alert" className="profile-feedback">
+                                                    {errors.email}
+                                                </Callout>
+                                            ) : null}
+                                            <Button type="primary" htmlType="submit" loading={pending === "email"} disabled={!!pending || !identityReady || !ticketSeconds}>
+                                                {t("account.settings.profile.changeEmail")}
+                                            </Button>
+                                        </Form>
+                                    )}
+                                </section>
+
+                                <ConsumptionReportCard />
+                            </div>
+                        </>
+                    )}
                 </div>
             ) : null}
             {profile ? (

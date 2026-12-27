@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRigh
 
 import { Link } from "react-router";
 
+import { huahuaLockedFeature } from "@/huahua/policy";
 import { cn } from "@/lib/utils";
 import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { useUserStore, type FeatureAvailability, type HomeHallMode } from "@/stores/use-user-store";
@@ -210,6 +211,7 @@ const parentByKey = new Map(allFeatureRows.flatMap((row) => (row.children || [])
 type RowState = "on" | "off" | "partial" | "blocked";
 
 function rowState(features: FeatureAvailability, row: FeatureRow): RowState {
+    if (huahuaLockedFeature(row.key)) return features[row.key] ? "on" : "off"; // HC-17：花花锁定的开关不算「缺少依赖」
     const parent = parentByKey.get(row.key);
     if (parent && !features[parent]) return "blocked";
     if (!features[row.key]) return "off";
@@ -217,7 +219,7 @@ function rowState(features: FeatureAvailability, row: FeatureRow): RowState {
 }
 
 function unmetRequirements(features: FeatureAvailability, row: FeatureRow) {
-    return (row.requires || []).filter((requirement) => !features[requirement.key]);
+    return (row.requires || []).filter((requirement) => !huahuaLockedFeature(requirement.key) && !features[requirement.key]);
 }
 
 function groupRows(group: FeatureGroup) {
@@ -439,7 +441,7 @@ export default function FeatureAvailabilityPanel() {
                             <AdminStatusBadge label={`${enabled} / ${rows.length} 已开放`} tone={enabled === rows.length ? "success" : "neutral"} />
                         </header>
                         <div className="afp-list">
-                            {group.id === "models" ? <ModelSourceRow draft={draftFeatures} saving={saving} onChange={requestFeatureChange} /> : null}
+                            {group.id === "models" && !huahuaLockedFeature("frontendModelsEnabled") ? <ModelSourceRow draft={draftFeatures} saving={saving} onChange={requestFeatureChange} /> : null}
                             {group.rows.map((row) => (
                                 <div key={row.key} className="afp-tree">
                                     <FeatureRowView row={row} draft={draftFeatures} savingKey={savingKey === "homeHallMode" ? null : savingKey} onChange={requestFeatureChange} />
@@ -467,8 +469,10 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
     const parentKey = parentByKey.get(row.key);
     const parentTitle = parentKey ? featureByKey.get(parentKey)?.title : "";
     const missing = state === "partial" ? unmetRequirements(draft, row) : [];
-    const badge =
-        state === "on" ? (
+    const managed = huahuaLockedFeature(row.key);
+    const badge = managed ? (
+            <AdminStatusBadge label="花花统一管理" tone="info" />
+        ) : state === "on" ? (
             <AdminStatusBadge label="已开放" tone="success" />
         ) : state === "partial" ? (
             <AdminStatusBadge label="缺少依赖" tone="warning" />
@@ -489,7 +493,7 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
                         <span className="afp-location">{row.location}</span>
                     </div>
                     <p>
-                        {row.description}
+                        {managed ?? row.description}
                         {row.link ? (
                             <Link to={row.link.to} className="afp-link">
                                 {row.link.label}
@@ -514,9 +518,9 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
                 {badge}
                 <Switch
                     // 上级关闭时子开关不生效，按关闭显示；保存的值不变，上级重新开启后恢复。
-                    checked={state !== "blocked" && draft[row.key]}
+                    checked={state !== "blocked" && (row.key === "creditsEnabled" && managed ? true : draft[row.key])}
                     loading={savingKey === row.key}
-                    disabled={savingKey !== null || state === "blocked"}
+                    disabled={savingKey !== null || state === "blocked" || Boolean(managed)}
                     onChange={(checked) => onChange(row.key, checked)}
                     aria-label={`${row.title}，切换后立即保存`}
                 />

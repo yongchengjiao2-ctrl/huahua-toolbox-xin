@@ -43,10 +43,13 @@ export interface CanvasModel {
 }
 interface SyncStatus {
   engineRunning: boolean;
-  lastResult: "" | "ok" | "failed" | "engine_not_running";
+  lastResult: "" | "ok" | "partial" | "failed" | "engine_not_running";
   lastError?: string;
   lastTrigger?: string;
   lastModelCount: number;
+  /** HC-17：引擎没写进去的模型数量与原因 */
+  lastFailedCount?: number;
+  lastFailures?: { modelKey: string; reason: string }[] | null;
   lastDefaults?: Record<string, string>;
   lastAttemptAt?: string;
   lastSuccessAt?: string;
@@ -451,6 +454,7 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
 /* ---------------- 同步 ---------------- */
 const RESULT: Record<string, { label: string; tone: "success" | "danger" | "warning" | "neutral" }> = {
   ok: { label: "成功", tone: "success" },
+  partial: { label: "部分失败", tone: "warning" },
   failed: { label: "失败", tone: "danger" },
   engine_not_running: { label: "引擎未启动", tone: "warning" },
   "": { label: "还没有同步过", tone: "neutral" },
@@ -476,7 +480,7 @@ function SyncSection({ initial }: { initial?: SyncStatus }) {
     try {
       const d = await request<{ synced: boolean; message: string; status: SyncStatus }>(BASE + "/canvas-sync", { method: "POST" });
       setSt(d.status);
-      toast.show({ tone: d.synced ? "success" : "warning", title: d.message });
+      toast.show({ tone: d.synced && !d.status.lastFailedCount ? "success" : "warning", title: d.message });
     } catch (e) {
       toast.show({ tone: "danger", title: "同步失败", description: (e as Error).message });
       refresh();
@@ -528,8 +532,24 @@ function SyncSection({ initial }: { initial?: SyncStatus }) {
           <dt>下发模型数</dt>
           <dd>{st?.lastResult ? st.lastModelCount : "—"}</dd>
         </div>
+        <div>
+          <dt>没同步成功</dt>
+          <dd>{st?.lastFailedCount ? <Chip size="sm" tone="danger">{st.lastFailedCount} 个</Chip> : st?.lastResult === "ok" ? 0 : "—"}</dd>
+        </div>
       </dl>
       {st?.lastResult === "failed" && st.lastError && <p className="hc7-sync__err">{st.lastError}</p>}
+      {!!st?.lastFailures?.length && (
+        <div className="hc7-sync__err">
+          {st.lastFailedCount} 个模型没有同步成功，画布里看不到它们或仍是旧配置：
+          <ul className="hc7-sync__fails">
+            {st.lastFailures.map((f, i) => (
+              <li key={i}>
+                {f.modelKey && <code>{f.modelKey}</code>} {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {st?.lastResult === "engine_not_running" && <p className="hh-muted hc7-sync__note">画布引擎现在没有运行（还没有人打开花花画布）。配置已保存，引擎下次启动时会自动同步。</p>}
     </Card>
   );

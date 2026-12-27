@@ -17,6 +17,7 @@ import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { HUAHUA_SSO_ONLY } from "@/huahua/policy";
 import { APP_BASE_PATH } from "@/huahua/brand";
 import { HuahuaAuthDialogHost, HuahuaAuthRedirect } from "@/huahua/auth-gate";
 import { HuahuaWalletHost } from "@/huahua/wallet";
@@ -103,7 +104,7 @@ const TeamMembersPage = preloadableLazy<object>(() => import("@/huahua/teams").t
 const TeamWalletPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamWalletPane })));
 
 /** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
-const HUAHUA_SSO_ONLY = true;
+
 
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;

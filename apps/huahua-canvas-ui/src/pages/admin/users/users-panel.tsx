@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
+import { HUAHUA_SSO_ONLY } from "@/huahua/policy";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { type LocalUser } from "@/services/api/auth";
 import { bulkDisableAdminUsers, deleteAdminUser, listAdminUsers, updateAdminUser, type AdminUser } from "@/services/api/admin-users";
@@ -231,18 +232,22 @@ export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: L
                 }
                 trailing={
                     <div className="flex items-center gap-2">
-                        <Link to="/admin/user-groups">
-                            <Button icon={<Crown className="size-4" />}>分组管理</Button>
-                        </Link>
-                        <Button
-                            icon={<UserPlus className="size-4" />}
-                            onClick={() => {
-                                setEditingUser(null);
-                                setCreateUserOpen(true);
-                            }}
-                        >
-                            {"\u6dfb\u52a0\u7528\u6237"}
-                        </Button>
+                        {HUAHUA_SSO_ONLY ? null : (
+                            <>
+                                <Link to="/admin/user-groups">
+                                    <Button icon={<Crown className="size-4" />}>分组管理</Button>
+                                </Link>
+                                <Button
+                                    icon={<UserPlus className="size-4" />}
+                                    onClick={() => {
+                                        setEditingUser(null);
+                                        setCreateUserOpen(true);
+                                    }}
+                                >
+                                    {"\u6dfb\u52a0\u7528\u6237"}
+                                </Button>
+                            </>
+                        )}
                         <Dropdown
                             trigger={["click"]}
                             popupRender={() => (

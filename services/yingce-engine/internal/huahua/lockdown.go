@@ -129,6 +129,15 @@ var huahuaFeatureDefaults = map[string]bool{
 
 const huahuaFeatureDefaultsKey = "huahua_feature_defaults_v1"
 
+// huahuaFeatureDefaultsV2（HC-17）：电商 Agent 与商品视频。上游默认关闭，是因为要站长先选阶段模型；
+// 花花的模型统一下发，阶段模型由 ensureEcommerceStages 自动选好，所以默认打开。规则同上：只写一次，站长关掉就一直关着。
+var huahuaFeatureDefaultsV2 = map[string]bool{
+	"ecommerceEnabled":      true,
+	"ecommerceVideoEnabled": true,
+}
+
+const huahuaFeatureDefaultsV2Key = "huahua_feature_defaults_v2"
+
 // EnforceFeatureLockdown 把花花模式要求关闭的功能写入上游功能开关；其余开关保持站长的设置。
 func (b *Bridge) EnforceFeatureLockdown() error {
 	var setting model.SystemSetting
@@ -153,14 +162,21 @@ func (b *Bridge) EnforceFeatureLockdown() error {
 		_ = json.Unmarshal(encoded, &values)
 	}
 	changed := setting.ValueJSON == ""
-	var marker model.SystemSetting
-	markerErr := b.db.Where(&model.SystemSetting{Key: huahuaFeatureDefaultsKey}).First(&marker).Error
-	if markerErr != nil && !errors.Is(markerErr, gorm.ErrRecordNotFound) {
-		return markerErr
-	}
-	applyDefaults := errors.Is(markerErr, gorm.ErrRecordNotFound)
-	if applyDefaults {
-		for key, want := range huahuaFeatureDefaults {
+	var applied []string // 本次要写入标记的默认值批次
+	for _, batch := range []struct {
+		key    string
+		values map[string]bool
+	}{{huahuaFeatureDefaultsKey, huahuaFeatureDefaults}, {huahuaFeatureDefaultsV2Key, huahuaFeatureDefaultsV2}} {
+		var marker model.SystemSetting
+		markerErr := b.db.Where(&model.SystemSetting{Key: batch.key}).First(&marker).Error
+		if markerErr == nil {
+			continue
+		}
+		if !errors.Is(markerErr, gorm.ErrRecordNotFound) {
+			return markerErr
+		}
+		applied = append(applied, batch.key)
+		for key, want := range batch.values {
 			if current, ok := values[key].(bool); !ok || current != want {
 				values[key] = want
 				changed = true
@@ -184,8 +200,10 @@ func (b *Bridge) EnforceFeatureLockdown() error {
 			return err
 		}
 	}
-	if applyDefaults {
-		return b.db.Save(&model.SystemSetting{Key: huahuaFeatureDefaultsKey, ValueJSON: `{"applied":true}`, UpdatedBy: SystemActorID}).Error
+	for _, key := range applied {
+		if err := b.db.Save(&model.SystemSetting{Key: key, ValueJSON: `{"applied":true}`, UpdatedBy: SystemActorID}).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -251,6 +251,9 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 		} else if b.isOfficialChannelWrite(c.Request.Method, path) {
 			abortJSON(c, http.StatusForbidden, officialChannelReadonlyMessage)
 			return
+		} else if msg, managed := adminManagedWrite(c.Request.Method, path); managed {
+			abortJSON(c, http.StatusForbidden, msg)
+			return
 		}
 		user, cookie, err := b.Resolve(ident)
 		if err != nil {
@@ -328,6 +331,12 @@ func (b *Bridge) systemActor() (*model.User, error) {
 		if user.Role != model.UserRoleAdmin {
 			user.Role = model.UserRoleAdmin
 			if err := b.db.Model(&user).Update("role", model.UserRoleAdmin).Error; err != nil {
+				return nil, err
+			}
+		}
+		if user.Status != model.UserStatusActive { // HC-17：批量停用误选到它时恢复，否则模型同步会一直失败
+			user.Status = model.UserStatusActive
+			if err := b.db.Model(&user).Update("status", model.UserStatusActive).Error; err != nil {
 				return nil, err
 			}
 		}
