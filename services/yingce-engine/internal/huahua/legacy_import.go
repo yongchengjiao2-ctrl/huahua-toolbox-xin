@@ -83,9 +83,9 @@ const (
 
 type legacyTable struct {
 	model    any
-	owner    string // 所属用户列；值必须是旧库的用户
-	parent   string // 父记录列；父记录必须是本次（或以前）迁移过来的
-	parentOf string // 父表名
+	owner    string            // 所属用户列；值必须是旧库的用户
+	parent   string            // 父记录列；父记录必须是本次（或以前）迁移过来的
+	parentOf string            // 父表名
 	refs     map[string]string // 必须在新库存在的外键列 → 表名；不存在就丢弃这行
 	key      []string          // 台账主键列，默认 id
 	conflict legacyConflict
@@ -378,7 +378,9 @@ func (im *legacyImport) writeTable(tx *gorm.DB, table legacyTable) error {
 	sch := im.schemas[table.schemaName(tx)]
 	rows := im.rows[sch.Table]
 	delete(im.rows, sch.Table)
-	sort.SliceStable(rows, func(i, j int) bool { return legacyTime(rows[i]["created_at"]).Before(legacyTime(rows[j]["created_at"])) })
+	sort.SliceStable(rows, func(i, j int) bool {
+		return legacyTime(rows[i]["created_at"]).Before(legacyTime(rows[j]["created_at"]))
+	})
 	for _, row := range rows {
 		key := table.rowKey(row)
 		if table.parent != "" && im.ledger[table.parentOf][row.str(table.parent)] == "" {

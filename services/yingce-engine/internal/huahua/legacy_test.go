@@ -17,6 +17,7 @@ import (
 	"yingce/backend/internal/huahua"
 	"yingce/backend/internal/model"
 
+	"github.com/gofrs/flock"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -326,6 +327,15 @@ func TestLegacyMigrationFailureLeavesNewDataUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := treeDigest(t, legacyDir)
+	// 另一个引擎进程正在迁移时直接拒绝，不碰任何文件。
+	other := flock.New(filepath.Join(dataDir, ".huahua-legacy.lock"))
+	if ok, err := other.TryLock(); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if st := e.legacyMigrate(alice); !strings.Contains(st.LastError, "另一个花花画布窗口") {
+		t.Fatalf("应提示另一个窗口正在迁移：%+v", st)
+	}
+	_ = other.Unlock()
 	st := e.legacyMigrate(alice)
 	if st.LastError == "" || !st.Prompt || st.Sources[0].State != "pending" {
 		t.Fatalf("失败后应能再次迁移：%+v", st)
@@ -337,7 +347,7 @@ func TestLegacyMigrationFailureLeavesNewDataUntouched(t *testing.T) {
 	}
 	files := 0
 	_ = filepath.WalkDir(dataDir, func(_ string, d fs.DirEntry, _ error) error {
-		if !d.IsDir() {
+		if !d.IsDir() && d.Name() != ".huahua-legacy.lock" {
 			files++
 		}
 		return nil

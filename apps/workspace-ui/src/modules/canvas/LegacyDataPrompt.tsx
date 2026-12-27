@@ -124,12 +124,12 @@ export function LegacyDataPrompt({ ready, onMigrated }: { ready: boolean; onMigr
       style={{
         position: "absolute",
         right: 20,
-        bottom: 20,
+        top: 72, // 右下角是桌宠，放在画布顶栏下方
         zIndex: 40,
         width: "min(400px, calc(100% - 40px))",
         padding: 16,
         borderRadius: 14,
-        background: "var(--surface-1)",
+        background: "var(--surface-solid, Canvas)",
         color: "var(--text-1)",
         border: "1px solid var(--border)",
         boxShadow: "0 12px 40px rgba(0, 0, 0, 0.28)",

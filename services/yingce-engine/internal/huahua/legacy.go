@@ -21,6 +21,7 @@ import (
 	"yingce/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gofrs/flock"
 	"gorm.io/gorm"
 )
 
@@ -95,9 +96,29 @@ func (b *Bridge) migrateLegacyTables() error {
 		b.legacy.candidates = legacySourceCandidates(dir, os.Getenv)
 	}
 	b.legacy.lastErr, b.legacy.counts = map[string]string{}, map[string]legacyCounts{}
-	// 上次运行中断时留下的旧库副本。
-	_ = os.RemoveAll(filepath.Join(b.legacy.dataDir, legacyTempDir))
+	// 上次运行中断时留下的旧库副本；别的引擎进程正在迁移时不清。
+	if unlock, err := lockLegacy(b.legacy.dataDir); err == nil {
+		_ = os.RemoveAll(filepath.Join(b.legacy.dataDir, legacyTempDir))
+		unlock()
+	}
 	return nil
+}
+
+// lockLegacy 取跨进程文件锁：工具箱和独立大窗（花花画布.exe）会各起一个引擎、共用同一个数据目录，
+// 同一时间只允许一个在迁移，否则一方失败清理文件时会误删另一方刚登记的素材。
+func lockLegacy(dataDir string) (func(), error) {
+	if _, err := os.Stat(dataDir); err != nil {
+		return nil, err
+	}
+	lock := flock.New(filepath.Join(dataDir, ".huahua-legacy.lock"))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return nil, errors.New("另一个花花画布窗口正在迁移旧版数据，请稍候")
+	}
+	return func() { _ = lock.Unlock() }, nil
 }
 
 // legacySources 只在 SQLite（本机模式）下查找：云端服务器没有用户的旧目录。
@@ -275,6 +296,16 @@ func (b *Bridge) runLegacyMigration(userID string, targets []legacySource, finis
 }
 
 func (b *Bridge) migrateLegacySource(ctx context.Context, userID string, src legacySource) error {
+	unlock, err := lockLegacy(b.legacy.dataDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, claimed, err := b.legacyRecord(src.ID, userID); err != nil {
+		return err
+	} else if claimed {
+		return errLegacyClaimed
+	}
 	old, closeOld, err := openLegacySnapshot(src, b.legacyTempRoot())
 	if err != nil {
 		return err
