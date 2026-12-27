@@ -115,7 +115,8 @@ async function bench(side, size, { shot } = {}) {
             await page.getByRole("button", { name: "精确缩放" }).click();
             await page.getByRole("button", { name, exact: true }).click();
             await page.keyboard.press("Escape");
-            await page.waitForTimeout(1200);
+            await page.waitForTimeout(600);
+            await page.waitForFunction(() => performance.now() - window.__perf.last > 800, null, { timeout: 30_000 });
         };
         const visible = () => page.evaluate(() => document.querySelectorAll("[data-node-id]").length);
 
@@ -127,15 +128,25 @@ async function bench(side, size, { shot } = {}) {
         await measure("panOverview", pan);
         await measure("zoomOverview", zoom);
 
-        // 工作视角：25% 缩放，回到第一组附近
+        // 工作视角：25% 缩放。刷新后恢复的视口取决于上次防抖保存的时机，不固定；
+        // 先"适应画布"再切 25%，保证两边每次都从同一位置开始（起点记进 workStart，对比时校验）
         await page.reload();
         await settled();
-        await setZoom("25%");
+        const workView = async () => {
+            await setZoom("适应画布");
+            await setZoom("25%");
+            return page.evaluate(() => {
+                const el = [...document.querySelectorAll("[data-node-id][data-node-kind]")].sort((a, b) => a.dataset.nodeId.localeCompare(b.dataset.nodeId))[0];
+                const r = el.getBoundingClientRect();
+                return `${el.dataset.nodeId}@${Math.round(r.left)},${Math.round(r.top)}`;
+            });
+        };
+        out.workStart = await workView();
         out.mountedWork = await visible();
         await page.mouse.move(760, 420);
         await measure("panWork", pan);
         await measure("zoomWork", zoom);
-        await setZoom("25%");
+        await workView();
         if (shot) await page.screenshot({ path: `${shot}-work.png` });
 
         // ---- 拖动节点 → 自动保存 → 撤销 ----
@@ -196,6 +207,11 @@ async function bench(side, size, { shot } = {}) {
         since = Date.now();
         await page.mouse.up();
         out.saveAll = await saveStats(await pending, since);
+        for (let left = canvas.nodes - 500; left > 0; left -= 500) {
+            const more = await saveStats(await nextSave(), since); // 服务端每笔最多 500 个操作，超出的分笔提交
+            out.saveAll.requestMs += more.requestMs;
+            out.saveAll.bytes += more.bytes;
+        }
 
         // ---- 内存（强制回收后） ----
         await page.waitForTimeout(1500);

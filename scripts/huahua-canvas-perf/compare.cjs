@@ -78,6 +78,8 @@ for (const size of sizes) {
         const diff = a == null || !b ? "-" : `${a >= b ? "+" : ""}${(((a - b) / b) * 100).toFixed(1)}%${better ? "（越高越好）" : ""}`;
         md += `| ${label} | ${at} | ${bt} | ${diff} |\n`;
     }
+    const starts = [...new Set([...hh, ...up].map((r) => `${r.workStart}（挂载 ${r.mountedWork}）`))];
+    md += `\n25% 视角起点：${starts.join("；")}${starts.length === 1 ? "，两边每轮一致" : "，**不一致**"}\n`;
     const errors = [...hh, ...up].flatMap((r) => r.errors.map((e) => `${r.side}：${e}`));
     md += `\n页面脚本错误：${errors.length ? errors.join("；") : "无"}\n`;
 }
