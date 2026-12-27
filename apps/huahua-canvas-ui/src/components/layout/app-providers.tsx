@@ -28,6 +28,7 @@ import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { applyAppearanceMetadata, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { HuahuaResourceNotice } from "@/huahua/resource-notice";
 import { refreshPublicAppearance } from "@/services/appearance-bootstrap";
 import { i18n } from "@/i18n";
 import type { AppLocale } from "@/i18n/locales";
@@ -129,6 +130,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
                                 <ClientRootBoundary>
                                     {children}
                                     <CanvasTransferOverlay />
+                                    <HuahuaResourceNotice />
                                 </ClientRootBoundary>
                             </AuthSessionHydrator>
                         )}

@@ -2,6 +2,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
+import { withHuahuaResources } from "@/huahua/resource-download";
 import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { paintCutCaption, paintCutTitleCard } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
@@ -70,7 +71,7 @@ async function withCutEncoder<T>(signal: AbortSignal, work: (encoder: FFmpeg) =>
         signal.addEventListener("abort", cancel, { once: true });
     });
     try {
-        const render = encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl }).then(() => {
+        const render = withHuahuaResources([wasmUrl], () => encoder.load({ classWorkerURL: workerUrl, coreURL: coreUrl, wasmURL: wasmUrl })).then(() => {
             signal.throwIfAborted();
             return work(encoder);
         });

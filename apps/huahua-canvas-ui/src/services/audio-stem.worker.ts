@@ -1,6 +1,7 @@
 import { DemucsProcessor } from "demucs-web/processor";
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
+import { explainHuahuaResourceError } from "@/huahua/resource-download";
 import { encodeAudioStemWav, mixAudioStem } from "@/lib/audio-stem/audio";
 import type { AudioStem, AudioStemWorkerMessage, AudioStemWorkerRequest } from "@/lib/audio-stem/contracts";
 
@@ -21,7 +22,8 @@ self.onmessage = async (event: MessageEvent<AudioStemWorkerRequest>) => {
         const result = await processor.separate(event.data.left, event.data.right);
         const stems: AudioStem[] = event.data.selection === "both" ? ["vocals", "instrumental"] : [event.data.selection];
         send({ type: "completed", outputs: stems.map((stem) => ({ stem, blob: encodeAudioStemWav(mixAudioStem(result, stem)) })) });
-    } catch (error) {
+    } catch (cause) {
+        const error = await explainHuahuaResourceError([wasmUrl], cause);
         send({ type: "failed", error: error instanceof Error ? error.message : "本机音频分离失败" });
     }
 };

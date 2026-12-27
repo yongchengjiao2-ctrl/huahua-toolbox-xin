@@ -308,7 +308,7 @@
             <select id="bugModuleInp">
               <option value="官网与安装包下载">官网与安装包下载</option>
               <option value="剪辑与分集工作流">剪辑与分集工作流</option>
-              <option value="影策协作无限画布">影策协作无限画布</option>
+              <option value="花花画布">花花画布</option>
               <option value="831 剧本与资产上传">831 剧本与资产上传</option>
               <option value="TTS 配音与 AI 创作">TTS 配音与 AI 创作</option>
               <option value="账号登录与充值账单">账号登录与充值账单</option>
