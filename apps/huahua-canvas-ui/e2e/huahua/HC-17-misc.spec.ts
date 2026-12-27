@@ -421,7 +421,8 @@ async function forgedContext(browser: Browser, token: string, adminId: string) {
     return { context, page };
 }
 
-test("HC-17 A 画布运维：权限", async ({ browser }) => {
+// HC-18：画布运维已迁到花花站长后台，由 HC-18-console.spec.ts 覆盖；下面三组只留作记录。
+test.skip("HC-17 A 画布运维：权限", async ({ browser }) => {
     const { item, finish } = recorder("admin-permission");
     const bossToken = await adminToken();
     const bossId = ((await (await fetch(`${BASE}/api/v1/auth/me`, { headers: { authorization: `Bearer ${bossToken}` } })).json().catch(() => ({}))) as { user?: { id?: string }; id?: string });
@@ -460,7 +461,7 @@ test("HC-17 A 画布运维：权限", async ({ browser }) => {
     finish();
 });
 
-test("HC-17 A 画布运维：各页面", async ({ browser }) => {
+test.skip("HC-17 A 画布运维：各页面", async ({ browser }) => {
     test.setTimeout(300_000);
     await adminToken();
     const { context, page } = await openCanvasContext(browser, ADMIN);
@@ -507,7 +508,7 @@ test("HC-17 A 画布运维：各页面", async ({ browser }) => {
     finish();
 });
 
-test("HC-17 B 画布运维：操作", async ({ browser }) => {
+test.skip("HC-17 B 画布运维：操作", async ({ browser }) => {
     test.setTimeout(240_000);
     await adminToken();
     const { context, page } = await openCanvasContext(browser, ADMIN);
@@ -581,13 +582,15 @@ test("HC-17 G 同步失败数量与原因", async ({ browser }) => {
     const login = (await (await fetch(`${base}/api/v1/auth/login`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(ADMIN) })).json()) as { token: string };
     const context = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 }, locale: "zh-CN", deviceScaleFactor: Number(process.env.SHOT_SCALE || 1) });
     const page = await context.newPage();
-    await item(page, "G01", "画布运维 → 渠道与模型：部分失败、数量与原因", async () => {
-        await page.goto(`${APP}/admin/channels?hh_token=${login.token}`);
-        await expect(page.getByTestId("huahua-ops-sync")).toContainText("部分失败", { timeout: 30_000 });
-        await expect(page.getByText(/\d+ 个模型没有同步成功/).first()).toBeVisible();
-        await expect(page.locator(".huahua-ops-failures")).toContainText("请选择有效的模型请求协议");
+    await item(page, "G01", "站长后台「画布数据 → 已同步模型」：部分失败、数量与原因", async () => {
+        await page.addInitScript((token) => localStorage.setItem("hh-webmaster-admin-token", token), login.token);
+        await page.goto("/admin/next/#/canvasData/models");
+        const ops = page.frameLocator(".hc18-frame iframe");
+        await expect(ops.getByTestId("huahua-ops-sync")).toContainText("部分失败", { timeout: 30_000 });
+        await expect(ops.getByText(/\d+ 个模型没有同步成功/).first()).toBeVisible();
+        await expect(ops.locator(".huahua-ops-failures")).toContainText("请选择有效的模型请求协议");
     });
-    await item(page, "G02", "站长后台「花花画布 → 同步」：部分失败、数量与原因", async () => {
+    await item(page, "G02", "站长后台「模型与同步」：部分失败、数量与原因", async () => {
         await page.addInitScript((token) => localStorage.setItem("hh-webmaster-admin-token", token), login.token);
         await page.goto("/admin/next/#/canvas");
         const sync = page.locator(".hc7-sync");

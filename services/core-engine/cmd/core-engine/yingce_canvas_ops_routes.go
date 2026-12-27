@@ -95,7 +95,7 @@ func registerCanvasOpsRoutes(mux *http.ServeMux, webDir string, authSvc *auth.Se
 	setCookie := func(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 		http.SetCookie(w, &http.Cookie{
 			Name: canvasOpsCookie, Value: value, Path: canvasOpsPrefix, MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-			Secure: r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+			Secure: isHTTPSRequest(r),
 		})
 	}
 
@@ -105,6 +105,9 @@ func registerCanvasOpsRoutes(mux *http.ServeMux, webDir string, authSvc *auth.Se
 		w.Header().Set("Cache-Control", "no-store")
 		switch r.Method {
 		case http.MethodDelete:
+			if mgr := currentYingceSidecar(); mgr != nil {
+				mgr.forgetUserToken(auth.ExtractTokenFromRequest(r))
+			}
 			setCookie(w, r, "", -1)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		case http.MethodPost:
@@ -184,6 +187,7 @@ func registerCanvasOpsRoutes(mux *http.ServeMux, webDir string, authSvc *auth.Se
 				out.AddCookie(c)
 			}
 		}
+		out.Header.Set("X-Forwarded-Host", r.Host) // HC-21：引擎按 Origin 是否等于访问域名判断跨域
 		out.Header.Set("X-Huahua-SSO-Secret", mgr.ssoSecret)
 		out.Header.Set("X-Huahua-User-ID", user.ID)
 		out.Header.Set("X-Huahua-Username", url.QueryEscape(user.Username))
