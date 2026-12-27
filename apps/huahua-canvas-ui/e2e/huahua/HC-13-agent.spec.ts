@@ -77,7 +77,7 @@ async function newCanvas(browser: Browser, account: string) {
     return { ...opened, ...rec };
 }
 async function settings(page: Page, section?: RegExp) {
-    await button(page, "更多").click();
+    await panel(page).getByRole("button", { name: "更多", exact: true }).click();
     await page.getByRole("menuitem", { name: "Agent 设置" }).click();
     if (section) await panel(page).getByRole("button", { name: section }).click();
 }
@@ -410,7 +410,7 @@ test("HC-13 四组：停止、排队、插话、历史、恢复（D01–D08）",
         await button(page, "返回对话").click();
     });
     await step("D08", "浮动 / 停靠、导出调试记录", async () => {
-        await button(page, "更多").click();
+        await panel(page).getByRole("button", { name: "更多", exact: true }).click();
         const dock = page.getByRole("menuitem", { name: /改为浮动窗口|停靠到画布右侧/ });
         await dock.click();
         await page.waitForTimeout(500);
@@ -418,7 +418,7 @@ test("HC-13 四组：停止、排队、插话、历史、恢复（D01–D08）",
         await button(page, /^历史对话/).click();
         await page.locator(".canvas-agent-history-open").first().click();
         await expect(panel(page)).toContainText("雨夜", { timeout: 20_000 });
-        await button(page, "更多").click();
+        await panel(page).getByRole("button", { name: "更多", exact: true }).click();
         const download = page.waitForEvent("download", { timeout: 20_000 });
         await page.getByRole("menuitem", { name: /导出调试记录/ }).click();
         return (await download).suggestedFilename();
