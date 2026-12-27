@@ -10,3 +10,8 @@
 | HC-15 | `claude/hc-15-timeline` | 时间线剪辑、拆分修剪、字幕转写、成片导出、音频分轨 |
 | HC-16 | `claude/hc-16-previs` | 世界引擎：摆场、姿态、动画、机位运镜、时间轴、白模/深度图导出、从镜头节点打开 |
 | HC-17 | `claude/hc-17-misc` | 团队页、电商模块、设置页各分页、站长可见的"画布运维"（上游 /admin 各页在花花环境下可用） |
+
+## 总控补充（来自 HC-15 报告 §5）
+- **HC-12**：连续"采用为剧情段视频"偶发一段 `video_status='failed'` 且无错误原因（疑似 `reopenDrama` 与调度循环竞争），要查清并修；内置演练渠道的视频产物是 SVG 占位且为相对地址，导致"下载结果失败"——让演练网关产出可下载的真实小视频（或可播放占位），使流水线能在无外网时端到端跑通。
+- **HC-13**：画布打开时 404：`/yingce-canvas/api/agent/profile`、`/canvas-projects/<id>/sync-status`、提取音频/画面后 `/yingce-canvas/api/assets/<id>`，查清并修。
+- 全部走查任务：起整套环境前先 `cd apps/webmaster-admin-ui && npm ci && npm run build`（端到端脚本第 8 步需要新站长后台产物）。
