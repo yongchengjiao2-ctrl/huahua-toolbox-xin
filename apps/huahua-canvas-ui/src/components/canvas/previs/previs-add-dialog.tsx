@@ -106,7 +106,12 @@ export function PrevisAddDialog({
     useEffect(() => {
         if (!open) return;
         setKind(initialKind);
-        if (initialPropCategory) setPropCategory(initialPropCategory);
+        if (initialPropCategory) {
+            setPropCategory(initialPropCategory);
+            // 花花画布 HC-16：从左侧「花木」「组件」等入口打开时，选中项跟着分类走，避免看着树木却加入「楼房」。
+            const first = PREVIS_PROP_CATALOG.find((item) => item.category === initialPropCategory);
+            if (first && prop.category !== initialPropCategory) setProp(first);
+        }
         // 打开那一刻的视口角度；「当前视角」机位预览与写入都用这一份。
         setCurrentView(readCurrentView());
         // eslint-disable-next-line react-hooks/exhaustive-deps
