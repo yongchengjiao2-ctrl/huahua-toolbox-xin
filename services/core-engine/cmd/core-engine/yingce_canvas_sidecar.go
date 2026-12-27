@@ -280,6 +280,8 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"GIN_MODE=release",
 	)
 	cmd.Env = env
+	// HC-11：网关只内联引擎签发的素材地址（引擎本机地址，或经 core-engine 转发的 /api/public/resources/）。
+	yingce.SetTrustedMediaHosts(addr, strings.TrimPrefix(resolveCoreLoopbackOrigin(r), "http://"))
 	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()

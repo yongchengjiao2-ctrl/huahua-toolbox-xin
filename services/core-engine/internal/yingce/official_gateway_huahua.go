@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -245,9 +246,12 @@ func (g *OfficialGateway) handleVideoGenerations(w http.ResponseWriter, r *http.
 	if v, ok := loose["generate_audio"].(bool); ok && !req.GenerateAudio {
 		req.GenerateAudio = v
 	}
-	inlineLoopbackMedia(r.Context(), req.Images)
-	inlineLoopbackMedia(r.Context(), req.Videos)
-	inlineLoopbackMedia(r.Context(), req.Audios)
+	for _, list := range [][]MediaInput{req.Images, req.Videos, req.Audios} {
+		if err := inlineLoopbackMedia(r.Context(), list); err != nil {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_media", err.Error())
+			return
+		}
+	}
 	req.UserID = userID
 	req.TeamID = teamID
 	req.ActorName = actorName
@@ -548,9 +552,16 @@ func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqI
 // 之前网关只开了 /v1/images/generations，这类任务一律 404「暂未开放该子路径」。
 // 字段：model、prompt、n、size、quality、response_format，参考图 image / image[]（可多张），可选 mask。
 // 参考图转成 data URL 交给 TaskManager（角色 reference_image），计费、结算、退款与 generations 完全相同。
+var errEditImageTooLarge = fmt.Errorf("参考图超过 %d MB 上限", maxEditImageBytes>>20)
+
 func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "request_too_large", "图片编辑请求超过 64 MB 上限")
+			return
+		}
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_form", "图片编辑请求格式无效（需要 multipart/form-data）")
 		return
 	}
@@ -563,10 +574,13 @@ func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Reques
 			if err != nil {
 				return err
 			}
-			data, err := io.ReadAll(io.LimitReader(f, 32<<20))
+			data, err := io.ReadAll(io.LimitReader(f, maxEditImageBytes+1))
 			_ = f.Close()
 			if err != nil {
 				return err
+			}
+			if len(data) > maxEditImageBytes {
+				return errEditImageTooLarge
 			}
 			mime := strings.TrimSpace(fh.Header.Get("Content-Type"))
 			if mime == "" || mime == "application/octet-stream" {
@@ -584,7 +598,11 @@ func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Reques
 	}
 	for _, key := range []string{"image", "image[]"} {
 		if err := readPart(key, "reference_image"); err != nil {
-			writeOpenAIError(w, http.StatusBadRequest, "invalid_image", "参考图读取失败")
+			msg := "参考图读取失败"
+			if err == errEditImageTooLarge {
+				msg = err.Error()
+			}
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_image", msg)
 			return
 		}
 	}
@@ -593,7 +611,11 @@ func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := readPart("mask", "mask"); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid_image", "蒙版读取失败")
+		msg := "蒙版读取失败"
+		if err == errEditImageTooLarge {
+			msg = err.Error()
+		}
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_image", msg)
 		return
 	}
 	model := field("model")
@@ -633,38 +655,74 @@ func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// inlineLoopbackMedia（HC-11）：画布引擎签发的参考素材地址是本机地址（HUAHUA_YINGCE_RESOURCE_BASE_URL），
-// 云端上游拿不到，这里先取回内容内联成 data URL；取不到就保持原样（演练网关不读参考素材）。
-func inlineLoopbackMedia(ctx context.Context, items []MediaInput) {
+// HC-11 · 参考素材内联（防 SSRF）：只认画布引擎签发的素材地址——
+// host:port 必须是 sidecar 登记的引擎地址（或 core-engine 自己的地址，HC-15 把 /api/public/resources/ 转发给引擎），
+// 路径必须以 /api/public/resources/ 开头；不跟随重定向；超过上限明确报错，不截断。
+const (
+	inlineMediaPathPrefix = "/api/public/resources/"
+	maxInlineMediaBytes   = 64 << 20
+	maxEditImageBytes     = 32 << 20
+)
+
+var (
+	trustedMediaMu    sync.RWMutex
+	trustedMediaHosts = map[string]bool{}
+)
+
+// SetTrustedMediaHosts 登记可以内联取素材的本机 host:port（sidecar 启动引擎时调用）。
+func SetTrustedMediaHosts(hosts ...string) {
+	trustedMediaMu.Lock()
+	defer trustedMediaMu.Unlock()
+	trustedMediaHosts = map[string]bool{}
+	for _, h := range hosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			trustedMediaHosts[h] = true
+		}
+	}
+}
+
+func trustedMediaURL(raw string) (*url.URL, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "http" || u.User != nil || !strings.HasPrefix(u.EscapedPath(), inlineMediaPathPrefix) || strings.Contains(u.Path, "..") {
+		return nil, false
+	}
+	trustedMediaMu.RLock()
+	ok := trustedMediaHosts[strings.ToLower(u.Host)]
+	trustedMediaMu.RUnlock()
+	return u, ok
+}
+
+var inlineMediaClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// inlineLoopbackMedia 把引擎签发的本机素材地址取回内联成 data URL（云端上游拿不到本机地址）。
+// 不是引擎签发的地址原样保留（外网地址由上游自己取；其它本机地址不读）。取回失败或超限返回错误。
+func inlineLoopbackMedia(ctx context.Context, items []MediaInput) error {
 	for i := range items {
-		raw := strings.TrimSpace(items[i].URL)
-		if raw == "" || items[i].DataURL != "" {
+		if items[i].DataURL != "" || strings.TrimSpace(items[i].URL) == "" {
 			continue
 		}
-		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		u, ok := trustedMediaURL(items[i].URL)
+		if !ok {
 			continue
 		}
-		host := strings.ToLower(u.Hostname())
-		if host != "127.0.0.1" && host != "localhost" && host != "::1" {
-			continue
-		}
-		reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, raw, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 		if err != nil {
-			cancel()
-			continue
+			return fmt.Errorf("参考素材地址无效")
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := inlineMediaClient.Do(req)
 		if err != nil {
-			cancel()
-			continue
+			return fmt.Errorf("读取参考素材失败")
 		}
-		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxInlineMediaBytes+1))
 		_ = resp.Body.Close()
-		cancel()
-		if readErr != nil || resp.StatusCode != http.StatusOK || len(data) == 0 {
-			continue
+		if resp.StatusCode != http.StatusOK || readErr != nil || len(data) == 0 {
+			return fmt.Errorf("读取参考素材失败（HTTP %d）", resp.StatusCode)
+		}
+		if len(data) > maxInlineMediaBytes {
+			return fmt.Errorf("参考素材超过 %d MB 上限", maxInlineMediaBytes>>20)
 		}
 		mime := strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0])
 		if mime == "" || mime == "application/octet-stream" {
@@ -674,4 +732,84 @@ func inlineLoopbackMedia(ctx context.Context, items []MediaInput) {
 		items[i].MIMEType = mime
 		items[i].URL = ""
 	}
+	return nil
+}
+
+// ===== HC-12：演练网关的结构化文本 =====
+//
+// 画布引擎的短剧流水线（作品圣经、拆集、分镜脚本、补设定）在系统提示里要求「只输出一个 JSON 对象」，
+// 不带 response_format。演练网关原来回一句说明文字，引擎解析失败，小说改编在无外网时走不下去。
+// 这里回一份同时满足这几道工序字段的占位 JSON：角色/道具/场景、按提示里的章节序号分成一集、
+// 本集梗概与三个 4 秒镜头。真实上游不受影响。
+
+// rehearsalJSONMarker 与引擎 internal/production/prompts.go 的 jsonOnly 提示一致。
+const rehearsalJSONMarker = "只输出一个 JSON 对象"
+
+func rehearsalWantsJSON(msgs []any) bool {
+	for _, item := range msgs {
+		msg, _ := item.(map[string]any)
+		if msg == nil {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			if strings.Contains(content, rehearsalJSONMarker) {
+				return true
+			}
+		case []any:
+			for _, part := range content {
+				if p, ok := part.(map[string]any); ok {
+					if text, _ := p["text"].(string); strings.Contains(text, rehearsalJSONMarker) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// rehearsalChapterRe 匹配引擎提示里的章节标题行「[序号] 标题」「## [序号] 标题」。
+var rehearsalChapterRe = regexp.MustCompile(`(?m)^(?:## )?\[(\d{1,5})\] `)
+
+// rehearsalChapters 取提示里出现的章节序号（拆集工序只接受本批序号），一个都没有时给 [1]。
+func rehearsalChapters(prompt string) []int {
+	seen := map[int]bool{}
+	out := []int{}
+	for _, m := range rehearsalChapterRe.FindAllStringSubmatch(prompt, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		out = []int{1}
+	}
+	return out
+}
+
+func rehearsalStructuredJSON(prompt string) string {
+	shot := func(action, speaker, dialogue string) map[string]any {
+		return map[string]any{
+			"scene": "演练场景", "characters": []string{"演练主角"}, "props": []string{}, "speaker": speaker, "dialogue": dialogue,
+			"action": action, "shotSize": "中景", "camera": "固定", "durationSeconds": 4,
+			"imagePrompt": "演练主角站在" + action, "videoPrompt": "演练主角" + action, "sourceQuote": "", "transition": "",
+		}
+	}
+	doc := map[string]any{
+		"status": "ok", "summary": "花花官方算力网关已完成结构化提取", "items": []any{},
+		"logline": "花花演练网关生成的占位梗概", "tone": "演练", "visualRules": "写实，竖屏",
+		"characters": []map[string]any{{"name": "演练主角", "role": "主角", "gender": "女", "age": "青年", "description": "演练网关生成的占位角色", "appearance": "黑色长发，素色布衣", "voice": "清亮"}},
+		"props":      []map[string]any{{"name": "演练道具", "description": "演练网关生成的占位道具", "appearance": "一只旧木箱"}},
+		"scenes":     []map[string]any{{"name": "演练场景", "description": "演练网关生成的占位场景", "appearance": "清晨的城门"}},
+		"episodes":   []map[string]any{{"title": "演练分集", "chapters": rehearsalChapters(prompt), "synopsis": "演练网关生成的分集梗概", "hook": "开场钩子", "cliffhanger": "结尾悬念"}},
+		"episode":    map[string]any{"synopsis": "演练网关生成的本集梗概", "hook": "开场钩子", "cliffhanger": "结尾悬念"},
+		"shots": []map[string]any{
+			shot("城门前，晨光照在脸上", "", ""),
+			shot("回头望向城楼", "", ""), // 不写台词：段提示词会逐句核对定稿台词，演练回声写不出来
+			shot("沿着官道远去", "", ""),
+		},
+	}
+	raw, _ := json.Marshal(doc)
+	return string(raw)
 }

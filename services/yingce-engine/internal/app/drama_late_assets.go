@@ -123,7 +123,7 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 	}
 	bible, err := production.ParseAssetBible(text)
 	if err != nil {
-		return fmt.Errorf("新设定解析失败：%w", err)
+		return &dramaResultIssue{message: "新设定解析失败：" + err.Error() + "，请重试或更换文本模型"} // 花花（HC-12）：同作品圣经
 	}
 	var payload dramaCastExtractPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
