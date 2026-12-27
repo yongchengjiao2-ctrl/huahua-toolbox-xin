@@ -1,4 +1,5 @@
 import { http } from "@/services/api/request";
+import { replaceBrandDeep } from "@/huahua/brand";
 import type { PluginManifest } from "@/lib/plugins/plugin-types";
 
 export type BackendPlugin = {
@@ -37,8 +38,14 @@ export type PluginState = {
 
 export type AdminPluginState = PluginState & { enabledUserCount: number };
 
+/** 上游插件包清单里的作者、说明、文档写着「影策」，展示时换成花花画布；插件包本身（含校验值）不动。 */
+function brandPluginManifests(plugins: BackendPlugin[]) {
+    return Array.isArray(plugins) ? plugins.map((plugin) => ({ ...plugin, manifest: replaceBrandDeep(plugin.manifest) })) : plugins;
+}
+
 export async function fetchPlugins() {
-    return http.get<{ plugins: BackendPlugin[]; states: Record<string, PluginState> }>("/plugins");
+    const result = await http.get<{ plugins: BackendPlugin[]; states: Record<string, PluginState> }>("/plugins");
+    return { ...result, plugins: brandPluginManifests(result.plugins) };
 }
 
 export async function fetchPluginRuntimeState() {
@@ -58,7 +65,8 @@ export async function setUserPluginEnabled(id: string, enabled: boolean) {
 }
 
 export async function fetchAdminPlugins() {
-    return http.get<{ plugins: BackendPlugin[]; states: Record<string, AdminPluginState> }>("/admin/plugins");
+    const result = await http.get<{ plugins: BackendPlugin[]; states: Record<string, AdminPluginState> }>("/admin/plugins");
+    return { ...result, plugins: brandPluginManifests(result.plugins) };
 }
 
 export async function setPluginPlatformAvailability(id: string, available: boolean) {

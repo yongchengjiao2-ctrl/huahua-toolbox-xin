@@ -58,3 +58,11 @@ export function withHuahuaApiPrefix(url: string, apiBase: string = String(import
     if (!url || !url.startsWith("/api/") || !base || base === "/api" || /^https?:\/\//i.test(base)) return url;
     return base + url.slice("/api".length);
 }
+
+/** 运行时数据（后端返回的插件清单等）里的上游中文品牌名换成花花画布；标识符、地址不含中文品牌名，不受影响。 */
+export function replaceBrandDeep<T>(value: T): T {
+    if (typeof value === "string") return value.replace(/影策画布|影策/g, HUAHUA_BRAND.name) as T;
+    if (Array.isArray(value)) return value.map((item) => replaceBrandDeep(item)) as T;
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceBrandDeep(item)])) as T;
+    return value;
+}

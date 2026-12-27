@@ -1,5 +1,6 @@
 // 素材库的批量操作条、空态、筛选组、详情抽屉与图片放大。
 
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { Button, Drawer, Tag } from "antd";
 import { Box, CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -303,7 +304,7 @@ export function AssetDrawer({
                                 <div className="asset-archive-preview-note">{asset.data.content}</div>
                             ) : asset.kind === "audio" ? (
                                 <div className="asset-archive-audio">
-                                    <audio src={asset.data.url} controls />
+                                    <audio src={withHuahuaApiPrefix(asset.data.url)} controls />
                                 </div>
                             ) : asset.kind === "model" ? (
                                 <div className="asset-archive-preview-model">
@@ -313,7 +314,7 @@ export function AssetDrawer({
                                     </span>
                                 </div>
                             ) : asset.kind === "video" ? (
-                                <video src={asset.data.url} controls className="asset-archive-preview-media" />
+                                <video src={withHuahuaApiPrefix(asset.data.url)} controls className="asset-archive-preview-media" />
                             ) : (
                                 <AssetImageZoom asset={asset} />
                             )}
