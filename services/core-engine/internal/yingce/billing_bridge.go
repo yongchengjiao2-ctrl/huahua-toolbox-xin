@@ -106,7 +106,7 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 		}
 
 		allowed := true
-		reason := "当前处于全功能开放阶段，已通过影策计费预检（支付口子已联动预留）"
+		reason := "当前处于全功能开放阶段，已通过画布计费预检（支付口子已联动预留）"
 		if b.enforce && req.EstimatedUnits > 0 && balancePoints < req.EstimatedUnits {
 			allowed = false
 			reason = "花花积分余额不足，请前往统一收银台充值后继续生成"

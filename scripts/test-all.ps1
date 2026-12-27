@@ -94,8 +94,7 @@ $requiredShellFiles = @(
     "ScriptViewerHost.cs",
     "SelfUpdaterHost.cs",
     "TtsHost.cs",
-    "VsrHost.cs",
-    "YingceHost.cs"
+    "VsrHost.cs"
 )
 foreach ($reqCs in $requiredShellFiles) {
     if (-not (Test-Path (Join-Path $shellDir $reqCs))) {

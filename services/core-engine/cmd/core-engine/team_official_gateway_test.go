@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -301,25 +299,5 @@ func TestTeamGovernanceOfficialGatewayAndYingceHostAuditFixes(t *testing.T) {
 	if tdAfter.Team.PoolAvailableMicros != tdBefore.Team.PoolAvailableMicros || tdAfter.Team.PoolReservedMicros != 0 {
 		t.Fatalf("expected 100%% automatic refund to team pool on upstream 500: before=%d after=%d reserved=%d",
 			tdBefore.Team.PoolAvailableMicros, tdAfter.Team.PoolAvailableMicros, tdAfter.Team.PoolReservedMicros)
-	}
-
-	// -------------------------------------------------------------------------
-	// Part C: Verify Synced Yingce v1.3.23 agent-continuation.js Bug Fix via Node
-	// -------------------------------------------------------------------------
-	if _, lookErr := exec.LookPath("node"); lookErr == nil {
-		contFile, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "tools", "yingce-host", "yingce-v1.3.23", "web", "dist", "assets", "agent-continuation.js"))
-		nodeCheckScript := `
-import { pathToFileURL } from 'node:url';
-const mod = await import(pathToFileURL(process.argv[1]).href);
-const out = mod.appendContinuation('第一集正文', '[[YINGCE_CONTINUATION_COMPLETE]]\n\n');
-if (out !== '第一集正文') {
-  console.error('SENTINEL LEAK BUG:', out);
-  process.exit(1);
-}
-`
-		cmd := exec.Command("node", "--input-type=module", "-e", nodeCheckScript, contFile)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("agent-continuation.js trailing-newline fix check failed: %v (%s)", err, string(out))
-		}
 	}
 }

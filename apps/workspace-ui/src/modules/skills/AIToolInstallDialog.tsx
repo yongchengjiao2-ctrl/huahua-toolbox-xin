@@ -24,7 +24,7 @@ const FALLBACK_AI_TARGETS: AIToolTarget[] = [
   { id: "antigravity", name: "Antigravity", description: "~/.gemini/config/skills", skillsDir: "~/.gemini/config/skills", detected: false, kind: "disk" },
   { id: "openclaw", name: "OpenClaw", description: "~/.openclaw/skills", skillsDir: "~/.openclaw/skills", detected: false, kind: "disk" },
   { id: "agents", name: "通用 Agent 目录", description: "~/.agents/skills", skillsDir: "~/.agents/skills", detected: false, kind: "disk" },
-  { id: "yingce", name: "影策无限画布", description: "影策本地 Skill 目录", skillsDir: "", detected: false, kind: "yingce" },
+  { id: "yingce", name: "花花画布", description: "花花画布本地 Skill 目录", skillsDir: "", detected: false, kind: "yingce" },
 ];
 
 const CORE_FOUR_IDS = new Set(["claude", "codex", "cursor"]);

@@ -663,7 +663,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         const imp = res?.import || {};
         const nCnt = Array.isArray(imp.nodes) ? imp.nodes.length : 0;
         const eCnt = Array.isArray(imp.edges) ? imp.edges.length : 0;
-        const syncNote = imp.syncedToYingce ? "，并已同步至影策本地目录" : "";
+        const syncNote = imp.syncedToYingce ? "，并已同步至花花画布本地目录" : "";
         toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在前往画布…`);
         setDetailSkill(null);
         reload({ silent: true });
@@ -763,7 +763,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         const imp = res?.import;
         const nCnt = imp?.nodes?.length || 1;
         const eCnt = imp?.edges?.length || 0;
-        const syncNote = imp?.syncedToYingce ? "，并已同步原文件至影策本地资产目录" : "";
+        const syncNote = imp?.syncedToYingce ? "，并已同步原文件至花花画布本地资产目录" : "";
         toast.success(
           `已将${asset.kind === "voice" ? "声音" : "资产图"}「${asset.name}」连入画布（${nCnt} 节点${syncNote}）`
         );
@@ -1199,12 +1199,12 @@ export default function SkillHub({ tool }: ToolPageProps) {
             </div>
           )}
 
-          {/* 底部本地留存库 & 影策连通状态 */}
+          {/* 底部本地留存库 & 花花画布连通状态 */}
           <div className={s.railFooter}>
             <Badge tone={yingceStatus?.detected || localVault?.yingceDetected ? "success" : "neutral"} dot>
               {yingceStatus?.detected || localVault?.yingceDetected
-                ? `影策画布已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
-                : "随时一键连接影策 / 协作画布"}
+                ? `花花画布已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
+                : "随时一键连接花花画布"}
             </Badge>
             {localVault?.dir && (
               <div className="hh-row hh-between hh-gap-1">
@@ -1813,10 +1813,10 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             block
                             icon={<Zap size={13} />}
                             disabled
-                            title="导入影策画布即将开放"
+                            title="导入花花画布即将开放"
                             onClick={() => handleImportSkillCanvas(item)}
                           >
-                            入影策画布（即将开放）
+                            入花花画布（即将开放）
                           </Button>
                         </div>
 
@@ -1964,7 +1964,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           variant="soft"
                           icon={<Zap size={12} />}
                           disabled
-                          title="导入影策画布即将开放"
+                          title="导入花花画布即将开放"
                           onClick={() => handleImportSkillCanvas(item)}
                         >
                           入画布

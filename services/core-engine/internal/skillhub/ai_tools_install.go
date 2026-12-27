@@ -69,7 +69,7 @@ func (s *Service) ListAIToolTargets() []AIToolTarget {
 		{"windsurf", "Windsurf", "~/.codeium/windsurf/skills", filepath.Join(home, ".codeium", "windsurf", "skills"), filepath.Join(home, ".codeium"), "disk"},
 		{"openclaw", "OpenClaw", "~/.openclaw/skills", filepath.Join(home, ".openclaw", "skills"), filepath.Join(home, ".openclaw"), "disk"},
 		{"agents", "通用 Agent 目录", "~/.agents/skills", filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".agents"), "disk"},
-		{"yingce", "影策无限画布", "同步至影策本地 Skill 扩展目录", "", "", "yingce"},
+		{"yingce", "花花画布", "同步至花花画布本地 Skill 扩展目录", "", "", "yingce"},
 	}
 
 	out := make([]AIToolTarget, 0, len(defs))

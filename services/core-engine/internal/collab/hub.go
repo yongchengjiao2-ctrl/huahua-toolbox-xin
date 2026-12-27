@@ -444,6 +444,10 @@ func (h *Hub) ensureDefaultRoom() {
 	if r, exists := h.rooms[defaultID]; exists {
 		r.mu.Lock()
 		r.state.YingceBound = h.yingceState
+		// 旧版本存下的默认房间名顺手改掉（HC-20）；用户自己改过的名字不动。
+		if r.state.Name == "影策·第一集多人协同分镜主画布" {
+			r.state.Name = "花花画布·第一集多人协同分镜主画布"
+		}
 		normalizeRoomMaps(&r.state)
 		r.mu.Unlock()
 		return
@@ -455,7 +459,7 @@ func (h *Hub) ensureDefaultRoom() {
 	}
 	r.state = RoomSnapshot{
 		ID:               defaultID,
-		Name:             "影策·第一集多人协同分镜主画布",
+		Name:             "花花画布·第一集多人协同分镜主画布",
 		OwnerID:          "local-admin",
 		InviteCode:       "HH-COLLAB-01",
 		IsPublicLobby:    true,

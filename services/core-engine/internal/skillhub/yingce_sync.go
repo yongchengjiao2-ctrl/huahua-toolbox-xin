@@ -256,13 +256,13 @@ func (s *Service) SyncSkillToYingceDisk(actor Actor, skillID string) (*YingceSyn
 func (s *Service) writeSkillPackageToYingceDirs(snapshot *SkillItem) (*YingceSyncResult, error) {
 	dirs := s.resolveWritableYingceSkillDirs()
 	if len(dirs) == 0 {
-		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, "未能解析影策 skill-packages 落盘目录", nil)
+		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, "未能解析花花画布 skill-packages 落盘目录", nil)
 	}
 
 	now := s.now()
 	zipBytes, err := renderYingceCompatibleZIP(snapshot, now)
 	if err != nil {
-		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, fmt.Sprintf("构建影策 Skill ZIP 包失败: %v", err), nil)
+		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, fmt.Sprintf("构建花花画布 Skill ZIP 包失败: %v", err), nil)
 	}
 	sum := md5.Sum(zipBytes)
 	md5Hex := hex.EncodeToString(sum[:])
@@ -313,7 +313,7 @@ func (s *Service) writeSkillPackageToYingceDirs(snapshot *SkillItem) (*YingceSyn
 		if lastErr == nil {
 			lastErr = fmt.Errorf("no writable skill-packages directory")
 		}
-		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, fmt.Sprintf("同步 Skill 包至影策目录失败: %v", lastErr), nil)
+		return nil, newSkillError(http.StatusInternalServerError, ErrCodeInternal, fmt.Sprintf("同步 Skill 包至花花画布目录失败: %v", lastErr), nil)
 	}
 
 	return &YingceSyncResult{

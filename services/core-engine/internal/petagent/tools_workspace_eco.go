@@ -215,12 +215,12 @@ func (s *Service) buildWorkspaceAndEcoTools() []AgentToolSpec {
 		// 4. yingce-collab-canvas: 无限画布 (多人协作)
 		{
 			Name:           "collab_canvas_manage",
-			Title:          "影策多人协作无限画布与 35+ 多模态模型生成",
+			Title:          "花花画布多人协作与 35+ 多模态模型生成",
 			Category:       "workspace_studio",
 			CatalogToolIDs: []string{"yingce-collab-canvas"},
-			Description:    "列出或创建影策多人实时协作无限画布房间、创建房间快照，或在画布中提交多模态 AI 生图/生视频/剧本节点任务。",
+			Description:    "列出或创建花花画布多人实时协作房间、创建房间快照，或在画布中提交多模态 AI 生图/生视频/剧本节点任务。",
 			ExamplePrompts: []string{
-				"创建一个名叫《寒江孤影》的影策多人协作画布房间",
+				"创建一个名叫《寒江孤影》的花花画布多人协作画布房间",
 			},
 			Parameters: map[string]any{
 				"type": "object",
@@ -496,7 +496,7 @@ func (s *Service) buildWorkspaceAndEcoTools() []AgentToolSpec {
 			Title:          "Skill 创作技能中心检索、创建与一键导入画布",
 			Category:       "workspace_studio",
 			CatalogToolIDs: []string{"skill-hub"},
-			Description:    "搜索团队 Skill 技能与标准制作 SOP、创建新技能，或将技能工作流节点图一键导入影策多人协作画布。",
+			Description:    "搜索团队 Skill 技能与标准制作 SOP、创建新技能，或将技能工作流节点图一键导入花花画布。",
 			ExamplePrompts: []string{
 				"搜索 Skill 技能库里的分镜或打戏工作流",
 			},
@@ -507,7 +507,7 @@ func (s *Service) buildWorkspaceAndEcoTools() []AgentToolSpec {
 					"query":    map[string]any{"type": "string", "description": "搜索关键词"},
 					"category": map[string]any{"type": "string", "description": "技能分类"},
 					"skillId":  map[string]any{"type": "string", "description": "技能 ID（导入画布时使用）"},
-					"roomId":   map[string]any{"type": "string", "description": "目标影策画布房间 ID"},
+					"roomId":   map[string]any{"type": "string", "description": "目标花花画布房间 ID"},
 					"name":     map[string]any{"type": "string", "description": "新建技能名称"},
 					"prompt":   map[string]any{"type": "string", "description": "新建技能提示词模板"},
 				},
@@ -810,7 +810,7 @@ func (s *Service) execCollabCanvas(ctx context.Context, actor Actor, args map[st
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "yingce-collab-canvas",
-			Summary:       fmt.Sprintf("已创建影策多人实时协作画布房间「%s」", name),
+			Summary:       fmt.Sprintf("已创建花花画布多人协作房间「%s」", name),
 			Data:          resp,
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
@@ -832,7 +832,7 @@ func (s *Service) execCollabCanvas(ctx context.Context, actor Actor, args map[st
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "yingce-collab-canvas",
-			Summary:       fmt.Sprintf("已在影策网关提交 %s 多模态生成任务", kind),
+			Summary:       fmt.Sprintf("已在花花画布网关提交 %s 多模态生成任务", kind),
 			Data:          resp,
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
@@ -846,7 +846,7 @@ func (s *Service) execCollabCanvas(ctx context.Context, actor Actor, args map[st
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "yingce-collab-canvas",
-			Summary:       "已查询影策多人协作无限画布房间列表并打开画布",
+			Summary:       "已查询花花画布多人协作房间列表并打开画布",
 			Data:          resp,
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
@@ -1560,7 +1560,7 @@ func (s *Service) execSkillHub(ctx context.Context, actor Actor, args map[string
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "skill-hub",
-			Summary:       "已将该 Skill 拓扑工作流一键导入影策协作画布",
+			Summary:       "已将该 Skill 拓扑工作流一键导入花花画布",
 			Data:          resp,
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},

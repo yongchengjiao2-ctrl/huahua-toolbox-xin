@@ -178,10 +178,10 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
       const { useTeamStore } = await import("@/core/team");
       if (nextPref === "personal_only") {
         await useTeamStore.getState().switchToPersonalMode();
-        toast.success("已切回个人独立模式（仅扣个人账本，工具箱与影策画布实时生效）");
+        toast.success("已切回个人独立模式（仅扣个人账本，工具箱与花花画布实时生效）");
       } else {
         await useTeamStore.getState().switchToTeamMode();
-        toast.success("已同步团队算力扣费策略（工具箱与影策画布实时生效）");
+        toast.success("已同步团队算力扣费策略（工具箱与花花画布实时生效）");
       }
       await onReload(true);
       if (nextTeamId) await loadTeamDetail(nextTeamId, true);
@@ -579,8 +579,8 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
     <div className="hh-col hh-gap-4">
       {/* 1. 全局算力扣费联动策略与建组/入组栏 */}
       <Panel
-        title="小组算力池与影策画布实时金额联动"
-        subtitle="全工具箱 AI 工具、云端协作画布与内嵌影策画布 v1.3.23 共享同一套小组算力池与官方 API 网关"
+        title="小组算力池与花花画布实时金额联动"
+        subtitle="全工具箱 AI 工具、云端协作画布与花花画布 共享同一套小组算力池与官方 API 网关"
         icon={<Users />}
         actions={
           <div className="hh-row-wrap hh-gap-1">
@@ -773,7 +773,7 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
                         )}
                       </div>
                       <div className="hh-xs hh-subtle">
-                        组员加入后在工具箱或影策画布中使用官方算力时，将自动从本小组资金池扣减并受您设定的配额约束。
+                        组员加入后在工具箱或花花画布中使用官方算力时，将自动从本小组资金池扣减并受您设定的配额约束。
                       </div>
                     </div>
                   </Card>
@@ -830,7 +830,7 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
           {/* 4. 小组共享算力池实时流水账本 */}
           <Panel
             title={`小组共享资金池审计流水 (${teamLedgers.length})`}
-            subtitle="记录负责人充值/划转与每位组员在影策画布及工具箱的预冻、实结与退回明细"
+            subtitle="记录负责人充值/划转与每位组员在花花画布及工具箱的预冻、实结与退回明细"
             icon={<ReceiptText />}
             flush
           >
@@ -865,7 +865,7 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
           }
         >
           <div className="hh-col hh-gap-3">
-            <Field label="小组名称" required hint="例如：影策短剧制作一组 / 后期精修二组">
+            <Field label="小组名称" required hint="例如：花花短剧制作一组 / 后期精修二组">
               <Input
                 autoFocus
                 value={newTeamName}

@@ -26,7 +26,7 @@ func (s *Service) buildCreationAnd831Tools() []AgentToolSpec {
 			Title:          "Seedance 2.0 专业武打动作分镜提示词生成",
 			Category:       "creation_audio",
 			CatalogToolIDs: []string{"combat-prompt"},
-			Description:    "根据剧情描述、武学流派（修仙剑法/太刀/咏春/八卦掌/现代搏击/枪战）与场景生成 ≤15s 连续电影级打戏分镜提示词，支持一键推送到影策协作画布。",
+			Description:    "根据剧情描述、武学流派（修仙剑法/太刀/咏春/八卦掌/现代搏击/枪战）与场景生成 ≤15s 连续电影级打戏分镜提示词，支持一键推送到花花画布。",
 			ExamplePrompts: []string{
 				"帮我生成一段风雪古庙双人太刀对决 15 秒打戏提示词",
 			},
@@ -37,7 +37,7 @@ func (s *Service) buildCreationAnd831Tools() []AgentToolSpec {
 					"style":          map[string]any{"type": "string", "description": "wuxia_sword | modern_mma | super_chase | gun_tactical"},
 					"environment":    map[string]any{"type": "string", "description": "战斗环境，如 竹林夜雨、风雪古庙"},
 					"targetTotalSec": map[string]any{"type": "integer", "description": "总时长秒数（默认 15）"},
-					"pushRoomId":     map[string]any{"type": "string", "description": "可选：推送到影策无限画布房间 ID"},
+					"pushRoomId":     map[string]any{"type": "string", "description": "可选：推送到花花画布房间 ID"},
 				},
 				"required": []string{"storyText"},
 			},

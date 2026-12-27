@@ -141,7 +141,6 @@ mkdir -p "$STAGE_APP/tools"
 for tool_sub in \
   831-extension \
   huahua-film \
-  yingce-host \
   tts-patches \
   jianying-draft-library \
   seedance-combat-prompt \
@@ -211,9 +210,6 @@ required_rels = [
     "tools/huahua-film/film.js",
     "tools/huahua-film/film-ui.js",
     "tools/huahua-film/film.css",
-    "tools/yingce-host/host-v3.cjs",
-    "tools/yingce-host/huahua-yingce-bridge.js",
-    "tools/yingce-host/yingce-v1.3.23/release.json",
     "花花画布.exe",
     "tools/yingce-engine/yingce-engine.exe",
     "tools/yingce-engine/agent-runtime/pi/agent-runtime.mjs",
