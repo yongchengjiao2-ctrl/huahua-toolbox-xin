@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // HC-21 云端模式端到端（Playwright）：两个账号经同一台服务器（域名 + 端口，经 nginx）协作同一张团队画布；未登录打不开；Agent 可用且按本人扣费。
-// 用法：BASE=http://studio.test:8088 HOST_RULES="MAP studio.test 127.0.0.1" ADMIN_USER=admin ADMIN_PASS=… node scripts/huahua-canvas-hc21-collab-e2e.cjs <截图目录>
-// HOST_RULES 可选：让浏览器把测试域名解析到本机，用来验证「访问域名 ≠ 引擎本机地址」时的跨域与 WebSocket。
+// 用法：BASE=http://172.17.0.1:8088 ADMIN_USER=admin ADMIN_PASS=… node scripts/huahua-canvas-hc21-collab-e2e.cjs <截图目录>
+// BASE 请用非 127.0.0.1 的地址，才能验证「访问地址 ≠ 引擎本机地址」时的跨域与 WebSocket；域名没有解析时可用 HOST_RULES="MAP 域名 IP"（环境里有 HTTPS_PROXY 时域名的 WebSocket 会走代理）。
 // 需要服务以 HUAHUA_ENABLE_POINTS_BILLING=true 启动。
 const { chromium } = require("playwright");
 const BASE = process.env.BASE || "http://127.0.0.1:8080";
@@ -46,14 +46,14 @@ const inPage = (page, method, path, body) => page.evaluate(async ({ method, path
         const page = await context.newPage();
         page.on("pageerror", (e) => errors.push(e.message));
         page.on("response", (r) => { if (who && r.url().includes("/yingce-canvas/api/") && r.status() >= 400) bad.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
-        page.on("websocket", (ws) => sockets.push(ws.url()));
+        page.on("websocket", (ws) => { sockets.push(ws.url()); if (process.env.DEBUG_WS) { ws.on("framereceived", (f) => console.log("  ←", who?.displayName, String(f.payload).slice(0, 160))); ws.on("close", () => console.log("  × 关闭", who?.displayName)); ws.on("socketerror", (e) => console.log("  !", e)); } });
         await page.goto(`${BASE}${path}${who ? `${path.includes("?") ? "&" : "?"}hh_token=${encodeURIComponent(who.token)}` : ""}`);
         await page.waitForTimeout(2500);
         return page;
     };
 
     const guest = await open(null, "/yingce-canvas/canvas");
-    const session = await inPage(guest, "GET", "/auth/session");
+    const session = await inPage(guest, "GET", "/canvas-projects");
     check(session.status === 401, `未登录：HTTP ${session.status}「${session.json?.msg}」`);
     check(await guest.getByText("请从花花工具箱打开花花画布").first().isVisible().catch(() => false), "未登录页面提示从花花工具箱打开");
     await shot(guest, "01-guest");
@@ -94,7 +94,7 @@ const inPage = (page, method, path, body) => page.evaluate(async ({ method, path
     const texts = (page) => page.evaluate(() => document.querySelectorAll('[data-node-kind="text"]').length);
     let nb = 0;
     for (let i = 0; i < 25 && nb < 1; i++) { await pb.waitForTimeout(800); nb = await texts(pb); }
-    check((await texts(pa)) === 1 && nb === 1, `爱丽丝加的文本节点出现在鲍勃的画布上（${nb}）`);
+    check(nb >= 1 && nb === (await texts(pa)), `爱丽丝加的文本节点出现在鲍勃的画布上（${nb}）`);
     await wiggle(pb, 800, 420, -20);
     await pa.waitForTimeout(1200);
     check((await peers(pa)).graphics > 0, "爱丽丝看到鲍勃的光标");

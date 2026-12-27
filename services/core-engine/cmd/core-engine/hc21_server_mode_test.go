@@ -72,7 +72,7 @@ func TestHC21ServerCanvasRequiresLogin(t *testing.T) {
 		res.Body.Close()
 		return res.StatusCode
 	}
-	for _, c := range [][2]string{{"GET", "/auth/session"}, {"GET", "/canvas-projects"}, {"POST", "/tasks"}, {"POST", "/public/x"}, {"GET", "/publicity"}} {
+	for _, c := range [][2]string{{"GET", "/wallet"}, {"GET", "/canvas-projects"}, {"POST", "/tasks"}, {"POST", "/public/x"}, {"GET", "/publicity"}} {
 		for _, token := range []string{"", "bad-token"} {
 			if code := do(c[0], c[1], token); code != http.StatusUnauthorized || got != nil {
 				t.Errorf("%s %s 令牌 %q 应当 401 且不到引擎: %d", c[0], c[1], token, code)

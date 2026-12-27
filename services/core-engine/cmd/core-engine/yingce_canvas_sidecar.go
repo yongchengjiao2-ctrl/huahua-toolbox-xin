@@ -733,6 +733,11 @@ func registerEmbeddedYingceCanvasRoutes(
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
 
+			if (uid == "" || (mode == "server" && uid == canvasGuestUserID)) && r.Method == http.MethodGet && apiSub == "/auth/session" {
+				// 与上游约定一致：没登录时会话为空，前端据此显示「请从花花工具箱打开」。
+				writeCanvasEnvelope(w, http.StatusOK, map[string]any{"user": nil}, "")
+				return
+			}
 			if uid == "" { // 自称某个账号但令牌证明不了（见 resolveHuahuaActor）
 				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "登录已失效，请在花花工具箱重新登录后再打开花花画布")
 				return

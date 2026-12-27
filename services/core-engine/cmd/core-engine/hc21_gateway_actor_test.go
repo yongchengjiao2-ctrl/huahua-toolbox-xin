@@ -397,7 +397,7 @@ func TestHC21ForgedUIDCannotUseStoredToken(t *testing.T) {
 		}
 	}
 	// 完整走一遍反代：401，不进引擎。
-	res, err := http.Get(e.srv.URL + "/yingce-canvas/api/auth/session?hh_uid=u_a")
+	res, err := http.Get(e.srv.URL + "/yingce-canvas/api/wallet?hh_uid=u_a")
 	if err != nil {
 		t.Fatal(err)
 	}
