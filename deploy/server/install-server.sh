@@ -188,6 +188,8 @@ fi
 
 echo "=== [3/5] 构建生产镜像并拉起云端服务栈（画布数据库：${CANVAS_DB}） ==="
 "${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" "${COMPOSE_FILES[@]}" up -d --build
+# nginx.conf 是挂载进去的，内容变了 compose 不会重启它
+"${COMPOSE_CMD[@]}" --env-file "${ENV_FILE}" "${COMPOSE_FILES[@]}" restart nginx
 
 echo "=== [4/5] 轮询探针 http://127.0.0.1:${HTTP_PORT}/api/v1/health 验收服务状态 ==="
 HEALTH_URL="http://127.0.0.1:${HTTP_PORT}/api/v1/health"

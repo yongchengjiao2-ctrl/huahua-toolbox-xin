@@ -53,7 +53,7 @@ services:
       start_period: 10s
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine  # 需要 1.27.3 以上（upstream resolve）
     container_name: huahua-gateway-nginx
     restart: unless-stopped
     depends_on:

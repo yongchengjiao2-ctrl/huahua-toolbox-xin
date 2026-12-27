@@ -183,7 +183,7 @@ func resolveCoreLoopbackOrigin(r *http.Request) string {
 
 func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.ReverseProxy, error) {
 	m.mu.Lock()
-	if m.proxy != nil && m.cmd != nil && (m.cmd.ProcessState == nil || !m.cmd.ProcessState.Exited()) {
+	if m.proxy != nil && m.cmd != nil && !m.engineExitedLocked() {
 		needResync := time.Since(m.lastSyncAt) > 20*time.Second
 		target := m.targetURL
 		proxy := m.proxy
@@ -410,11 +410,22 @@ func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string
 // errCanvasEngineNotRunning：引擎没有在运行，配置会在它下次启动时自动下发。
 var errCanvasEngineNotRunning = fmt.Errorf("引擎未启动，下次启动时自动同步")
 
+// engineExitedLocked 判断引擎进程是否已结束。不能用 ProcessState.Exited()：被信号杀掉（崩溃、内存不足）时它返回 false，
+// 会一直以为引擎还在，不再重启（HC-21）。
+func (m *yingceSidecarManager) engineExitedLocked() bool {
+	select {
+	case <-m.exited: // 没启动过时是 nil，永远不就绪
+		return true
+	default:
+		return false
+	}
+}
+
 // runningTarget 返回正在运行的引擎地址；没在运行返回空串。
 func (m *yingceSidecarManager) runningTarget() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.proxy == nil || m.cmd == nil || m.targetURL == nil || (m.cmd.ProcessState != nil && m.cmd.ProcessState.Exited()) {
+	if m.proxy == nil || m.cmd == nil || m.targetURL == nil || m.engineExitedLocked() {
 		return ""
 	}
 	return m.targetURL.String()
