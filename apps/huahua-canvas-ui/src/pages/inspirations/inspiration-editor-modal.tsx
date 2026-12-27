@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Button, Form, Input, Select } from "antd";
 
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -47,6 +48,15 @@ export function InspirationEditorModal({
     onSubmit: (draft: InspirationDraft) => void;
 }) {
     const [form] = Form.useForm<FormValues>();
+    const itemRef = useRef(item);
+    itemRef.current = item;
+    const itemId = item?.id;
+
+    // 花花画布（HC-17b）：打开的当下就填表单。原来放在 afterOpenChange（打开动画结束后），
+    // 机器慢时用户已经输入的内容会被这次重置冲掉，编辑后保存的还是旧标题。
+    useEffect(() => {
+        if (open) form.setFieldsValue(toFormValues(itemRef.current));
+    }, [form, itemId, open]);
 
     const handleOk = async () => {
         const values = await form.validateFields().catch(() => null);
@@ -80,9 +90,6 @@ export function InspirationEditorModal({
             onCancel={() => {
                 form.resetFields();
                 onClose();
-            }}
-            afterOpenChange={(visible) => {
-                if (visible) form.setFieldsValue(toFormValues(item));
             }}
             footer={
                 <div className="flex justify-end gap-2">

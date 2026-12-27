@@ -2,6 +2,8 @@
 
 import { FaceDetector } from "@mediapipe/tasks-vision";
 
+import { explainHuahuaResourceError } from "@/huahua/resource-download";
+
 import type { CanvasFaceBox } from "./canvas-emotion";
 
 type DetectFaceRequest = {
@@ -81,7 +83,8 @@ self.onmessage = async (event: MessageEvent<DetectFaceRequest>) => {
                 },
             ];
         });
-    } catch (error) {
+    } catch (cause) {
+        const error = await explainHuahuaResourceError(["/mediapipe/wasm/vision_wasm_module_internal.wasm", "/canvas/models/blaze-face-full-range-sparse.tflite"], cause);
         response.error = error instanceof Error ? error.message : "人脸识别失败";
     } finally {
         image.close();

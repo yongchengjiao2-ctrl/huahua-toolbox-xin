@@ -1393,7 +1393,9 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     let last = performance.now();
     const loop = (now: number) => {
       if (disposed) return;
-      const dt = Math.min(50, Math.max(0, now - last));
+      // 按真实时间推进：低配机 / 软件渲染每秒只有几帧时，单帧上限太小会把十几秒的动画拖成一分钟，
+      // 登录后整页一直被挡住。上限 1 秒只用来防止窗口从后台切回时一下跳到结尾。
+      const dt = Math.min(1000, Math.max(0, now - last));
       last = now;
 
       if (ready) {

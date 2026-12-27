@@ -5,7 +5,7 @@
 #
 #   <app>/tools/yingce-engine/
 #     yingce-engine.exe                 services/yingce-engine 现编（纯 Go，CGO_ENABLED=0）
-#     plugin-packages/*.yingce-plugin   plugins/huahua-canvas-packages 里的官方模型插件包
+#     plugin-packages/*.yingce-plugin   plugins/huahua-canvas-packages 里的官方模型插件包（不含上游支付插件）
 #     agent-runtime/pi/                 agent-runtime.mjs + package.json + package-lock.json + node_modules（npm ci）
 #     node/node.exe (+ LICENSE)         内置 Node，画布 Agent 运行时用（要求 ≥ 22.19）
 #   <app>/third_party/open-ai-canvas/   LICENSE、NOTICE、VERSION、UPSTREAM_COMMIT（许可证要求原样随安装包分发）
@@ -36,7 +36,9 @@ fi
 head -c 2 "$eng/yingce-engine.exe" | grep -q "MZ" || { echo "yingce-engine.exe 不是 Windows 可执行文件" >&2; exit 1; }
 
 echo ">> [花花画布] 官方插件包"
-cp -f "$root"/plugins/huahua-canvas-packages/*.yingce-plugin "$eng/plugin-packages/"
+# 模型协议插件全部带上（127 个合计 1.3 MB，站长可能随时接入）。上游支付插件不带（HC-19）：每个包含 6 个平台的
+# 可执行文件，共 85 MB，而花花的充值统一走工具箱账本，画布里的支付接口已关闭。
+find "$root/plugins/huahua-canvas-packages" -maxdepth 1 -name '*.yingce-plugin' ! -name 'official-payment-*' -exec cp -f {} "$eng/plugin-packages/" \;
 plugin_count=$(find "$eng/plugin-packages" -maxdepth 1 -name '*.yingce-plugin' | wc -l)
 (( plugin_count >= 100 )) || { echo "官方插件包只有 $plugin_count 个（应 ≥ 100）" >&2; exit 1; }
 
@@ -44,6 +46,8 @@ echo ">> [花花画布] Agent 运行时（npm ci）"
 src_pi="$root/services/yingce-engine/agent-runtime/pi"
 cp -f "$src_pi/agent-runtime.mjs" "$src_pi/package.json" "$src_pi/package-lock.json" "$eng/agent-runtime/pi/"
 (cd "$eng/agent-runtime/pi" && npm ci --omit=dev --no-audit --no-fund --ignore-scripts --no-bin-links)
+# 源码映射和类型声明运行时不会读，去掉（HC-19）
+find "$eng/agent-runtime/pi/node_modules" -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 test -d "$eng/agent-runtime/pi/node_modules/@earendil-works/pi-coding-agent" || { echo "Agent 运行时依赖不完整" >&2; exit 1; }
 
 echo ">> [花花画布] 内置 Node（Windows x64）"

@@ -5,7 +5,7 @@
 //    所以 "/canvas/${id}" 这样的路由、"/images/generations" 这样的接口路径不会被误改。
 // 2. huahuaBrandText：源码里用户可见的「影策」统一替换成「花花画布」（i18n 之外散落在组件里的文案）。
 // 3. huahuaLicenseFiles：把上游 LICENSE、NOTICE 原文随产物输出（许可证要求随分发保留）。
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
@@ -122,6 +122,30 @@ export function huahuaLicenseFiles(thirdPartyDir: string): Plugin {
                 const file = resolve(thirdPartyDir, name);
                 if (existsSync(file)) this.emitFile({ type: "asset", fileName: name, source: readFileSync(file) });
             }
+        },
+    };
+}
+
+/** 只被没有接入任何页面的组件使用的 public 目录 → 使用它的源文件（HC-19）。 */
+const ORPHAN_PUBLIC_DIRS: Readonly<Record<string, string>> = {
+    // 28 MB。上游的「模特案例库」组件写好了，但没有页面引用它；以后一旦有页面引用，图片会自动随产物带上。
+    "ecommerce-models": "src/pages/ecommerce/model-picker.tsx",
+};
+
+/** 产物里去掉没有页面会用到的 public 目录；源码目录不动。 */
+export function huahuaOrphanPublicDirs(webDir: string): Plugin {
+    const root = webDir.replace(/\\/g, "/");
+    const orphans: string[] = [];
+    return {
+        name: "huahua-orphan-public-dirs",
+        apply: "build",
+        generateBundle() {
+            const modules = new Set([...this.getModuleIds()].map((id) => id.split("?", 1)[0].replace(/\\/g, "/")));
+            orphans.length = 0;
+            for (const [dir, user] of Object.entries(ORPHAN_PUBLIC_DIRS)) if (existsSync(resolve(webDir, user)) && !modules.has(`${root}/${user}`)) orphans.push(dir);
+        },
+        writeBundle(options) {
+            if (options.dir) for (const dir of orphans) rmSync(resolve(options.dir, dir), { recursive: true, force: true });
         },
     };
 }

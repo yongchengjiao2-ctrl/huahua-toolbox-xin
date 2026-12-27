@@ -289,7 +289,11 @@ func (t *rehearsalAgentTurn) reply(model string) string {
 	case strings.Contains(t.prompt, "长一点"):
 		var b strings.Builder
 		b.WriteString(head)
-		for i := 1; i <= 24; i++ {
+		lines := 24 // 约 5 秒
+		if strings.Contains(t.prompt, "很长") {
+			lines = 120 // 约 25 秒：走查「排队移出」「插话」要连着操作几步，机器忙时 5 秒不够
+		}
+		for i := 1; i <= lines; i++ {
 			fmt.Fprintf(&b, "\n\n%d. 雨夜，城门缓缓合上，主角提着灯笼从人群里挤出来，回头望了一眼城楼。", i)
 		}
 		return b.String()

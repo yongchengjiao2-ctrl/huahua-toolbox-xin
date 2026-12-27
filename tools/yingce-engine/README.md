@@ -42,7 +42,7 @@ tools/yingce-engine/
   yingce-engine.exe
   agent-runtime/pi/        # services/yingce-engine/agent-runtime/pi（含 npm ci 后的 node_modules）
   node/node.exe            # Node >= 22.19（Agent 运行时需要；系统已装 Node 时可省）
-  plugin-packages/         # plugins/huahua-canvas-packages/*.yingce-plugin
+  plugin-packages/         # plugins/huahua-canvas-packages/*.yingce-plugin（不含 official-payment-*）
 ```
 
 详见 `docs/huahua-canvas/reports/HC-02.md`。

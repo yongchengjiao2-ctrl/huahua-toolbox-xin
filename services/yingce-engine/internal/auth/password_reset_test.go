@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -287,10 +288,17 @@ func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantNa
 
 func newPasswordResetTestService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+kernel.NewID()+"?mode=memory&cache=shared&_busy_timeout=5000"), &gorm.Config{})
+	// 花花画布（HC-17b）：用文件库，和线上一致。原来的内存共享缓存模式下，并发写会立刻返回「table is locked」，
+	// busy_timeout 对它不起作用，后台发信与注册同时落库时验证码偶发写不进去、用例失败。
+	db, err := gorm.Open(sqlite.Open("file:"+filepath.Join(t.TempDir(), "auth.db")+"?_busy_timeout=5000&_journal_mode=WAL"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if raw, err := db.DB(); err == nil {
+			_ = raw.Close()
+		}
+	})
 	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.LoginLog{}, &model.EmailVerificationCode{}, &model.SystemSetting{}, &model.EmailLog{}, &model.AuthVerification{}, &model.NotificationQuota{}); err != nil {
 		t.Fatal(err)
 	}

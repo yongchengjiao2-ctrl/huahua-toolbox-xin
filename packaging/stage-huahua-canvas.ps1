@@ -3,7 +3,7 @@
 #
 #   <app>\tools\yingce-engine\
 #     yingce-engine.exe                 services\yingce-engine\build-huahua.ps1 现编（纯 Go，CGO_ENABLED=0）
-#     plugin-packages\*.yingce-plugin   plugins\huahua-canvas-packages 里的官方模型插件包
+#     plugin-packages\*.yingce-plugin   plugins\huahua-canvas-packages 里的官方模型插件包（不含上游支付插件）
 #     agent-runtime\pi\                 agent-runtime.mjs + package.json + package-lock.json + node_modules（npm ci）
 #     node\node.exe (+ LICENSE)         内置 Node，画布 Agent 运行时用（要求 ≥ 22.19）
 #   <app>\third_party\open-ai-canvas\   LICENSE、NOTICE、VERSION、UPSTREAM_COMMIT（许可证要求原样随安装包分发）
@@ -36,7 +36,9 @@ $mz = [IO.File]::ReadAllBytes($engineDest)[0..1]
 if ($mz[0] -ne 0x4D -or $mz[1] -ne 0x5A) { throw 'yingce-engine.exe 不是 Windows 可执行文件' }
 
 Write-Host '>> [花花画布] 官方插件包'
-$plugins = @(Get-ChildItem -LiteralPath (Join-Path $root 'plugins\huahua-canvas-packages') -Filter '*.yingce-plugin' -File)
+# 模型协议插件全部带上（127 个合计 1.3 MB，站长可能随时接入）。上游支付插件不带（HC-19）：每个包含 6 个平台的
+# 可执行文件，共 85 MB，而花花的充值统一走工具箱账本，画布里的支付接口已关闭。
+$plugins = @(Get-ChildItem -LiteralPath (Join-Path $root 'plugins\huahua-canvas-packages') -Filter '*.yingce-plugin' -File | Where-Object { $_.Name -notlike 'official-payment-*' })
 foreach ($p in $plugins) { Copy-Item -LiteralPath $p.FullName -Destination $pluginDest -Force }
 $pluginCount = @(Get-ChildItem -LiteralPath $pluginDest -Filter '*.yingce-plugin' -File).Count
 if ($pluginCount -lt 100) { throw "官方插件包只有 $pluginCount 个（应 ≥ 100）" }
@@ -52,6 +54,8 @@ try {
     & $npm ci --omit=dev --no-audit --no-fund --ignore-scripts --no-bin-links
     if ($LASTEXITCODE -ne 0) { throw "Agent 运行时依赖安装失败（npm ci 退出码 $LASTEXITCODE）" }
 } finally { Pop-Location }
+# 源码映射和类型声明运行时不会读，去掉（HC-19）
+Get-ChildItem -LiteralPath (Join-Path $piDest 'node_modules') -Recurse -File -Force | Where-Object { $_.Name -match '\.(map|d\.ts|d\.mts|d\.cts)$' } | Remove-Item -Force
 if (-not (Test-Path (Join-Path $piDest 'node_modules\@earendil-works\pi-coding-agent'))) { throw 'Agent 运行时依赖不完整' }
 
 Write-Host '>> [花花画布] 内置 Node'

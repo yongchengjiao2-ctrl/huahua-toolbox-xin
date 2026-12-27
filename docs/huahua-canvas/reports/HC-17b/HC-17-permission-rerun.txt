@@ -1,0 +1,10 @@
+
+Running 1 test using 1 worker
+
+✅ A01 普通用户：没有入口、打不开页面、接口全部 403
+✅ A02 普通用户 + 伪造站长参数、Cookie、请求头
+✅ A03 无令牌冒充站长 ID
+  ✓  1 e2e/huahua/HC-17-misc.spec.ts:424:5 › HC-17 A 画布运维：权限 (5.1s)
+
+  1 passed (6.0s)
+EXIT 0
