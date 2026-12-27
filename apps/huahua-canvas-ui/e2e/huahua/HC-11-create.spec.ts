@@ -83,7 +83,8 @@ test("01 创作首页：标题、四种模式、快捷入口、灵感大厅", as
     await freshCreate();
     await expect(page.getByRole("heading", { name: /和花花画布聊聊创作想法/ })).toBeVisible();
     for (const mode of ["video", "image", "text", "agent"]) await expect(page.locator(`.creation-mode-pill[data-mode=${mode}]`)).toBeVisible();
-    for (const card of ["新建自由画布", "视频工作台", "图片工作台", "资产库"]) await expect(page.getByText(card, { exact: true }).first()).toBeVisible();
+    // 快捷位最多 4 个工具：HC-17 起电商默认打开，原来排第 4 的「资产库」让位给「电商 Agent」，资产库从侧栏进。
+    for (const card of ["新建自由画布", "视频工作台", "图片工作台", "电商 Agent"]) await expect(page.getByText(card, { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "灵感大厅" })).toBeVisible();
     await expect(page.locator("body")).not.toContainText(/影策|Yingce/);
     await shot(page, "01-create-home");
@@ -251,12 +252,12 @@ test("14 画布中继续：整段对话（含生成结果与参考图）转入�
     await shot(page, "14-continue-on-canvas");
 });
 
-test("15 首页快捷入口：新建自由画布 / 图片工作台 / 视频工作台 / 资产库 / 短剧制作 / 全部技能 / 技能卡片", async () => {
+test("15 首页快捷入口：新建自由画布 / 图片工作台 / 视频工作台 / 电商 Agent / 短剧制作 / 全部技能 / 技能卡片", async () => {
     const cards: Array<[string, RegExp]> = [
         ["新建自由画布", /\/yingce-canvas\/canvas\/[^/?#]+/],
         ["图片工作台", /\/yingce-canvas\/toolbox\/image/],
         ["视频工作台", /\/yingce-canvas\/toolbox\/video/],
-        ["资产库", /\/yingce-canvas\/assets/],
+        ["电商 Agent", /\/yingce-canvas\/ecommerce/],
         ["短剧制作", /\/yingce-canvas\/projects/],
         ["全部技能", /\/yingce-canvas\/skills/],
     ];
@@ -369,7 +370,7 @@ test("20 新建灵感（本机自建）→ 卡片出现 → 编辑 → 删除", 
     await freshCreate();
     await hall().getByRole("button", { name: "新建灵感" }).click();
     const dialog = page.getByRole("dialog", { name: "新建灵感" });
-    await page.waitForTimeout(800); // 弹窗打开动画结束时表单会按条目重置一次，提前填会被清空
+    // 不等打开动画：提前填的内容不能被冲掉（HC-17b 修）
     await dialog.getByLabel("标题").fill(INSP_TITLE);
     await dialog.getByLabel("封面地址").fill("/yingce-canvas/inspiration-thumbs/seedance/seedance-25-diner-frozen-time-rewind.webp");
     await dialog.getByLabel("提示词正文").fill("一只戴着围巾的柴犬在雪地里奔跑，电影感，慢动作");
@@ -383,7 +384,6 @@ test("20 新建灵感（本机自建）→ 卡片出现 → 编辑 → 删除", 
     let detail = page.getByRole("dialog").last();
     await detail.getByRole("button", { name: "编辑灵感" }).click();
     const edit = page.getByRole("dialog", { name: "编辑灵感" });
-    await page.waitForTimeout(800);
     await edit.getByLabel("标题").fill(`${INSP_TITLE} 改`);
     await edit.getByRole("button", { name: "保存" }).click();
     await expect(hall().locator(".inspiration-card", { hasText: `${INSP_TITLE} 改` })).toBeVisible();
