@@ -73,6 +73,7 @@ func NewService(dataDir string) (*Service, error) {
 			return nil, fmt.Errorf("persist seeded skillhub store: %w", err)
 		}
 	}
+	s.rebrandBuiltInSkills()
 	s.ensureBGMRecommenderSeeded()
 	s.ensureCuratedSkillsSeeded()
 	s.resetLegacySeedCounts()
@@ -594,7 +595,7 @@ func (s *Service) ExportSkill(
 			return nil, newSkillError(
 				http.StatusForbidden,
 				ErrCodeCloudCoreProtected,
-				"该 Skill 属于商业云端受控核心规范 (paid_cloud_only)，禁止本地明文打包下载；请通过影策无限画布一键受控调用",
+				"该 Skill 属于商业云端受控核心规范 (paid_cloud_only)，禁止本地明文打包下载；请通过花花画布一键受控调用",
 				map[string]string{
 					"skillId":    snapshot.ID,
 					"visibility": snapshot.Visibility,
@@ -891,11 +892,11 @@ func redactIfCloudCore(item *SkillItem, actor Actor) {
 		return
 	}
 	if item.PromptTemplate != "" {
-		item.PromptTemplate = "[云端核心受控资产：已隐藏本地明文提示词，请通过影策无限画布一键受控调用]"
+		item.PromptTemplate = "[云端核心受控资产：已隐藏本地明文提示词，请通过花花画布一键受控调用]"
 	}
 	for i := range item.CanvasNodes {
 		if item.CanvasNodes[i].Prompt != "" {
-			item.CanvasNodes[i].Prompt = "[云端核心受控节点：仅限影策云端画布受控运行]"
+			item.CanvasNodes[i].Prompt = "[云端核心受控节点：仅限花花画布受控运行]"
 		}
 	}
 }
@@ -1229,7 +1230,7 @@ func renderSkillMarkdown(skill *SkillItem) string {
 	}
 
 	if len(skill.CanvasNodes) > 0 {
-		b.WriteString("## 影策无限画布节点模板\n\n")
+		b.WriteString("## 花花画布节点模板\n\n")
 		b.WriteString("| 节点 ID | 类型 | 标题 | 选用模型 (selectedModel) | 产出模型 (outputModel) | 坐标 |\n")
 		b.WriteString("| --- | --- | --- | --- | --- | --- |\n")
 		for _, n := range skill.CanvasNodes {
@@ -1265,8 +1266,8 @@ func renderSOPChecklistMarkdown(skill *SkillItem) string {
 	} else {
 		b.WriteString("## 通用执行规范\n\n")
 		b.WriteString(skill.UsageGuide + "\n\n")
-		b.WriteString("## 影策无限画布执行核对清单\n\n")
-		b.WriteString("- [ ] Step 1 · 在影策画布填入项目原始剧本/需求输入节点\n")
+		b.WriteString("## 花花画布执行核对清单\n\n")
+		b.WriteString("- [ ] Step 1 · 在花花画布填入项目原始剧本/需求输入节点\n")
 		b.WriteString("- [ ] Step 2 · 校验 Skill 提示词与规则参数节点\n")
 		b.WriteString("- [ ] Step 3 · 确认目标节点 `selectedModel`（选用模型）并执行生成与人工质检\n")
 	}
@@ -1479,6 +1480,25 @@ func (s *Service) persistLocked() error {
 // Built-In Curated Seed Skills & Industry Workflow SOPs (8 Production Kits)
 // =============================================================================
 
+// rebrandBuiltInSkills 把旧版本已经写进技能库文件的内置技能文案改成花花画布（HC-20）。
+// 只处理内置技能，用户自己的技能一个字都不动。
+func (s *Service) rebrandBuiltInSkills() {
+	replacer := strings.NewReplacer("影策多人协作画布", "花花画布", "影策无限画布", "花花画布", "影策云端画布", "花花画布", "影策画布", "花花画布", "影策", "花花画布")
+	for id, item := range s.skills {
+		if item == nil || !item.BuiltIn {
+			continue
+		}
+		raw, err := json.Marshal(item)
+		if err != nil || !bytes.Contains(raw, []byte("影策")) {
+			continue
+		}
+		var next SkillItem
+		if json.Unmarshal([]byte(replacer.Replace(string(raw))), &next) == nil {
+			s.skills[id] = &next
+		}
+	}
+}
+
 func (s *Service) seedBuiltInSkills() {
 	baseTime := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	seeds := []*SkillItem{
@@ -1489,13 +1509,13 @@ func (s *Service) seedBuiltInSkills() {
 			Slug:     "seedance2-action-15s-storyboard",
 			Kind:     KindSkill,
 			Category: "打戏提示词",
-			Purpose:  "将武侠剑斗或现代格斗剧情拆解为前后严格连贯的 15 秒连续动作分镜，锁死角色服饰武器与起手/收势首尾帧，一键在影策无限画布串联 Seedance 2.0 高燃出片。",
+			Purpose:  "将武侠剑斗或现代格斗剧情拆解为前后严格连贯的 15 秒连续动作分镜，锁死角色服饰武器与起手/收势首尾帧，一键在花花画布串联 Seedance 2.0 高燃出片。",
 			UsageGuide: `### 适用场景
 - 高燃短剧打斗戏、古风剑斗、现代天台追逐/近身格斗。
 - 需要严格控制 15 秒内「起手蓄势 -> 招式碰撞 -> 击退定格」完整物理打击感。
 
 ### 操作步骤
-1. 点击「一键导入影策无限画布」，画布将自动展开 7 节点串联流水线（剧本输入 -> 角色/场景双锚点 -> 0s首帧 & 15s尾帧 -> 分镜控制器 -> Seedance 2.0 成片）。
+1. 点击「一键导入花花画布」，画布将自动展开 7 节点串联流水线（剧本输入 -> 角色/场景双锚点 -> 0s首帧 & 15s尾帧 -> 分镜控制器 -> Seedance 2.0 成片）。
 2. 在「动作剧情输入节点」填写双方角色身份、兵器、胜负走向与环境氛围。
 3. 分别生成角色定妆与场景光影后，产出 0 秒起手首帧与 15 秒收势尾帧并确认兵器左右手一致。
 4. 在 Seedance 2.0 视频节点保留默认 15s 分段节奏提示词并提交渲染。`,
@@ -1842,7 +1862,7 @@ func (s *Service) seedBuiltInSkills() {
 			Slug:     "infinite-canvas-team-collab-pipeline",
 			Kind:     KindSkill,
 			Category: "视频生图工作流",
-			Purpose:  "面向 3-8 人短剧/漫剧协作团队，一键在影策无限画布铺设「总控剧本 -> 并行角色库 + 场景库 -> 汇聚分镜 -> 关键帧 -> 视频/音频双线并行交付」标准 DAG 协作流水线。",
+			Purpose:  "面向 3-8 人短剧/漫剧协作团队，一键在花花画布铺设「总控剧本 -> 并行角色库 + 场景库 -> 汇聚分镜 -> 关键帧 -> 视频/音频双线并行交付」标准 DAG 协作流水线。",
 			UsageGuide: `### 多人协作分工规范
 - **导演/编剧（Owner）**：维护「1. 总控剧本节点」并锁定审批后的分镜表。
 - **角色美术（Editor A）**：认领并锁定「2A. 角色一致性资产库」节点。
@@ -1851,9 +1871,9 @@ func (s *Service) seedBuiltInSkills() {
 - **音频后期（Editor D）**：并行制作配音与配乐节点，最后统一合流交付！
 
 ### 使用方法
-1. 房主点击「一键导入影策无限画布」，系统自动按防重叠坐标落位全套 6 节点协作拓扑。
+1. 房主点击「一键导入花花画布」，系统自动按防重叠坐标落位全套 6 节点协作拓扑。
 2. 通过房间邀请码分配 Editor/Commenter 角色，修改节点前先点击加锁防冲突。`,
-			PromptTemplate: `【影策团队协作流水线协议】
+			PromptTemplate: `【花花画布团队协作流水线协议】
 1. 上游资产未通过批注确认前，下游节点保持 idle 状态。
 2. 严禁混用 selectedModel（选用模型）与 outputModel（产出模型），所有关键帧必须开启媒体信息透明核验。
 3. 每次里程碑定稿前在画布右上角保存历史快照，支持任意节点一键回滚。`,
@@ -1880,7 +1900,7 @@ func (s *Service) seedBuiltInSkills() {
 				{ID: "e8_5", FromID: "s8_storyboard", ToID: "s8_video_out", Label: "分镜直出视频"},
 				{ID: "e8_6", FromID: "s8_storyboard", ToID: "s8_audio_out", Label: "时长与情绪同步"},
 			},
-			Tags:         []string{"多人协作", "无限画布", "DAG流水线", "团队模板", "影策"},
+			Tags:         []string{"多人协作", "无限画布", "DAG流水线", "团队模板", "花花画布"},
 			Version:      "2.0.0",
 			AuthorID:     "system-huahua",
 			AuthorName:   "花花官方教研团队",

@@ -647,17 +647,20 @@ func TestM31_FullStackIntegration_M27_M28_M29_M32A(t *testing.T) {
 	}
 
 	// =========================================================================
-	// 3. M29: GET /api/v1/runtimes/status returns yingce / lx-music / libvlc
+	// 3. M29: GET /api/v1/runtimes/status returns lx-music / libvlc
 	// =========================================================================
 	rRt, rtRaw := doJSON(http.MethodGet, "/api/v1/runtimes/status", tokenA, nil)
 	if rRt.StatusCode != http.StatusOK {
 		t.Fatalf("M29 GET /api/v1/runtimes/status failed: %d %s", rRt.StatusCode, string(rtRaw))
 	}
 	rtStr := string(rtRaw)
-	for _, key := range []string{`"yingce"`, `"lx-music"`, `"libvlc"`} {
+	for _, key := range []string{`"lx-music"`, `"libvlc"`} {
 		if !strings.Contains(rtStr, key) {
 			t.Fatalf("M29 /api/v1/runtimes/status missing component %s: %s", key, rtStr)
 		}
+	}
+	if strings.Contains(rtStr, `"yingce"`) {
+		t.Fatalf("HC-20 旧版画布运行库应已下线: %s", rtStr)
 	}
 
 	// =========================================================================

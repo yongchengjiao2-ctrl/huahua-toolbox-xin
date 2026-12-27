@@ -165,8 +165,7 @@ $requiredShellFiles = @(
     "ScriptViewerHost.cs",
     "SelfUpdaterHost.cs",
     "TtsHost.cs",
-    "VsrHost.cs",
-    "YingceHost.cs"
+    "VsrHost.cs"
 )
 foreach ($reqCs in $requiredShellFiles) {
     if (-not (Test-Path (Join-Path $shellDir $reqCs))) {
@@ -371,7 +370,6 @@ New-Item -ItemType Directory -Force -Path $stageToolsDir | Out-Null
 foreach ($toolSub in @(
     "831-extension",
     "huahua-film",
-    "yingce-host",
     "tts-patches",
     "jianying-draft-library",
     "seedance-combat-prompt",
@@ -431,9 +429,6 @@ foreach ($reqRel in @(
     "tools\huahua-film\film.js",
     "tools\huahua-film\film-ui.js",
     "tools\huahua-film\film.css",
-    "tools\yingce-host\host-v3.cjs",
-    "tools\yingce-host\huahua-yingce-bridge.js",
-    "tools\yingce-host\yingce-v1.3.23\release.json",
     $canvasLauncherName,
     "tools\yingce-engine\yingce-engine.exe",
     "tools\yingce-engine\agent-runtime\pi\agent-runtime.mjs",

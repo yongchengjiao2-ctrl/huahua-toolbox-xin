@@ -1,0 +1,16 @@
+const { chromium } = require('playwright'); const S=process.argv[2], B='http://127.0.0.1:18790';
+const ck=(c,m)=>{console.log(c?'✅':'❌',m); if(!c)process.exitCode=1};
+(async()=>{const b=await chromium.launch();const x=await b.newContext({viewport:{width:1440,height:900},deviceScaleFactor:2});const p=await x.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.addInitScript(()=>{try{localStorage.setItem('huahua_onboarding_v694_interactive','1')}catch{}});
+const open=async()=>{await p.goto(B+'/?tool=yingce-collab-canvas',{waitUntil:'domcontentloaded'});await p.waitForTimeout(2500);};
+await p.goto(B+'/');await p.waitForTimeout(2500);const esc=p.getByText('ESC 直达登录');if(await esc.count())await esc.click();
+await p.getByPlaceholder('请输入邮箱或用户名').fill('huahua_e2e');await p.getByPlaceholder('请输入密码').fill('E2e-pass-2026');await p.getByRole('button',{name:'登录',exact:true}).click();await p.waitForTimeout(4000);
+await open();const box=p.getByTestId('legacy-data-prompt');await box.waitFor({timeout:60000});await p.waitForTimeout(1500);
+const t=await box.innerText();ck(/1 张画布/.test(t)&&/1 个短剧项目/.test(t)&&/1 个素材/.test(t),'提示：'+t.replace(/\n/g,' '));await p.screenshot({path:S+'/01-prompt.png'});
+await p.getByRole('button',{name:'一键迁移'}).click();await p.getByText('旧版画布数据已迁移').waitFor({timeout:60000});await p.screenshot({path:S+'/02-done.png'});ck(/画布 1/.test(await box.innerText()),'结果：'+(await box.innerText()).replace(/\n/g,' '));
+await p.getByRole('button',{name:'刷新画布查看'}).click();await p.waitForTimeout(3000);
+let f=p.frames().find(f=>f.url().includes('/yingce-canvas/'));await f.evaluate(()=>location.assign('/yingce-canvas/canvas/legacy-canvas-0001?embedded=1'));await p.waitForTimeout(7000);f=p.frames().find(f=>f.url().includes('/yingce-canvas/'));
+const st=await f.evaluate(()=>({n:[...document.querySelectorAll('[data-node-id]')].map(n=>n.getAttribute('data-node-kind')),c:document.querySelectorAll('[data-connection-id]').length,t:document.body.innerText.includes('旧版画布里的文字'),i:[...document.querySelectorAll('[data-node-kind=image] img')].map(i=>i.naturalWidth)}));
+await p.screenshot({path:S+'/03-canvas.png'});ck(st.n.length===2&&st.c===1&&st.t&&st.i.some(w=>w>0),'迁移来的画布可打开、图片能显示：'+JSON.stringify(st));
+const api=await f.evaluate(async()=>{const g=async u=>JSON.stringify(await(await fetch('/yingce-canvas/api'+u)).json());return[await g('/assets'),await g('/projects')]});ck(api[0].includes('旧版素材 女主'),'素材库有旧素材');ck(api[1].includes('旧版短剧 寒江孤影'),'短剧项目列表有旧项目');
+await open();await p.waitForTimeout(5000);ck(!(await box.count()),'再次打开不再提示');ck(!errs.length,'无页面错误 '+errs.join('|').slice(0,300));await b.close();})().catch(e=>{console.log('❌',e.message);process.exit(1)});

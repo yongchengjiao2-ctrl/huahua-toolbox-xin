@@ -1,0 +1,66 @@
+/* 官方模型渠道 · 读接口文档部署协议插件 */
+.deployScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.deployGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+@container (max-width: 980px) {
+.deployGrid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+}
+
+.specSummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.manifestPre {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  max-height: 260px;
+  overflow: auto;
+  user-select: text;
+  white-space: pre;
+}
+
+.probeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.probeCardOk {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.probeCardErr {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}

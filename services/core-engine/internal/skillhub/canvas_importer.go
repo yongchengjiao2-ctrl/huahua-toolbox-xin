@@ -62,7 +62,7 @@ func (s *Service) ImportSkillToCanvas(actor Actor, req CanvasImportRequest, onIm
 
 	// Cloud-core skills may only be invoked by authenticated users via controlled cloud canvas import.
 	if snapshot.Visibility == VisibilityPaidCloudOnly && !actor.LoggedIn {
-		return nil, newSkillError(http.StatusUnauthorized, ErrCodeUnauthorized, "云端核心受控规范需登录后方可在影策画布中受控调用", nil)
+		return nil, newSkillError(http.StatusUnauthorized, ErrCodeUnauthorized, "云端核心受控规范需登录后方可在花花画布中受控调用", nil)
 	}
 
 	payload := buildCanvasPayloadFromSkill(snapshot, roomID, req.AnchorX, req.AnchorY, s.now())
@@ -79,7 +79,7 @@ func (s *Service) ImportSkillToCanvas(actor Actor, req CanvasImportRequest, onIm
 		nodesCopy := cloneImportNodes(payload.Nodes)
 		edgesCopy := cloneImportEdges(payload.Edges)
 		if err := cb(roomID, actor.UserID, nodesCopy, edgesCopy); err != nil {
-			return nil, newSkillError(http.StatusBadGateway, ErrCodeImportFailed, fmt.Sprintf("写入影策无限画布房间失败: %v", err), map[string]string{
+			return nil, newSkillError(http.StatusBadGateway, ErrCodeImportFailed, fmt.Sprintf("写入花花画布房间失败: %v", err), map[string]string{
 				"skillId":      id,
 				"targetRoomId": roomID,
 			})

@@ -73,7 +73,7 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 					prov := inferProviderFromYingce(rec.ProviderID, rec.BaseURL)
 					model := chooseNonEmpty(rec.DefaultModel, cfg.LLMModel, defaultModelForProvider(prov))
 					ep := normalizeChatCompletionEndpoint(prov, rec.BaseURL)
-					desc := fmt.Sprintf("影策官方渠道直连 (%s · %s)", rec.Name, model)
+					desc := fmt.Sprintf("花花官方渠道直连 (%s · %s)", rec.Name, model)
 					return resolvedLLMDriver{
 						Mode:       "llm_api",
 						Provider:   prov,
@@ -107,7 +107,7 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 			prov := inferProviderFromYingce(rec.ProviderID, rec.BaseURL)
 			model := chooseNonEmpty(rec.DefaultModel, cfg.LLMModel, defaultModelForProvider(prov))
 			ep := normalizeChatCompletionEndpoint(prov, rec.BaseURL)
-			desc := fmt.Sprintf("影策官方渠道自动复用 (%s · %s)", rec.Name, model)
+			desc := fmt.Sprintf("花花官方渠道自动复用 (%s · %s)", rec.Name, model)
 			return resolvedLLMDriver{
 				Mode:       "llm_api",
 				Provider:   prov,
@@ -956,7 +956,7 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 			SourceDesc:   desc,
 			LatencyMs:    time.Since(started).Milliseconds(),
 			ReplyPreview: "当前未检测到外部大模型 API Key（处于内置全45工具确定性离线引擎模式）",
-			Error:        "请由管理员在官方 AI 网关或影策渠道中配置 API Key 后再测试云端大模型连通性",
+			Error:        "请由管理员在官方 AI 网关或官方模型渠道中配置 API Key 后再测试云端大模型连通性",
 		}), nil
 	}
 

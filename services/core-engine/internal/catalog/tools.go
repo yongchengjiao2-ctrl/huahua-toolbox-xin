@@ -20,7 +20,7 @@ func AllTools() []ToolItem {
 		{ID: "home", Group: "核心工作台", Name: "工具首页", Icon: "⌂", LocalSupported: true, LegacySource: "MainForm.HomeCompact.cs", Description: "工作概览、薪资计时卡、我的常用工具与本机运行库状态监控"},
 		{ID: "membership-center", Group: "核心工作台", Name: "会员与积分中心", Icon: "💎", Badge: "NEW", LocalSupported: true, LegacySource: "v6.0 新增模块", Description: "会员等级订阅、双账本积分钱包、消费预冻结明细与离线租约管理"},
 		{ID: "recharge-center", Group: "核心工作台", Name: "充值与卡密兑换", Icon: "💳", Badge: "扫码支付", LocalSupported: true, LegacySource: "payment-plugins", Description: "微信支付和支付宝充值、会员直购与卡密兑换"},
-		{ID: "yingce-collab-canvas", Group: "核心工作台", Name: "无限画布 (多人协作)", Icon: "▧", Badge: "协作升级", LocalSupported: true, CreditScene: "canvas_ai_gen", LegacySource: "YingceWorkspace.cs", Description: "基于影策个人版升级：支持局域网/云端多人实时光标感知、节点协同编排与35+模型生成"},
+		{ID: "yingce-collab-canvas", Group: "核心工作台", Name: "无限画布 (多人协作)", Icon: "▧", Badge: "协作升级", LocalSupported: true, CreditScene: "canvas_ai_gen", LegacySource: "YingceWorkspace.cs", Description: "支持局域网/云端多人实时光标感知、节点协同编排与35+模型生成"},
 		{ID: "team-chat", Group: "核心工作台", Name: "即时聊天 2.0", Icon: "💬", Badge: "零卡顿", LocalSupported: true, LegacySource: "MainForm.TeamChat.cs", Description: "WebSocket 实时流 + 本地索引 + 虚拟视口列表，支持全员群/自定义群/私聊/语音/视频预览"},
 		{ID: "personal-memo", Group: "核心工作台", Name: "个人与团队备忘录", Icon: "📝", LocalSupported: true, LegacySource: "MainForm.MemoWorkspace.cs", Description: "富文本、贴图、PDF 预览、防抖自动保存与团队共享撤回"},
 		{ID: "drama-metrics", Group: "核心工作台", Name: "剧集数据日报", Icon: "📈", LocalSupported: true, LegacySource: "DramaMetrics.cs", Description: "红果收藏/热度/预约追踪、历史曲线与本机独立台账"},
@@ -31,7 +31,7 @@ func AllTools() []ToolItem {
 		{ID: "bug-feedback", Group: "核心工作台", Name: "Bug反馈与回执中心", Icon: "🐞", LocalSupported: true, LegacySource: "MainForm.BugFeedback.cs + BugReportStore.cs", Description: "问题简述、复现步骤、环境诊断摘要与截图提交，管理员处理回执自动推送提醒"},
 		{ID: "nas-files", Group: "核心工作台", Name: "NAS 与共享文件中心", Icon: "🖧", LocalSupported: true, LegacySource: "NasRemoteWindow.cs", Description: "受沙箱根目录严格保护的团队共享素材浏览、剧集交接文件上传下载与 QuickConnect/SMB 映射指引"},
 		{ID: "overseas-drama-ranking", Group: "核心工作台", Name: "海外剧榜单分析", Icon: "🌍", Badge: "四维BI", LocalSupported: true, LegacySource: "v6.0 海外选品中心", Description: "覆盖主流海外短剧平台的平台/集数/时长/主题四维分析、交叉热力矩阵、CSV/JSON批量导入与选品报表导出"},
-		{ID: "skill-hub", Group: "核心工作台", Name: "Skill 技能库与流程规范", Icon: "🧩", Badge: "一键入画布", LocalSupported: true, LegacySource: "v6.0 技能规范中心", Description: "自由上传 Skill 与制作流程规范 SOP、支持 .zip/.md/.json 打包下载及一键合成节点图导入影策无限画布"},
+		{ID: "skill-hub", Group: "核心工作台", Name: "Skill 技能库与流程规范", Icon: "🧩", Badge: "一键入画布", LocalSupported: true, LegacySource: "v6.0 技能规范中心", Description: "自由上传 Skill 与制作流程规范 SOP、支持 .zip/.md/.json 打包下载及一键合成节点图导入花花画布"},
 
 		// 2. 统一剪辑与视频成片中心
 		{ID: "huahua-edit", Group: "剪辑与成片", Name: "花花剪辑 (分轨时间线)", Icon: "✂", Badge: "帧精确", LocalSupported: true, CreditScene: "ai_roughcut", LegacySource: "tools/huahua-edit", Description: "RationalTime 帧精确多轨时间线、音画显式编组、中英双语字幕与剪映草稿导出"},

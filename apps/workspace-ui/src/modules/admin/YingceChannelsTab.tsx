@@ -23,7 +23,7 @@ import {
   toast,
   type Column,
 } from "@/ui";
-import { YingceDocDeployPanel } from "@/modules/canvas/YingceDocDeployPanel";
+import { ChannelDocDeployPanel } from "./ChannelDocDeployPanel";
 import type {
   YingceChannelItem,
   YingcePluginItem,
@@ -54,7 +54,7 @@ const DEFAULT_SCENE_PRICES: ScenePriceItem[] = [
   { scene: "pet_llm_chat", label: "花花桌宠 AI 大模型对话与派活", unit: "每次对话", points: 0, enabled: true },
   { scene: "pet_voice_asr", label: "花花语音识别转写 (ASR)", unit: "每次识别", points: 0, enabled: true },
   { scene: "pet_voice_tts", label: "花花语音合成播报 (TTS)", unit: "每次播报", points: 0, enabled: true },
-  { scene: "canvas_ai_gen", label: "影策协同画布 AI 多模态生成", unit: "每次生成", points: 10, enabled: true },
+  { scene: "canvas_ai_gen", label: "花花画布 AI 多模态生成", unit: "每次生成", points: 10, enabled: true },
   { scene: "831_video_gen", label: "831 批量剧本 AI 视频生成", unit: "每条视频", points: 25, enabled: true },
   { scene: "ai_roughcut", label: "短剧自动对齐粗剪导草稿", unit: "每次粗剪", points: 15, enabled: true },
   { scene: "codex_mcp_edit", label: "智能剪辑指令调度", unit: "每次指令", points: 8, enabled: true },
@@ -107,7 +107,7 @@ export function YingceChannelsTab() {
   const [capFilter, setCapFilter] = useState("");
   const [pluginSearch, setPluginSearch] = useState("");
 
-  // 1. 影策官方渠道表单
+  // 1. 花花官方渠道表单
   const [scope] = useState("system");
   const [providerId, setProviderId] = useState("");
   const [name, setName] = useState("");
@@ -122,7 +122,7 @@ export function YingceChannelsTab() {
   const [busyChannelId, setBusyChannelId] = useState("");
   const [probeResult, setProbeResult] = useState<YingceProbeResult | null>(null);
 
-  // 2. 全站统一花花 AI 桌宠 & 语音服务后台网关配置（与影策接口放一起统一配置）
+  // 2. 全站统一花花 AI 桌宠 & 语音服务后台网关配置（与官方渠道放一起统一配置）
   const [gwBrainMode, setGwBrainMode] = useState("custom_llm");
   const [gwYingceChannelId, setGwYingceChannelId] = useState("");
   const [gwLlmProvider, setGwLlmProvider] = useState("deepseek");
@@ -494,7 +494,7 @@ export function YingceChannelsTab() {
 
   const yingceChannelOptions = useMemo(
     () => [
-      { value: "", label: "自动优选已启用的影策官方渠道" },
+      { value: "", label: "自动优选已启用的花花官方渠道" },
       ...channels.map((c) => ({
         value: c.id,
         label: `${c.name} (${c.providerId}${c.defaultModel ? ` · ${c.defaultModel}` : ""})`,
@@ -626,14 +626,14 @@ export function YingceChannelsTab() {
       title: "加载源",
       width: 110,
       render: (p) => (
-        <span className="hh-small hh-muted">{p.sourceKind === "yingce_repo" ? "影策全量包" : "内置核心包"}</span>
+        <span className="hh-small hh-muted">{p.sourceKind === "yingce_repo" ? "全量协议包" : "内置核心包"}</span>
       ),
     },
   ];
 
   if (loading) {
     return (
-      <Panel title="影策算力渠道与花花 AI / 语音后台网关">
+      <Panel title="官方算力渠道与花花 AI / 语音后台网关">
         <LoadingBlock rows={5} />
       </Panel>
     );
@@ -653,7 +653,7 @@ export function YingceChannelsTab() {
           value={subTab}
           onChange={setSubTab}
           items={[
-            { value: "channels", label: "影策算力渠道配置", icon: <Plug />, count: channels.length },
+            { value: "channels", label: "官方算力渠道配置", icon: <Plug />, count: channels.length },
             { value: "ai_voice_gateway", label: "花花AI与语音服务网关", icon: <Bot /> },
             { value: "scene_pricing", label: "各操作消耗积分配置", icon: <Coins />, count: scenePrices.length },
             { value: "plugins", label: "协议插件清单", icon: <Blocks />, count: stats.totalPlugins || plugins.length },
@@ -667,8 +667,8 @@ export function YingceChannelsTab() {
       {subTab === "channels" && (
         <>
           <Panel
-            title="新增影策官方统一加密算力渠道"
-            subtitle="支持影策 yingce.plugin/v2 协议；已全面收归后台统一配置并按用户操作积分额度结算（下方可切换至「花花AI与语音服务网关」一起配置 API 链接）"
+            title="新增花花官方统一加密算力渠道"
+            subtitle="支持 yingce.plugin/v2 协议；已全面收归后台统一配置并按用户操作积分额度结算（下方可切换至「花花AI与语音服务网关」一起配置 API 链接）"
             icon={<Lock />}
           >
             <FormGrid cols={2}>
@@ -786,7 +786,7 @@ export function YingceChannelsTab() {
             )}
           </Panel>
 
-          <Panel title={`已配置影策算力渠道（${channels.length}）`} flush>
+          <Panel title={`已配置官方算力渠道（${channels.length}）`} flush>
             <Table
               flush
               compact
@@ -803,7 +803,7 @@ export function YingceChannelsTab() {
         <div className="hh-col hh-gap-4">
           <Panel
             title="花花桌宠 AI 大模型统一 API 接入（站长后台为全体用户统一配置）"
-            subtitle="前台用户界面已隐藏 API 密钥设置；由站长在此与影策接口统一配置 API 链接，作为平台付费增值服务供全体用户开箱即用"
+            subtitle="前台用户界面已隐藏 API 密钥设置；由站长在此与官方渠道统一配置 API 链接，作为平台付费增值服务供全体用户开箱即用"
             icon={<Bot />}
             actions={
               <div className="hh-row hh-gap-2">
@@ -823,12 +823,12 @@ export function YingceChannelsTab() {
                   onChange={(e) => setGwBrainMode(e.target.value)}
                   options={[
                     { value: "custom_llm", label: "独立配置专属大模型 API 链接" },
-                    { value: "yingce_channel", label: "直接复用左侧已配置的影策官方算力渠道" },
-                    { value: "auto", label: "智能高可用（独立 API 优先 · 故障自动切影策/内置兜底）" },
+                    { value: "yingce_channel", label: "直接复用左侧已配置的花花官方算力渠道" },
+                    { value: "auto", label: "智能高可用（独立 API 优先 · 故障自动切官方渠道/内置兜底）" },
                   ]}
                 />
               </Field>
-              <Field label="绑定影策算力渠道（复用模式下生效）">
+              <Field label="绑定官方算力渠道（复用模式下生效）">
                 <Select
                   value={gwYingceChannelId}
                   onChange={(e) => setGwYingceChannelId(e.target.value)}
@@ -1113,7 +1113,7 @@ export function YingceChannelsTab() {
 
       {subTab === "plugins" && (
         <div className="hh-col hh-gap-4">
-          <YingceDocDeployPanel
+          <ChannelDocDeployPanel
             yingceMeta={{
               plugins,
               providers,
