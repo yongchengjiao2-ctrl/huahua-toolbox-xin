@@ -346,7 +346,7 @@ func TestMultiMemberSpendAttributionSummaryAndCSV(t *testing.T) {
 	}
 	// Top spender MUST be 小王 with overBudget=true
 	top := summary.Members[0]
-	if top.MemberID != xiaoWang.ID || top.SpendFen != 2025 || !top.OverBudget || top.TopTool != "影策无限画布" {
+	if top.MemberID != xiaoWang.ID || top.SpendFen != 2025 || !top.OverBudget || top.TopTool != "花花画布" {
 		t.Fatalf("unexpected top spender: %+v", top)
 	}
 	// Second spender MUST be 小张 with spendFen=150, overBudget=false

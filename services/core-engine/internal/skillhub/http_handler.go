@@ -431,7 +431,7 @@ func (s *Service) handleUploadPackage(w http.ResponseWriter, r *http.Request, op
 
 func (s *Service) handleImportCanvas(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
 	if r.Method != http.MethodPost {
-		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST 方法导入影策无限画布", nil))
+		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST 方法导入花花画布", nil))
 		return
 	}
 	actor, ok := enforceAuth(w, r, opts)
@@ -543,7 +543,7 @@ func (s *Service) handleCategories(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleSyncYingce(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
 	if r.Method != http.MethodPost {
-		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST 方法同步至影策本地技能库", nil))
+		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST 方法同步至花花画布本地技能库", nil))
 		return
 	}
 	actor, ok := enforceAuth(w, r, opts)
@@ -576,7 +576,7 @@ func (s *Service) handleSyncYingce(w http.ResponseWriter, r *http.Request, opts 
 
 func (s *Service) handleYingceStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 GET 方法查询影策技能包同步状态", nil))
+		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 GET 方法查询花花画布技能包同步状态", nil))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

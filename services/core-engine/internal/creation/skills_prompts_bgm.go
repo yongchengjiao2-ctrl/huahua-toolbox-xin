@@ -397,7 +397,7 @@ func (s *Service) GetBgmLibrary() BgmLibraryInfo {
 		InstallTargets: []map[string]string{
 			{"id": "claude", "label": "Claude Code", "hint": `%USERPROFILE%\.claude\skills`},
 			{"id": "codex", "label": "Codex / ChatGPT 桌面", "hint": `%USERPROFILE%\.agents\skills`},
-			{"id": "yingce", "label": "影策 / WorkBuddy", "hint": `%USERPROFILE%\.workbuddy\skills`},
+			{"id": "yingce", "label": "WorkBuddy", "hint": `%USERPROFILE%\.workbuddy\skills`},
 			{"id": "openclaw", "label": "OpenClaw", "hint": `%USERPROFILE%\.openclaw\skills`},
 		},
 	}

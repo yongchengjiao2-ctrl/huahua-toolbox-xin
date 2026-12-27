@@ -565,7 +565,7 @@ func (s *Service) planSingleClauseToolCalls(userText, contextPath string) ([]Too
 			"query": extractColonPayload(msg),
 		}), "focus"
 	}
-	if containsAny(low, "无限画布", "协作画布", "影策画布", "创建画布房间") {
+	if containsAny(low, "无限画布", "协作画布", "花花画布", "影策画布", "创建画布房间") {
 		act := "list_rooms"
 		name := extractColonPayload(msg)
 		if strings.Contains(low, "创建") || strings.Contains(low, "新建") {

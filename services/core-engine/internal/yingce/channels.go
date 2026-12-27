@@ -274,7 +274,7 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	if providerID != "*" && cs.registry != nil {
 		desc, ok := cs.registry.FindProvider(providerID)
 		if !ok {
-			return nil, fmt.Errorf("未找到已注册的影策协议插件: %s", providerID)
+			return nil, fmt.Errorf("未找到已注册的协议插件: %s", providerID)
 		}
 		provDesc = desc
 		if desc.Provider.ID != "" {
