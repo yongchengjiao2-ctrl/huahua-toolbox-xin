@@ -1,7 +1,6 @@
 package huahua_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -50,21 +49,13 @@ func TestManagedAdminWritesAreLocked(t *testing.T) {
 // HC-17：电商 Agent 默认打开，阶段模型用看图文本模型自动填好；站长改过的不动。
 func TestEcommerceReadyOutOfTheBox(t *testing.T) {
 	e := newTestEngine(t)
-	e.sync(sampleSync())
-	// 给一个文本模型打开图片输入，再同步一次。
-	var text model.ChannelModel
-	if err := e.db.Where("capability = ?", "text").First(&text).Error; err != nil {
-		t.Fatal(err)
+	req := sampleSync()
+	for i := range req.Models {
+		if req.Models[i].Capability == "text" {
+			req.Models[i].SupportsImageInput = true
+		}
 	}
-	cfg := map[string]any{}
-	if err := json.Unmarshal([]byte(text.CapabilityConfigJSON), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	cfg["text"].(map[string]any)["references"].(map[string]any)["maxImages"] = 4
-	raw, _ := json.Marshal(cfg)
-	e.db.Model(&model.ChannelModel{}).Where("id = ?", text.ID).Update("capability_config_json", string(raw))
-	e.db.Where("key = ?", "ecommerce_agent_orchestration_v1").Delete(&model.SystemSetting{})
-	e.sync(sampleSync())
+	e.sync(req)
 
 	var features struct {
 		Features map[string]any `json:"features"`
