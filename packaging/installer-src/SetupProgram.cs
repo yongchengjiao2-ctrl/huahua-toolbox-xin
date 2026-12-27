@@ -566,6 +566,16 @@ namespace HuahuaSetup
                     }
                 }
 
+                // HC-24：画布 Agent 依赖的路径很深。安装目录过长时在动任何文件之前就说清楚，而不是装到一半才失败回滚。
+                foreach (string relPath in newManifest.Keys)
+                {
+                    int over = targetDir.TrimEnd('\\').Length + 1 + relPath.Length + ".setup.tmp".Length - 259;
+                    if (over > 0)
+                    {
+                        throw new PathTooLongException("安装目录太长，请换一个更短的文件夹（至少缩短 " + over.ToString(CultureInfo.InvariantCulture) + " 个字符），例如 D:\\HuahuaToolbox。");
+                    }
+                }
+
                 // Package is 100% verified intact! Stop ALL running processes inside targetDir before updating files.
                 StopProcessesInDirectory(targetDir);
                 Directory.CreateDirectory(targetDir);

@@ -1,4 +1,14 @@
 # =============================================================================
+# Stage 0: 新版站长后台（与仓库同一版源码现场构建）
+# apps/webmaster-admin/next 不入库；缺了它 /admin/ 会悄悄退回旧版后台，也就没有「花花画布」运维页
+# =============================================================================
+FROM node:22.19-alpine AS admin-builder
+WORKDIR /src
+COPY packages/huahua-ui/ ./packages/huahua-ui/
+COPY apps/webmaster-admin-ui/ ./apps/webmaster-admin-ui/
+RUN cd apps/webmaster-admin-ui && npm ci --no-audit --no-fund && npm run build
+
+# =============================================================================
 # Stage 1: Prepare & verify Workspace Web, Config & Yingce Core Plugins bundle
 # =============================================================================
 FROM alpine:3.20 AS web-stage
@@ -6,6 +16,8 @@ WORKDIR /web
 COPY apps/workspace-web/ /web/ui/
 COPY apps/website/ /web/website/
 COPY apps/webmaster-admin/ /web/admin/
+RUN rm -rf /web/admin/next
+COPY --from=admin-builder /src/apps/webmaster-admin/next/ /web/admin/next/
 COPY config/ /web/config/
 COPY plugins/yingce-core/ /web/plugins/yingce-core/
 COPY plugins/huahua-canvas-packages/*.yingce-plugin /web/canvas-plugins/
@@ -33,6 +45,7 @@ RUN rm -f /web/canvas-plugins/official-payment-*.yingce-plugin && \
     test -f /web/website/styles.css && \
     test -f /web/website/assets/brand/huahua-logo-128.png && \
     test -f /web/admin/index.html && \
+    test -f /web/admin/next/index.html && \
     test -f /web/admin/app.js && \
     test -f /web/admin/styles.css && \
     test -f /web/config/source-links.json && \
