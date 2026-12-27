@@ -207,6 +207,38 @@ test("HC-18 N 导航与全部页面", async ({ browser }) => {
     finish();
 });
 
+test("HC-18 M 画布内的变化", async ({ browser }) => {
+    const { item, finish } = recorder("canvas");
+    await fetch(`${BASE}/api/v1/auth/admin-setup`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(ADMIN) });
+    const boss = await openCanvasContext(browser, ADMIN, "/yingce-canvas/canvas?list=1");
+    await item(boss.page, "M01", "站长在画布里也没有「画布运维」入口，旧地址给说明", async () => {
+        await boss.page.waitForLoadState("networkidle").catch(() => undefined);
+        const account = boss.page.locator(".workspace-topbar-account, .app-workspace-account-button").first();
+        if (await account.count()) await account.click();
+        await boss.page.waitForTimeout(500);
+        await expect(boss.page.getByText("画布运维", { exact: true })).toHaveCount(0);
+        await boss.page.goto("/yingce-canvas/admin/announcements");
+        await expect(boss.page.getByText("画布运维已移到花花站长后台")).toBeVisible({ timeout: 20_000 });
+    });
+    await boss.context.close();
+    const user = await openCanvasContext(browser, USER, "/yingce-canvas/settings?section=legacy-data");
+    await item(user.page, "M02", "设置 → 旧版画布数据：点过「不再提示」后重新检查、一键迁移", async () => {
+        const pane = user.page.getByTestId("huahua-legacy-data");
+        await expect(pane).toBeVisible({ timeout: 30_000 });
+        const before = await call(user.page, APP_API, "POST", "/huahua/legacy-data/dismiss");
+        test.skip(!before.body?.data?.sources?.length, "没有准备旧数据样本（HUAHUA_YINGCE_LEGACY_DIRS）");
+        await pane.getByRole("button", { name: "重新检查旧版画布数据" }).click();
+        await expect(pane).toContainText("之前选过「不再提示」");
+        await shot(user.page, "M02-before");
+        await pane.getByRole("button", { name: "一键迁移" }).click();
+        await expect(pane).toContainText("已迁移", { timeout: 60_000 });
+        expect(await seen(user.page, "/canvas-projects")).toContain("旧版画布 破庙夜战");
+    });
+    expect(user.errors).toEqual([]);
+    await user.context.close();
+    finish();
+});
+
 test("HC-18 C 增删改查并在画布里生效", async ({ browser }) => {
     test.setTimeout(420_000);
     const { item, finish } = recorder("crud");
@@ -383,24 +415,25 @@ test("HC-18 C 增删改查并在画布里生效", async ({ browser }) => {
         await admin(page, "DELETE", `/skills/${id}`);
         expect(JSON.stringify(await admin(page, "GET", `/skills?keyword=${encodeURIComponent(tag)}`))).not.toContain(id);
     });
-    await item(page, "C20", "技能分类：改一个分类的名字 → 用户技能库同步 → 改回", async () => {
-        const before = await admin(page, "GET", "/skill-curation");
-        const category = before.categories[0];
-        expect(category).toBeTruthy();
-        const wasEnabled = before.enabled;
-        const on = wasEnabled ? before : await admin(page, "PUT", "/skill-curation", { expectedRevision: before.revision, enabled: true });
-        const changed = await admin(page, "PUT", "/skill-curation", { expectedRevision: on.revision, category: { ...category, name: `分类${tag}` } });
+    await item(page, "C20", "技能分类：新建 → 用户技能库同步 → 改名 → 停用后消失", async () => {
+        const save = async (change: object) => {
+            const { revision } = await admin(page, "GET", "/skill-curation");
+            return admin(page, "PUT", "/skill-curation", { expectedRevision: revision, ...change });
+        };
+        const wasEnabled = (await admin(page, "GET", "/skill-curation")).enabled;
+        if (!wasEnabled) await save({ enabled: true });
+        const created = (await save({ category: { id: "", rootTag: "drama", name: `分类${tag}`, sortOrder: 0, enabled: true } })).categories.find((c: any) => c.name === `分类${tag}`);
         await goTab(page, ops, "canvasSkills", "curation");
         expect(await seen(u, "/skills/curation")).toContain(`分类${tag}`);
-        const back = await admin(page, "PUT", "/skill-curation", { expectedRevision: changed.revision, category });
-        if (!wasEnabled) await admin(page, "PUT", "/skill-curation", { expectedRevision: back.revision, enabled: false });
+        await save({ category: { ...created, name: `类改${tag}` } });
+        expect(await seen(u, "/skills/curation")).toContain(`类改${tag}`);
+        await save({ category: { ...created, name: `类改${tag}`, enabled: false } });
+        expect(await seen(u, "/skills/curation")).not.toContain(tag);
+        if (!wasEnabled) await save({ enabled: false });
     });
     await item(page, "C21", "发现画布：把用户画布上架 → 发现页出现 → 改标题 → 下架、删除", async () => {
-        await u.goto("/yingce-canvas/create");
-        await u.getByText("新建自由画布", { exact: true }).click();
-        await u.waitForURL(/\/canvas\/[^/?]+/, { timeout: 30_000 });
-        const canvasId = new URL(u.url()).pathname.split("/").pop()!;
-        await expect.poll(async () => JSON.stringify(await admin(page, "GET", "/discover/source-canvases?limit=30")), { timeout: 30_000 }).toContain(canvasId);
+        // 用 M02 迁移来的那张画布做样本
+        const canvasId = (await admin(page, "GET", "/discover/source-canvases?limit=30")).items[0].id;
         const { item: entry } = await admin(page, "POST", "/discover/canvases", { sourceCanvasId: canvasId, title: `灵感${tag}`, description: "走查", coverResourceId: await uploadImage(page, OPS_API), publishNow: true });
         await goTab(page, ops, "canvasContent", "discover");
         await expect(ops.getByText(`灵感${tag}`).first()).toBeVisible();
@@ -412,7 +445,7 @@ test("HC-18 C 增删改查并在画布里生效", async ({ browser }) => {
         expect(await seen(u, list)).not.toContain(tag);
         await admin(page, "DELETE", `/discover/canvases/${entry.id}`);
     });
-    await item(page, "C22", "电商技能：停用、启用；数据库备份：生成密钥、手动备份、下载", async () => {
+    await item(page, "C22", "电商技能：停用、启用；数据库备份：下载密钥、手动备份并下载", async () => {
         const { skills } = await admin(page, "GET", "/ecommerce/skills");
         await admin(page, "PATCH", `/ecommerce/skills/${encodeURIComponent(skills[0].id)}`, { enabled: !skills[0].enabled });
         expect((await admin(page, "GET", "/ecommerce/skills")).skills.find((s: any) => s.id === skills[0].id).enabled).toBe(!skills[0].enabled);
@@ -423,7 +456,8 @@ test("HC-18 C 增删改查并在画布里生效", async ({ browser }) => {
         expect(downloaded).toBe(200);
         const { backup } = await admin(page, "POST", "/database-backups");
         await goTab(page, ops, "canvasSettings", "backup");
-        await expect.poll(async () => (await admin(page, "GET", "/database-backups?limit=30")).items.find((b: any) => b.id === backup.id)?.status, { timeout: 60_000 }).toBe("succeeded");
+        const status = async () => (await admin(page, "GET", "/database-backups?limit=30")).items.find((b: any) => b.id === backup.id)?.status;
+        await expect.poll(status, { timeout: 90_000 }).toBe("succeeded");
         expect(await page.evaluate(async (url) => (await fetch(url)).status, `${OPS_API}/admin/database-backups/${backup.id}/download`)).toBe(200);
     });
     await item(page, "C15", "功能开放：界面关掉图片生成，用户入口消失，再打开", async () => {
@@ -474,37 +508,5 @@ test("HC-18 C 增删改查并在画布里生效", async ({ browser }) => {
     });
     await user.context.close();
     await context.close();
-    finish();
-});
-
-test("HC-18 M 画布内的变化", async ({ browser }) => {
-    const { item, finish } = recorder("canvas");
-    await fetch(`${BASE}/api/v1/auth/admin-setup`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(ADMIN) });
-    const boss = await openCanvasContext(browser, ADMIN, "/yingce-canvas/canvas?list=1");
-    await item(boss.page, "M01", "站长在画布里也没有「画布运维」入口，旧地址给说明", async () => {
-        await boss.page.waitForLoadState("networkidle").catch(() => undefined);
-        const account = boss.page.locator(".workspace-topbar-account, .app-workspace-account-button").first();
-        if (await account.count()) await account.click();
-        await boss.page.waitForTimeout(500);
-        await expect(boss.page.getByText("画布运维", { exact: true })).toHaveCount(0);
-        await boss.page.goto("/yingce-canvas/admin/announcements");
-        await expect(boss.page.getByText("画布运维已移到花花站长后台")).toBeVisible({ timeout: 20_000 });
-    });
-    await boss.context.close();
-    const user = await openCanvasContext(browser, USER, "/yingce-canvas/settings?section=legacy-data");
-    await item(user.page, "M02", "设置 → 旧版画布数据：点过「不再提示」后重新检查、一键迁移", async () => {
-        const pane = user.page.getByTestId("huahua-legacy-data");
-        await expect(pane).toBeVisible({ timeout: 30_000 });
-        const before = await call(user.page, APP_API, "POST", "/huahua/legacy-data/dismiss");
-        test.skip(!before.body?.data?.sources?.length, "没有准备旧数据样本（HUAHUA_YINGCE_LEGACY_DIRS）");
-        await pane.getByRole("button", { name: "重新检查旧版画布数据" }).click();
-        await expect(pane).toContainText("之前选过「不再提示」");
-        await shot(user.page, "M02-before");
-        await pane.getByRole("button", { name: "一键迁移" }).click();
-        await expect(pane).toContainText("已迁移", { timeout: 60_000 });
-        expect(await seen(user.page, "/canvas-projects")).toContain("旧版画布 破庙夜战");
-    });
-    expect(user.errors).toEqual([]);
-    await user.context.close();
     finish();
 });

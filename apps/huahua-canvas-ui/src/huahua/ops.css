@@ -10,3 +10,8 @@
 .huahua-ops .admin-page-location > .admin-page-location-section:first-child:not(.is-link) + .admin-page-location-separator {
     display: none;
 }
+
+/* 后台左侧导航比画布运维原来的宽，少留一点边距，表格操作列不被挤掉。 */
+.huahua-ops [data-admin-root] .admin-page-frame {
+    padding-inline: 12px;
+}

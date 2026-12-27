@@ -356,18 +356,18 @@ function configureModels(ambiguous: boolean, thinking?: TextThinkingConfig) {
     useConfigStore.setState({ config });
 }
 
-test("站点外观页的输入提示使用已保存的助手名称并随保存更新", async () => {
+test("素材库页的输入提示使用已保存的助手名称并随保存更新", async () => {
     commitPublicAppearance({ canvas: { ...DEFAULT_CANVAS_APPEARANCE, agentName: "星河助手" } });
     const mounted = await mount(chat("local", null), [], null, { canvasId: "" });
     try {
-        const page = workspaceAgentPage("/admin/settings/appearance", { admin: true, features: useUserStore.getState().features });
+        const page = workspaceAgentPage("/assets", { admin: true, features: useUserStore.getState().features });
         await act(async () => useGlobalAgentStore.getState().setPage(page ?? null));
-        expect(composer.placeholder).toBe("问问站点外观怎么用，或告诉星河助手你要做什么…");
+        expect(composer.placeholder).toBe("问问素材库怎么用，或告诉星河助手你要做什么…");
 
         await act(async () => {
             commitPublicAppearance({ canvas: { ...DEFAULT_CANVAS_APPEARANCE, agentName: "绘境Agent" } });
         });
-        expect(composer.placeholder).toBe("问问站点外观怎么用，或告诉绘境Agent你要做什么…");
+        expect(composer.placeholder).toBe("问问素材库怎么用，或告诉绘境Agent你要做什么…");
     } finally {
         await mounted.close();
         commitPublicAppearance();
