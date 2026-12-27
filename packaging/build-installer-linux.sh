@@ -126,6 +126,12 @@ fi
 
 rm -rf "$STAGE_APP/ui/m12_boot_cat.js" "$STAGE_APP/ui/m12_studio_ui.css" "$STAGE_APP/ui/splash-preview.html"
 
+# 花花画布大资源（HC-19）：默认全部随安装包带上。设了 HUAHUA_CANVAS_RESOURCE_URL 才打精简包，
+# 大文件改为首次使用时从该地址下载；地址上文件不齐时直接报错，不会打出缺文件的包。
+if [[ -n "${HUAHUA_CANVAS_RESOURCE_URL:-}" ]]; then
+  node "$ROOT/packaging/canvas-resources.mjs" slim "$STAGE_APP/ui/yingce-canvas" "$HUAHUA_CANVAS_RESOURCE_URL"
+fi
+
 cp -a "$ROOT/apps/website" "$STAGE_APP/website"
 # 新版站长后台（UI-06）：构建到 apps/webmaster-admin/next/，随旧版目录一起打包；/admin/ 默认打开新版，?legacy=1 打开旧版
 (cd "$ROOT/apps/webmaster-admin-ui" && npm ci --no-fund --no-audit && npm run build)

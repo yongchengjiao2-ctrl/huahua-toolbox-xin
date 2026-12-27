@@ -308,6 +308,13 @@ foreach ($unusedUiItem in @("m12_boot_cat.js", "m12_studio_ui.css", "splash-prev
     if (Test-Path $unusedPath) { Remove-Item $unusedPath -Recurse -Force }
 }
 
+# 花花画布大资源（HC-19）：默认全部随安装包带上。设了 HUAHUA_CANVAS_RESOURCE_URL 才打精简包，
+# 大文件改为首次使用时从该地址下载；地址上文件不齐时直接报错，不会打出缺文件的包。
+if ($env:HUAHUA_CANVAS_RESOURCE_URL) {
+    & node (Join-Path $root 'packaging\canvas-resources.mjs') slim (Join-Path $stageApp 'ui\yingce-canvas') $env:HUAHUA_CANVAS_RESOURCE_URL
+    if ($LASTEXITCODE -ne 0) { throw "canvas-resources.mjs slim failed" }
+}
+
 # 构建期官方暖焦前端硬校验：确保所有约定入口/品牌图/分包完整，标题干净且零小组/旧版文案泄漏
 $stagedUiDir = Join-Path $stageApp "ui"
 $stagedIdxPath = Join-Path $stagedUiDir "index.html"

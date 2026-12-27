@@ -3,6 +3,7 @@ import ffmpegCoreURL from "@ffmpeg/core?url";
 import ffmpegWasmURL from "@ffmpeg/core/wasm?url";
 import { fetchFile } from "@ffmpeg/util";
 
+import { HuahuaResourceError, withHuahuaResources } from "@/huahua/resource-download";
 import { getMediaBlob } from "@/services/file-storage";
 import { buildRecordingTranscodeArgs, resolveRecordingTranscodeTimeout } from "./canvas-video-merge-args";
 
@@ -24,11 +25,13 @@ export async function loadFFmpeg(onProgress?: (progress: MergeVideoProgress) => 
     const ffmpeg = new FFmpeg();
     try {
         onProgress?.({ phase: "loading", progress: 0 });
-        await ffmpeg.load({ coreURL: ffmpegCoreURL, wasmURL: ffmpegWasmURL });
+        await withHuahuaResources([ffmpegWasmURL], () => ffmpeg.load({ coreURL: ffmpegCoreURL, wasmURL: ffmpegWasmURL }));
         ffmpegInstance = ffmpeg;
         return ffmpeg;
     } catch (cause) {
         ffmpeg.terminate();
+        // 花花画布：精简安装包里组件没下载成功时，直接说明下载失败的原因。
+        if (cause instanceof HuahuaResourceError) throw cause;
         throw new Error(FFMPEG_LOAD_ERROR, { cause });
     }
 }

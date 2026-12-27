@@ -8,7 +8,10 @@ COPY apps/website/ /web/website/
 COPY apps/webmaster-admin/ /web/admin/
 COPY config/ /web/config/
 COPY plugins/yingce-core/ /web/plugins/yingce-core/
-RUN rm -rf /web/ui/m12_boot_cat.js /web/ui/m12_studio_ui.css /web/ui/splash-preview.html && \
+COPY plugins/huahua-canvas-packages/*.yingce-plugin /web/canvas-plugins/
+RUN rm -f /web/canvas-plugins/official-payment-*.yingce-plugin && \
+    test "$(ls /web/canvas-plugins | wc -l)" -ge 100 && \
+    rm -rf /web/ui/m12_boot_cat.js /web/ui/m12_studio_ui.css /web/ui/splash-preview.html && \
     test -f /web/ui/index.html && \
     grep -q "<title>花花工具箱</title>" /web/ui/index.html && \
     test -f /web/ui/app.js && \
@@ -71,7 +74,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 FROM node:22.19-alpine AS canvas-agent-deps
 WORKDIR /agent
 COPY services/yingce-engine/agent-runtime/pi/package.json services/yingce-engine/agent-runtime/pi/package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
+    find node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 COPY services/yingce-engine/agent-runtime/pi/agent-runtime.mjs ./
 
 # =============================================================================
@@ -93,7 +97,8 @@ COPY --chown=huahua:huahua --from=web-stage /web/config /app/config
 COPY --chown=huahua:huahua --from=web-stage /web/plugins/yingce-core /app/plugins/yingce-core
 COPY --chown=huahua:huahua --from=canvas-engine-builder /out/yingce-engine /app/tools/yingce-engine/yingce-engine
 COPY --chown=huahua:huahua --from=canvas-agent-deps /agent /app/tools/yingce-engine/agent-runtime/pi
-COPY --chown=huahua:huahua plugins/huahua-canvas-packages/*.yingce-plugin /app/tools/yingce-engine/plugin-packages/
+# 不带上游支付插件（HC-19，与安装包一致）：充值统一走花花账本，画布里的支付接口已关闭
+COPY --chown=huahua:huahua --from=web-stage /web/canvas-plugins/ /app/tools/yingce-engine/plugin-packages/
 COPY --chown=huahua:huahua third_party/open-ai-canvas/LICENSE third_party/open-ai-canvas/NOTICE /app/tools/yingce-engine/
 
 ENV TZ=Asia/Shanghai \
