@@ -104,8 +104,6 @@ const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").
 const TeamMembersPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamMembersPane })));
 const TeamWalletPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamWalletPane })));
 
-/** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
-
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;
 }
@@ -388,14 +386,11 @@ const routes: RouteObject[] = [
     { path: "*", element: fullScreenDeferred(<NotFound />) },
 ];
 
-export const router = createBrowserRouter(
-    [
-        {
-            element: <RootLayout />,
-            children: routes,
-            loader: ({ request }) => (teamIdFromPath(new URL(request.url).pathname) !== workspaceTeamId ? redirectDocument(request.url) : null),
-            shouldRevalidate: ({ nextUrl }) => teamIdFromPath(nextUrl.pathname) !== workspaceTeamId,
-        },
-    ],
-    { basename: APP_BASE_PATH || undefined },
-);
+export const router = createBrowserRouter([
+    {
+        element: <RootLayout />,
+        children: routes,
+        loader: ({ request }) => (teamIdFromPath(new URL(request.url).pathname) !== workspaceTeamId ? redirectDocument(request.url) : null),
+        shouldRevalidate: ({ nextUrl }) => teamIdFromPath(nextUrl.pathname) !== workspaceTeamId,
+    },
+], { basename: APP_BASE_PATH || undefined });
