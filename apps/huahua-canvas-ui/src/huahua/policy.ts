@@ -9,6 +9,9 @@ import { HUAHUA_SKIN } from "@/themes/huahua/skin";
 /** 花花画布只用工具箱账号单点登录：注册、登录、密码、邮箱、手机号等账号界面都不在画布里出现。 */
 export const HUAHUA_SSO_ONLY = true;
 
+/** 积分与收入在花花积分账本里，引擎自己的余额、消耗、成本恒为 0：运行总览不显示这几项（HC-17）。 */
+export const HUAHUA_CREDITS_EXTERNAL = true;
+
 /**
  * 隐藏：上游欢迎页、用户自建渠道（含 Key 设置）、前台模型直连。
  * 注册、找回密码、登录界面由路由兜底隐藏（见 huahua/auth-gate.tsx）；充值与支付见 interceptWorkspaceWallet。

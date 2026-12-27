@@ -1,4 +1,5 @@
 import { Alert, App, Button, DatePicker, Tabs, Tag } from "antd";
+import { HUAHUA_CREDITS_EXTERNAL } from "@/huahua/policy";
 import { Tooltip } from "@/pages/admin/ui/controls";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -302,13 +303,17 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                     trend={formatCountDelta(currentTrend?.activeUsers, previousTrend?.activeUsers)}
                     detail={data ? `日 ${formatNumber(data.kpi.dau)} · 周 ${formatNumber(data.kpi.wau)} · 月 ${formatNumber(data.kpi.mau)}` : undefined}
                 />
-                <AnalyticsHealthCard icon={<CircleDollarSign className="size-4" />} label="用户总余额" value={data ? formatCredits(data.kpi.totalBalanceMicrocredits ?? 0) : "--"} detail="当前所有用户可用积分余额" />
-                <AnalyticsHealthCard
-                    icon={<CircleDollarSign className="size-4" />}
-                    label="范围消耗"
-                    value={finance ? formatCredits(finance.revenueMicrocredits) : "--"}
-                    detail={finance ? `已结算 ${formatNumber(finance.settledOrders)} 笔订单实收` : undefined}
-                />
+                {HUAHUA_CREDITS_EXTERNAL ? null : (
+                    <AnalyticsHealthCard icon={<CircleDollarSign className="size-4" />} label="用户总余额" value={data ? formatCredits(data.kpi.totalBalanceMicrocredits ?? 0) : "--"} detail="当前所有用户可用积分余额" />
+                )}
+                {HUAHUA_CREDITS_EXTERNAL ? null : (
+                    <AnalyticsHealthCard
+                        icon={<CircleDollarSign className="size-4" />}
+                        label="范围消耗"
+                        value={finance ? formatCredits(finance.revenueMicrocredits) : "--"}
+                        detail={finance ? `已结算 ${formatNumber(finance.settledOrders)} 笔订单实收` : undefined}
+                    />
+                )}
                 <AnalyticsHealthCard
                     icon={<Workflow className="size-4" />}
                     label="生成任务"
@@ -326,32 +331,34 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                 />
                 <AnalyticsHealthCard icon={<Clock3 className="size-4" />} label="P95 请求耗时" value={data && data.kpi.upstreamRequests > 0 ? formatDuration(data.kpi.p95DurationMs) : "--"} detail="模型生成请求，不含状态查询与下载" />
                 <AnalyticsHealthCard icon={<Workflow className="size-4" />} label="当前排队" value={data ? formatNumber(data.kpi.currentQueuedTasks) : "--"} detail="实时快照 · 非历史累计" tone={data?.kpi.currentQueuedTasks ? "warning" : "neutral"} />
-                <AnalyticsHealthCard
-                    icon={<CircleDollarSign className="size-4" />}
-                    label="成本与利润（积分）"
-                    value={
-                        finance ? (
-                            <dl className="admin-analytics-finance-values">
-                                <div>
-                                    <dt>成本</dt>
-                                    <dd>{formatFinanceCost(finance)}</dd>
-                                </div>
-                                <div>
-                                    <dt>利润</dt>
-                                    <dd>{formatCredits(finance.profitMicrocredits)}</dd>
-                                </div>
-                                <div>
-                                    <dt>利润率</dt>
-                                    <dd>{formatFinanceMargin(finance.profitMargin)}</dd>
-                                </div>
-                            </dl>
-                        ) : (
-                            "--"
-                        )
-                    }
-                    detail={finance ? `成本覆盖 ${finance.costedOrders}/${finance.settledOrders} 笔已结算订单` : undefined}
-                    tone={finance && (finance.costedOrders < finance.settledOrders || (finance.profitMicrocredits ?? 0) < 0) ? "warning" : "neutral"}
-                />
+                {HUAHUA_CREDITS_EXTERNAL ? null : (
+                    <AnalyticsHealthCard
+                        icon={<CircleDollarSign className="size-4" />}
+                        label="成本与利润（积分）"
+                        value={
+                            finance ? (
+                                <dl className="admin-analytics-finance-values">
+                                    <div>
+                                        <dt>成本</dt>
+                                        <dd>{formatFinanceCost(finance)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>利润</dt>
+                                        <dd>{formatCredits(finance.profitMicrocredits)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>利润率</dt>
+                                        <dd>{formatFinanceMargin(finance.profitMargin)}</dd>
+                                    </div>
+                                </dl>
+                            ) : (
+                                "--"
+                            )
+                        }
+                        detail={finance ? `成本覆盖 ${finance.costedOrders}/${finance.settledOrders} 笔已结算订单` : undefined}
+                        tone={finance && (finance.costedOrders < finance.settledOrders || (finance.profitMicrocredits ?? 0) < 0) ? "warning" : "neutral"}
+                    />
+                )}
             </section>
 
             <div className="admin-analytics-overview-grid">
@@ -430,22 +437,24 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             description={!data ? "数据尚未就绪" : data.kpi.currentQueuedTasks ? "存在等待执行的生成任务" : "没有排队中的生成任务"}
                             tone={!data ? "neutral" : data.kpi.currentQueuedTasks ? "warning" : "success"}
                         />
-                        <AnalyticsAttentionItem
-                            icon={<CircleDollarSign className="size-4" />}
-                            label="成本覆盖订单"
-                            value={finance ? `${finance.costedOrders}/${finance.settledOrders}` : "--"}
-                            description={
-                                !finance
-                                    ? "财务统计尚未返回"
-                                    : finance.settledOrders
-                                      ? finance.costedOrders === finance.settledOrders
-                                          ? "已结算订单成本完整"
-                                          : `${finance.settledOrders - finance.costedOrders} 笔缺少成本快照或有效用量`
-                                      : "当前范围暂无已结算订单"
-                            }
-                            tone={finance && finance.costedOrders < finance.settledOrders ? "warning" : "neutral"}
-                            onClick={() => openAnalysis("models")}
-                        />
+                        {HUAHUA_CREDITS_EXTERNAL ? null : (
+                            <AnalyticsAttentionItem
+                                icon={<CircleDollarSign className="size-4" />}
+                                label="成本覆盖订单"
+                                value={finance ? `${finance.costedOrders}/${finance.settledOrders}` : "--"}
+                                description={
+                                    !finance
+                                        ? "财务统计尚未返回"
+                                        : finance.settledOrders
+                                          ? finance.costedOrders === finance.settledOrders
+                                              ? "已结算订单成本完整"
+                                              : `${finance.settledOrders - finance.costedOrders} 笔缺少成本快照或有效用量`
+                                          : "当前范围暂无已结算订单"
+                                }
+                                tone={finance && finance.costedOrders < finance.settledOrders ? "warning" : "neutral"}
+                                onClick={() => openAnalysis("models")}
+                            />
+                        )}
                     </div>
                 </aside>
             </div>

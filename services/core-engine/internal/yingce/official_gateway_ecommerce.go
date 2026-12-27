@@ -15,7 +15,8 @@ import (
 
 var (
 	ecommerceCountRe = regexp.MustCompile(`images 必须恰好 (\d+) 项(?:，id 依次为 image-(\d+))?`)
-	ecommerceTypeRe  = regexp.MustCompile(`"imageType":\s*"([a-z0-9-]+)"`)
+	ecommerceTypeRe  = regexp.MustCompile(`"imageType":\s*"([a-z0-9-]+)"|英文枚举值 ([a-z0-9-]+)`)
+	ecommerceFixedRe = regexp.MustCompile(`(imageModel|ratio|resolution|platform|language) 固定为 ([^，。；\s]+)`)
 	ecommerceSKURe   = regexp.MustCompile(`"skus":\s*(\[[^\]]*\])`)
 )
 
@@ -30,7 +31,7 @@ func rehearsalEcommerceJSON(msgs []any) (string, bool) {
 	prompt := all.String()
 	var doc any
 	switch {
-	case strings.Contains(prompt, "电商 Agent 工作台策划"):
+	case strings.Contains(prompt, "qualityChecks") && strings.Contains(prompt, "visualStrategy") && strings.Contains(prompt, "images"):
 		doc = rehearsalEcommercePlan(prompt)
 	case strings.Contains(prompt, "visualSystem") && strings.Contains(prompt, "recommendations"):
 		doc = map[string]any{"brief": rehearsalEcommerceBrief(), "recommendations": rehearsalEcommerceDirections()}
@@ -102,7 +103,7 @@ func rehearsalEcommercePlan(prompt string) map[string]any {
 	count = min(max(count, 1), 30)
 	imageType := "main"
 	if m := ecommerceTypeRe.FindStringSubmatch(prompt); m != nil {
-		imageType = m[1]
+		imageType = m[1] + m[2]
 	}
 	var skuIDs []string
 	if imageType == "sku" {
@@ -120,6 +121,10 @@ func rehearsalEcommercePlan(prompt string) map[string]any {
 			}
 		}
 	}
+	fixed := map[string]string{"imageModel": "", "ratio": "", "resolution": "", "platform": "", "language": ""}
+	for _, m := range ecommerceFixedRe.FindAllStringSubmatch(prompt, -1) {
+		fixed[m[1]] = m[2]
+	}
 	setTypes := []string{"main", "scene", "selling", "material", "size"}
 	components := []string{"标题导语", "卖点总览", "细节放大窗", "场景注释", "规格卡", "图标组", "步骤编号", "双栏对照", "侧栏目录", "留白收束"}
 	images := make([]map[string]any, 0, count)
@@ -130,12 +135,15 @@ func rehearsalEcommercePlan(prompt string) map[string]any {
 			kind = setTypes[(n-1)%len(setTypes)]
 		}
 		image := map[string]any{
-			"id": fmt.Sprintf("image-%d", n), "imageType": kind, "platform": "", "language": "", "imageModel": "", "ratio": "", "resolution": "",
+			"id": fmt.Sprintf("image-%d", n), "imageType": kind,
 			"goal": fmt.Sprintf("演练第 %d 张的展示目标", n), "theme": fmt.Sprintf("演练主题 %d", n), "composition": "主体居中，四周留白",
 			"mainVisual": "商品主体", "verifiedClaims": "", "copy": fmt.Sprintf("演练标题第%d张\n看得见的简洁外形", n), "lighting": "柔和主光",
 			"fidelity": "保持商品外形、颜色与标识不变", "prompt": fmt.Sprintf("商品置于画面中央，第 %d 种机位，柔和主光，背景干净", n), "negativePrompt": "变形，多余文字",
 			"performanceAngle":     "可见设计｜外形简洁，依据为商品图可见结构",
 			"informationComponent": components[(n-1)%len(components)] + "｜标题在上方居中，说明在下方，间距充足，手机上清晰可读",
+		}
+		for key, value := range fixed {
+			image[key] = value
 		}
 		if i < len(skuIDs) {
 			image["skuId"] = skuIDs[i]
