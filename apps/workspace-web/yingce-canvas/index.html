@@ -110,28 +110,28 @@
         </style>
         <script>
             try {
-                var s = JSON.parse(localStorage.getItem("yingce:theme_store") || "{}");
+                var s = JSON.parse(localStorage.getItem(/-admin(\/|$)/.test(location.pathname) ? "huahua:ops_theme_store" : "yingce:theme_store") || "{}");
                 var t = s.state && s.state.theme === "dark" ? "dark" : "light";
                 document.documentElement.classList.toggle("dark", t === "dark");
                 document.documentElement.style.colorScheme = t;
             } catch (e) {}
         </script>
-      <script type="module" crossorigin src="/yingce-canvas/assets/index-9vOi2zNS.js"></script>
+      <script type="module" crossorigin src="/yingce-canvas/assets/index-CCWt2dlp.js"></script>
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/rolldown-runtime-DAXXjFlN.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/brand-B2oVNUZ4.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/wallet-events-BQ0c1J1I.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/preload-helper-BjzQDys_.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/vendor-react-BO80AgyG.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/es-CZRNclho.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/i18n-9VmAUC2s.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/brand-kjmVhR4M.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/workspace-routes-BCzKyU67.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/user-scope-BhZSzbQ6.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/request-BFPnNQnp.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/appearance-EKMmwrwq.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/policy-Cj5UCaxe.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/i18n-6vSHDy3t.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/workspace-routes-CAHuAd0z.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/user-scope-BMhWehJm.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/request-Dtg8Tg2h.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/appearance-CecGSi9l.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/policy-Ci8EIvx8.js">
       <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-theme-zdWrsM-C.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-appearance-CsOsFqJp.js">
-      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/use-appearance-store-BWBZ5mZP.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/canvas-appearance-CrYqGq2V.js">
+      <link rel="modulepreload" crossorigin href="/yingce-canvas/assets/use-appearance-store-B6HbDpF2.js">
       <link rel="stylesheet" crossorigin href="/yingce-canvas/assets/index-BMxRMbuL.css">
     </head>
     <body class="bg-background text-foreground antialiased">
