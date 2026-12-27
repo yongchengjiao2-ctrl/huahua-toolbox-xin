@@ -90,7 +90,9 @@ async function run() {
   const runDir = process.env.YINGCE_AGENT_RUN_DIR;
   if (!runDir || !isAbsolute(runDir)) throw new Error("Agent runtime requires a parent-owned temporary directory");
   const directoryInfo = await lstat(runDir);
-  if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink() || (directoryInfo.mode & 0o077) || (process.getuid && directoryInfo.uid !== process.getuid())) {
+  // Windows 的 mode 只是由只读属性推出来的固定值（目录恒为 0o777/0o666），访问控制在 ACL，不能拿来判断。
+  const sharedMode = process.platform !== "win32" && (directoryInfo.mode & 0o077);
+  if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink() || sharedMode || (process.getuid && directoryInfo.uid !== process.getuid())) {
     throw new Error("Agent runtime temporary directory is not private or is a symbolic link");
   }
   const isolatedDir = await realpath(runDir);

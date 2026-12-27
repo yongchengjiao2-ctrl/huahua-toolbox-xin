@@ -104,6 +104,7 @@ func Run(ctx context.Context, request ProcessRequest, bridge Bridge) error {
 		"HOME=" + directory.path,
 		"TMPDIR=" + directory.path,
 	}
+	cmd.Env = append(cmd.Env, runtimePlatformEnv(directory.path)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return fmt.Errorf("open Agent runtime input: %w", err)
