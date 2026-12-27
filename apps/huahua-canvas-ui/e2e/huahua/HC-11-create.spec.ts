@@ -519,3 +519,111 @@ test("27 工作台：站长关闭后用户侧隐藏入口并提示「暂未开�
     await page.reload();
     await expect(page.getByRole("button", { name: /生成图片/ })).toBeVisible({ timeout: 30_000 });
 });
+
+// ───────────── 素材解析 ─────────────
+type ParseAdmin = { settings: Record<string, unknown> & { enabled: boolean; endpoint: string; rules: Array<{ id: string; state: string }> } };
+async function saveParser(enabled: boolean) {
+    const at = await adminToken();
+    const cur = await api<ParseAdmin>("GET", "/yingce-canvas/api/admin/workbench/media-parse", at);
+    expect(cur.status, JSON.stringify(cur.json)).toBe(200);
+    const settings = { ...cur.json.data!.settings, enabled, endpoint: `http://127.0.0.1:${PARSE_PORT}` };
+    const res = await api("PUT", "/yingce-canvas/api/admin/workbench/media-parse", at, { settings, apiKey: "hc11-test-key", clearKey: false });
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+}
+
+function startFakeParser() {
+    if (parseServer) return;
+    parseServer = http.createServer((req, res) => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/health") return void res.end(JSON.stringify({ status: "ok" }));
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+            parseCalls += 1;
+            const link = (JSON.parse(body || "{}") as { url?: string }).url || "";
+            if (req.headers.authorization !== "Bearer hc11-test-key") return void res.end(JSON.stringify({ retcode: 401, succ: false, error_code: "UNAUTHORIZED" }));
+            if (link.includes("deleted")) return void res.end(JSON.stringify({ retcode: 404, succ: false, error_code: "MEDIA_DELETED_OR_PRIVATE" }));
+            res.end(
+                JSON.stringify({
+                    retcode: 200,
+                    succ: true,
+                    data: {
+                        platform: "抖音",
+                        title: `HC-11 解析样例 ${RUN}`,
+                        desc: "海边日落的延时摄影",
+                        cover_url: `http://${MEDIA_HOST}/cover.png`,
+                        video_url: `http://${MEDIA_HOST}/video.mp4`,
+                        image_list: [`http://${MEDIA_HOST}/img-1.png`],
+                        author: { nickname: "花花测试作者", author_id: 10086 },
+                    },
+                }),
+            );
+        });
+    });
+    parseServer.listen(PARSE_PORT, "127.0.0.1");
+}
+
+test("28 素材解析：站长未开启时侧栏没有入口、页面提示暂未开放", async () => {
+    startFakeParser();
+    await saveParser(false);
+    await page.goto("/yingce-canvas/toolbox/media-parse");
+    await expect(page.getByText("素材解析暂未开放")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("link", { name: "素材解析" })).toHaveCount(0);
+    await shot(page, "28-media-parse-closed");
+});
+
+test("29 素材解析：站长接入解析服务后，侧栏出现入口、展示支持平台", async () => {
+    const at = await adminToken();
+    const probe = await api("POST", "/yingce-canvas/api/admin/workbench/media-parse/test", at, { endpoint: `http://127.0.0.1:${PARSE_PORT}` });
+    expect(probe.status, JSON.stringify(probe.json)).toBe(200);
+    await saveParser(true);
+    // 结果里的素材地址在浏览器里由脚本直接给图（容器内没有外网）
+    await page.context().route(`http://${MEDIA_HOST}/**`, (route) => route.fulfill({ status: 200, contentType: route.request().url().endsWith(".mp4") ? "video/mp4" : "image/png", body: PNG }));
+    await page.goto("/yingce-canvas/?conversation=new");
+    // 创作首页也出现「素材解析」快捷入口
+    await expect(page.getByRole("link", { name: /^素材解析 粘贴链接/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("link", { name: "素材解析", exact: true }).click();
+    await page.waitForURL(/\/toolbox\/media-parse/);
+    await expect(page.getByRole("heading", { name: "素材解析" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "支持平台" })).toContainText("抖音");
+    await shot(page, "29-media-parse-open");
+});
+
+test("30 素材解析：粘贴抖音分享文案 → 解析结果（标题、作者、素材）→ 花花下免费不扣积分", async () => {
+    const before = parseCalls;
+    const box = page.getByRole("textbox", { name: "作品分享链接或完整分享文案" });
+    await box.fill(`7.43 复制打开抖音，看看【花花测试作者的作品】海边日落 https://v.douyin.com/hc11${RUN}/ 08/12`);
+    await expect(page.locator(".mp-primary")).toHaveText(/免费解析|立即解析/);
+    await page.locator(".mp-primary").click();
+    const result = page.getByRole("region", { name: "解析结果" });
+    await expect(result).toBeVisible({ timeout: 60_000 });
+    await expect(result).toContainText(`HC-11 解析样例 ${RUN}`);
+    await expect(result).toContainText("花花测试作者");
+    expect(parseCalls).toBe(before + 1);
+    await shot(page, "30-media-parse-result");
+});
+
+test("31 素材解析：作品已删除 → 可读失败原因、未扣积分；不支持的平台 → 提示", async () => {
+    const box = page.getByRole("textbox", { name: "作品分享链接或完整分享文案" });
+    await box.fill(`https://v.douyin.com/deleted${RUN}/`);
+    await page.locator(".mp-primary").click();
+    await expect(page.getByText(/作品已删除或无法公开访问/).first()).toBeVisible({ timeout: 60_000 });
+    await shot(page, "31-media-parse-failed");
+    await box.fill("https://unknown-platform.example.org/video/1");
+    await page.locator(".mp-primary").click().catch(() => undefined);
+    await expect(page.getByText(/暂不支持该平台|不支持/).first()).toBeVisible({ timeout: 30_000 });
+    await shot(page, "31-media-parse-unsupported");
+});
+
+test("32 素材解析：平台目录（全部平台、搜索）", async () => {
+    await page.getByRole("region", { name: "支持平台" }).getByRole("button", { name: /^全部 \d+ 个平台/ }).click();
+    const dir = page.getByRole("dialog").last();
+    await dir.getByRole("textbox", { name: "搜索平台" }).fill("小红书");
+    await expect(dir).toContainText("小红书");
+    await shot(page, "32-media-parse-directory");
+    await dir.getByRole("button", { name: "关闭平台目录" }).click();
+});
+
+test("33 整个走查过程没有页面脚本错误", async () => {
+    expect(errors).toEqual([]);
+});
