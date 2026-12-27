@@ -1,0 +1,150 @@
+===== collab
+✅ 画布健康检查：{"ok":true,"installed":true,"running":true,"synced":true,"plugins":true,"agent":true,"database":"sqlite"}
+✅ 未登录：HTTP 401「请先登录花花工具箱，再打开花花画布」
+✅ 未登录页面提示从花花工具箱打开
+📸 01-guest
+✅ 爱丽丝新建团队画布：HTTP 200 ok
+✅ 协作 WebSocket 走访问域名：wss://hh.test:8443/yingce-canvas/api/teams/team_91167156d700857f/workspace/canvas-projects/hc21-my6f7u10/realtime
+✅ 鲍勃看到爱丽丝在线和她的光标（在线 2）
+📸 02-bob-sees-alice-cursor
+✅ 爱丽丝加的文本节点出现在鲍勃的画布上（2）
+✅ 爱丽丝看到鲍勃的光标
+📸 03-alice-canvas
+📸 04-bob-canvas
+✅ Agent 对话：已完成
+✅ Agent 各步只扣爱丽丝：爱丽丝 100 → 96，鲍勃 100 → 100
+📸 05-agent
+pageErrors [] badResponses []
+✅ 没有页面错误，登录后没有 4xx/5xx
+全部通过
+===== collab-us
+✅ 画布健康检查：{"ok":true,"installed":true,"running":true,"synced":true,"plugins":true,"agent":true,"database":"sqlite"}
+✅ 未登录：HTTP 401「请先登录花花工具箱，再打开花花画布」
+✅ 未登录页面提示从花花工具箱打开
+📸 01-guest
+✅ 爱丽丝新建团队画布：HTTP 200 ok
+✅ 协作 WebSocket 走访问域名：wss://localhost/yingce-canvas/api/teams/team_eeedaaca28fd1ff9/workspace/canvas-projects/hc21-my6f7u3f/realtime
+✅ 鲍勃看到爱丽丝在线和她的光标（在线 2）
+📸 02-bob-sees-alice-cursor
+✅ 爱丽丝加的文本节点出现在鲍勃的画布上（2）
+✅ 爱丽丝看到鲍勃的光标
+📸 03-alice-canvas
+📸 04-bob-canvas
+✅ Agent 对话：已完成
+✅ Agent 各步只扣爱丽丝：爱丽丝 100 → 96，鲍勃 100 → 100
+📸 05-agent
+pageErrors [] badResponses []
+✅ 没有页面错误，登录后没有 4xx/5xx
+全部通过
+===== collab-aws
+✅ 画布健康检查：{"ok":true,"installed":true,"running":true,"synced":true,"plugins":true,"agent":true,"database":"sqlite"}
+✅ 未登录：HTTP 401「请先登录花花工具箱，再打开花花画布」
+✅ 未登录页面提示从花花工具箱打开
+📸 01-guest
+✅ 爱丽丝新建团队画布：HTTP 200 ok
+✅ 协作 WebSocket 走访问域名：wss://localhost/yingce-canvas/api/teams/team_b73f846724dcd0a0/workspace/canvas-projects/hc21-my6f9lsp/realtime
+✅ 鲍勃看到爱丽丝在线和她的光标（在线 2）
+📸 02-bob-sees-alice-cursor
+✅ 爱丽丝加的文本节点出现在鲍勃的画布上（2）
+✅ 爱丽丝看到鲍勃的光标
+📸 03-alice-canvas
+📸 04-bob-canvas
+✅ Agent 对话：已完成
+✅ Agent 各步只扣爱丽丝：爱丽丝 100 → 96，鲍勃 100 → 100
+📸 05-agent
+pageErrors [] badResponses []
+✅ 没有页面错误，登录后没有 4xx/5xx
+全部通过
+===== billing-server
+✅ 站长把计费模式设为强制计费（HTTP 200）
+✅ 画布拿到官方渠道 CHANNEL_HUAHUA_OFFICIAL
+   甲 6 秒 18 积分/条，乙 10 秒 30 积分/条，各同时出 3 条；余额 甲 1100、乙 1100
+✅ 甲 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 乙 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 甲 1100 → 1046，扣 54 = 3 × 18
+✅ 乙 1100 → 1010，扣 90 = 3 × 30
+✅ 甲同时出图：succeeded，扣 6（报价 6）
+✅ 乙同时写文本：succeeded，扣 2
+✅ 外部请求伪造操作者头：读到的仍是自己的钱包（200）
+✅ 猜网关 Key 并伪造操作者：乙的余额不变（HTTP 401）
+✅ 团队文本报价 2 积分（HTTP 200 ok）
+✅ 乙在团队空间写文本：succeeded ，团队积分池 100 → 98
+✅ 乙的个人余额不变（1008）
+全部通过
+===== billing-us
+✅ 站长把计费模式设为强制计费（HTTP 200）
+✅ 画布拿到官方渠道 CHANNEL_HUAHUA_OFFICIAL
+   甲 6 秒 18 积分/条，乙 10 秒 30 积分/条，各同时出 3 条；余额 甲 1100、乙 1100
+✅ 甲 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 乙 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 甲 1100 → 1046，扣 54 = 3 × 18
+✅ 乙 1100 → 1010，扣 90 = 3 × 30
+✅ 甲同时出图：succeeded，扣 6（报价 6）
+✅ 乙同时写文本：succeeded，扣 2
+✅ 外部请求伪造操作者头：读到的仍是自己的钱包（200）
+✅ 猜网关 Key 并伪造操作者：乙的余额不变（HTTP 401）
+✅ 团队文本报价 2 积分（HTTP 200 ok）
+✅ 乙在团队空间写文本：succeeded ，团队积分池 100 → 98
+✅ 乙的个人余额不变（1008）
+全部通过
+===== billing-aws
+✅ 站长把计费模式设为强制计费（HTTP 200）
+✅ 画布拿到官方渠道 CHANNEL_HUAHUA_OFFICIAL
+   甲 6 秒 18 积分/条，乙 10 秒 30 积分/条，各同时出 3 条；余额 甲 1100、乙 1100
+✅ 甲 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 乙 3 条视频全部成功：succeeded、succeeded、succeeded
+✅ 甲 1100 → 1046，扣 54 = 3 × 18
+✅ 乙 1100 → 1010，扣 90 = 3 × 30
+✅ 甲同时出图：succeeded，扣 6（报价 6）
+✅ 乙同时写文本：succeeded，扣 2
+✅ 外部请求伪造操作者头：读到的仍是自己的钱包（200）
+✅ 猜网关 Key 并伪造操作者：乙的余额不变（HTTP 401）
+✅ 团队文本报价 2 积分（HTTP 200 ok）
+✅ 乙在团队空间写文本：succeeded ，团队积分池 100 → 98
+✅ 乙的个人余额不变（1008）
+全部通过
+===== ops-server
+✅ /admin/ 打开新版站长后台：http://hh.test:8088/admin/next/
+✅ 画布运维页能打开
+✅ 同源写请求没有被当成跨站（HTTP 404）
+✅ 读公告 HTTP 200
+✅ 原值保存功能开放设置 HTTP 200 ok
+✅ 别的网站发来的写请求被拒绝 HTTP 403
+Cookie { secure: false, httpOnly: true, sameSite: 'Strict' }
+✅ 没有其他 4xx/5xx 404 http://hh.test:8088/yingce-canvas-admin/api/admin/asset-tags
+全部通过
+===== ops-https
+✅ /admin/ 打开新版站长后台：https://hh.test:8443/admin/next/
+✅ 画布运维页能打开
+✅ 同源写请求没有被当成跨站（HTTP 404）
+✅ 读公告 HTTP 200
+✅ 原值保存功能开放设置 HTTP 200 ok
+✅ 别的网站发来的写请求被拒绝 HTTP 403
+Cookie { secure: true, httpOnly: true, sameSite: 'Strict' }
+✅ 没有其他 4xx/5xx 404 https://hh.test:8443/yingce-canvas-admin/api/admin/asset-tags
+全部通过
+===== ops-us
+✅ /admin/ 打开新版站长后台：https://localhost/admin/next/
+✅ 画布运维页能打开
+✅ 同源写请求没有被当成跨站（HTTP 404）
+✅ 读公告 HTTP 200
+✅ 原值保存功能开放设置 HTTP 200 ok
+✅ 别的网站发来的写请求被拒绝 HTTP 403
+Cookie { secure: true, httpOnly: true, sameSite: 'Strict' }
+✅ 没有其他 4xx/5xx 404 https://localhost/yingce-canvas-admin/api/admin/asset-tags
+全部通过
+===== ops-aws
+✅ /admin/ 打开新版站长后台：https://localhost/admin/next/
+✅ 画布运维页能打开
+✅ 同源写请求没有被当成跨站（HTTP 404）
+✅ 读公告 HTTP 200
+✅ 原值保存功能开放设置 HTTP 200 ok
+✅ 别的网站发来的写请求被拒绝 HTTP 403
+Cookie { secure: true, httpOnly: true, sameSite: 'Strict' }
+✅ 没有其他 4xx/5xx 404 https://localhost/yingce-canvas-admin/api/admin/asset-tags
+全部通过
+慢接口（125 秒返回）经各网关：
+caddy-old HTTP 504 60.010171s
+nginx-old.conf HTTP 504 120.098827s
+nginx-new.conf HTTP 200 125.008792s
+caddy-new HTTP 200 125.013430s

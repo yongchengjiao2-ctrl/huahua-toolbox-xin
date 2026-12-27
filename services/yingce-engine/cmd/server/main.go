@@ -61,6 +61,9 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer sqlDB.Close()
+	if _, err := huahua.NormalizeLegacySQLiteTimes(db); err != nil { // HC-24：旧版引擎的时间写法
+		return err
+	}
 	autoMigrate, err := envBool("CANVAS_AUTO_MIGRATE", true)
 	if err != nil {
 		return err
