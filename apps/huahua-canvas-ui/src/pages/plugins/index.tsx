@@ -1,3 +1,4 @@
+import { consoleUrl } from "@/huahua/brand";
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
 import { App, Button, Input, Modal, Typography } from "antd";
 import { Switch } from "@/components/ui/base/switch";
@@ -290,7 +291,7 @@ export default function PluginsPage() {
                                         刷新插件
                                     </Button>
                                     {user?.role === "admin" ? (
-                                        <Button type="primary" onClick={() => navigate("/admin/plugins")}>
+                                        <Button type="primary" href={consoleUrl("canvasSkills", "plugins")} target="_blank" rel="noopener">
                                             管理员插件管理
                                         </Button>
                                     ) : null}

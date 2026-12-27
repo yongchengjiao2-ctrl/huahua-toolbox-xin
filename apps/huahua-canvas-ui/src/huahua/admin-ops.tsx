@@ -13,7 +13,7 @@ type ManagedPage = { title: string; where: string };
 
 const TOOLBOX_ACCOUNT = "花花画布只用花花工具箱账号登录，注册、密码、短信和邮箱都在花花工具箱里处理。";
 const TOOLBOX_CREDITS = "花花画布的积分、充值、会员和扣费都走花花积分账本，画布自己的积分和支付不启用。请在花花站长后台的会员、订单与价格页面处理。";
-const TOOLBOX_MODELS = "模型、请求协议和售价由花花站长后台「AI 服务 → 花花画布」统一配置，并自动同步给画布。";
+const TOOLBOX_MODELS = "模型、请求协议和售价由花花站长后台「花花画布 → 模型与同步」统一配置，并自动同步给画布。";
 
 const MANAGED_PAGES: Record<string, ManagedPage> = {
     "/admin/payments": { title: "支付充值", where: TOOLBOX_CREDITS },

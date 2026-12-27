@@ -1,0 +1,12 @@
+/* 导航、主题、搜索都由站长后台提供，内嵌页只留内容。 */
+.huahua-ops .admin-sidebar,
+.huahua-ops .admin-mobile-navigation,
+.huahua-ops .admin-page-theme-toggle {
+    display: none !important;
+}
+
+/* 后台页头已经写了当前分组，这里不再重复。 */
+.huahua-ops .admin-page-location > .admin-page-location-section:first-child:not(.is-link),
+.huahua-ops .admin-page-location > .admin-page-location-section:first-child:not(.is-link) + .admin-page-location-separator {
+    display: none;
+}

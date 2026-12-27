@@ -25,7 +25,7 @@ test("精确页面名优先，搜索不引入调用方未提供的入口", () =>
 
 test("搜索和侧栏共用菜单，每个搜索入口都对应已注册后台路由", () => {
     const shell = readFileSync(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url), "utf8");
-    const router = readFileSync(new URL("../src/router.tsx", import.meta.url), "utf8");
+    const router = readFileSync(new URL("../src/huahua/admin-routes.tsx", import.meta.url), "utf8");
     const menu = shell.slice(shell.indexOf("const adminNavigation:"), shell.indexOf("function isAdminNavigationPath"));
     const paths = [...menu.matchAll(/path: "([^"]+)"/g)].map((match) => match[1]);
     expect(paths.length).toBeGreaterThan(30);

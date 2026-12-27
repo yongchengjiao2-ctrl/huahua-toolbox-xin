@@ -76,7 +76,8 @@ type PageAccess = { admin: boolean; features: FeatureAvailability; referralAvail
 
 function workspacePageAvailable(pageId: WorkspacePageId, access: PageAccess) {
     const page = workspacePages[pageId];
-    if (page.path.startsWith("/admin") && !access.admin) return false;
+    // HC-18：画布运维已迁到站长后台，画布里的 Agent 不再认识、也不跳转这些页面。
+    if (page.path.startsWith("/admin")) return false;
     if (pageId === "referral" && !access.referralAvailable) return false;
     return !("feature" in page) || access.features[`${page.feature}Enabled` as keyof FeatureAvailability] === true;
 }

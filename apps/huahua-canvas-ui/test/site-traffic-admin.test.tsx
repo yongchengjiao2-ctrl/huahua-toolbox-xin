@@ -30,7 +30,7 @@ test("仅允许含今日近365日，非法/倒序/未来和过早日期明确拒
 });
 
 test("访问统计独立懒加载、导航紧接运行总览且旧index接线不变", async () => {
-    const router = await Bun.file(new URL("../src/router.tsx", import.meta.url)).text();
+    const router = await Bun.file(new URL("../src/huahua/admin-routes.tsx", import.meta.url)).text();
     const shell = await Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text();
     expect(router).toContain('const TrafficPage = lazyAdminPage(() => import("@/pages/admin/traffic/traffic-page"))');
     expect(router).toContain('{ path: "traffic", element: <TrafficPage /> }');

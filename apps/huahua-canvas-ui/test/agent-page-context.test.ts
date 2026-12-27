@@ -30,7 +30,7 @@ test("工作区只使用已登记的目的地和当前账号可进入的页面",
         expect(workspaceAgentDestination(target, access)).toBeUndefined();
     expect(workspaceAgentDestination({ pageId: "home" }, access)).toBe("/");
     expect(workspaceAgentDestination({ canvasId: "oKLKAjtTAxPhtQ36wn5GI" }, access)).toBe("/canvas/oKLKAjtTAxPhtQ36wn5GI");
-    expect(workspaceAgentDestination({ pageId: "channels", setup: true }, { ...access, admin: true })).toBe("/admin/channels?setup=new");
+    expect(workspaceAgentDestination({ pageId: "channels", setup: true }, { ...access, admin: true })).toBeUndefined();
     expect(workspaceAgentPage("/teams/team-A/wallet", { ...access, admin: true })).toBeUndefined();
 });
 
