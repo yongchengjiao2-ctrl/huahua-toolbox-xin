@@ -44,6 +44,9 @@ type yingceSidecarManager struct {
 	// HC-21：本机模式接云端时，官方网关要用操作者自己的云端登录令牌转发（只在内存，按账号记）。
 	userTokenMu sync.Mutex
 	userTokens  map[string]string
+	remoteURL   func() string // 官方云端地址；空串表示纯本机
+	cloudMu     sync.Mutex
+	cloudIDs    map[string]cloudIdentity // 令牌 SHA-256 → 云端账号，见 yingce_cloud_identity.go
 
 	cmd        *exec.Cmd
 	exited     chan struct{} // cmd.Wait 返回后关闭
@@ -517,10 +520,13 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		}
 	}
 
-	// 2. 本机模式下工具箱登录的是云端账号时，本机验证不了它的令牌，只能沿用宿主传来的 hh_uid / hh_uname / hh_disp。
-	//    这些值谁都能写进地址栏或 Cookie，所以这里一律当普通用户：hh_role=admin 不再给站长权限（HC-03 报告第 4 节第 2 条）。
+	// 2. 本机模式下工具箱登录的是云端账号：由云端确认令牌属于谁，身份以云端返回的为准。
+	//    hh_uid / hh_uname / hh_disp 谁都能写进地址栏或 Cookie，不能证明身份；一律当普通用户，hh_role=admin 不给站长权限。
 	//    站长要用画布运维，用本机能验证的站长账号登录，或在云端（server 模式）打开。
 	if m.mode != "server" && r != nil {
+		if id, ok := m.verifyCloudToken(m.canvasTokenFromRequest(r)); ok {
+			return id.UserID, defaultStr(id.Username, id.UserID), defaultStr(id.DisplayName, defaultStr(id.Username, id.UserID)), "user", false
+		}
 		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
 		if cUID == "" {
 			cUID = decodeCookieVal(r, "huahua_canvas_uid")
@@ -533,7 +539,11 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cDisp == "" {
 			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
 		}
-		if cUID != "" || cUname != "" {
+		if (cUID != "" || cUname != "") && cUID != "local-admin" {
+			// 接了云端却拿不出有效令牌，或自称是本机已有账号却没有它的令牌：不认，要求重新登录。
+			if m.remoteServer() != "" || m.isLocalAccount(cUID) || m.isLocalAccount(cUname) {
+				return "", "", "", "user", false
+			}
 			if cUID == "" {
 				cUID = "hh_" + cUname
 			}
@@ -562,6 +572,14 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
 	return canvasGuestUserID, "huahua_guest", "访客创作者", "user", false
+}
+
+func (m *yingceSidecarManager) isLocalAccount(idOrName string) bool {
+	if m.authSvc == nil || idOrName == "" {
+		return false
+	}
+	_, ok := m.authSvc.FindUser(idOrName)
+	return ok
 }
 
 // canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
@@ -672,7 +690,14 @@ func registerEmbeddedYingceCanvasRoutes(
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
 		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account
 		q := r.URL.Query()
+		if r.URL.Path == canvasLogoutPath {
+			mgr.serveCanvasLogout(w, r)
+			return
+		}
 		if hhTok := strings.TrimSpace(q.Get("hh_token")); hhTok != "" {
+			if old, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(old.Value) != hhTok {
+				mgr.forgetUserToken(strings.TrimSpace(old.Value)) // 切换账号或换了新令牌
+			}
 			http.SetCookie(w, &http.Cookie{
 				Name:     "huahua_canvas_token",
 				Value:    hhTok,
@@ -708,6 +733,10 @@ func registerEmbeddedYingceCanvasRoutes(
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
 
+			if uid == "" { // 自称某个账号但令牌证明不了（见 resolveHuahuaActor）
+				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "登录已失效，请在花花工具箱重新登录后再打开花花画布")
+				return
+			}
 			// HC-21：云端必须登录；没登录的只放行只读公开接口，不共用访客账号。
 			if mode == "server" && uid == canvasGuestUserID && !allowAnonymousCanvasAPI(r.Method, apiSub) {
 				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "请先登录花花工具箱，再打开花花画布")

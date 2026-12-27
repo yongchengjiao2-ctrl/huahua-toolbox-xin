@@ -50,9 +50,7 @@ func authenticateYingceInternalGateway(r *http.Request) (yingceGatewayCaller, bo
 			}
 		}
 	}
-	mgr.userTokenMu.Lock()
-	caller.userToken = mgr.userTokens[caller.userID]
-	mgr.userTokenMu.Unlock()
+	caller.userToken = mgr.storedUserToken(caller.userID)
 	return caller, true
 }
 
@@ -68,17 +66,4 @@ func (c yingceGatewayCaller) reject(mode, method, subpath string) (int, string) 
 		return http.StatusForbidden, "操作者账号不存在或已停用，官方算力网关已拒绝这次请求，没有扣费"
 	}
 	return 0, ""
-}
-
-// rememberUserToken 记下账号最近一次打开画布用的工具箱令牌（只用于本机模式把网关请求转给云端）。
-func (m *yingceSidecarManager) rememberUserToken(uid, token string) {
-	if m.mode == "server" || uid == "" || token == "" {
-		return
-	}
-	m.userTokenMu.Lock()
-	defer m.userTokenMu.Unlock()
-	if m.userTokens == nil {
-		m.userTokens = map[string]string{}
-	}
-	m.userTokens[uid] = token
 }

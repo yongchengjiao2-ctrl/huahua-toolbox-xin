@@ -1699,6 +1699,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
 	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
+	currentYingceSidecar().remoteURL = func() string { return resolveRemoteOfficialServerURL(licEng) } // HC-21
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
 		return nil, fmt.Errorf("init yingce drama studio store: %w", err)
 	}
