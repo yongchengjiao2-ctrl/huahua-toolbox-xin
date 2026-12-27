@@ -3,6 +3,7 @@
  * 模型：GET  /api/v1/portal/admin/yingce/canvas-models
  *       POST .../canvas-models/listing {modelKey, listed}   上架 / 下架
  *       POST .../canvas-models/default {capability, modelKey}  默认模型（modelKey 为空 = 恢复自动）
+ *       POST .../canvas-models/image-input {modelKey, supported}  文本模型能否看图（supported 为 null = 恢复自动识别）
  *       POST .../canvas-models/price   {modelKey, basePoints}  积分单价
  * 渠道：GET .../channels；POST .../channels/toggle {channelId, enabled}、/channels/probe {channelId}、/channels/delete {channelId}
  * 同步：GET .../canvas-sync/status；POST .../canvas-sync（立即同步）
@@ -40,6 +41,9 @@ export interface CanvasModel {
   listed: boolean;
   isDefault: boolean;
   defaultPinned: boolean;
+  /** 文本模型是否支持图片输入；imageInputPinned = 站长设定过，否则按型号自动识别 */
+  imageInput: boolean;
+  imageInputPinned: boolean;
 }
 interface SyncStatus {
   engineRunning: boolean;
@@ -210,6 +214,32 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
       ),
     },
     {
+      key: "imageInput",
+      title: "看图",
+      width: 116,
+      render: (m) =>
+        m.capability !== "text" ? (
+          <span className="hh-muted">—</span>
+        ) : (
+          <span className="hc7-default" title={m.imageInputPinned ? "站长设定" : "按型号自动识别；与实际接入的渠道不符时在这里改"}>
+            <Switch
+              size="sm"
+              checked={m.imageInput}
+              disabled={!!busy}
+              aria-label={`${m.imageInput ? "关闭" : "打开"} ${m.displayName} 的图片输入`}
+              onChange={(v) => post("/canvas-models/image-input", { modelKey: m.modelKey, supported: v }, "i:" + m.modelKey, `${m.displayName} ${v ? "可以看图" : "不看图"}`)}
+            />
+            {m.imageInputPinned ? (
+              <button type="button" className="hc7-link" disabled={!!busy} onClick={() => post("/canvas-models/image-input", { modelKey: m.modelKey, supported: null }, "i:" + m.modelKey, `${m.displayName} 的图片输入改为自动识别`)}>
+                改自动
+              </button>
+            ) : (
+              <span className="hh-muted">自动</span>
+            )}
+          </span>
+        ),
+    },
+    {
       key: "default",
       title: "默认",
       width: 132,
@@ -238,7 +268,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
       padding="md"
       title="模型"
       icon={<Waypoints />}
-      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。只有上架的模型会同步给画布；每种能力一个默认模型。` : "正在读取…"}
+      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。只有上架的模型会同步给画布；每种能力一个默认模型。「看图」决定画布 Agent 能否把图片交给这个文本模型。` : "正在读取…"}
       actions={
         <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={reload}>
           刷新
@@ -266,7 +296,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
           options={[{ value: "all", label: "全部", count: catalog?.models.length }, ...CAPS.map((c) => ({ value: c, label: CAP_LABEL[c], count: counts[c] || 0 }))]}
         />
       </div>
-      <Table aria-label="画布模型" columns={columns} rows={rows} rowKey={(m) => m.modelKey} loading={!catalog} minWidth={760} dense />
+      <Table aria-label="画布模型" columns={columns} rows={rows} rowKey={(m) => m.modelKey} loading={!catalog} minWidth={880} dense />
       <PriceDialog model={editing} unit={unit} onClose={() => setEditing(null)} onSave={(m, pts) => post("/canvas-models/price", { modelKey: m.modelKey, basePoints: pts }, "p:" + m.modelKey, `${m.displayName} 单价改为 ${pts} ${unit}`)} />
     </Card>
   );
