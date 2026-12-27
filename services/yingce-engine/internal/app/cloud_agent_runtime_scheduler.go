@@ -97,7 +97,7 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 		skill.Files = nil
 		out.Skills = append(out.Skills, skill)
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(task.UserID, state.TaskIDs)
+	orders, err := cloudAgentChargeRecords(s.repo, task.UserID, state.TaskIDs)
 	if err != nil {
 		return nil, err
 	}

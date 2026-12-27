@@ -127,6 +127,12 @@ export function getRemoteAsset(id: string) {
     return http.get<{ asset: Asset }>(`/assets/${encodeURIComponent(id)}`, { timeout: 15_000 });
 }
 
+/** 查一个可能还没上传过的素材：批量接口只返回存在的条目，不会像单条读取那样留下 404（HC-13）。 */
+export async function findRemoteAsset(id: string): Promise<Asset | null> {
+    const { assets } = await getRemoteAssetsByIds([id]);
+    return assets.find((asset) => asset.id === id) ?? null;
+}
+
 export function getRemoteAssetsByIds(ids: string[]) {
     return http.post<{ assets: Asset[] }>("/assets/batch", { ids }, { timeout: 15_000 });
 }

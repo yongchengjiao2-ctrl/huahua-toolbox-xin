@@ -56,6 +56,7 @@ func New(db *gorm.DB, svc *service.Service, cfg Config) (*Bridge, error) {
 	if err := b.Bootstrap(); err != nil {
 		return nil, err
 	}
+	svc.SetAgentChargeQuoter(b.quoteAgentCharge) // HC-13
 	return b, nil
 }
 
@@ -88,6 +89,9 @@ const (
 
 // LogoURL 是花花画布的默认 Logo（HC-04 前端静态包里的花花小猫）。
 const LogoURL = "/yingce-canvas/brand/huahua-logo-128.png"
+
+// upstreamAgentName 是上游外观里画布助手的默认名。
+const upstreamAgentName = "影策"
 
 // upstreamDefaultLogoURL 是上游没上传 Logo 时返回的默认地址。
 const upstreamDefaultLogoURL = "/logo.svg"
@@ -161,6 +165,12 @@ func (b *Bridge) seedBrand() error {
 		value.BrandName = BrandName
 		value.BrandSlug = BrandSlug
 		value.SkinID = SkinID
+		changed = true
+	}
+	// HC-13：Agent 的自称（系统提示里的 agentIdentity.name）取自外观的画布助手名；上游默认是「影策」，
+	// 和前端 applyHuahuaAppearance 一样只替换上游默认值，站长自己起的名字不动。老数据目录也会补上。
+	if name := strings.TrimSpace(value.Canvas.AgentName); name == "" || name == upstreamAgentName {
+		value.Canvas.AgentName = BrandName
 		changed = true
 	}
 	if !changed {

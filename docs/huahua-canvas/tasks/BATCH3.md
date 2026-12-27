@@ -24,3 +24,11 @@
 - **HC-13**：图片节点 →"根据此图生成世界引擎场景"提示"当前没有配置支持图片输入的文本模型"，原因是同步下来的官方文本模型都没有"支持图片输入"的能力标记。要从 core-engine 的模型同步补上该标记（以渠道/模型的真实能力为准，不能全部默认开启），并复测 HC-16 的 A5。
 - **第 3 批复验**：HC-12 已能造出剧情段，补测 HC-16 的 A6（短剧剧情段 →"世界引擎"打开）。
 - **第 5 批 Windows 真机验收**：重场景导出一次白膜/深度视频，核对时长与镜头一致。
+
+## 总控补充（来自 HC-13 报告 §5）
+- **HC-17**：站长后台"花花画布"页加"支持图片输入"开关（自动 / 开 / 关）。接口已有：`POST /api/v1/portal/admin/yingce/canvas-models/image-input {modelKey, supported}`，`supported: null` 为恢复自动；模型目录已返回 `imageInput`、`imageInputPinned`。
+- **HC-14**：插件与设备桥接提示里残留的"影策"文案改为花花画布（LICENSE、NOTICE 不动）。
+- **第 3 批复验**：全局再搜一遍用户可见的"影策"文案（含短剧导出包名），并重跑合并后的全量 `bun test`。
+- **HC-21**：多账号同时使用时网关会记错账，实测两个账号同时出视频都报"视频任务不存在"，按 BATCH4 的真实操作者计费一并修复。
+- **第 5 批 Windows 真机验收**：Agent 对话跑通一轮。
+- 单独跑引擎 `internal/app` 的 Agent 测试前，先在 `services/yingce-engine/agent-runtime/pi` 执行 `npm ci`，否则会报缺 `undici`。

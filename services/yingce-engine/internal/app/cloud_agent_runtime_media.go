@@ -82,7 +82,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 }
 
 func (s *Service) cloudAgentRemainingBudget(run *model.CloudAgentExecution, state *cloudAgentRuntime) (int64, error) {
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := cloudAgentChargeRecords(s.repo, run.UserID, state.TaskIDs)
 	if err != nil {
 		return 0, err
 	}

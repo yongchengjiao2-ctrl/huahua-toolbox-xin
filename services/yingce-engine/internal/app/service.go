@@ -31,6 +31,7 @@ import (
 )
 
 type Service struct {
+	agentChargeQuoter        AgentChargeQuoter // HC-13：花花账本报价，见 huahua_agent_charge.go
 	repo                     *repository.Repository
 	dataDir                  string
 	cancelMu                 sync.Mutex
@@ -135,6 +136,7 @@ const taskLogPayloadLimit = 4000
 type CreateTaskRequest struct {
 	creationPrepare *creationTaskPreparation
 	admission       *taskAdmission
+	agentCharge     *int64 // HC-13：Agent 试算时的本轮剩余额度（微积分），见 huahua_agent_charge.go
 	workbenchKind   string
 	// 审批改参已持有 storageMu，容量校验必须复用同一写事务。
 	approvalTx            *repository.Repository

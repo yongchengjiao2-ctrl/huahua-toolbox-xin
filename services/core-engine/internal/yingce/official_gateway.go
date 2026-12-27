@@ -219,7 +219,7 @@ func (g *OfficialGateway) resolveOfficialTextChannel(userID, selectedModel strin
 }
 
 func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
-	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_body", "读取请求体失败")
 		return
@@ -280,6 +280,10 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 			synthText = doc // HC-17：电商 Agent 的商品理解、创意方向、整套策划
 		}
 		_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
+		if turn, ok := parseRehearsalAgentTurn(payload); ok {
+			writeRehearsalAgentStep(w, r, rawBody, turn, reqID, selectedModel, stream) // HC-13：画布 Agent（带 tools）
+			return
+		}
 		if stream {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")

@@ -1,0 +1,50 @@
+[
+ {
+  "id": "D01",
+  "name": "停止本轮",
+  "ok": true,
+  "note": "已停止"
+ },
+ {
+  "id": "D02",
+  "name": "运行中排队，本轮结束后自动发送",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D03",
+  "name": "排队消息移出",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D04",
+  "name": "运行中插话（Ctrl+Enter）",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D05",
+  "name": "刷新页面后对话恢复",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D06",
+  "name": "审批等待中刷新，仍可同意",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D07",
+  "name": "新建对话、历史搜索、切换、删除",
+  "ok": true,
+  "note": ""
+ },
+ {
+  "id": "D08",
+  "name": "浮动 / 停靠、导出调试记录",
+  "ok": true,
+  "note": "agent-debug-QFc1kOK08wC9d3rqCyl8h-1798366992752.json"
+ }
+]
