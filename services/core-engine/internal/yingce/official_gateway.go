@@ -62,6 +62,8 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 		g.handleResponsesAPI(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/images/generations" || cleanPath == "/images/generations") && r.Method == http.MethodPost:
 		g.handleImageGenerations(w, r, userID, actorName, teamID)
+	case (cleanPath == "/v1/images/edits" || cleanPath == "/images/edits") && r.Method == http.MethodPost:
+		g.handleImageEdits(w, r, userID, actorName, teamID) // HC-11：带参考图的图片生成（画布图生图、工作台商品图）
 	case (cleanPath == "/v1/videos/generations" || cleanPath == "/videos/generations") && r.Method == http.MethodPost:
 		g.handleVideoGenerations(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/audio/speech" || cleanPath == "/audio/speech") && r.Method == http.MethodPost:
@@ -270,7 +272,9 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 	if chRec.ExecutionMode == "local_synth" {
 		synthText := fmt.Sprintf("【花花官方算力网关 · %s】已完成剧本/画布分析与创作响应：\n%s", selectedModel, truncateRunes(promptText, 260))
 		if rf, ok := payload["response_format"].(map[string]any); ok && strings.EqualFold(fmt.Sprint(rf["type"]), "json_object") {
-			synthText = `{"status":"ok","summary":"花花官方算力网关已完成结构化提取","items":[]}`
+			synthText = rehearsalStructuredJSON(promptText)
+		} else if rehearsalWantsJSON(msgs) {
+			synthText = rehearsalStructuredJSON(promptText) // HC-12：画布短剧流水线的结构化工序（作品圣经、拆集、分镜脚本）
 		}
 		_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
 		if stream {
@@ -524,12 +528,13 @@ func (g *OfficialGateway) handleImageGenerations(w http.ResponseWriter, r *http.
 		return
 	}
 	// HC-06：结果给签名绝对地址（引擎下载不带登录态）；演练网关的 SVG 预览换成 PNG；按需附 b64_json
-	item := g.imageItemFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"))
+	// HC-11：n 张图都返回（之前只回第一张）
+	items := g.imageItemsFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"), req.N)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"created": time.Now().Unix(),
-		"data":    []map[string]any{item},
+		"data":    items,
 		"task":    task,
 	})
 }

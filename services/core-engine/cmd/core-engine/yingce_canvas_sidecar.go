@@ -67,6 +67,9 @@ type canvasSyncState struct {
 	LastDefaults   map[string]string `json:"lastDefaults,omitempty"`
 }
 
+// yingcePublicResourcePrefix 是引擎签名资源地址的根路径前缀（见 registerEmbeddedYingceCanvasRoutes）。
+const yingcePublicResourcePrefix = "/api/public/resources/"
+
 var (
 	globalYingceSidecarMu sync.RWMutex
 	globalYingceSidecar   *yingceSidecarManager
@@ -269,9 +272,16 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
 		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
 		"HUAHUA_YINGCE_FAST_BOOT=1",
+		// HC-11：引擎给 JSON 视频协议（图生视频首帧、参考图）签发素材地址时要有根地址，否则一律失败
+		// 「服务器本地存储尚未配置服务器访问地址」。花花里取素材的是同机 core-engine 官方网关，给引擎自己的本机地址即可；
+		// 网关转给真实上游前会把本机地址的素材内联成 data URL（official_gateway_huahua.go inlineLoopbackMedia）。
+		// 只影响素材地址，不设 CANVAS_PUBLIC_BASE_URL（那个还影响 LibTV 回调、邮件链接等）。
+		"HUAHUA_YINGCE_RESOURCE_BASE_URL=http://"+addr,
 		"GIN_MODE=release",
 	)
 	cmd.Env = env
+	// HC-11：网关只内联引擎签发的素材地址（引擎本机地址，或经 core-engine 转发的 /api/public/resources/）。
+	yingce.SetTrustedMediaHosts(addr, strings.TrimPrefix(resolveCoreLoopbackOrigin(r), "http://"))
 	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
@@ -677,6 +687,12 @@ func registerEmbeddedYingceCanvasRoutes(
 		http.Redirect(w, r, target, http.StatusFound)
 	})
 
+	// 引擎签名的资源地址是根路径 /api/public/resources/<id>/file?expires=&signature=（上游前后端同源部署的约定），
+	// 画布前端原样拿去播放、下载、拆帧和本机导出；花花把引擎挂在 /yingce-canvas/api 下，不转发的话这些请求全是 404
+	// （HC-15：成片剪辑里的分段视频、原声波形、缩略图都读不到）。这类地址自带签名和有效期，引擎自己校验，
+	// 这里只转发 GET/HEAD，不注入任何花花身份头。
+	mux.HandleFunc(yingcePublicResourcePrefix, yingcePublicResourceHandler(mgr.ensureRunning))
+
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
 		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account
 		q := r.URL.Query()
@@ -830,5 +846,28 @@ func (m *yingceSidecarManager) Stop(grace time.Duration) {
 func stopYingceSidecar() {
 	if mgr := currentYingceSidecar(); mgr != nil {
 		mgr.Stop(1500 * time.Millisecond)
+	}
+}
+
+// yingcePublicResourceHandler 转发引擎签名的根路径资源地址（/api/public/resources/…）。
+// 地址自带签名和有效期，由引擎校验；这里只放行 GET/HEAD，并去掉身份相关的请求头。
+func yingcePublicResourceHandler(ensure func(*http.Request) (*httputil.ReverseProxy, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		proxy, err := ensure(r)
+		if err != nil || proxy == nil {
+			http.Error(w, "花花画布本地引擎组件 (yingce-engine) 未就绪", http.StatusServiceUnavailable)
+			return
+		}
+		outReq := r.Clone(r.Context())
+		outReq.RequestURI = ""
+		for _, h := range []string{"Authorization", "Cookie", "X-Huahua-SSO-Secret", "X-Huahua-User-ID", "X-Huahua-Username", "X-Huahua-Display-Name", "X-Huahua-Role"} {
+			outReq.Header.Del(h)
+		}
+		proxy.ServeHTTP(w, outReq)
 	}
 }
