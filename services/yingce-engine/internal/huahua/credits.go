@@ -39,6 +39,8 @@ import (
 const (
 	// HeaderActingUser 告诉 core-engine 官方网关：这次账本读取/报价是哪个花花用户。
 	HeaderActingUser = "X-Huahua-Acting-User"
+	// HeaderActingTeam 指定从哪个花花小组的积分池扣（只有团队空间里的任务带）。
+	HeaderActingTeam = "X-Huahua-Team-Id"
 	// ReasonInsufficientCredits 是余额不足时返回的 reason，前端据此弹出「去充值」。
 	ReasonInsufficientCredits = "huahua_insufficient_credits"
 	// ReasonLedgerUnavailable 是暂时读不到花花账本时的 reason。
@@ -71,6 +73,11 @@ func (b *Bridge) ledger() (*ledgerClient, bool) {
 }
 
 func (l *ledgerClient) do(ctx context.Context, method, path, userID string, body any, out any) error {
+	return l.doForTeam(ctx, method, path, userID, "", body, out)
+}
+
+// doForTeam 带上花花团队 ID：按该团队的积分池、折扣和成员额度读账本。
+func (l *ledgerClient) doForTeam(ctx context.Context, method, path, userID, teamID string, body any, out any) error {
 	var rd io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -85,6 +92,9 @@ func (l *ledgerClient) do(ctx context.Context, method, path, userID string, body
 	}
 	req.Header.Set("Authorization", "Bearer "+l.key)
 	req.Header.Set(HeaderActingUser, userID)
+	if teamID != "" {
+		req.Header.Set(HeaderActingTeam, teamID)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

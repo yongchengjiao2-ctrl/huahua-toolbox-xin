@@ -104,6 +104,7 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 		Service: s, Billing: s.taskBilling(), UserID: actor.ID, ChannelID: channel.ID, Capability: capability,
 		Operation: "admin_model_test", Model: modelKey, VideoSeconds: videoSeconds, ProxyURL: channel.ProxyURL,
 	})
+	testCtx = s.withGatewayActor(testCtx, GatewayActor{UserID: actor.ID}) // HC-21
 	testCtx = withProtocolRegistry(testCtx, release.Registry)
 	startedAt := time.Now()
 	switch capability {

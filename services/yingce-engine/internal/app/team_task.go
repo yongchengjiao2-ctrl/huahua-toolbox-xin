@@ -16,8 +16,11 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 	if err := s.RequireFeature(FeatureTeams); err != nil {
 		return nil, err
 	}
-	if err := s.RequireFeature(FeatureCredits); err != nil {
-		return nil, err
+	external := s.externalTeamBilling() // HC-21：花花模式扣花花团队积分池，不用引擎内积分
+	if !external {
+		if err := s.RequireFeature(FeatureCredits); err != nil {
+			return nil, err
+		}
 	}
 	member, err := s.requireTeamMember(actorID, teamID, false)
 	if err != nil {
@@ -87,18 +90,29 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 		return nil, err
 	}
 	order := prepared.Order
-	if order == nil || order.Capability != "text" || (order.BillingMode != "fixed_request" && order.BillingMode != "token") {
+	var amount int64
+	if external {
+		if amount, err = s.quoteExternalTeamTask(actorID, teamID, task); err != nil {
+			return nil, err
+		}
+		order = nil
+	} else if order == nil || order.Capability != "text" || (order.BillingMode != "fixed_request" && order.BillingMode != "token") {
 		return nil, BadAuthRequest("模型不支持团队积分封顶")
+	} else {
+		amount = order.AmountMicrocredits
 	}
 	if quoteOnly {
-		return map[string]int64{"maxChargeMicrocredits": order.AmountMicrocredits}, nil
+		return map[string]int64{"maxChargeMicrocredits": amount}, nil
 	}
-	if order.AmountMicrocredits > *req.MaxChargeMicrocredits {
+	if amount > *req.MaxChargeMicrocredits {
 		return nil, teamError(409, "team_text_quote_changed", "当前报价超过已确认上限，请重新报价")
 	}
 	var input map[string]any
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
 		return nil, err
+	}
+	if external {
+		input[externalTaskActorField] = actorID
 	}
 	if err := s.protectTaskSecrets(input); err != nil {
 		return nil, err
@@ -108,10 +122,13 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 		return nil, err
 	}
 	task.InputJSON = string(encoded)
-	task.ID, task.SubmissionHash, task.UserID, task.ProjectID, task.BillingOrderID = id, digest, storageKey, canvasID, order.ID
-	task.AuthorizedChargeMicrocredits = order.AmountMicrocredits
-	order.TaskID, order.IdempotencyKey, order.TeamID, order.MembershipID = id, "task:"+id, teamID, member.ID
-	order.Scene, order.BillingAccountID, order.ChargeLimitSet, order.ChargeLimitMicrocredits = "team_text", model.TeamMemberCreditAccountID(member.ID), true, order.AmountMicrocredits
+	task.ID, task.SubmissionHash, task.UserID, task.ProjectID = id, digest, storageKey, canvasID
+	task.AuthorizedChargeMicrocredits = amount
+	if order != nil {
+		task.BillingOrderID = order.ID
+		order.TaskID, order.IdempotencyKey, order.TeamID, order.MembershipID = id, "task:"+id, teamID, member.ID
+		order.Scene, order.BillingAccountID, order.ChargeLimitSet, order.ChargeLimitMicrocredits = "team_text", model.TeamMemberCreditAccountID(member.ID), true, order.AmountMicrocredits
+	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return nil, err
@@ -130,6 +147,9 @@ func (s *Service) taskModelActor(task *model.Task) (string, error) {
 	if !team {
 		return task.UserID, nil
 	}
+	if s.externalTeamBilling() && task.BillingOrderID == "" {
+		return externalTaskActor(task)
+	}
 	order, err := s.repo.BillingOrder(task.BillingOrderID)
 	if err != nil {
 		return "", err
@@ -142,6 +162,15 @@ func (s *Service) taskModelActor(task *model.Task) (string, error) {
 
 func (s *Service) authorizeQueuedTeamTask(task *model.Task, teamID string) error {
 	if err := s.RequireFeature(FeatureTeams); err != nil {
+		return err
+	}
+	if s.externalTeamBilling() && task.BillingOrderID == "" {
+		// 排队期间被移出团队的成员不能再用团队积分。
+		actorID, err := externalTaskActor(task)
+		if err != nil {
+			return err
+		}
+		_, err = s.requireTeamMember(actorID, teamID, false)
 		return err
 	}
 	if err := s.RequireFeature(FeatureCredits); err != nil {

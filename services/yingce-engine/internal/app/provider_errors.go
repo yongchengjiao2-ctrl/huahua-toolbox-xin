@@ -129,6 +129,7 @@ func withProviderAnalytics(ctx context.Context, service *Service, task model.Tas
 			}
 		}
 	}
+	ctx = service.withTaskGatewayActor(ctx, &task) // HC-21：出网请求按任务所属用户计费
 	return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 }
 

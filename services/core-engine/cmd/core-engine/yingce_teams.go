@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/yingce"
 )
 
 const huahuaTeamsHeader = "X-Huahua-Teams"
@@ -159,36 +160,9 @@ func writeCanvasEnvelope(w http.ResponseWriter, status int, data any, msg string
 	writeJSON(w, status, map[string]any{"code": code, "data": data, "msg": msg})
 }
 
-func remainingQuota(limit, used, reserved int64) (int64, bool) {
-	if limit <= 0 {
-		return 0, false
-	}
-	left := limit - used - reserved
-	if left < 0 {
-		left = 0
-	}
-	return left, true
-}
-
 // huahuaMemberUsable 是成员当前还能从小组积分池使用的积分：池余额与负责人设置的日/月/总额度取最小。
 func huahuaMemberUsable(t *membership.TeamSummaryView, mem *membership.TeamMember) int64 {
-	if t == nil || mem == nil || !mem.Enabled {
-		return 0
-	}
-	usable := t.PoolAvailableMicros
-	for _, q := range [][3]int64{
-		{mem.DailyLimitMicros, mem.DailyUsedMicros, mem.DailyReservedMicros},
-		{mem.MonthlyLimitMicros, mem.MonthlyUsedMicros, mem.MonthlyReservedMicros},
-		{mem.TotalLimitMicros, mem.TotalUsedMicros, mem.TotalReservedMicros},
-	} {
-		if left, limited := remainingQuota(q[0], q[1], q[2]); limited && left < usable {
-			usable = left
-		}
-	}
-	if usable < 0 {
-		usable = 0
-	}
-	return usable
+	return yingce.TeamMemberUsableMicros(t, mem)
 }
 
 var huahuaTeamLedgerLabels = map[string]string{
