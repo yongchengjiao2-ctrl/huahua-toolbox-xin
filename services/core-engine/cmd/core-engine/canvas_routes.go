@@ -637,6 +637,9 @@ func canvasSyncStatusPayload() map[string]any {
 		"lastTrigger":    st.LastTrigger,
 		"lastModelCount": st.LastModelCount,
 		"lastDefaults":   st.LastDefaults,
+		// HC-17：没同步成功的模型数量和原因
+		"lastFailedCount": st.LastFailedCount,
+		"lastFailures":    st.LastFailures,
 	}
 	if !st.LastAttemptAt.IsZero() {
 		out["lastAttemptAt"] = st.LastAttemptAt
@@ -808,7 +811,7 @@ func registerCanvasAdminRoutes(
 		err := mgr.TriggerSync(resolveCoreLoopbackOrigin(r), "manual")
 		switch {
 		case err == nil:
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": true, "message": "已同步给画布引擎", "status": canvasSyncStatusPayload()})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": true, "message": canvasSyncDoneMessage(), "status": canvasSyncStatusPayload()})
 		case errors.Is(err, errCanvasEngineNotRunning):
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "synced": false, "message": err.Error(), "status": canvasSyncStatusPayload()})
 		default:

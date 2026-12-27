@@ -60,11 +60,14 @@ type yingceSidecarManager struct {
 type canvasSyncState struct {
 	LastAttemptAt  time.Time         `json:"lastAttemptAt"`
 	LastSuccessAt  time.Time         `json:"lastSuccessAt"`
-	LastResult     string            `json:"lastResult"` // ok | failed | engine_not_running | ""（还没同步过）
+	LastResult     string            `json:"lastResult"` // ok | partial（送达但有模型失败）| failed | engine_not_running | ""（还没同步过）
 	LastError      string            `json:"lastError,omitempty"`
 	LastTrigger    string            `json:"lastTrigger,omitempty"` // startup | periodic | manual | auto
 	LastModelCount int               `json:"lastModelCount"`
 	LastDefaults   map[string]string `json:"lastDefaults,omitempty"`
+	// HC-17：引擎返回的失败模型（数量与原因）
+	LastFailedCount int                 `json:"lastFailedCount"`
+	LastFailures    []canvasSyncFailure `json:"lastFailures,omitempty"`
 }
 
 // yingcePublicResourcePrefix 是引擎签名资源地址的根路径前缀（见 registerEmbeddedYingceCanvasRoutes）。
@@ -383,6 +386,8 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 	models, _ := payload["models"].([]map[string]any)
 	defaults, _ := payload["defaultModels"].(map[string]string)
 	body, _ := json.Marshal(payload)
+	var failures []canvasSyncFailure
+	failedCount := 0
 	err := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -397,12 +402,13 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 		if err != nil {
 			return err
 		}
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, canvasSyncResponseLimit))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, clampBytes(strings.TrimSpace(string(respBody)), 4<<10))
 		}
-		return nil
+		failures, failedCount, err = parseCanvasSyncFailures(respBody)
+		return err
 	}()
 	now := time.Now()
 	m.syncMu.Lock()
@@ -410,9 +416,14 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 	m.syncState.LastTrigger = trigger
 	m.syncState.LastModelCount = len(models)
 	m.syncState.LastDefaults = defaults
+	m.syncState.LastFailedCount = failedCount
+	m.syncState.LastFailures = failures
 	if err != nil {
 		m.syncState.LastResult = "failed"
 		m.syncState.LastError = err.Error()
+	} else if failedCount > 0 {
+		m.syncState.LastResult = "partial"
+		m.syncState.LastError = ""
 	} else {
 		m.syncState.LastResult = "ok"
 		m.syncState.LastError = ""
@@ -559,6 +570,10 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cDisp == "" {
 			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
 		}
+		// HC-17：hh_uid 冒充本机站长账号时不认（即使只给普通权限，也会读到站长本人的画布和素材）。
+		if m.claimsLocalAdmin(cUID) {
+			cUID, cUname = "", ""
+		}
 		if cUID != "" || cUname != "" {
 			if cUID == "" {
 				cUID = "hh_" + cUname
@@ -588,6 +603,15 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
 	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+}
+
+// claimsLocalAdmin 判断未经令牌验证的 hh_uid 是否指向本机的站长账号。
+func (m *yingceSidecarManager) claimsLocalAdmin(uid string) bool {
+	if m.authSvc == nil || uid == "" {
+		return false
+	}
+	u, ok := m.authSvc.FindUser(uid)
+	return ok && u != nil && u.Role == auth.RoleAdmin && u.ID != "local-admin"
 }
 
 // canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
@@ -730,9 +754,20 @@ func registerEmbeddedYingceCanvasRoutes(
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
 
+			// HC-17：引擎内部接口（huahua-sync 等）只凭 SSO 密钥放行，而下面的反代会替所有人带上密钥，
+			// 所以绝不能从用户侧转发，否则任何登录用户都能改写官方渠道。站长也只能走 core-engine 自己的同步接口。
+			if apiSub == "/internal" || strings.HasPrefix(apiSub, "/internal/") {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"code": http.StatusForbidden,
+					"data": nil,
+					"msg":  "这是花花工具箱的内部接口，不对外开放",
+				})
+				return
+			}
+
 			// Enforce admin-only channel management: users select preferred models, never raw API channels
 			if !isAdmin {
-				if strings.HasPrefix(apiSub, "/admin/") ||
+				if apiSub == "/admin" || strings.HasPrefix(apiSub, "/admin/") ||
 					(strings.HasPrefix(apiSub, "/channels") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) {
 					writeJSON(w, http.StatusForbidden, map[string]any{
 						"code": http.StatusForbidden,
@@ -741,6 +776,11 @@ func registerEmbeddedYingceCanvasRoutes(
 					})
 					return
 				}
+			}
+
+			// HC-17：「画布运维」里的模型同步状态（只有站长能走到这里）。
+			if isAdmin && mgr.serveCanvasOpsSync(w, r, apiSub) {
+				return
 			}
 
 			mgr.mu.Lock()
