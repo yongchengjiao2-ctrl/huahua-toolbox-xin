@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { HUAHUA_OPS } from "@/huahua/brand";
+
 export type ThemeName = "light" | "dark";
 
 type ThemeStore = {
@@ -18,7 +20,8 @@ export const useThemeStore = create<ThemeStore>()(
             setTheme: (next) => set((state) => (VALID_THEMES.includes(next) ? { theme: next } : state)),
         }),
         {
-            name: "yingce:theme_store",
+            // HC-18：运维页跟随站长后台的深浅色，不改画布用户自己的主题。
+            name: HUAHUA_OPS ? "huahua:ops_theme_store" : "yingce:theme_store",
             // 持久化恢复校验：旧版本/坏 session 写入的非法值回退到 light，
             // 避免 canvasThemes[非法值] = undefined 触发 "reading 'node'" 崩溃
             merge: (persisted, current) => {

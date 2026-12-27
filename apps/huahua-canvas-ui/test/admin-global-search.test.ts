@@ -12,7 +12,7 @@ test("全局搜索与页面工具栏共用布局，不额外占用后台壳层�
 
     expect(shell).toContain("<AdminSearchEntriesContext.Provider value={searchEntries}>");
     expect(shell).toContain('<header className="admin-page-header flex shrink-0 flex-col lg:flex-row lg:items-center lg:justify-between">');
-    expect(shell).toContain("{searchEntries.length ? <AdminGlobalSearch entries={searchEntries} /> : null}");
+    expect(shell).toContain("{searchEntries.length && !HUAHUA_OPS ? <AdminGlobalSearch entries={searchEntries} /> : null}");
     expect(css).toContain(".admin-page-actions .admin-global-search");
     expect(css).toContain("@media (min-width: 1024px)");
     expect(css).toContain("flex-wrap: nowrap;");

@@ -67,6 +67,7 @@ import { AdminTooltip } from "../ui/controls";
 import { AdminGlobalSearch } from "./admin-global-search";
 import type { AdminSearchEntry } from "../lib/navigation-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
+import { HUAHUA_OPS } from "@/huahua/brand";
 import { huahuaAdminNavVisible, huahuaAdminPage } from "@/huahua/admin-ops";
 import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
@@ -361,7 +362,7 @@ export function AdminPageFrame({
                         {actions}
                         <AdminDensityButton />
                         <AdminThemeButton />
-                        {searchEntries.length ? <AdminGlobalSearch entries={searchEntries} /> : null}
+                        {searchEntries.length && !HUAHUA_OPS ? <AdminGlobalSearch entries={searchEntries} /> : null}
                     </div>
                 </header>
                 {children}

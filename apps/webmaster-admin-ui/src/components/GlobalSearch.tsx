@@ -102,7 +102,7 @@ export function GlobalSearch() {
       }
     }
     for (const p of pages.slice(0, s ? 5 : 14))
-      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: p.owner === "UI-04" ? p.subtitle : "迁移中 · 暂用旧版", onSelect: () => go(p.key) });
+      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: p.owner === "UI-04" || p.owner.startsWith("HC-") ? p.subtitle : "迁移中 · 暂用旧版", onSelect: () => go(p.key) });
     if (!s && !userHits.length) out.unshift({ key: "u:all", group: "用户", icon: <User />, label: "查看全部用户", hint: `${users?.length ?? "…"} 人`, onSelect: () => go("users") });
     return out;
   }, [term, users, orders, owners, go]);

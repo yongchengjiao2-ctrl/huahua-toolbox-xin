@@ -19,7 +19,7 @@ export default defineConfig({
   },
   // 相对路径：产物放在 /admin/next/ 下，也能在任意子路径打开
   base: "./",
-  server: { port: 5190, proxy: { "/api": { target: CORE, changeOrigin: false, ws: true } } },
+  server: { port: 5190, proxy: { "/api": { target: CORE, changeOrigin: false, ws: true }, "/yingce-canvas": { target: CORE, changeOrigin: false, ws: true } } },
   build: {
     // 由旧后台目录托管：core-engine 的 --admin-dir 直接提供 /admin/next/
     outDir: path.resolve(here, "../webmaster-admin/next"),

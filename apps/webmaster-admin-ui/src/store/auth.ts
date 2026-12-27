@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { ApiError, persistAuth, session, TOKEN_KEY } from "@/api/client";
+import { ApiError, persistAuth, request, session, TOKEN_KEY } from "@/api/client";
 import { api } from "@/api/endpoints";
 import type { AuthUser } from "@/api/types";
 import { isKnownRole } from "@/access";
@@ -74,6 +74,8 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   logout(message = "") {
+    // HC-18：退出时顺带清掉画布运维的 HttpOnly Cookie；失败不影响退出
+    if (session.role === "super") request("/api/v1/portal/admin/yingce/canvas-ops/session", { method: "DELETE" }).catch(() => undefined);
     persistAuth("");
     session.role = "";
     set({ status: "login", user: null, role: "", message });

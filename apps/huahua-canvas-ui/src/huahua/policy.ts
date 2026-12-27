@@ -82,7 +82,7 @@ const LOCKED_FEATURES: Record<string, string> = {
     creditsEnabled: "积分统一走花花积分账本，画布里不单独开关。",
     teamsEnabled: "团队来自花花工具箱「会员中心 → 团队」，自动同步，始终可用。",
     customChannelsEnabled: "花花画布不支持用户自建渠道和自填 Key。",
-    frontendModelsEnabled: "模型由花花站长后台「AI 服务 → 花花画布」统一配置。",
+    frontendModelsEnabled: "模型由花花站长后台「花花画布 → 模型与同步」统一配置。",
 };
 
 export function huahuaLockedFeature(key: string): string | undefined {
