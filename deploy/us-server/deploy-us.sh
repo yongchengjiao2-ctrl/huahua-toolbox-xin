@@ -115,6 +115,19 @@ verify_health() {
     die "核心引擎启动超时，请检查上方容器日志"
   fi
 
+  log "正在等待花花画布引擎就绪 (/api/v1/yingce/canvas-health)..."
+  local canvas=""
+  for i in $(seq 1 60); do
+    canvas="$(docker exec huahua-us-core-server wget -qO- http://127.0.0.1:8080/api/v1/yingce/canvas-health 2>/dev/null || true)"
+    [[ "$canvas" == *'"ok":true'* ]] && break
+    sleep 2
+  done
+  if [[ "$canvas" != *'"ok":true'* || "$canvas" != *'"agent":true'* ]]; then
+    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" logs --tail=50 huahua-server
+    die "花花画布引擎或 Agent 没有就绪：${canvas:-没有返回}"
+  fi
+  ok "花花画布引擎检查通过"
+
   local portal_code
   portal_code="$(docker exec huahua-us-core-server wget -S -O /dev/null http://127.0.0.1:8080/portal 2>&1 | awk '/HTTP\//{code=$2} END{print code}')"
   if [[ "$portal_code" == "200" ]]; then

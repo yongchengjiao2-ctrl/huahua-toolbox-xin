@@ -45,6 +45,20 @@
 		}
 	}
 
+	# 花花画布接口（含 WebSocket 协作、Agent 流式输出、长时间生成）与站长后台的画布运维接口；
+	# 必须放在静态缓存规则前面：素材地址也以 .png/.jpg 结尾，但属于用户私有内容，不能公开缓存
+	@canvas {
+		path /yingce-canvas/api/* /yingce-canvas-admin/api/* /api/public/resources/* /api/v1/yingce/official-gateway/*
+	}
+	handle @canvas {
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {hostport}
+			flush_interval -1
+		}
+	}
+
 	# 2. 动态 API、官网门户、管理员后台、五渠道支付回调、微信 OAuth2 回调、下载鉴权接口
 	@dynamic {
 		path /api/* /portal /portal/* /admin /admin/* /site /site/* /downloads/*
