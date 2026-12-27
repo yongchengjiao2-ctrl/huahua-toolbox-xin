@@ -299,6 +299,13 @@ test("14 从空白创建单文件技能；公开后普通用户能看到", async
     await admin.getByRole("button", { name: "安装技能" }).first().click();
     await admin.getByRole("dialog").getByRole("button", { name: "从空白创建单文件技能" }).click();
     const drawer = admin.locator(".ant-drawer:visible, [role=dialog]:visible").last();
+    await drawer.getByPlaceholder(/^例如：我要一个竖屏短剧分镜技能/).fill("一个写小红书文案的技能");
+    const drafted = admin.waitForResponse((res) => res.request().method() === "POST" && /\/api\/tasks$/.test(new URL(res.url()).pathname));
+    await drawer.getByRole("button", { name: "生成草稿" }).click();
+    expect((await drafted).status()).toBe(200);
+    await expect(drawer.getByRole("button", { name: "生成草稿" })).not.toHaveClass(/loading/, { timeout: 60_000 });
+    await expect(drawer.getByLabel("技能名称")).toHaveValue("演练技能草稿"); // 演练网关的占位草稿
+    await expect(drawer.getByLabel("技能指令")).not.toHaveValue("");
     await drawer.getByLabel("技能名称").fill(`走查手写${RUN}`);
     await drawer.getByLabel("技能简介").fill("手写技能的简介");
     await drawer.getByLabel("技能指令").fill("# 手写技能\n\n按三步给出文案。");
@@ -398,6 +405,7 @@ test("19 启用 / 停用插件，刷新后保持；系统插件普通用户不�
 });
 
 test("20 Eagle 设置：保存配置、打开 Eagle 素材库（本机没装 Eagle 时给出提示）", async () => {
+    await user.goto("/yingce-canvas/plugins");
     await user.getByRole("complementary", { name: "插件分类" }).getByRole("button", { name: /应用插件/ }).click();
     await user.locator(".plugin-card").filter({ hasText: "Eagle" }).first().getByRole("button", { name: "设置" }).click();
     const dialog = user.getByRole("dialog");
@@ -474,13 +482,13 @@ test("24 改名、编辑、复制文本、下载图片", async () => {
     await expect(assetCard(user, T2)).toBeVisible();
     await modalGone(user);
     await assetMenu(T2, "编辑");
-    await user.getByRole("dialog").getByLabel("文本内容").fill("改过的正文。");
+    await user.getByRole("dialog").getByLabel("文本内容").fill(`改过的正文${RUN}。`);
     await user.getByRole("dialog").getByRole("button", { name: /保\s?存/ }).click();
     await toast(user, "素材已更新");
     await modalGone(user);
     await assetMenu(T2, "复制文本");
     await toast(user, "文本已复制");
-    expect(await user.evaluate(() => navigator.clipboard.readText())).toBe("改过的正文。");
+    expect(await user.evaluate(() => navigator.clipboard.readText())).toBe(`改过的正文${RUN}。`);
     const download = user.waitForEvent("download");
     await assetMenu(`图A${RUN}`, "下载");
     expect((await download).suggestedFilename()).toMatch(/\.png$/);
@@ -530,7 +538,7 @@ test("27 按类型 / 业务分类筛选、搜索、显示密度", async () => {
     await expect(assetCard(user, `图A${RUN}`)).toBeVisible();
     await expect(assetCard(user, T2)).toHaveCount(0);
     await side.getByRole("button", { name: /^全部/ }).first().click();
-    await user.getByLabel("搜索标题、内容、标签或来源").first().fill("改过的正文");
+    await user.getByLabel("搜索标题、内容、标签或来源").first().fill(`改过的正文${RUN}`);
     await expect(assetCard(user, T2)).toBeVisible();
     await expect(user.locator(".assets-library-grid > *")).toHaveCount(1);
     await user.getByLabel("搜索标题、内容、标签或来源").first().fill("zzz不存在");
@@ -559,6 +567,11 @@ test("29 批量选择：全选、导出、移入回收站", async () => {
     await user.getByRole("button", { name: "批量选择" }).click();
     for (const title of [T2, `图A${RUN}`]) await assetCard(user, title).getByRole("checkbox").check({ force: true });
     await shot(user, "29-asset-batch");
+    await user.getByRole("toolbar", { name: "批量操作" }).getByRole("button", { name: "共享到团队" }).click();
+    await expect(user.getByRole("dialog")).toContainText("已选 2 项素材");
+    await shot(user, "29-asset-share-team");
+    await user.getByRole("dialog").getByRole("button", { name: /关\s?闭/ }).last().click();
+    await modalGone(user);
     const download = user.waitForEvent("download");
     await user.getByRole("button", { name: /导出/ }).first().click();
     await (await download).saveAs(path.join(tmp, "assets.zip"));

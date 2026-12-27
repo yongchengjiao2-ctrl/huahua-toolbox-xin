@@ -798,6 +798,8 @@ func rehearsalStructuredJSON(prompt string) string {
 	}
 	doc := map[string]any{
 		"status": "ok", "summary": "花花官方算力网关已完成结构化提取", "items": []any{},
+		// HC-14：技能库「AI 起草」校验的字段（skill-draft/v1）
+		"skillName": "演练技能草稿", "tag": "creative", "description": "演练网关生成的占位技能简介", "instruction": "# 演练技能\n\n1. 读用户输入\n2. 按要求输出",
 		"logline": "花花演练网关生成的占位梗概", "tone": "演练", "visualRules": "写实，竖屏",
 		"characters": []map[string]any{{"name": "演练主角", "role": "主角", "gender": "女", "age": "青年", "description": "演练网关生成的占位角色", "appearance": "黑色长发，素色布衣", "voice": "清亮"}},
 		"props":      []map[string]any{{"name": "演练道具", "description": "演练网关生成的占位道具", "appearance": "一只旧木箱"}},
