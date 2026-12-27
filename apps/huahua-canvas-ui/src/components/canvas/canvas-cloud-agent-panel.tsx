@@ -552,6 +552,12 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         [],
     );
     const running = Boolean(run?.cleanupPending) || run?.status === "running" || run?.status === "queued" || run?.status === "waiting_approval" || run?.status === "waiting_user";
+    // HC-13：Agent 的模型步和媒体任务在服务端扣费，不经过前端提交入口；状态变化（等审批、完成、失败）后刷新顶部余额。
+    const chargedRunId = run?.id;
+    const chargedRunStatus = run?.status;
+    useEffect(() => {
+        if (chargedRunId && chargedRunStatus !== "queued" && chargedRunStatus !== "running") window.dispatchEvent(new CustomEvent("wallet:updated"));
+    }, [chargedRunId, chargedRunStatus]);
     const outbox = outboxStore?.conversationId === activeConversationId ? outboxStore.outbox : EMPTY_AGENT_OUTBOX;
     const outboxReady = outboxStore?.conversationId === activeConversationId;
     // 只订阅本画布的 Agent 活动。租约每次续期、保存确认都会通知；按整体版本号订阅会让面板跟着画布编辑反复重渲染。

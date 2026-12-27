@@ -8,6 +8,20 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestHC13FreeCanvasProfileIsValid(t *testing.T) {
+	layer := AgentProfileLayer{Scope: model.AgentProfileScopeCanvas, CanvasID: "free", Content: "先给结论", Revision: 1, Hash: agentProfileHash("先给结论")}
+	snapshot := cloudAgentProfileSnapshot{Layers: []AgentProfileLayer{layer}}
+	snapshot.Revision, snapshot.Hash = agentProfileRevision(snapshot.Layers), agentProfileHash(agentProfileText(snapshot.Layers))
+	policy := cloudAgentPolicySnapshot{ProfileRevision: snapshot.Revision, ProfileHash: snapshot.Hash}
+	if err := validateCloudAgentProfileSnapshot(snapshot, policy); err != nil {
+		t.Fatalf("自由画布的画布级偏好应可用于运行：%v", err)
+	}
+	snapshot.Layers[0].CanvasID = ""
+	if err := validateCloudAgentProfileSnapshot(snapshot, policy); err == nil || !strings.Contains(err.Error(), "scope is invalid") {
+		t.Fatal("缺少画布 ID 的画布级偏好仍应拒绝")
+	}
+}
+
 func TestHC13ExternalAgentCharge(t *testing.T) {
 	s, db, _, _ := creationTestService(t)
 	if charge, err := s.authorizeExternalAgentCharge("user", "p", nil, 0); err != nil || charge != 0 {
