@@ -453,8 +453,9 @@ test("HC-17 A 画布运维：权限", async ({ browser }) => {
     await item(noToken.page, "A03", "无令牌冒充站长 ID", async () => {
         await denied(noToken.page, /请从.*打开花花画布/);
         const me = await callApi(noToken.page, "GET", "/auth/session");
-        expect(me.status).toBe(401);
-        expect(me.body?.data?.user).toBeUndefined();
+        // HC-21 起未登录时会话接口返回 200 + 空用户（页面据此提示从工具箱打开），读数据的接口仍是 401
+        expect(me.body?.data?.user ?? null).toBeNull();
+        expect((await callApi(noToken.page, "GET", "/canvas-projects")).status).toBe(401);
     });
     await noToken.context.close();
     finish();

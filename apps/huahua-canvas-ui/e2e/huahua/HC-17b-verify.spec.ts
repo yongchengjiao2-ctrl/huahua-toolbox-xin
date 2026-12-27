@@ -125,6 +125,9 @@ test("S 安全回归：/admin、/internal 只认真实站长身份", async () =>
     }
     console.log(`接口：${routes.map(([m, r]) => `${m} ${r}`).join(" | ")}\n${table.join("\n")}`);
     expect(leaks).toEqual([]);
+    // 没有令牌、只靠伪造的站长 ID，读不到站长本人的画布和素材（什么身份都不带时是本机默认的 local-admin 空账号，不在此列）
+    for (const [who, headers, query] of identities.filter(([name]) => name.startsWith("无令牌+")))
+        for (const route of ["/canvas-projects", "/assets", "/dramas", "/wallet"]) expect(await raw("GET", `${route}${query ? `?${query}` : ""}`, headers), `${who} ${route}`).toBe(401);
     // 对照：真站长能读 /admin，但 /internal 对站长也关闭
     expect(await raw("GET", "/admin/users", { Cookie: `huahua_canvas_token=${adminToken}` })).toBe(200);
     expect(await raw("GET", "/internal/huahua-status", { Cookie: `huahua_canvas_token=${adminToken}` })).toBe(403);
