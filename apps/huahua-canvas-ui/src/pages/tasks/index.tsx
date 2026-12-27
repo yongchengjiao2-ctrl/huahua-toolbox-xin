@@ -15,11 +15,11 @@ import { MediaPreview } from "@/components/media-preview";
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
-import { formatTaskKind, operationOptions } from "@/lib/generation-task-display";
+import { canCancelGenerationTask, formatTaskKind, operationOptions } from "@/lib/generation-task-display";
 import { buildVideoOperationPrompt } from "@/lib/prompts";
 import { backendProviderConfig, logicalModelIDForConfig } from "@/services/api/generation-task";
 
-import {
+import { cancelGenerationTask,
     createGenerationTask,
     listGenerationTasks,
     listTaskLogs,
@@ -76,7 +76,7 @@ function taskStatusFilter(value: string | null): TaskStatusFilter {
 }
 
 export default function TasksPage() {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const { t } = useTranslation();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -204,11 +204,12 @@ export default function TasksPage() {
             actingId={actingId}
             onOpen={() => void openTaskDetail(task)}
             onRetry={() => void runAction(task.id)}
+            onCancel={() => confirmCancelTask(task)}
             onPreview={() => task.previewUrl && setMediaPreview({ url: task.previewUrl, kind: task.previewKind === "video" ? "video" : "image", title: task.prompt || formatTaskKind(task) })}
         />
     );
 
-    const renderTaskGridCard = (task: GenerationTask) => <TaskGridCard key={task.id} task={task} effectiveConfig={effectiveConfig} actingId={actingId} onOpen={() => void openTaskDetail(task)} onRetry={() => void runAction(task.id)} />;
+    const renderTaskGridCard = (task: GenerationTask) => <TaskGridCard key={task.id} task={task} effectiveConfig={effectiveConfig} actingId={actingId} onOpen={() => void openTaskDetail(task)} onRetry={() => void runAction(task.id)} onCancel={() => confirmCancelTask(task)} />;
 
     useEffect(() => {
         if (!shortDramaEnabled) {
@@ -342,6 +343,34 @@ export default function TasksPage() {
         }
     };
 
+    /** 取消还没提交到模型的任务；规则与画布任务面板共用 canCancelGenerationTask，提交后不可取消。 */
+    const confirmCancelTask = (task: GenerationTask) => {
+        modal.confirm({
+            title: t("library.tasks.cancel.confirmTitle"),
+            content: t("library.tasks.cancel.confirmContent"),
+            okText: t("library.tasks.cancel.action"),
+            okButtonProps: { danger: true },
+            cancelText: t("library.tasks.cancel.keepWaiting"),
+            onOk: async () => {
+                setActingId(task.id);
+                try {
+                    // 弹窗停留期间任务可能已经被调度，先取最新状态再判断。
+                    const latest = await queryGenerationTask(task.id);
+                    const next = canCancelGenerationTask(latest) ? await cancelGenerationTask(task.id) : latest;
+                    setTasks((items) => items.map((item) => (item.id === task.id ? { ...item, ...next } : item)));
+                    setDetailTask((current) => (current?.id === task.id ? { ...current, ...next } : current));
+                    if (next.status === "cancelled") message.success(t("library.tasks.cancel.done"));
+                    else message.info(t("library.tasks.cancel.tooLate"));
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : t("library.tasks.cancel.failed"));
+                    void loadTasks(false);
+                } finally {
+                    setActingId("");
+                }
+            },
+        });
+    };
+
     const queryProviderTask = async (task: GenerationTask) => {
         setActingId(task.id);
         try {
@@ -366,7 +395,8 @@ export default function TasksPage() {
     };
 
     const submitTask = async () => {
-        const values = await form.validateFields();
+        const values = await form.validateFields().catch(() => null);
+        if (!values) return; // 校验不通过：表单已标红，不再抛出未处理的异常
         setCreating(true);
         try {
             {
@@ -388,7 +418,7 @@ export default function TasksPage() {
                         source: "tasks-page",
                         mode: values.operation === "compare_versions" ? "workflow" : "video",
                         prompt: buildVideoOperationPrompt(values.operation, values.prompt, operationOptions.find((item) => item.value === values.operation)?.label || "其他视频操作"),
-                        config: values.operation === "compare_versions" ? undefined : backendProviderConfig(requestConfig),
+                        config: values.operation === "compare_versions" ? undefined : backendProviderConfig({ ...effectiveConfig, model: videoModel }, "video"),
                         metadata: { videoEditOperation: values.operation },
                     },
                 });
@@ -592,6 +622,7 @@ export default function TasksPage() {
                 creditsEnabled={creditsEnabled}
                 onClose={() => setDetailTask(null)}
                 onRetry={(task) => void runAction(task.id)}
+                onCancel={confirmCancelTask}
                 onQueryProvider={(task) => void queryProviderTask(task)}
                 onExportDiagnostics={(task) => navigate(`/settings?section=diagnostics&taskId=${encodeURIComponent(task.id)}${task.projectId ? `&projectId=${encodeURIComponent(task.projectId)}` : ""}`)}
                 onPreviewMedia={setMediaPreview}

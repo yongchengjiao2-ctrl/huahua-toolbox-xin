@@ -1,6 +1,7 @@
 import { Maximize2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
+import { appUrl } from "@/huahua/brand";
 import type { SkillShowcaseMedia } from "@/services/api/skills";
 
 const CanvasImagePreview = lazy(() => import("@/components/canvas/canvas-image-preview").then((module) => ({ default: module.CanvasImagePreview })));
@@ -10,9 +11,11 @@ export function SkillShowcaseCover({ media, variant }: { media: SkillShowcaseMed
     const [previewUrl, setPreviewUrl] = useState("");
     const image = media.find((item) => item.type === "image" && item.showcaseUrl);
     if (!image || image.showcaseUrl === failedUrl) return null;
+    // 内置技能封面是站内根路径 /skill-covers/…，花花部署在子路径下要补前缀。
+    const imageSrc = appUrl(image.showcaseUrl);
 
     const thumbnail = (
-        <img alt="" src={image.showcaseUrl} loading={variant === "card" ? "lazy" : "eager"} decoding="async" onError={() => setFailedUrl(image.showcaseUrl)} className="block aspect-video w-full rounded-[var(--r-md)] bg-foreground/[0.03] object-cover" />
+        <img alt="" src={imageSrc} loading={variant === "card" ? "lazy" : "eager"} decoding="async" onError={() => setFailedUrl(image.showcaseUrl)} className="block aspect-video w-full rounded-[var(--r-md)] bg-foreground/[0.03] object-cover" />
     );
     if (variant === "card") return thumbnail;
 
@@ -33,7 +36,7 @@ export function SkillShowcaseCover({ media, variant }: { media: SkillShowcaseMed
             </button>
             {previewUrl === image.showcaseUrl ? (
                 <Suspense fallback={null}>
-                    <CanvasImagePreview src={previewUrl} alt="技能展示图原图" onClose={() => setPreviewUrl("")} />
+                    <CanvasImagePreview src={imageSrc} alt="技能展示图原图" onClose={() => setPreviewUrl("")} />
                 </Suspense>
             ) : null}
         </>

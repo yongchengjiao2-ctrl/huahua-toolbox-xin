@@ -495,6 +495,9 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 		if err := contract.ApplyAuth(upstreamReq, channel); err != nil {
 			return nil, err
 		}
+		if err := svc.ApplyGatewayActor(upstreamReq, user.ID); err != nil { // HC-21：按当前用户计费
+			return nil, err
+		}
 		return upstreamReq, nil
 	}
 	upstreamReq, err := newUpstreamRequest(body)

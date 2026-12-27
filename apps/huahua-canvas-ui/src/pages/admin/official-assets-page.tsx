@@ -605,7 +605,7 @@ export default function AdminOfficialAssetsPage() {
                     </Form.Item>
                     <div className="grid grid-cols-2 gap-3">
                         <Form.Item label="来源" name="sourceName">
-                            <Input placeholder="来源名称，如出彩官方" />
+                            <Input placeholder="来源名称，如花花官方" />
                         </Form.Item>
                         <Form.Item label="来源链接" name="sourceUrl">
                             <Input placeholder="https://…" />

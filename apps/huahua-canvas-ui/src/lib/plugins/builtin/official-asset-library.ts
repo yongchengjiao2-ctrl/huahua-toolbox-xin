@@ -9,7 +9,7 @@ const manifest: PluginManifest = {
     name: "官方素材库",
     version: "1.0.0",
     description: "由平台管理员维护的官方图片、视频素材库，所有用户可浏览并导入个人素材库或当前项目。",
-    author: "出彩团队",
+    author: "花花画布团队",
     permissions: ["asset.read", "asset.search", "asset.import"],
     trusted: true,
     contributes: { assetSources: ["official"] },

@@ -1,3 +1,4 @@
+import { appUrl } from "@/huahua/brand";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Input } from "antd";
 import { Check, LoaderCircle, Plus, Search, Users, Blocks } from "lucide-react";
@@ -339,7 +340,7 @@ function SkillLibraryCard({
     const [installing, setInstalling] = useState(false);
     const [coverFailed, setCoverFailed] = useState(false);
     const cover = skill.showcaseMedia?.find((item) => item.type === "image" && item.showcaseUrl) || skill.showcaseMedia?.find((item) => item.showcaseUrl);
-    const coverUrl = cover?.showcaseUrl;
+    const coverUrl = cover?.showcaseUrl ? appUrl(cover.showcaseUrl) : undefined;
     const hasCover = Boolean(coverUrl && !coverFailed);
     const categoryLabel = rootLabel || categories.find((item) => item.value === skill.tag)?.label || t("canvasA.skillLibrary.other");
     const author = skill.effectiveUser?.name || t("canvasA.skillLibrary.defaultAuthor");

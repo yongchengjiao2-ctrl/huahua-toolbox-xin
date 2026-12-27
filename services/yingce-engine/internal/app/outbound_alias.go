@@ -21,6 +21,12 @@ func ValidateOutboundURL(rawURL string) (*url.URL, error) {
 	return parsed, mapOutboundError(err)
 }
 
+// ValidateUserURL 校验用户提交的网址；花花模式下不看模型渠道的私网白名单。
+func ValidateUserURL(rawURL string) (*url.URL, error) {
+	parsed, err := outbound.ValidateUserURL(rawURL)
+	return parsed, mapOutboundError(err)
+}
+
 func ValidateOutboundURLWithProxy(rawURL string, proxyURL string) (*url.URL, error) {
 	parsed, err := outbound.ValidateOutboundURLWithProxy(rawURL, proxyURL)
 	return parsed, mapOutboundError(err)

@@ -393,7 +393,8 @@ export default function AssetsPage() {
     };
 
     const saveAsset = async () => {
-        const values = await form.validateFields();
+        const values = await form.validateFields().catch(() => null);
+        if (!values) return; // 校验不通过：表单已标红，不再抛出未处理的异常
         let imageData = imageDraft;
         if (values.kind === "image" && imageFile) {
             setImageUploading(true);
@@ -479,6 +480,17 @@ export default function AssetsPage() {
         }
     };
 
+    /** 列表按服务端分页读取：新素材要先提交到服务端再刷新，否则上传模型、导入素材包后列表里看不到。 */
+    const commitNewAssets = async () => {
+        await flushAssetStorePersistence();
+        try {
+            await saveRemoteUserDataNow([]);
+        } catch (error) {
+            message.warning(localSavedRemotePendingMessage(t("library.assets.savedLocal"), error));
+        }
+        await invalidateAssetLibrary();
+    };
+
     const readModelFile = async (file?: File) => {
         if (!file || !/\.(glb|gltf)$/i.test(file.name)) return;
         const uploaded = await uploadMediaFile(file, "model");
@@ -492,6 +504,7 @@ export default function AssetsPage() {
             data: { url: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, fileName: file.name },
             metadata: { source: "manual" },
         });
+        await commitNewAssets();
         // 直传失败时文件只落在本机，云端同步会重传；此时不能说成"已保存"。
         if (uploaded.pendingRemoteUpload) message.warning(uploaded.remoteUploadError ? t("library.assets.modelPendingWithError", { error: uploaded.remoteUploadError }) : t("library.assets.modelPending"));
         else message.success(t("library.assets.modelSaved"));
@@ -595,6 +608,7 @@ export default function AssetsPage() {
                 }
                 addAsset(payload as Parameters<typeof addAsset>[0]);
             });
+            await commitNewAssets();
             message.success(t("library.assets.imported", { count: importedAssets.length }));
         } catch {
             message.error(t("library.assets.importFailed"));
@@ -1235,7 +1249,7 @@ export default function AssetsPage() {
                 <Space direction="vertical" className="w-full">
                     <Typography.Text>推荐「{recommendAsset?.title}」后，原个人素材仍保留；管理员审核通过后，官方库会直接引用同一份资源，不会为每个用户复制文件。</Typography.Text>
                     <Checkbox checked={recommendConsent} onChange={(event) => setRecommendConsent(event.target.checked)}>
-                        我确认有权授权出彩及其用户使用此素材（包括商业用途）；版权仍归原权利人所有。
+                        我确认有权授权花花画布及其用户使用此素材（包括商业用途）；版权仍归原权利人所有。
                     </Checkbox>
                     <Input.TextArea value={recommendNote} maxLength={2000} showCount rows={4} placeholder="可补充素材用途、来源或合规说明（选填）" onChange={(event) => setRecommendNote(event.target.value)} />
                 </Space>

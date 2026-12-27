@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -41,7 +40,10 @@ type yingceSidecarManager struct {
 
 	ssoSecret     string
 	gatewaySecret string
-	lastActiveUID string
+
+	// HC-21：本机模式接云端时，官方网关要用操作者自己的云端登录令牌转发（只在内存，按账号记）。
+	userTokenMu sync.Mutex
+	userTokens  map[string]string
 
 	cmd        *exec.Cmd
 	exited     chan struct{} // cmd.Wait 返回后关闭
@@ -107,43 +109,6 @@ func newYingceSidecarManager(
 	globalYingceSidecar = mgr
 	globalYingceSidecarMu.Unlock()
 	return mgr
-}
-
-// authenticateYingceInternalGateway checks if an incoming /api/v1/yingce/official-gateway/* call
-// carries the cryptographic in-memory gateway token issued to the local Yingce sidecar.
-func authenticateYingceInternalGateway(r *http.Request, mode string) (string, string, bool) {
-	globalYingceSidecarMu.RLock()
-	mgr := globalYingceSidecar
-	globalYingceSidecarMu.RUnlock()
-	if mgr == nil || mgr.gatewaySecret == "" {
-		return "", "", false
-	}
-	tok := strings.TrimSpace(auth.ExtractTokenFromRequest(r))
-	if tok == "" {
-		return "", "", false
-	}
-	if subtle.ConstantTimeCompare([]byte(tok), []byte(mgr.gatewaySecret)) != 1 {
-		return "", "", false
-	}
-	uid := strings.TrimSpace(r.Header.Get("X-Huahua-Acting-User"))
-	if uid == "" {
-		mgr.mu.Lock()
-		uid = mgr.lastActiveUID
-		mgr.mu.Unlock()
-	}
-	if uid == "" && mode != "server" {
-		uid = "local-admin"
-	}
-	if uid == "" {
-		return "", "", false
-	}
-	disp := "花花画布创作者"
-	if mgr.authSvc != nil {
-		if u, ok := mgr.authSvc.FindUser(uid); ok && u != nil && u.DisplayName != "" {
-			disp = u.DisplayName
-		}
-	}
-	return uid, disp, true
 }
 
 func resolveYingceEngineBinary() string {
@@ -268,7 +233,8 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
 		"CANVAS_DATABASE_DRIVER=sqlite",
 		"CANVAS_AUTO_MIGRATE=true",
-		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
+		// HC-14：只放行本机（官方算力网关、引擎素材地址），不再用 CANVAS_ALLOW_PRIVATE_UPSTREAMS 放开整个内网（SSRF）。
+		// 站长确实要让引擎访问内网服务时，可在启动 core-engine 前自行设置该变量。
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
 		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
 		"HUAHUA_YINGCE_FAST_BOOT=1",
@@ -743,9 +709,7 @@ func registerEmbeddedYingceCanvasRoutes(
 				}
 			}
 
-			mgr.mu.Lock()
-			mgr.lastActiveUID = uid
-			mgr.mu.Unlock()
+			mgr.rememberUserToken(uid, mgr.canvasTokenFromRequest(r)) // HC-21
 
 			// HC-09：团队钱包读花花小组积分池，由 core-engine 直接回答。
 			if mgr.serveHuahuaTeamAPI(w, r, apiSub, uid) {
@@ -762,6 +726,8 @@ func registerEmbeddedYingceCanvasRoutes(
 			outReq.URL.Path = "/api" + apiSub
 			outReq.URL.RawPath = ""
 			outReq.RequestURI = ""
+			outReq.Header.Del(headerActingUser) // HC-21：操作者只由引擎按任务归属填写，浏览器带来的一律丢弃
+			outReq.Header.Del(headerActingTeam)
 			outReq.Header.Set("X-Huahua-SSO-Secret", mgr.ssoSecret)
 			outReq.Header.Set("X-Huahua-User-ID", uid)
 			outReq.Header.Set("X-Huahua-Username", url.QueryEscape(uname))
