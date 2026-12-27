@@ -36,7 +36,6 @@ const SMSSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pa
 const EmailSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.EmailSettingsPage })));
 const FeatureAvailabilityPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.FeatureAvailabilityPage })));
 const AgentLessonsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AgentLessonsPage })));
-const ChannelsPage = lazyAdminPage(() => import("@/pages/admin/channels/channels-page"));
 const RequestProtocolsPage = lazyAdminPage(() => import("@/pages/admin/request-protocols/protocols-page"));
 const LogicalModelsPage = lazyAdminPage(() => import("@/pages/admin/logical-models/logical-models-page"));
 const AdminPluginsPage = lazyAdminPage(() => import("@/pages/admin/plugins/plugins-page"));
@@ -68,6 +67,8 @@ const StoryboardPromptsPage = lazyAdminPage(() => import("@/pages/admin/storyboa
 const AdminFeedbacksPage = lazyAdminPage(() => import("@/pages/admin/feedbacks/feedbacks-page"));
 const UsersPage = lazyAdminPage(() => import("@/pages/admin/users/users-page"));
 const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/user-groups-page"));
+// HC-17：官方渠道由花花站长后台下发，画布运维里只读。
+const HuahuaChannelsPage = lazyAdminPage(() => import("@/huahua/admin-channels"));
 const HuahuaAboutPage = preloadableLazy(() => import("@/huahua/about-page"));
 const AssetsPage = workspaceRoutePages.assets;
 const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
@@ -104,7 +105,6 @@ const TeamMembersPage = preloadableLazy<object>(() => import("@/huahua/teams").t
 const TeamWalletPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamWalletPane })));
 
 /** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
-
 
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;
@@ -328,7 +328,7 @@ const routes: RouteObject[] = [
                     { path: "login-logs", element: <LoginLogsPage /> },
                     { path: "email-logs", element: <EmailLogsPage /> },
                     { path: "feedbacks", element: <AdminFeedbacksPage /> },
-                    { path: "channels", element: <ChannelsPage /> },
+                    { path: "channels", element: <HuahuaChannelsPage /> },
                     { path: "request-protocols", element: <RequestProtocolsPage /> },
                     // 关闭前台模型只影响用户端模型来源；后台仍可进入，便于开启前先配置。
                     { path: "models", element: <LogicalModelsPage /> },
@@ -388,11 +388,14 @@ const routes: RouteObject[] = [
     { path: "*", element: fullScreenDeferred(<NotFound />) },
 ];
 
-export const router = createBrowserRouter([
-    {
-        element: <RootLayout />,
-        children: routes,
-        loader: ({ request }) => (teamIdFromPath(new URL(request.url).pathname) !== workspaceTeamId ? redirectDocument(request.url) : null),
-        shouldRevalidate: ({ nextUrl }) => teamIdFromPath(nextUrl.pathname) !== workspaceTeamId,
-    },
-], { basename: APP_BASE_PATH || undefined });
+export const router = createBrowserRouter(
+    [
+        {
+            element: <RootLayout />,
+            children: routes,
+            loader: ({ request }) => (teamIdFromPath(new URL(request.url).pathname) !== workspaceTeamId ? redirectDocument(request.url) : null),
+            shouldRevalidate: ({ nextUrl }) => teamIdFromPath(nextUrl.pathname) !== workspaceTeamId,
+        },
+    ],
+    { basename: APP_BASE_PATH || undefined },
+);

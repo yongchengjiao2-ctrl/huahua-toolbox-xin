@@ -284,15 +284,17 @@ function AdminShellLayout() {
                     <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                         <MobileAdminNavigation />
                         <AdminSearchEntriesContext.Provider value={searchEntries}>
-                            <Suspense
-                                fallback={
-                                    <div className="p-8 text-sm" role="status">
-                                        正在加载管理页面…
-                                    </div>
-                                }
-                            >
-                                {huahuaAdminPage(pathname) ?? <Outlet />}
-                            </Suspense>
+                            {huahuaAdminPage(pathname) ?? (
+                                <Suspense
+                                    fallback={
+                                        <div className="p-8 text-sm" role="status">
+                                            正在加载管理页面…
+                                        </div>
+                                    }
+                                >
+                                    <Outlet />
+                                </Suspense>
+                            )}
                         </AdminSearchEntriesContext.Provider>
                     </section>
                 </main>

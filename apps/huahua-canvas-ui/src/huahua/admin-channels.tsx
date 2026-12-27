@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
+import { CreationModelCatalogDialog } from "@/pages/admin/channels/creation-model-catalog-dialog";
 import { AdminStatTile, AdminStatusBadge, type AdminStatusTone } from "@/pages/admin/components/admin-ui";
 import { listAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/admin-channels";
 import { http } from "@/services/api/request";
@@ -40,6 +41,7 @@ export default function HuahuaChannelsPage() {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const [busy, setBusy] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
     const [keyword, setKeyword] = useState("");
     const sync = useQuery({ queryKey: syncKey, queryFn: ({ signal }) => http.get<SyncStatus>("/admin/huahua-sync", { signal }), refetchInterval: 20_000 });
     const models = useQuery({ queryKey: modelsKey, queryFn: async () => (await listAdminAllChannelModels()).models });
@@ -74,11 +76,15 @@ export default function HuahuaChannelsPage() {
             description="模型、售价和上下架在花花站长后台「AI 服务 → 花花画布」里改，保存后自动同步到这里；本页只读。"
             scroll
             actions={
-                <Button type="primary" loading={busy} icon={<RefreshCw className="size-4" />} onClick={() => void syncNow()}>
-                    立即同步
-                </Button>
+                <>
+                    <Button onClick={() => setPreviewOpen(true)}>创作端模型预览</Button>
+                    <Button type="primary" loading={busy} icon={<RefreshCw className="size-4" />} onClick={() => void syncNow()}>
+                        立即同步
+                    </Button>
+                </>
             }
         >
+            {previewOpen ? <CreationModelCatalogDialog onClose={() => setPreviewOpen(false)} /> : null}
             <div className="huahua-ops-sync" data-testid="huahua-ops-sync">
                 <AdminStatTile label="上次结果" value={result.label} detail={status?.lastTrigger ? TRIGGER[status.lastTrigger] || status.lastTrigger : undefined} />
                 <AdminStatTile label="没同步成功" value={status?.lastFailedCount ?? 0} detail={`下发 ${status?.lastModelCount ?? 0} 个模型`} />
@@ -120,7 +126,10 @@ export default function HuahuaChannelsPage() {
                         render: (_, item) => (
                             <div>
                                 <div>
-                                    {item.displayName || item.modelKey} {(item.tags ?? []).map((tag) => <Tag key={tag.text}>{tag.text}</Tag>)}
+                                    {item.displayName || item.modelKey}{" "}
+                                    {(item.tags ?? []).map((tag) => (
+                                        <Tag key={tag.text}>{tag.text}</Tag>
+                                    ))}
                                 </div>
                                 <code className="huahua-ops-key">{item.modelKey}</code>
                             </div>

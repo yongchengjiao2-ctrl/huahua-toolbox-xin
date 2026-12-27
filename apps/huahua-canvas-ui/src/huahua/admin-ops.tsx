@@ -1,15 +1,13 @@
 // HC-17：花花环境下的「画布运维」（上游 /admin）。
 // - 账号、支付、积分、返佣、短信邮件、上游在线升级：花花里由工具箱和站长后台统一管理，引擎侧也已锁定，
 //   菜单里不显示；直接打开地址时给出说明，不再展示点了没用的上游页面。
-// - 渠道与模型：官方渠道由站长后台下发、在这里只读，换成同步状态 + 模型清单（huahua/admin-channels.tsx）。
+// - 渠道与模型：官方渠道由站长后台下发、在这里只读，在 router.tsx 里换成同步状态 + 模型清单（huahua/admin-channels.tsx）。
 import { Alert, Button } from "antd";
 import { ArrowLeft } from "lucide-react";
-import { lazy, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
-
-const HuahuaChannelsPage = lazy(() => import("./admin-channels"));
 
 type ManagedPage = { title: string; where: string };
 
@@ -45,7 +43,6 @@ export function huahuaAdminNavVisible(path: string) {
 
 /** 花花接管的后台页面；返回 null 时照常显示上游页面。 */
 export function huahuaAdminPage(pathname: string): ReactNode {
-    if (pathname.replace(/\/+$/, "") === "/admin/channels") return <HuahuaChannelsPage />;
     const page = managedPage(pathname);
     if (!page) return null;
     return (

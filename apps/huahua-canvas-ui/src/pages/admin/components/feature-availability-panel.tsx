@@ -471,16 +471,16 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
     const missing = state === "partial" ? unmetRequirements(draft, row) : [];
     const managed = huahuaLockedFeature(row.key);
     const badge = managed ? (
-            <AdminStatusBadge label="花花统一管理" tone="info" />
-        ) : state === "on" ? (
-            <AdminStatusBadge label="已开放" tone="success" />
-        ) : state === "partial" ? (
-            <AdminStatusBadge label="缺少依赖" tone="warning" />
-        ) : state === "blocked" ? (
-            <AdminStatusBadge label={`需先开启${parentTitle}`} tone="neutral" />
-        ) : (
-            <AdminStatusBadge label="已关闭" tone="neutral" />
-        );
+        <AdminStatusBadge label="花花统一管理" tone="info" />
+    ) : state === "on" ? (
+        <AdminStatusBadge label="已开放" tone="success" />
+    ) : state === "partial" ? (
+        <AdminStatusBadge label="缺少依赖" tone="warning" />
+    ) : state === "blocked" ? (
+        <AdminStatusBadge label={`需先开启${parentTitle}`} tone="neutral" />
+    ) : (
+        <AdminStatusBadge label="已关闭" tone="neutral" />
+    );
 
     return (
         <article id={rowDomId(row.key)} className={cn("afp-row", nested && "is-nested", state === "off" && "is-off", state === "blocked" && "is-blocked")}>
@@ -516,14 +516,18 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
             </div>
             <div className="afp-row-control">
                 {badge}
-                <Switch
-                    // 上级关闭时子开关不生效，按关闭显示；保存的值不变，上级重新开启后恢复。
-                    checked={state !== "blocked" && (row.key === "creditsEnabled" && managed ? true : draft[row.key])}
-                    loading={savingKey === row.key}
-                    disabled={savingKey !== null || state === "blocked" || Boolean(managed)}
-                    onChange={(checked) => onChange(row.key, checked)}
-                    aria-label={`${row.title}，切换后立即保存`}
-                />
+                {managed ? (
+                    <Switch checked={row.key === "creditsEnabled" || draft[row.key]} disabled aria-label={`${row.title}，由花花统一管理`} />
+                ) : (
+                    <Switch
+                        // 上级关闭时子开关不生效，按关闭显示；保存的值不变，上级重新开启后恢复。
+                        checked={state !== "blocked" && draft[row.key]}
+                        loading={savingKey === row.key}
+                        disabled={savingKey !== null || state === "blocked"}
+                        onChange={(checked) => onChange(row.key, checked)}
+                        aria-label={`${row.title}，切换后立即保存`}
+                    />
+                )}
             </div>
         </article>
     );
