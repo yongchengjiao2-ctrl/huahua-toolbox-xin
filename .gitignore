@@ -72,3 +72,6 @@ scripts/window-geometry-test/bin/
 scripts/window-geometry-test/obj/
 scripts/platform-login-test/bin/
 scripts/platform-login-test/obj/
+
+# 花花画布前端构建缓存（灵感内容包）
+apps/.local/
