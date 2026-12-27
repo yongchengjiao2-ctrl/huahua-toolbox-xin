@@ -96,7 +96,7 @@ func copySQLitePages(ctx context.Context, source, destination *sql.DB, rate int6
 					_ = copier.Finish()
 				}
 			}()
-			lastProgress, previousRemaining := time.Now(), -1
+			lastProgress, previousRemaining, restarted := time.Now(), -1, false
 			for {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -117,6 +117,11 @@ func copySQLitePages(ctx context.Context, source, destination *sql.DB, rate int6
 					return nil
 				}
 				remaining := copier.Remaining()
+				// HC-18：复制期间引擎只要写一次库，SQLite 就从头复制；按限速慢慢拷，库稍大就永远拷不完
+				// （实测 145 MB、5 MiB/s 十分钟没有完成）。发现重来过一次就不再限速，抢在下一次写入前拷完。
+				if previousRemaining >= 0 && remaining > previousRemaining {
+					restarted = true
+				}
 				if previousRemaining < 0 || remaining < previousRemaining {
 					lastProgress = time.Now()
 				}
@@ -128,6 +133,9 @@ func copySQLitePages(ctx context.Context, source, destination *sql.DB, rate int6
 				delay := 10 * time.Millisecond
 				if rate > 0 {
 					delay = max(delay, time.Duration(float64(64*pageSize)/float64(rate)*float64(time.Second))-time.Since(started))
+				}
+				if restarted {
+					delay = 0
 				}
 				if err := waitContext(ctx, delay); err != nil {
 					return err

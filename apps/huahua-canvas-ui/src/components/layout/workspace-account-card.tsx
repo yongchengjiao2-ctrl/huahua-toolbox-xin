@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { ChevronRight, Coins, Gift, Info, LogOut, RefreshCw, Settings, ShieldCheck } from "lucide-react";
+import { ChevronRight, Coins, Gift, Info, LogOut, RefreshCw, Settings } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
@@ -78,12 +78,6 @@ export function WorkspaceAccountCard({ onWallet, onNavigate, onSpaceCredits }: {
                     <Link to="/referral" onClick={onNavigate}>
                         <Gift aria-hidden />
                         {t("shell.account.referral")}
-                    </Link>
-                ) : null}
-                {user.role === "admin" ? (
-                    <Link to="/admin" onClick={onNavigate}>
-                        <ShieldCheck aria-hidden />
-                        {t("shell.account.adminConsole")}
                     </Link>
                 ) : null}
                 {/* 花花画布：关于 → 开源许可 */}

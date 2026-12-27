@@ -3771,6 +3771,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		return nil, fmt.Errorf("init admin access: %w", err)
 	}
 	access.CutReadOnly = cutGateway.MCPOnly()
+	registerCanvasOpsRoutes(mux, cfg.WebDir, authSvc, access.RecordOperation) // HC-18：站长后台里的画布运维
 	apps, err := catalog.OpenRegistry(cfg.DataDir)
 	if err != nil {
 		_ = access.Close()

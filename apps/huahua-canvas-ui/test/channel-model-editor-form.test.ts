@@ -378,13 +378,12 @@ describe("pricing write validation", () => {
 });
 
 test("admin lazy routes share a persistent boundary instead of replaying page loaders", async () => {
-    const router = await Bun.file(new URL("../src/router.tsx", import.meta.url)).text();
+    // HC-18：运维页搬到站长后台内嵌入口，路由表在 admin-routes.tsx，加载边界只有 AdminShell 里那一层。
+    const admin = await Bun.file(new URL("../src/huahua/admin-routes.tsx", import.meta.url)).text();
     const shell = await Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text();
     const pages = await Bun.file(new URL("../src/pages/admin/admin-route-pages.tsx", import.meta.url)).text();
     const css = await Bun.file(new URL("../src/styles/admin-ui.css", import.meta.url)).text();
-    const adminStart = router.indexOf('path: "/admin"');
-    const admin = router.slice(adminStart, router.indexOf('{ path: "*"', adminStart));
-    expect(admin.match(/deferred\(/g)).toHaveLength(1);
+    expect(admin).not.toMatch(/deferred\(|<Suspense/);
     expect(shell).toMatch(/<Suspense[^]*?<Outlet \/>\s*<\/Suspense>/);
     expect(pages).not.toContain("<Suspense");
     expect(css).not.toContain("admin-page-enter");

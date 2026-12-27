@@ -1,3 +1,4 @@
+import { HUAHUA_API_BASE } from "@/huahua/brand";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { useMemo } from "react";
 import type { ModelTag } from "@/lib/model-tags";
@@ -697,8 +698,7 @@ export function buildApiUrl(baseUrl: string, path: string) {
 export function resolveBackendApiUrl(value: string) {
     const url = value.trim();
     if (!url.startsWith("/api/")) return url;
-    const backendBaseUrl = String(import.meta.env.VITE_CANVAS_BACKEND_URL || "/api")
-        .trim()
+    const backendBaseUrl = HUAHUA_API_BASE.trim()
         .replace(/\/+$/, "");
     return backendBaseUrl === "/api" ? url : `${backendBaseUrl}${url.slice("/api".length)}`;
 }
