@@ -948,6 +948,27 @@ func (s *Service) UploadBugScreenshot(actor Actor, originalName string, r io.Rea
 	return shot, nil
 }
 
+// legacyCanvasBugModule 是花花画布改名前的反馈分类。旧反馈库里不改；旧客户端和旧网页仍会提交它。
+const (
+	legacyCanvasBugModule = "影策协作无限画布"
+	canvasBugModule       = "花花画布"
+)
+
+// displayBugModule 把旧分类换成现在的名字，新旧反馈因此显示一致、能一起筛选。
+func displayBugModule(module string) string {
+	if strings.TrimSpace(module) == legacyCanvasBugModule {
+		return canvasBugModule
+	}
+	return module
+}
+
+// bugReportView 返回给界面的副本，不改库里的原值。
+func bugReportView(rep *BugReport) *BugReport {
+	cp := cloneJSON(rep)
+	cp.Module = displayBugModule(cp.Module)
+	return cp
+}
+
 func (s *Service) SubmitBugReport(actor Actor, in SubmitBugReportInput) (*BugReport, error) {
 	uid, err := s.checkPersonalAccess(actor, "")
 	if err != nil {
@@ -992,7 +1013,7 @@ func (s *Service) SubmitBugReport(actor Actor, in SubmitBugReportInput) (*BugRep
 		AuthorName:     defaultStr(actor.DisplayName, uid),
 		GroupName:      defaultStr(in.GroupName, "1组"),
 		Title:          title,
-		Module:         defaultStr(in.Module, "工作台综合"),
+		Module:         displayBugModule(defaultStr(in.Module, "工作台综合")),
 		Severity:       normalizeBugSeverity(in.Severity),
 		ContactWay:     strings.TrimSpace(in.ContactWay),
 		ClientSurface:  strings.TrimSpace(in.ClientSurface),
@@ -1025,7 +1046,7 @@ func (s *Service) ListBugReports(actor Actor) (reports []*BugReport, unreadRepli
 		if !actor.IsAdmin && !isAuthor {
 			continue
 		}
-		cp := cloneJSON(rep)
+		cp := bugReportView(rep)
 		reports = append(reports, cp)
 		if isAuthor && cp.AuthorUnreadReply && strings.TrimSpace(cp.AdminReply) != "" {
 			unreadReplies = append(unreadReplies, cp)
@@ -1077,7 +1098,7 @@ func (s *Service) ReplyBugReport(actor Actor, in ReplyBugReportInput) (*BugRepor
 	rep.AuthorUnreadReply = true
 	rep.UpdatedAt = now
 	_ = s.saveLocked()
-	return cloneJSON(rep), nil
+	return bugReportView(rep), nil
 }
 
 func (s *Service) AckBugReply(actor Actor, reportID string) error {

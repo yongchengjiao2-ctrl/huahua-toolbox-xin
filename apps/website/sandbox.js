@@ -363,7 +363,7 @@
           <svg class="sb-wires" id="sbWires">${wirePaths()}</svg>
           ${nodes.map(n => `<div class="sb-cnode" data-nid="${n.id}" style="left:${n.x}px;top:${n.y}px">${esc(n.label)}<i></i></div>`).join('')}
           <span class="m-cursor" style="--c:#E2952C;left:132px;top:124px">花花</span>
-          <span class="m-cursor" style="--c:#7C5CFF;left:315px;top:18px;animation-delay:-3s">影策</span>
+          <span class="m-cursor" style="--c:#7C5CFF;left:315px;top:18px;animation-delay:-3s">小橘</span>
         </div>
       </div>`;
     }
@@ -561,7 +561,7 @@
           <button type="button" class="sb-act" data-exp>⬇ 导出 JSON</button>
         </div>
         <div class="m-flow" style="margin-top:14px">${s.steps.map((x, i) => `${i ? '<span class="m-arrow">→</span>' : ''}<div class="m-step ${x[2]}"><span>${x[0]}</span>${x[1]}</div>`).join('')}</div>
-        <div class="sb-sop-meta"><span>节点数：<b>${s.nodes} 节点</b></span><span>预计耗时：<b>${s.time}</b></span><span style="color:var(--free);font-weight:700">✓ 可一键合成为影策画布节点图</span></div>
+        <div class="sb-sop-meta"><span>节点数：<b>${s.nodes} 节点</b></span><span>预计耗时：<b>${s.time}</b></span><span style="color:var(--free);font-weight:700">✓ 可一键合成为花花画布节点图</span></div>
       </div>`;
     }
     const onClick = e => {

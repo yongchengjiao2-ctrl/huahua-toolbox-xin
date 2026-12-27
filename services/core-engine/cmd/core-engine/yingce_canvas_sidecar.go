@@ -681,6 +681,9 @@ func registerEmbeddedYingceCanvasRoutes(
 		}()
 	}
 
+	resources := newCanvasResourceStore(webDir, dataDir) // HC-19
+	mux.HandleFunc(canvasResourceStatusPath, resources.serveStatus)
+
 	mux.HandleFunc("/yingce-canvas", func(w http.ResponseWriter, r *http.Request) {
 		target := "/yingce-canvas/"
 		if r.URL.RawQuery != "" {
@@ -843,6 +846,9 @@ func registerEmbeddedYingceCanvasRoutes(
 				http.ServeFile(w, r, candidate)
 				return
 			}
+		}
+		if resources.serve(w, r) { // HC-19：精简安装包里按需下载的大文件
+			return
 		}
 		indexFile := filepath.Join(canvasRoot, "index.html")
 		if info, err := os.Stat(indexFile); err != nil || info.IsDir() {

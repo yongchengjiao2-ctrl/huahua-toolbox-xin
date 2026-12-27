@@ -45,7 +45,7 @@ import s from "./admin.module.css";
 const MODULE_OPTIONS = [
   "即时聊天 2.0",
   "剪辑与分集工作流",
-  "影策协作无限画布",
+  "花花画布",
   "831 剧本与资产上传",
   "费用核算 / NAS",
   "桌面端与安装授权",
