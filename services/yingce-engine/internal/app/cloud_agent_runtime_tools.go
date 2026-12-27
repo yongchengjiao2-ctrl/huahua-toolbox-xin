@@ -603,7 +603,13 @@ func (s *Service) admitPendingCloudAgentMedia(run *model.CloudAgentExecution, st
 	// Dry admission validates the selected model and prompt limits without a task or charge.
 	mediaPreparation := &creationTaskPreparation{}
 	req.creationPrepare = mediaPreparation
-	preparedTask, err := s.CreateTask(run.UserID, *req)
+	limit, err := s.agentChargeLimit(s.repo, run, state)
+	if err != nil {
+		return nil, nil, err
+	}
+	dryRun := *req
+	dryRun.agentCharge = limit
+	preparedTask, err := s.CreateTask(run.UserID, dryRun)
 	if err != nil {
 		return nil, nil, err
 	}

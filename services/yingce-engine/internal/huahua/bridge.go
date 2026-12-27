@@ -56,6 +56,7 @@ func New(db *gorm.DB, svc *service.Service, cfg Config) (*Bridge, error) {
 	if err := b.Bootstrap(); err != nil {
 		return nil, err
 	}
+	svc.SetAgentChargeQuoter(b.quoteAgentCharge) // HC-13
 	return b, nil
 }
 

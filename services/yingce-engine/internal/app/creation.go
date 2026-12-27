@@ -57,7 +57,10 @@ type CreationDetail struct {
 	Run         CreationRunOutput          `json:"run"`
 	Submissions []CreationSubmissionOutput `json:"submissions"`
 }
-type creationTaskPreparation struct{ Order *model.BillingOrder }
+type creationTaskPreparation struct {
+	Order          *model.BillingOrder
+	ExternalCharge int64 // HC-13：没有计费单时的外部（花花账本）报价
+}
 
 func creationConflict(message string) error {
 	return &AppError{Status: 409, Code: 409, Message: message}
