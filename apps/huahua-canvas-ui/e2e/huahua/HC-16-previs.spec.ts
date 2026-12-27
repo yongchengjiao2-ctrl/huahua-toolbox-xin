@@ -237,9 +237,8 @@ test("B1 天气：光照时刻、天气、远景、地面范围、远山", async
     await page.getByRole("switch", { name: "远山" }).click();
     await page.waitForTimeout(1500);
     await shot("B1-world-weather");
-    const scene = await waitScene((s) => s.world?.weather === "rain" && s.world.groundSize === 2000 && s.world.timeOfDay >= 17, "天气/地面落库");
+    const scene = await waitScene((s) => s.world?.weather === "rain" && s.world.groundSize === 2000 && s.world.timeOfDay >= 17 && s.world.horizon === false, "天气/地面/远山落库"); // 自动保存会分几次落库，最后点的远山也要等
     expect(scene.world?.ground).not.toBe("grass");
-    expect(scene.world?.horizon).toBe(false);
     await page.getByRole("switch", { name: "远山" }).click();
     await page.getByRole("button", { name: "晴", exact: true }).first().click();
     await page.getByRole("button", { name: "正午", exact: true }).click();
