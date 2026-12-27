@@ -41,6 +41,9 @@ type Bridge struct {
 	// teams 记录每个花花账号上次同步的团队头（HC-09，见 teams.go）。
 	teams teamState
 
+	// legacy 是旧版画布数据迁移的状态（HC-20，见 legacy.go）。
+	legacy legacyState
+
 	now func() time.Time
 }
 
@@ -75,6 +78,9 @@ func (b *Bridge) Bootstrap() error {
 	}
 	if err := b.migrateTeamTables(); err != nil {
 		return fmt.Errorf("准备花花团队映射表失败：%w", err)
+	}
+	if err := b.migrateLegacyTables(); err != nil {
+		return fmt.Errorf("准备旧版数据迁移表失败：%w", err)
 	}
 	if err := b.seedBrand(); err != nil {
 		// 品牌只影响展示，失败不阻止启动。
@@ -285,6 +291,10 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 			return
 		}
 
+		// HC-20：旧版画布数据的一键迁移
+		if b.handleLegacy(c, user) {
+			return
+		}
 		// HC-06：积分读接口与生成前余额检查改走花花账本
 		if b.handleCredits(c, ident) {
 			return
