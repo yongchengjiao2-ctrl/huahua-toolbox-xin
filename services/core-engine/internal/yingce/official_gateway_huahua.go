@@ -490,3 +490,82 @@ func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqI
 	}
 	return g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, base, false)
 }
+
+// ===== HC-12：演练网关的结构化文本 =====
+//
+// 画布引擎的短剧流水线（作品圣经、拆集、分镜脚本、补设定）在系统提示里要求「只输出一个 JSON 对象」，
+// 不带 response_format。演练网关原来回一句说明文字，引擎解析失败，小说改编在无外网时走不下去。
+// 这里回一份同时满足这几道工序字段的占位 JSON：角色/道具/场景、按提示里的章节序号分成一集、
+// 本集梗概与三个 4 秒镜头。真实上游不受影响。
+
+// rehearsalJSONMarker 与引擎 internal/production/prompts.go 的 jsonOnly 提示一致。
+const rehearsalJSONMarker = "只输出一个 JSON 对象"
+
+func rehearsalWantsJSON(msgs []any) bool {
+	for _, item := range msgs {
+		msg, _ := item.(map[string]any)
+		if msg == nil {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			if strings.Contains(content, rehearsalJSONMarker) {
+				return true
+			}
+		case []any:
+			for _, part := range content {
+				if p, ok := part.(map[string]any); ok {
+					if text, _ := p["text"].(string); strings.Contains(text, rehearsalJSONMarker) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// rehearsalChapterRe 匹配引擎提示里的章节标题行「[序号] 标题」「## [序号] 标题」。
+var rehearsalChapterRe = regexp.MustCompile(`(?m)^(?:## )?\[(\d{1,5})\] `)
+
+// rehearsalChapters 取提示里出现的章节序号（拆集工序只接受本批序号），一个都没有时给 [1]。
+func rehearsalChapters(prompt string) []int {
+	seen := map[int]bool{}
+	out := []int{}
+	for _, m := range rehearsalChapterRe.FindAllStringSubmatch(prompt, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		out = []int{1}
+	}
+	return out
+}
+
+func rehearsalStructuredJSON(prompt string) string {
+	shot := func(action, speaker, dialogue string) map[string]any {
+		return map[string]any{
+			"scene": "演练场景", "characters": []string{"演练主角"}, "props": []string{}, "speaker": speaker, "dialogue": dialogue,
+			"action": action, "shotSize": "中景", "camera": "固定", "durationSeconds": 4,
+			"imagePrompt": "演练主角站在" + action, "videoPrompt": "演练主角" + action, "sourceQuote": "", "transition": "",
+		}
+	}
+	doc := map[string]any{
+		"status": "ok", "summary": "花花官方算力网关已完成结构化提取", "items": []any{},
+		"logline": "花花演练网关生成的占位梗概", "tone": "演练", "visualRules": "写实，竖屏",
+		"characters": []map[string]any{{"name": "演练主角", "role": "主角", "gender": "女", "age": "青年", "description": "演练网关生成的占位角色", "appearance": "黑色长发，素色布衣", "voice": "清亮"}},
+		"props":      []map[string]any{{"name": "演练道具", "description": "演练网关生成的占位道具", "appearance": "一只旧木箱"}},
+		"scenes":     []map[string]any{{"name": "演练场景", "description": "演练网关生成的占位场景", "appearance": "清晨的城门"}},
+		"episodes":   []map[string]any{{"title": "演练分集", "chapters": rehearsalChapters(prompt), "synopsis": "演练网关生成的分集梗概", "hook": "开场钩子", "cliffhanger": "结尾悬念"}},
+		"episode":    map[string]any{"synopsis": "演练网关生成的本集梗概", "hook": "开场钩子", "cliffhanger": "结尾悬念"},
+		"shots": []map[string]any{
+			shot("城门前，晨光照在脸上", "", ""),
+			shot("回头望向城楼", "", ""), // 不写台词：段提示词会逐句核对定稿台词，演练回声写不出来
+			shot("沿着官道远去", "", ""),
+		},
+	}
+	raw, _ := json.Marshal(doc)
+	return string(raw)
+}

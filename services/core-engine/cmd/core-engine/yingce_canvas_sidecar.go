@@ -196,6 +196,19 @@ func pickFreeLoopbackPort() (int, error) {
 	return addr.Port, nil
 }
 
+// withYingcePublicBaseURL（HC-12）：引擎把本地存储的资源（短剧首尾帧衔接用的上一段尾帧、参考图）交给生成网关时，
+// 要用 CANVAS_PUBLIC_BASE_URL 拼签名下载地址；没配置时引擎直接拒绝「服务器本地存储尚未配置服务器访问地址」，
+// 第 2 段起的剧情段视频全部失败。花花把 core-engine 的回环地址交给它：core-engine 的
+// /api/public/resources/ 转发到引擎（HC-15），签名与有效期仍由引擎校验。调用方已设置时不覆盖。
+func withYingcePublicBaseURL(env []string, coreOrigin string) []string {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "CANVAS_PUBLIC_BASE_URL=") && strings.TrimSpace(strings.TrimPrefix(kv, "CANVAS_PUBLIC_BASE_URL=")) != "" {
+			return env
+		}
+	}
+	return append(env, "CANVAS_PUBLIC_BASE_URL="+strings.TrimRight(coreOrigin, "/"))
+}
+
 func resolveCoreLoopbackOrigin(r *http.Request) string {
 	if r != nil {
 		if srvAddr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && srvAddr != nil {
@@ -274,6 +287,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"HUAHUA_YINGCE_FAST_BOOT=1",
 		"GIN_MODE=release",
 	)
+	env = withYingcePublicBaseURL(env, resolveCoreLoopbackOrigin(r))
 	cmd.Env = env
 	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
