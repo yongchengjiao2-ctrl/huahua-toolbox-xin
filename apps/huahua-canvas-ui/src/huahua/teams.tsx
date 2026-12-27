@@ -119,7 +119,7 @@ export function HuahuaTeamWalletPane() {
             <div className="team-pane team-wallet-pane space-y-5" data-huahua-team-wallet>
                 <div className="studio-band team-pane-band">
                     <PageHeader
-                        title="团队钱包"
+                        title="团队积分"
                         description={`显示花花团队积分池（花花积分账本，与${HUAHUA_BRAND.hostName}一致）。团队充值、成员额度与积分划转请在工具箱中操作。`}
                         meta={<span className="app-projects-header-meta">我的角色：{HUAHUA_TEAM_ROLE_LABELS[hh?.role ?? huahuaTeamRole(team)]}</span>}
                         actions={
