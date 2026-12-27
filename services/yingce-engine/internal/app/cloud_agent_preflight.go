@@ -117,7 +117,7 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 					fail("准入未通过：" + cloudAgentSafeToolError(prepareErr))
 				} else {
 					preparation := &creationTaskPreparation{}
-					req.creationPrepare = preparation
+					req.creationPrepare, req.agentCharge = preparation, s.unlimitedAgentCharge()
 					task, createErr := s.CreateTask(userID, req)
 					switch {
 					case createErr != nil && strings.Contains(createErr.Error(), "同时排队或运行的任务"):
@@ -129,10 +129,7 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 						if defaultsErr := applyCloudAgentResolvedMediaDefaults(&req, plan, task); defaultsErr != nil {
 							fail("规格解析未通过：" + cloudAgentSafeToolError(defaultsErr))
 						} else {
-							amount := int64(0)
-							if preparation.Order != nil {
-								amount = preparation.Order.AmountMicrocredits
-							}
+							amount := preparation.preparedAmount()
 							total += amount
 							videoSeconds += plan.Args.Duration
 							entry["quote"] = cloudAgentCreditsLabel(amount)
@@ -169,7 +166,7 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 	budgetIssues := []string{}
 	if withModel {
 		budget := state.Request.Budget
-		orders, err := repo.BillingOrdersByTaskIDs(userID, state.TaskIDs)
+		orders, err := cloudAgentChargeRecords(repo, userID, state.TaskIDs)
 		if err != nil {
 			return nil, err
 		}

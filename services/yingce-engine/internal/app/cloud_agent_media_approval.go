@@ -139,6 +139,14 @@ func (s *Service) prepareCloudAgentEditedMedia(repo *repository.Repository, run 
 	preparation := &creationTaskPreparation{}
 	req.creationPrepare = preparation
 	dryRun := *req
+	dryRun.agentCharge = s.unlimitedAgentCharge()
+	if state.MediaBatch == nil {
+		limit, err := s.agentChargeLimit(repo, run, state)
+		if err != nil {
+			return nil, nil, err
+		}
+		dryRun.agentCharge = limit
+	}
 	dryRun.approvalTx = repo
 	task, err := s.CreateTask(run.UserID, dryRun)
 	if err != nil {
@@ -235,10 +243,7 @@ func (s *Service) updateCloudAgentMediaBatchApproval(repo *repository.Repository
 		if err != nil {
 			return err
 		}
-		item.Arguments, item.Duration, item.Amount = string(raw), stored.Duration, 0
-		if preparation.Order != nil {
-			item.Amount = preparation.Order.AmountMicrocredits
-		}
+		item.Arguments, item.Duration, item.Amount = string(raw), stored.Duration, preparation.preparedAmount()
 		item.ResourceIDs = cloudAgentMediaBatchResourceIDs(req.Input)
 		for _, id := range item.ResourceIDs {
 			if !seen[id] {
@@ -270,7 +275,7 @@ func (s *Service) updateCloudAgentMediaBatchApproval(repo *repository.Repository
 	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
 		return BadAuthRequest("批量生成超过本轮视频时长预算")
 	}
-	orders, err := repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := cloudAgentChargeRecords(repo, run.UserID, state.TaskIDs)
 	if err != nil {
 		return err
 	}

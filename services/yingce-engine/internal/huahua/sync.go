@@ -39,6 +39,8 @@ type SyncModel struct {
 	OutputTokenPriceMicrocredits int64  `json:"outputTokenPriceMicrocredits"`
 	// IsDefault 表示该能力的默认模型（每种能力最多一个）。
 	IsDefault bool `json:"isDefault"`
+	// SupportsImageInput：文本模型是否支持图片输入，由 core-engine 判断并下发（HC-13）。
+	SupportsImageInput bool `json:"supportsImageInput"`
 }
 
 // SyncResult 是一次同步的结果。
@@ -385,7 +387,7 @@ func (b *Bridge) officialChannelID() (string, error) {
 func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.ChannelModel, m SyncModel) (*model.ChannelModel, string, error) {
 	protocol := ProtocolForCapability(m.Capability)
 	if current != nil && current.Enabled && current.DisplayName == m.DisplayName && current.Capability == m.Capability &&
-		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) && !imageTierMissing(current) {
+		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) && !imageTierMissing(current) && !textVisionStale(current, m.SupportsImageInput) {
 		return current, "unchanged", nil
 	}
 	enabled := true
@@ -410,7 +412,7 @@ func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.C
 		}
 		if m.Capability != "audio" {
 			// 能力参数（上下文、尺寸、时长、比例等）用上游按协议给出的默认预设。
-			req.CapabilityConfig = capabilityConfigFor(string(protocol), m.ModelKey)
+			req.CapabilityConfig = capabilityConfigFor(string(protocol), m.ModelKey, m.SupportsImageInput)
 		}
 		applyPrices(&req, mode, m)
 		id := ""

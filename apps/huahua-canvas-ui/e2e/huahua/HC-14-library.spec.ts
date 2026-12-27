@@ -130,7 +130,7 @@ test("02 技能分类、搜索、排序、清除筛选", async () => {
 test("03 技能详情：文件树、预览 / 源码、原始文件", async () => {
     await user.goto("/yingce-canvas/skills");
     await user.getByLabel("搜索技能或作者").first().fill("短剧制作工作流"); // 每页 20 个，可能在第 2 页
-    await tile(user, "花花画布短剧制作工作流").getByRole("button", { name: /花花画布短剧制作工作流/ }).first().click();
+    await tile(user, "花花短剧制作工作流").getByRole("button", { name: /花花短剧制作工作流/ }).first().click();
     const dialog = user.getByRole("dialog");
     await expect(dialog.getByRole("complementary", { name: "技能文件" })).toBeVisible();
     await expect(dialog.locator(".skill-package-preview-body")).toContainText("系统执行合同");
@@ -138,7 +138,7 @@ test("03 技能详情：文件树、预览 / 源码、原始文件", async () =>
     const raw = await dialog.getByRole("link", { name: "打开原始文件" }).getAttribute("href");
     const res = await user.request.get(new URL(raw!, BASE).toString());
     expect(res.status()).toBe(200);
-    expect(await res.text()).toContain("花花画布短剧制作工作流");
+    expect(await res.text()).toContain("花花短剧制作工作流");
     await shot(user, "03-skill-detail");
     await user.keyboard.press("Escape");
     await modalGone(user);

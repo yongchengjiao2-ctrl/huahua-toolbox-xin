@@ -37,12 +37,15 @@ type CanvasCatalogModel struct {
 	PriceSource                  string  `json:"priceSource"`         // pricing_rule | source_default
 	Listed                       bool    `json:"listed"`              // 上架 = 同步给画布
 	IsDefault                    bool    `json:"isDefault"`           // 该能力的默认模型（只会出现在上架模型上）
+	ImageInput                   bool    `json:"imageInput"`          // 文本模型是否支持图片输入（画布 Agent 看图、按图生成预演台等）
+	ImageInputPinned             bool    `json:"imageInputPinned"`    // true = 站长明确设定；false = 按型号自动识别
 	DefaultPinned                bool    `json:"defaultPinned"`       // true = 站长指定；false = 自动取该能力第一个上架模型
 }
 
 // Synced 返回 huahua-sync 请求体 models[] 中的一项。
 func (m CanvasCatalogModel) Synced() map[string]any {
 	return map[string]any{
+		"supportsImageInput":           m.ImageInput,
 		"modelKey":                     m.ModelKey,
 		"displayName":                  m.DisplayName,
 		"capability":                   m.Capability,
@@ -155,6 +158,7 @@ func BuildCanvasModelCatalog(ps *PricingStore, channels *ChannelStore, reg *Regi
 		}
 		switch capClean {
 		case "text":
+			m.ImageInput, m.ImageInputPinned = canvasImageInput(cfg.CanvasImageInput, key)
 			m.BillingMode = "token"
 			m.InputTokenPriceMicrocredits = micros
 			m.OutputTokenPriceMicrocredits = micros * 2

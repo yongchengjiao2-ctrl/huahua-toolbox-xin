@@ -238,6 +238,23 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 			return nil, BadAuthRequest("Agent 暂不支持当前模型计费方式")
 		}
 	}
+	// HC-13：花花模式没有计费单，Agent 的任务按花花账本报价检查本轮上限与余额。
+	if billingOrder == nil && (req.admission != nil || req.agentCharge != nil) {
+		var limit int64
+		if req.admission != nil {
+			limit = req.admission.MaxCharge
+		} else {
+			limit = *req.agentCharge
+		}
+		charge, chargeErr := s.authorizeExternalAgentCharge(userID, prompt, normalizedInput, limit)
+		if chargeErr != nil {
+			return nil, chargeErr
+		}
+		task.AuthorizedChargeMicrocredits = charge
+		if req.creationPrepare != nil {
+			req.creationPrepare.ExternalCharge = charge
+		}
+	}
 	if req.creationPrepare != nil {
 		encoded, encodeErr := json.Marshal(normalizedInput)
 		if encodeErr != nil {

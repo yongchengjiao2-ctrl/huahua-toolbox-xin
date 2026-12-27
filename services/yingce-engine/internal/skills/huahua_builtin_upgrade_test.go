@@ -25,7 +25,7 @@ func TestBuiltinSkillUpgradeKeepsNewInfoOnFirstBoot(t *testing.T) {
 	if err := db.First(&skill, "id = ?", workflowID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if skill.Name != "花花画布短剧制作工作流" || skill.AuthorName != "花花画布" || skill.Description == "旧简介" || skill.ContentHash == old.ContentHash {
+	if skill.Name != "花花短剧制作工作流" || skill.AuthorName != "花花画布" || skill.Description == "旧简介" || skill.ContentHash == old.ContentHash {
 		t.Fatalf("升级后第一次启动仍是旧信息：%s / %s / %s", skill.Name, skill.AuthorName, skill.Description)
 	}
 }
