@@ -175,7 +175,7 @@ func resolveCoreLoopbackOrigin(r *http.Request) string {
 			}
 		}
 	}
-	return "http://127.0.0.1:18321"
+	return coreLoopbackFallback()
 }
 
 func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.ReverseProxy, error) {
@@ -224,14 +224,22 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	// <数据目录>/plugin-packages（那是引擎自己的已安装插件仓库）。见 yingce_engine_layout.go。
 	layout := resolveYingceEngineLayout(binPath)
 
+	databaseEnv, _, err := yingceDatabaseEnv(os.Getenv) // HC-21：可选 PostgreSQL
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	cmd := exec.Command(binPath)
+	if m.mode == "server" {
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	}
 	cmd.Dir = sidecarDataDir
-	env := yingceEngineEnv(os.Environ(), layout)
+	env := yingceEngineEnv(yingceEngineBaseEnv(os.Environ()), layout)
+	env = append(env, databaseEnv...)
 	env = append(env,
 		"CANVAS_BACKEND_ADDR="+addr,
 		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
-		"CANVAS_DATABASE_DRIVER=sqlite",
 		"CANVAS_AUTO_MIGRATE=true",
 		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
@@ -279,7 +287,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	coreOrigin := resolveCoreLoopbackOrigin(r)
 	// Keep m.mu held during initial startup so concurrent first-frame requests wait for readiness cleanly
 	client := &http.Client{Timeout: 1200 * time.Millisecond}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(m.startupTimeout())
 	ready := false
 	for time.Now().Before(deadline) {
 		select {
@@ -552,7 +560,7 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 	if m.mode != "server" {
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
-	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+	return canvasGuestUserID, "huahua_guest", "访客创作者", "user", false
 }
 
 // canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
@@ -636,6 +644,8 @@ func registerEmbeddedYingceCanvasRoutes(
 ) {
 	mgr := newYingceSidecarManager(mode, dataDir, webDir, authSvc, memberEngine, yingceReg, yingceCh, yingcePrice)
 
+	registerCanvasHealthRoute(mux, mgr) // HC-21
+
 	// Only pre-warm yingce-engine on startup when explicitly opted in via HUAHUA_PREWARM_YINGCE=1
 	if flag.Lookup("test.v") == nil && os.Getenv("HUAHUA_PREWARM_YINGCE") == "1" {
 		go func() {
@@ -667,6 +677,7 @@ func registerEmbeddedYingceCanvasRoutes(
 				Value:    hhTok,
 				Path:     "/yingce-canvas",
 				HttpOnly: true,
+				Secure:   isHTTPSRequest(r),
 				SameSite: http.SameSiteLaxMode,
 			})
 		}
@@ -682,6 +693,7 @@ func registerEmbeddedYingceCanvasRoutes(
 					Value:    url.QueryEscape(v),
 					Path:     "/yingce-canvas",
 					HttpOnly: true,
+					Secure:   isHTTPSRequest(r),
 					SameSite: http.SameSiteLaxMode,
 				})
 			}
@@ -694,6 +706,12 @@ func registerEmbeddedYingceCanvasRoutes(
 				apiSub = "/"
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
+
+			// HC-21：云端必须登录；没登录的只放行只读公开接口，不共用访客账号。
+			if mode == "server" && uid == canvasGuestUserID && !allowAnonymousCanvasAPI(r.Method, apiSub) {
+				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "请先登录花花工具箱，再打开花花画布")
+				return
+			}
 
 			// Enforce admin-only channel management: users select preferred models, never raw API channels
 			if !isAdmin {
@@ -725,6 +743,8 @@ func registerEmbeddedYingceCanvasRoutes(
 			outReq.URL.Path = "/api" + apiSub
 			outReq.URL.RawPath = ""
 			outReq.RequestURI = ""
+			// HC-21：引擎按 Origin 是否等于访问域名判断跨域（含 WebSocket），反代后 Host 是本机地址，要把原域名带过去。
+			outReq.Header.Set("X-Forwarded-Host", r.Host)
 			outReq.Header.Del(headerActingUser) // HC-21：操作者只由引擎按任务归属填写，浏览器带来的一律丢弃
 			outReq.Header.Del(headerActingTeam)
 			outReq.Header.Set("X-Huahua-SSO-Secret", mgr.ssoSecret)
@@ -810,7 +830,11 @@ func (m *yingceSidecarManager) Stop(grace time.Duration) {
 // stopYingceSidecar 结束当前 core-engine 拉起的画布引擎（没有拉起过则什么都不做）。
 func stopYingceSidecar() {
 	if mgr := currentYingceSidecar(); mgr != nil {
-		mgr.Stop(1500 * time.Millisecond)
+		grace := 1500 * time.Millisecond
+		if mgr.mode == "server" {
+			grace = canvasServerStopGrace
+		}
+		mgr.Stop(grace)
 	}
 }
 

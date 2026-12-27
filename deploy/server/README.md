@@ -35,7 +35,8 @@ chmod +x install-server.sh backup-server.sh
    - `HUAHUA_LEASE_PRIVATE_KEY`（`OfflineLease` 离线会员租约 `Ed25519` 签名私钥种子）
 3. 若 `HUAHUA_ADMIN_PASSWORD` 仍为模板默认值，自动生成高强度随机管理员初始密码并在终端打印提示。
 4. 执行 `docker compose --env-file .env.server -f docker-compose.server.yml up -d --build` 拉起 `huahua-core-server` 与 `huahua-gateway-nginx`。
-5. 自动轮询 `http://127.0.0.1:8080/api/v1/health`，确认返回 `{"ok":true,"mode":"server","authRequired":true,"leasePublicKey":"..."}` 后输出验收报告。
+5. 自动轮询 `http://127.0.0.1:8080/api/v1/health`，确认返回 `{"ok":true,"mode":"server","authRequired":true,"leasePublicKey":"..."}`。
+6. 自动轮询 `http://127.0.0.1:8080/api/v1/yingce/canvas-health`，确认花花画布引擎和 Agent 可用后输出验收报告。
 
 ### 找回管理员密码
 
@@ -86,7 +87,40 @@ docker compose --env-file .env.server -f docker-compose.server.yml up -d
 
 ---
 
-## 三、五大真实支付渠道异步回调对照表
+### 3. 花花画布数据库的恢复
+
+- **SQLite（默认）**：备份包里有一份一致的快照 `yingce-canvas-engine/open_ai_canvas.backup.db`。按上一步解压后、重新启动前，用它换掉运行中拷贝的数据库：
+  ```bash
+  docker run --rm -v huahua-toolbox-v6-server_huahua_server_data:/data alpine:3.20 sh -c \
+    'cd /data/yingce-canvas-engine && rm -f open_ai_canvas.db-wal open_ai_canvas.db-shm && cp -p open_ai_canvas.backup.db open_ai_canvas.db && chown 100:101 open_ai_canvas.db'
+  ```
+- **PostgreSQL**：备份目录里另有 `huahua-server-data-*.canvas-postgres.tar.gz`。先停 `huahua-server`，再恢复：
+  ```bash
+  gunzip -c backups/huahua-server-data-20261205-033000.canvas-postgres.tar.gz | \
+    docker exec -i huahua-canvas-postgres pg_restore -U huahua_canvas -d huahua_canvas --clean --if-exists --no-owner
+  ```
+- 画布上传的素材和生成结果都在 `/data/yingce-canvas-engine/resources`，两种数据库都在 `/data` 备份包里。
+
+---
+
+## 三、花花画布（云端模式）
+
+画布引擎（`yingce-engine`）和 Agent 运行时（Node）都在 `huahua-server` 镜像里，由 `core-engine` 拉起并保持运行。引擎只监听容器内的本机地址，浏览器的所有请求（含多人协作 WebSocket）都经 `core-engine` 转发。
+
+- **账号**：只认花花工具箱的登录。没登录只能打开只读分享链接。
+- **计费**：每次生成按任务所属账号扣积分，团队空间里的生成扣该团队的积分池。`HUAHUA_ENABLE_POINTS_BILLING` 留空时是「首月全开放」，不扣积分；要收费请设为 `true`。
+- **数据库**：默认 SQLite，存在 `/data`。要用 PostgreSQL：
+  ```bash
+  ./install-server.sh --canvas-db postgres
+  ```
+  脚本会多拉起 `huahua-canvas-postgres` 和 `huahua-canvas-redis` 两个容器（上游要求 PostgreSQL 必须配 Redis），选择记在 `.env.server`，以后升级直接重跑脚本即可。两种数据库之间不会自动搬数据，请在开始使用前选好。使用自己的 PostgreSQL/Redis 时，不加这个参数，直接在 `.env.server` 里填 `HUAHUA_CANVAS_DATABASE_URL`（`postgres://…`）和 `HUAHUA_CANVAS_REDIS_URL`。
+- **健康检查**：`GET /api/v1/yingce/canvas-health`，正常返回 200 和 `"ok":true`，不正常返回 503 和原因。`install-server.sh` 最后一步会检查它，`"agent":true` 表示 Agent 可用。
+- **外层反向代理**：必须原样转发 `Host`（带端口）和 `Upgrade`、`Connection` 头，并把读超时放到 1 小时。`Host` 不对时，画布会提示「不允许的跨域来源」，协作也连不上。Nginx 用 `proxy_set_header Host $http_host;`，Caddy 默认就是对的。
+- **日志**：画布引擎日志在 `huahua-server` 的容器日志里。引擎意外退出后会在 15 秒内自动重启。
+
+---
+
+## 四、五大真实支付渠道异步回调对照表
 
 假设 `HUAHUA_PUBLIC_URL=https://studio.example.com`，管理员在工作台「⚙ 系统与支付管理后台」填入对应商户密钥启用后，系统下单自动绑定密钥版本并监听以下回调地址：
 
@@ -100,7 +134,7 @@ docker compose --env-file .env.server -f docker-compose.server.yml up -d
 
 ---
 
-## 四、公网 HTTPS 接入与双模离线租约联调建议
+## 五、公网 HTTPS 接入与双模离线租约联调建议
 
 1. **公网 HTTPS 终结**：生产环境建议在宿主机外层前置 Caddy 或宿主机 Nginx / 云负载均衡配置 TLS 证书，将 `443` 流量反向代理至本套件监听的 `127.0.0.1:${HUAHUA_HTTP_PORT}`（确保转发 `Upgrade`、`Connection`、`X-Forwarded-Proto: https` 与微信支付签名请求头）。
 2. **离线租约验签公钥固定（可选高安全策略）**：
