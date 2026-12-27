@@ -30,6 +30,7 @@ type rehearsalAgentTurn struct {
 	last    string            // 最近一次调用的工具
 	focus   []string          // 画布目录里的节点 ID（按目录顺序）
 	tools   map[string]bool   // 本步开放的工具
+	resumed string            // 引擎代发的续跑提示（非空时本步只收尾）
 }
 
 func rehearsalMessageText(content any) (string, int) {
@@ -79,6 +80,10 @@ func parseRehearsalAgentTurn(payload map[string]any) (*rehearsalAgentTurn, bool)
 					turn.focus = append(turn.focus, m[1])
 				}
 			}
+			turn.resumed = rehearsalResumed(text)
+			if turn.resumed != "" {
+				continue // 审批恢复、待办催办等由引擎代发的续跑提示：不是用户的新要求，直接按回执收尾
+			}
 			turn.prompt, turn.images = text, images
 			turn.called, turn.results, turn.last = map[string]bool{}, map[string]string{}, ""
 		case "assistant":
@@ -105,6 +110,15 @@ var (
 	rehearsalQuotedRe   = regexp.MustCompile(`[「“"]([^」”"]{1,200})[」”"]`)
 	rehearsalMentionRe  = regexp.MustCompile(`@\[[^\]]*\]`)
 )
+
+func rehearsalResumed(text string) string {
+	for _, prefix := range []string{"用户已批准", "用户拒绝", "用户已拒绝", "【运行状态】"} {
+		if strings.HasPrefix(text, prefix) {
+			return text
+		}
+	}
+	return ""
+}
 
 func containsAny(text string, words ...string) bool {
 	for _, word := range words {
@@ -140,6 +154,9 @@ func (t *rehearsalAgentTurn) snapshot() (string, *rehearsalToolCall) {
 
 // next 决定这一步调哪个工具；返回 nil 表示直接回复。
 func (t *rehearsalAgentTurn) next() *rehearsalToolCall {
+	if t.resumed != "" {
+		return nil
+	}
 	text := rehearsalMentionRe.ReplaceAllString(t.prompt, "")
 	switch {
 	case containsAny(text, "记住", "记一下"):
@@ -244,6 +261,10 @@ func rehearsalFirstSelection(raw string) map[string]any {
 func (t *rehearsalAgentTurn) reply(model string) string {
 	head := "【演练回复 · " + model + "】"
 	switch {
+	case t.resumed != "" && strings.HasPrefix(t.resumed, "【运行状态】"):
+		return head + "本轮处理完毕，剩下的步骤等你下一条消息再继续。"
+	case t.resumed != "":
+		return head + truncateRunes(t.resumed, 160)
 	case t.last != "":
 		return fmt.Sprintf("%s已执行 `%s`，工具回执：\n\n%s", head, t.last, truncateRunes(t.results[t.last], 200))
 	case strings.Contains(t.prompt, "长一点"):

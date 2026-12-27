@@ -84,6 +84,12 @@ export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
     canvas_list_node_types: { summary: "已读取可用节点类型", failureMessage: "获取可用节点类型失败" },
     // 清单 ≠ 画面：这个工具只读到节点存在/类型/标题/规模。说成"已读取当前画布"会被读成看过图。
     canvas_get_state: { summary: "已读取画布清单（未查看画面）", failureMessage: "获取画布清单失败" },
+    canvas_read_text: { summary: ({ pending }) => (pending ? "准备读取文本内容" : "已读取文本内容"), failureMessage: "读取文本内容失败" },
+    ask_user: { summary: ({ pending }) => (pending ? "准备向你确认" : "已向你提问，等待回答"), failureMessage: "提问未发出" },
+    previs_scene_read: { summary: ({ pending }) => (pending ? "准备读取世界引擎场景" : "已读取世界引擎场景"), failureMessage: "读取世界引擎场景失败" },
+    previs_scene_create: { summary: ({ pending }) => (pending ? "准备创建世界引擎场景" : "世界引擎场景已创建"), failureMessage: "创建世界引擎场景失败" },
+    previs_apply_patch: { summary: ({ pending }) => (pending ? "准备修改世界引擎场景" : "世界引擎场景已更新"), failureMessage: "修改世界引擎场景失败" },
+    previs_preview: { summary: ({ pending }) => (pending ? "准备生成白模预览" : "已请求生成白模预览"), failureMessage: "生成白模预览失败" },
     task_get: { summary: "已查询任务状态", failureMessage: "查询任务状态失败" },
     mcp_list_tools: { summary: ({ pending }) => (pending ? "准备查找可用 MCP 工具" : "已读取可用 MCP 连接与工具"), failureMessage: "获取 MCP 工具失败" },
     mcp_call_tool: { summary: ({ pending }) => (pending ? "准备调用外部 MCP 工具" : "外部 MCP 工具已返回结果"), failureMessage: "外部 MCP 工具调用未完成" },
