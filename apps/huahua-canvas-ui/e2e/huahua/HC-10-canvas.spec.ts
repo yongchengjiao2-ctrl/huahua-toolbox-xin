@@ -593,6 +593,8 @@ test("30 节点：各类型（图片上传、视频、音频、绘图、分镜�
     await upload.getByRole("button", { name: "添加到画布" }).click();
     await expect(nodesOfKind("image")).toHaveCount(1, { timeout: 30_000 });
     await page.keyboard.press("Escape");
+    // 上传弹窗关闭有动画，动画期间透明的 .ant-modal-wrap 仍盖在画布上，双击会落在它上面（HC-11 复跑时间歇失败的原因）
+    await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0, { timeout: 10_000 });
     const layout: Array<[number, number, string]> = [
         [550, 200, "视频"],
         [850, 200, "音频"],
