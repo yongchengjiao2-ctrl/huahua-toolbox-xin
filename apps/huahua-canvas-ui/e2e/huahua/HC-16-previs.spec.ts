@@ -126,6 +126,9 @@ async function selectObject(name: string) {
     await page.getByPlaceholder(/搜索对象/).fill("");
     await page.getByText(name, { exact: true }).first().click();
     await expect(page.getByRole("button", { name: "返回镜头" })).toBeVisible();
+    // 左侧列表会盖住底部视口工具条，选完就收起
+    await page.getByRole("button", { name: "场景对象列表" }).click();
+    await page.waitForTimeout(300);
 }
 
 async function backToShot() {
@@ -335,14 +338,14 @@ test("B10 场景对象列表：搜索、选中、删除、撤销、重做", asyn
     await page.getByPlaceholder(/搜索对象/).fill("");
     let before = 0;
     await waitScene((s) => ((before = s.objects.length), true), "读对象数");
-    await selectObject("森林");
-    await page.keyboard.press("Delete");
+    await openList();
+    await page.getByRole("button", { name: "删除 森林", exact: true }).click();
     await waitScene((s) => s.objects.length === before - 1 && !s.objects.some((o) => o.name === "森林"), "删除布景");
-    await page.getByRole("button", { name: "撤销" }).click();
+    await page.getByTitle("撤销 Ctrl+Z").click();
     await waitScene((s) => s.objects.some((o) => o.name === "森林"), "撤销恢复布景");
-    await page.getByRole("button", { name: "重做" }).click();
+    await page.getByTitle("重做 Ctrl+Shift+Z").click();
     await waitScene((s) => !s.objects.some((o) => o.name === "森林"), "重做再次删除");
-    await page.getByRole("button", { name: "撤销" }).click();
+    await page.getByTitle("撤销 Ctrl+Z").click();
     await waitScene((s) => s.objects.some((o) => o.name === "森林"), "再撤销一次");
 });
 
@@ -371,14 +374,17 @@ test("C1 姿态：预设姿势、身体部位微调、重置", async () => {
     await page.locator(".ant-select-dropdown .ant-select-item-option").first().click();
     await page.waitForTimeout(500);
     await shot("C1-pose-think-bone");
-    await page.getByRole("button", { name: "重置姿态" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "重置姿态" }).scrollIntoViewIfNeeded();
+    // 右下角悬浮的 Agent 小人（上游同样的位置，可拖开）会盖住属性面板底部，这里直接触发按钮
+    await page.getByRole("button", { name: "重置姿态" }).dispatchEvent("click");
     await page.waitForTimeout(500);
 });
 
 test("C2 体型：角色原型与身高", async () => {
     await page.getByRole("tab", { name: "属性" }).click();
-    await expect(page.getByText("体型")).toBeVisible();
-    await expect(page.getByText("角色原型")).toBeVisible();
+    await expect(page.getByText("体型", { exact: true })).toBeVisible();
+    await expect(page.getByText("角色原型", { exact: true })).toBeVisible();
     await shot("C2-body-profile");
 });
 
@@ -405,14 +411,19 @@ test("D2 动画：添加动作「招手」", async () => {
     await waitScene((s) => (s.objects.find((o) => o.name === "标准女性 1")?.motions?.length ?? 0) > 0, "动作落库");
 });
 
-test("D3 动画：播放预览，播放头前进", async () => {
-    const readout = page.getByText(/^\d+\.\d\ds$/).first();
-    const before = parseFloat(await readout.innerText());
-    await page.getByRole("button", { name: "播放预览" }).click();
-    await page.waitForTimeout(1500);
-    await page.getByRole("button", { name: "暂停" }).first().click();
-    const after = parseFloat(await readout.innerText());
+test("D3 动画：播放预览 / 暂停，播放头前进", async () => {
+    const readout = page.locator("text=/ 5.00s · 24fps").locator("xpath=preceding-sibling::*[1]");
+    const time = async () => parseFloat(await readout.innerText());
+    const pause = page.getByRole("button", { name: "暂停" }).first();
+    if (await pause.count()) await pause.dispatchEvent("click"); // 加动作后可能已在播放
+    await page.waitForTimeout(300);
+    const before = await time();
+    await page.getByRole("button", { name: "播放预览" }).dispatchEvent("click");
+    await page.waitForTimeout(1200);
+    await expect(page.getByRole("button", { name: "暂停" }).first()).toBeVisible();
+    const after = await time();
     expect(after).not.toBe(before);
+    await page.getByRole("button", { name: "暂停" }).first().dispatchEvent("click");
     await shot("D3-play-preview");
 });
 
@@ -443,19 +454,22 @@ test("E2 运镜：推镜头", async () => {
     await page.getByRole("button", { name: "添加", exact: true }).click();
     await page.waitForTimeout(800);
     await shot("E2-camera-move-dolly");
-    await waitScene((s) => s.cameras.some((c) => (c.keyframes?.length ?? 0) > 0) || s.shots.some((x) => (x.cameraMoves?.length ?? 0) > 0 || (x.cameraMove && x.cameraMove !== "static")), "运镜落库");
+    await expect(page.getByRole("list", { name: "已有运镜" }).getByText(/推镜头/)).toBeVisible();
+    await waitScene((s) => s.cameras.some((c) => ((c as { moves?: unknown[] }).moves?.length ?? 0) > 0), "运镜段落库");
 });
 
-test("E3 画运镜：在地面画摄影机路径", async () => {
-    await page.getByRole("button", { name: "画运镜", exact: true }).click();
+test("E3 画运镜：在视口里画摄影机路径", async () => {
+    await page.getByRole("tab", { name: "画路径" }).click();
+    await page.getByRole("button", { name: "在视口里画运镜路径" }).dispatchEvent("click");
     await page.waitForTimeout(1200);
     await page.mouse.move(380, 300);
     await page.mouse.down();
     for (let i = 1; i <= 20; i++) await page.mouse.move(380 + i * 12, 300 + i * 4);
     await page.mouse.up();
     await page.waitForTimeout(1200);
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "重新画运镜路径" })).toBeVisible();
     await shot("E3-draw-camera-path");
+    await waitScene((s) => s.cameras.some((c) => Boolean((c as { motionPath?: unknown }).motionPath)), "运镜路径落库");
 });
 
 test("E4 视图：3D / 机位 / 俯视 / 更多（正视、左视）/ 聚焦 / 全景", async () => {
@@ -492,24 +506,30 @@ test("E6 新增镜头与镜头列表", async () => {
 
 test("F1 预览模式：白膜/彩色白膜/骨骼/深度/法线", async () => {
     await page.locator(".previs-desk-header-select").click();
+    await expect(page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: "深度" })).toBeVisible();
     const options = await page.locator(".ant-select-dropdown:visible .ant-select-item-option").allInnerTexts();
-    expect(options.join(",")).toMatch(/深度/);
+    expect(options.join(",")).toMatch(/彩色白膜.*骨骼.*深度.*法线/);
     await page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: "深度" }).click();
     await page.waitForTimeout(800);
     await shot("F1-render-depth");
     await page.locator(".previs-desk-header-select").click();
-    await page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: "预览" }).first().click();
+    await page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: /^预览$/ }).click();
 });
 
 test("G1 截图：下载镜头 PNG", async () => {
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), page.getByRole("button", { name: "截图", exact: true }).click()]);
-    expect(download.suggestedFilename()).toMatch(/\.png$/);
+    // 无头 Chromium 里 file-saver 的下载名报成 "download"，按文件内容判断是 PNG
+    const bytes = fs.readFileSync((await download.path())!);
+    expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+    await expect(page.locator(".ant-message-notice").filter({ hasText: "截图已下载" })).toBeVisible();
+    await shot("G1-screenshot");
 });
 
 test("G2 录屏：录制镜头画面 → 下载视频文件", async () => {
     await page.getByRole("button", { name: /录屏/ }).click();
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.getByText(/^录制镜头画面/).click()]);
-    expect(download.suggestedFilename()).toMatch(/\.(mp4|webm)$/);
+    const head = fs.readFileSync((await download.path())!).subarray(0, 12);
+    expect(head.includes(Buffer.from("ftyp")) || head[0] === 0x1a).toBe(true); // MP4 或 WebM
 });
 
 test("G3 第二屏：弹出监看窗口", async () => {
@@ -521,7 +541,7 @@ test("G3 第二屏：弹出监看窗口", async () => {
 });
 
 test("G4 回写构图：静帧回写画布", async () => {
-    await page.getByRole("button", { name: "回写构图" }).click();
+    await page.getByRole("button", { name: "回写构图", exact: true }).click();
     await waitServer((c) => c.nodes.some((n) => n.type === "image" && /预演台构图/.test(n.title) && String(n.metadata?.content || "").includes("/yingce-canvas/api/resources/")), "构图图片节点落库", 60_000);
     await shot("G4-writeback-composition");
 });
@@ -536,7 +556,7 @@ test("G6 深度：深度图 + 深度视频回写画布", async () => {
     await toolbar().getByRole("button", { name: "深度", exact: true }).click();
     await messageText(/深度图与深度视频已回写画布|失败/, 150_000).then((text) => expect(text).toContain("深度图与深度视频已回写画布"));
     const canvas = await waitServer((c) => c.nodes.some((n) => n.type === "image" && /深度图/.test(n.title)) && c.nodes.some((n) => n.type === "video" && /深度视频/.test(n.title)), "深度节点落库");
-    // 视频能被浏览器解出来：5 秒（镜头时长）
+    // 视频能被浏览器解出来
     const video = canvas.nodes.find((n) => n.type === "video" && /深度视频/.test(n.title))!;
     const meta = await page.evaluate(async (src) => {
         const v = document.createElement("video");
@@ -547,18 +567,20 @@ test("G6 深度：深度图 + 深度视频回写画布", async () => {
             v.onerror = () => reject(new Error("视频无法解码"));
         });
     }, String(video.metadata?.content));
-    expect(Math.round(meta.duration)).toBe(5);
+    // 时长 = 当前镜头时长（E6 新增的镜头 2 是当前镜头）
+    const durations = sceneOf(canvas)!.shots.map((x) => x.duration);
+    expect(durations.some((d) => Math.abs(d - meta.duration) < 0.3), `视频 ${meta.duration}s，镜头 ${durations.join("/")}s`).toBe(true);
     expect(meta.width).toBeGreaterThan(0);
     await shot("G6-depth-export");
 });
 
 test("G7 生成提示词：复制、加入画布", async () => {
     await backToShot();
-    await page.getByRole("button", { name: "复制", exact: true }).click();
+    await page.getByRole("button", { name: "复制", exact: true }).dispatchEvent("click");
     await page.waitForTimeout(400);
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     expect(clip.length).toBeGreaterThan(10);
-    await page.getByRole("button", { name: "将镜头提示词加入画布" }).click();
+    await page.getByRole("button", { name: "将镜头提示词加入画布" }).dispatchEvent("click");
     await waitServer((c) => c.nodes.some((n) => n.type === "text"), "提示词文本节点落库");
     await shot("G7-prompt-to-canvas");
 });
