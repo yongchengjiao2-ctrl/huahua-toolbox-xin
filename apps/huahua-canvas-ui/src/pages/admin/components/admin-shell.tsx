@@ -67,6 +67,7 @@ import { AdminTooltip } from "../ui/controls";
 import { AdminGlobalSearch } from "./admin-global-search";
 import type { AdminSearchEntry } from "../lib/navigation-search";
 import { AdminDensityProvider, useAdminDensity } from "./admin-density";
+import { huahuaAdminNavVisible, huahuaAdminPage } from "@/huahua/admin-ops";
 import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
 import "../theme/admin-chrome.css";
@@ -186,7 +187,7 @@ function findAdminNavigation(pathname: string) {
 }
 
 function visibleNavigationGroups(features: Partial<Record<"frontendModelsEnabled", boolean>>) {
-    return adminNavigation.map((group) => ({ ...group, items: group.items.filter((item) => !item.requireFeature || features[item.requireFeature]) })).filter((group) => group.items.length > 0);
+    return adminNavigation.map((group) => ({ ...group, items: group.items.filter((item) => huahuaAdminNavVisible(item.path) && (!item.requireFeature || features[item.requireFeature])) })).filter((group) => group.items.length > 0);
 }
 
 // v2：从“全部展开”改为默认只展开当前所在分组，菜单更紧凑。
@@ -218,6 +219,7 @@ export function AdminShell() {
 
 function AdminShellLayout() {
     const { density } = useAdminDensity();
+    const { pathname } = useLocation();
     const features = useUserStore((state) => state.features);
     const searchEntries = visibleNavigationGroups(features).flatMap((group) => group.items.map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
     const appearance = useAppearanceStore((state) => state.appearance);
@@ -282,15 +284,17 @@ function AdminShellLayout() {
                     <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                         <MobileAdminNavigation />
                         <AdminSearchEntriesContext.Provider value={searchEntries}>
-                            <Suspense
-                                fallback={
-                                    <div className="p-8 text-sm" role="status">
-                                        正在加载管理页面…
-                                    </div>
-                                }
-                            >
-                                <Outlet />
-                            </Suspense>
+                            {huahuaAdminPage(pathname) ?? (
+                                <Suspense
+                                    fallback={
+                                        <div className="p-8 text-sm" role="status">
+                                            正在加载管理页面…
+                                        </div>
+                                    }
+                                >
+                                    <Outlet />
+                                </Suspense>
+                            )}
                         </AdminSearchEntriesContext.Provider>
                     </section>
                 </main>

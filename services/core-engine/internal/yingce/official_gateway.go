@@ -284,6 +284,9 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		} else if rehearsalWantsJSON(msgs) {
 			synthText = rehearsalStructuredJSON(promptText) // HC-12：画布短剧流水线的结构化工序（作品圣经、拆集、分镜脚本）
 		}
+		if doc, ok := rehearsalEcommerceJSON(msgs); ok {
+			synthText = doc // HC-17：电商 Agent 的商品理解、创意方向、整套策划
+		}
 		_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
 		if turn, ok := parseRehearsalAgentTurn(payload); ok {
 			writeRehearsalAgentStep(w, r, rawBody, turn, reqID, selectedModel, stream) // HC-13：画布 Agent（带 tools）

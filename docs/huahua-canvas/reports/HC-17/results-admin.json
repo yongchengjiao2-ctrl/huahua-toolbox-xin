@@ -1,0 +1,190 @@
+{
+  "ok": [
+    {
+      "id": "A04",
+      "name": "站长从账号菜单进入画布运维；菜单里没有花花统一管理的页面",
+      "note": ""
+    },
+    {
+      "id": "A05-01",
+      "name": "运行总览（/admin）",
+      "note": ""
+    },
+    {
+      "id": "A05-02",
+      "name": "访问统计（/admin/traffic）",
+      "note": ""
+    },
+    {
+      "id": "A05-03",
+      "name": "请求明细（/admin/logs）",
+      "note": ""
+    },
+    {
+      "id": "A05-04",
+      "name": "系统性能（/admin/settings/system-performance）",
+      "note": ""
+    },
+    {
+      "id": "A05-05",
+      "name": "用户管理（/admin/users）",
+      "note": ""
+    },
+    {
+      "id": "A05-06",
+      "name": "系统公告（/admin/announcements）",
+      "note": ""
+    },
+    {
+      "id": "A05-07",
+      "name": "常驻通知（/admin/banner-announcements）",
+      "note": ""
+    },
+    {
+      "id": "A05-08",
+      "name": "用户反馈（/admin/feedbacks）",
+      "note": ""
+    },
+    {
+      "id": "A05-09",
+      "name": "Agent 记忆（/admin/agent-lessons）",
+      "note": ""
+    },
+    {
+      "id": "A05-10",
+      "name": "渠道与模型（/admin/channels）",
+      "note": ""
+    },
+    {
+      "id": "A05-11",
+      "name": "工作台工具（/admin/workbench-tools）",
+      "note": ""
+    },
+    {
+      "id": "A05-12",
+      "name": "提示词模板（/admin/prompt-templates）",
+      "note": ""
+    },
+    {
+      "id": "A05-13",
+      "name": "姿势库（/admin/pose-library）",
+      "note": ""
+    },
+    {
+      "id": "A05-14",
+      "name": "绘图工具（/admin/settings/drawing-engine）",
+      "note": ""
+    },
+    {
+      "id": "A05-15",
+      "name": "插件管理（/admin/plugins）",
+      "note": ""
+    },
+    {
+      "id": "A05-16",
+      "name": "MCP 管理（/admin/mcp）",
+      "note": ""
+    },
+    {
+      "id": "A05-17",
+      "name": "技能管理（/admin/skills）",
+      "note": ""
+    },
+    {
+      "id": "A05-18",
+      "name": "技能分类（/admin/skill-curation）",
+      "note": ""
+    },
+    {
+      "id": "A05-19",
+      "name": "存储资源（/admin/resources）",
+      "note": ""
+    },
+    {
+      "id": "A05-20",
+      "name": "官方素材库（/admin/official-assets）",
+      "note": ""
+    },
+    {
+      "id": "A05-21",
+      "name": "发现画布管理（/admin/discover-canvases）",
+      "note": ""
+    },
+    {
+      "id": "A05-22",
+      "name": "素材推荐审核（/admin/official-asset-recommendations）",
+      "note": ""
+    },
+    {
+      "id": "A05-23",
+      "name": "电商 Agent 配置（/admin/ecommerce/agent）",
+      "note": ""
+    },
+    {
+      "id": "A05-24",
+      "name": "知识与技能（/admin/ecommerce/library）",
+      "note": ""
+    },
+    {
+      "id": "A05-25",
+      "name": "知识与技能（/admin/ecommerce/library/skills）",
+      "note": ""
+    },
+    {
+      "id": "A05-26",
+      "name": "知识与技能（/admin/ecommerce/library/categories）",
+      "note": ""
+    },
+    {
+      "id": "A05-27",
+      "name": "站点及外观（/admin/settings/appearance）",
+      "note": ""
+    },
+    {
+      "id": "A05-28",
+      "name": "功能开放（/admin/settings/features）",
+      "note": ""
+    },
+    {
+      "id": "A05-29",
+      "name": "存储服务（/admin/settings/storage）",
+      "note": ""
+    },
+    {
+      "id": "A05-30",
+      "name": "数据库备份（/admin/settings/database-backup）",
+      "note": ""
+    },
+    {
+      "id": "A05-31",
+      "name": "资源与策略（/admin/settings/runtime-policy）",
+      "note": ""
+    },
+    {
+      "id": "A05-32",
+      "name": "方舟素材库（/admin/settings/ark-private-assets）",
+      "note": ""
+    },
+    {
+      "id": "A05-33",
+      "name": "第三方参数配置（/admin/settings/third-party）",
+      "note": ""
+    },
+    {
+      "id": "A05-34",
+      "name": "模型响应拦截（/admin/settings/response-interception）",
+      "note": ""
+    },
+    {
+      "id": "A06",
+      "name": "花花统一管理的 13 个页面：直接打开给出说明",
+      "note": ""
+    },
+    {
+      "id": "A07",
+      "name": "统一管理的写接口对站长也锁定",
+      "note": ""
+    }
+  ],
+  "failed": []
+}

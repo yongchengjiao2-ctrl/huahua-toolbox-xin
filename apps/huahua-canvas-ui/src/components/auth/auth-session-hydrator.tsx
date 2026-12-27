@@ -11,11 +11,13 @@ import { assertCurrentUserSession, captureUserSession, isUserSessionInvalidated,
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore } from "@/stores/use-user-store";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { HuahuaSignInRequired } from "@/huahua/auth-gate";
 import { stripAppBase } from "@/huahua/brand";
+import { ApiError } from "@/services/api/request";
 
 export function AuthSessionHydrator({ children }: { children: ReactNode }) {
     const hydrated = useUserStore((state) => state.hydrated);
-    const [recoveryFailed, setRecoveryFailed] = useState<"session" | "workspace" | PageResourceError | null>(null);
+    const [recoveryFailed, setRecoveryFailed] = useState<"session" | "workspace" | "signed-out" | PageResourceError | null>(null);
     const [retry, setRetry] = useState(0);
 
     useEffect(() => {
@@ -68,7 +70,8 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
                 if (payload.user) preloadWorkspaceRoute(stripAppBase(window.location.pathname));
             } catch (error) {
                 if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) {
-                    const failure = error instanceof PageResourceError ? error : phase;
+                    // HC-17：花花令牌失效（401）时重试没有用，提示去工具箱重新登录。
+                    const failure = error instanceof PageResourceError ? error : error instanceof ApiError && error.status === 401 ? "signed-out" : phase;
                     setRecoveryFailed(failure);
                     recordDiagnosticEvent({
                         category: "navigation",
@@ -89,6 +92,7 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
     }, [retry]);
 
     if (recoveryFailed) {
+        if (recoveryFailed === "signed-out") return <HuahuaSignInRequired next={stripAppBase(window.location.pathname)} />;
         const retryRestore = () => setRetry((value) => value + 1);
         if (recoveryFailed instanceof PageResourceError) return <PageResourceErrorState error={recoveryFailed} onRetry={retryRestore} />;
         return <WorkspaceErrorState title={recoveryFailed === "session" ? "登录状态恢复失败" : "工作区初始化失败"} description="工作区已暂停，请重试。" onRetry={retryRestore} />;

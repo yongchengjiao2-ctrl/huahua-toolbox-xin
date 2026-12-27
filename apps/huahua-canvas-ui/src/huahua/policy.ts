@@ -6,6 +6,12 @@ import { HUAHUA_BRAND, HUAHUA_LOGO } from "./brand";
 import { openHuahuaRecharge, openHuahuaWallet } from "./wallet-events";
 import { HUAHUA_SKIN } from "@/themes/huahua/skin";
 
+/** 花花画布只用工具箱账号单点登录：注册、登录、密码、邮箱、手机号等账号界面都不在画布里出现。 */
+export const HUAHUA_SSO_ONLY = true;
+
+/** 积分与收入在花花积分账本里，引擎自己的余额、消耗、成本恒为 0：运行总览不显示这几项（HC-17）。 */
+export const HUAHUA_CREDITS_EXTERNAL = true;
+
 /**
  * 隐藏：上游欢迎页、用户自建渠道（含 Key 设置）、前台模型直连。
  * 注册、找回密码、登录界面由路由兜底隐藏（见 huahua/auth-gate.tsx）；充值与支付见 interceptWorkspaceWallet。
@@ -69,4 +75,16 @@ export function interceptWorkspaceWallet(detail: { tab?: string; category?: "all
         openHuahuaWallet();
     }
     return true;
+}
+
+/** 功能开放页里锁定的开关（与引擎 internal/huahua/lockdown.go 的 lockedFeatures 一致）。 */
+const LOCKED_FEATURES: Record<string, string> = {
+    creditsEnabled: "积分统一走花花积分账本，画布里不单独开关。",
+    teamsEnabled: "团队来自花花工具箱「会员中心 → 团队」，自动同步，始终可用。",
+    customChannelsEnabled: "花花画布不支持用户自建渠道和自填 Key。",
+    frontendModelsEnabled: "模型由花花站长后台「AI 服务 → 花花画布」统一配置。",
+};
+
+export function huahuaLockedFeature(key: string): string | undefined {
+    return LOCKED_FEATURES[key];
 }

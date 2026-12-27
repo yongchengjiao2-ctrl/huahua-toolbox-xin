@@ -81,6 +81,8 @@ export const HUAHUA_BRAND_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]>
     [/在线影策画布/g, "在线花花画布"],
     [/影策画布/g, "花花画布"],
     [/影策/g, "花花画布"],
+    // HC-17：上游电商 Agent 的内部昵称，用户不知道是谁。
+    [/小夜/g, "电商 Agent "],
     // brandStudioLabel()：站点用内置品牌时显示的英文副标。
     [/"YINGCE STUDIO"/g, '"HUAHUA CANVAS"'],
 ];
@@ -105,7 +107,7 @@ export function huahuaBrandText(webDir: string): Plugin {
             // src/huahua/ 是花花自己的代码，里面识别上游品牌名的逻辑不能被替换。
             if (!file.startsWith(srcDir) || file.startsWith(`${srcDir}/huahua/`) || !/\.(?:[cm]?[jt]sx?|css)$/.test(file) || /\.test\.[jt]sx?$/.test(file)) return null;
             const i18nCatalog = file.startsWith(`${srcDir}/i18n/messages/`);
-            if (!code.includes("影策") && !code.includes('"YINGCE STUDIO"') && !(i18nCatalog && /\bYingce\b/.test(code))) return null;
+            if (!code.includes("影策") && !code.includes("小夜") && !code.includes('"YINGCE STUDIO"') && !(i18nCatalog && /\bYingce\b/.test(code))) return null;
             return { code: replaceBrandText(code, i18nCatalog), map: null };
         },
     };

@@ -1,4 +1,5 @@
 import type { ColumnsType } from "antd/es/table";
+import { HUAHUA_SSO_ONLY } from "@/huahua/policy";
 import { Coins, Eye, Pencil, Power } from "lucide-react";
 
 import { formatCredits } from "@/constant/credits";
@@ -11,7 +12,10 @@ import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 
 export type UserColumnKey = "user" | "email" | "credits" | "recharged" | "consumed" | "role" | "group" | "status" | "lastLoginAt" | "createdAt" | "actions";
 
-export const userColumnOptions: Array<{ key: UserColumnKey; label: string; locked?: boolean }> = [
+// HC-17：积分、充值、分组、邮箱都在花花工具箱里管理，引擎里的这些列恒为空，花花环境不列出。
+const HUAHUA_MANAGED_COLUMNS: ReadonlySet<UserColumnKey> = new Set(HUAHUA_SSO_ONLY ? (["group", "credits", "recharged", "consumed", "email"] as const) : []);
+
+const allUserColumnOptions: Array<{ key: UserColumnKey; label: string; locked?: boolean }> = [
     { key: "user", label: "用户", locked: true },
     { key: "group", label: "基础分组" },
     { key: "role", label: "角色" },
@@ -24,6 +28,11 @@ export const userColumnOptions: Array<{ key: UserColumnKey; label: string; locke
     { key: "createdAt", label: "注册时间" },
     { key: "actions", label: "操作", locked: true },
 ];
+
+export const userColumnOptions = allUserColumnOptions.filter((column) => !HUAHUA_MANAGED_COLUMNS.has(column.key));
+
+/** 引擎内部的同步账号，停用会让模型同步失败。 */
+const HUAHUA_SYSTEM_USER_ID = "huahua-system";
 
 export function createUserColumns({
     actorId,
@@ -161,14 +170,19 @@ export function createUserColumns({
                     primary={{ label: "详情", icon: <Eye className="size-3.5" />, onClick: () => onView(user) }}
                     visibleActionCount={3}
                     actions={[
-                        { key: "edit", label: "编辑", icon: <Pencil className="size-3.5" />, onClick: () => onEdit(user) },
-                        { key: "credits", label: "调积分", icon: <Coins className="size-3.5" />, onClick: () => onAdjustCredits(user) },
+                        // HC-17：资料、角色、密码每次打开画布都按花花账号同步，积分在花花积分账本里：花花环境只留「详情」和「停用」。
+                        ...(HUAHUA_SSO_ONLY
+                            ? []
+                            : [
+                                  { key: "edit", label: "编辑", icon: <Pencil className="size-3.5" />, onClick: () => onEdit(user) },
+                                  { key: "credits", label: "调积分", icon: <Coins className="size-3.5" />, onClick: () => onAdjustCredits(user) },
+                              ]),
                         {
                             key: "toggle-status",
                             label: user.status === "active" ? "停用" : "启用",
                             icon: <Power className="size-3.5" />,
                             danger: user.status === "active",
-                            disabled: user.id === actorId,
+                            disabled: user.id === actorId || user.id === HUAHUA_SYSTEM_USER_ID,
                             confirm: {
                                 title: user.status === "active" ? "停用这个用户？" : "重新启用这个用户？",
                                 description: user.status === "active" ? "停用后会清除该用户登录态，但保留身份、任务和积分流水。" : "启用后，该用户可以重新登录并继续使用原有数据。",
@@ -181,7 +195,7 @@ export function createUserColumns({
             ),
         },
     ];
-    return columns.filter((column) => visibleColumns.has(column.key));
+    return columns.filter((column) => visibleColumns.has(column.key) && !HUAHUA_MANAGED_COLUMNS.has(column.key));
 }
 
 function formatTime(value?: string) {
