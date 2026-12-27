@@ -186,7 +186,7 @@ func (s *Service) ImportResourceURL(userID string, rawURL string, kind string, w
 	if err != nil {
 		return nil, err
 	}
-	payload, err := downloadRemoteResource(rawURL, megabytes(policy.Resource.ResourceUploadMB))
+	payload, err := downloadUserResource(rawURL, megabytes(policy.Resource.ResourceUploadMB))
 	if err != nil {
 		return nil, err
 	}

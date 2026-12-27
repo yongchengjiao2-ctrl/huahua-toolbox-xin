@@ -27,11 +27,15 @@ func TestHC12RehearsalStructuredJSON(t *testing.T) {
 		Episodes   []struct {
 			Chapters []int `json:"chapters"`
 		} `json:"episodes"`
-		Shots  []map[string]any `json:"shots"`
-		Status string           `json:"status"`
+		Shots                                    []map[string]any `json:"shots"`
+		Status                                   string           `json:"status"`
+		SkillName, Tag, Description, Instruction string           // HC-14：技能草稿
 	}
 	if err := json.Unmarshal([]byte(rehearsalStructuredJSON("本批原文：\n[3] 第三章 出城\n正文\n\n## [4] 第四章\n")), &doc); err != nil {
 		t.Fatal(err)
+	}
+	if doc.SkillName == "" || doc.Tag == "" || doc.Description == "" || doc.Instruction == "" {
+		t.Fatalf("技能草稿字段不全：%+v", doc)
 	}
 	if len(doc.Characters) == 0 || len(doc.Scenes) == 0 || len(doc.Episodes) != 1 || len(doc.Episodes[0].Chapters) != 2 || doc.Episodes[0].Chapters[0] != 3 || len(doc.Shots) != 3 || doc.Status != "ok" {
 		t.Fatalf("占位 JSON 字段不全：%+v", doc)

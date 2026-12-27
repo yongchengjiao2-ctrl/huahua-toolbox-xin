@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"yingce/backend/internal/outbound"
 )
 
 func localObjectKey(userID string, kind string, fileName string, mimeType string, now time.Time) string {
@@ -187,11 +188,19 @@ type remoteResourcePayload struct {
 }
 
 func downloadRemoteResource(rawURL string, maxBytes int64) (remoteResourcePayload, error) {
-	parsed, err := validateRemoteResourceURL(rawURL)
+	return fetchRemoteResource(rawURL, maxBytes, validateRemoteResourceURL, OutboundHTTPClient(3*time.Minute))
+}
+
+// downloadUserResource 下载用户提交的网址：花花模式下只允许公网地址（见 outbound.ValidateUserURL）。
+func downloadUserResource(rawURL string, maxBytes int64) (remoteResourcePayload, error) {
+	return fetchRemoteResource(rawURL, maxBytes, ValidateUserURL, outbound.UserURLHTTPClient(3*time.Minute))
+}
+
+func fetchRemoteResource(rawURL string, maxBytes int64, validate func(string) (*url.URL, error), client *http.Client) (remoteResourcePayload, error) {
+	parsed, err := validate(rawURL)
 	if err != nil {
 		return remoteResourcePayload{}, err
 	}
-	client := OutboundHTTPClient(3 * time.Minute)
 	req, err := http.NewRequest(http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return remoteResourcePayload{}, err

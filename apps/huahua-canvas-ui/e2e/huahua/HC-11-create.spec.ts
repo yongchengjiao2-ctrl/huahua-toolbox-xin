@@ -474,7 +474,12 @@ test("24 图片工作台：作品查看、下载原图、复用参数、做成�
 });
 
 test("25 视频工作台：首帧 + 描述 + 时长/画幅 → 生成 → 作品可播放", async () => {
-    await promptBox().fill(`杯子缓慢旋转展示 ${RUN}`);
+    // 刚从图片页跳过来，视频页挂载完成前填的内容会丢；填完确认留住了再往下走
+    await expect(async () => {
+        await promptBox().fill(`杯子缓慢旋转展示 ${RUN}`);
+        await page.waitForTimeout(400);
+        await expect(promptBox()).toContainText(`杯子缓慢旋转展示 ${RUN}`, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
     const spec = page.getByRole("region", { name: "模型与规格" });
     await spec.getByRole("radiogroup", { name: "画幅" }).getByRole("radio", { name: /^9:16/ }).click();
     await spec.getByRole("combobox", { name: "时长" }).click();

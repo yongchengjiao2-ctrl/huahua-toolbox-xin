@@ -130,6 +130,13 @@ func (s *Service) EnsureBuiltinSkills() error {
 			continue
 		}
 		current.Instruction = item.skill.Instruction
+		// 花花（HC-14）：addSkillArchiveVersion 会整行保存 current，这里先带上刚写入的新信息，
+		// 否则升级后第一次启动会把名称、简介、作者又写回旧值，要再重启一次才更新。
+		current.AuthorName, current.AuthorAvatarURL, current.SortWeight = item.skill.AuthorName, item.skill.AuthorAvatarURL, item.skill.SortWeight
+		if !edits.info {
+			current.Name, current.Description, current.Tag = item.skill.Name, item.skill.Description, item.skill.Tag
+			current.MarkdownURL, current.ExtraInfo = item.skill.MarkdownURL, item.skill.ExtraInfo
+		}
 		if err := s.addSkillArchiveVersion(&current, item.archive, "builtin", "", "", "", "", false); err != nil {
 			return fmt.Errorf("同步内置技能 %s 文件包失败: %w", item.skill.ID, err)
 		}

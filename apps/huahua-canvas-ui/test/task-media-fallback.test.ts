@@ -44,18 +44,23 @@ describe("media fallback", () => {
 });
 
 describe("task cancellation policy", () => {
-    test("does not expose cancellation after a task is created", () => {
+    // 花花（HC-14）：创作历史可以取消「还没提交到模型」的任务；上游这里不提供取消。
+    // 能不能取消只由 canCancelGenerationTask 决定（与画布任务面板同一条规则），提交后不可取消。
+    test("only exposes cancellation before the task is submitted upstream", () => {
         const list = source("../src/pages/tasks/task-list-row.tsx");
         const grid = source("../src/pages/tasks/task-grid-card.tsx");
         const page = source("../src/pages/tasks/index.tsx");
         const detail = source("../src/pages/tasks/task-detail-modal.tsx");
 
         expect(detail).not.toContain("cancelGenerationTask");
+        expect(detail).toContain("{canCancelGenerationTask(task) ? (");
+        expect(list).toContain("onCancel && canCancelGenerationTask(task)");
+        expect(grid).toContain("onCancel && canCancelGenerationTask(task)");
         expect(list).not.toContain("isTaskCancellable");
         expect(list).not.toContain("取消任务");
         expect(grid).not.toContain("isTaskCancellable");
         expect(grid).not.toContain("取消任务");
-        expect(page).not.toContain("cancelGenerationTask");
+        expect(page).toContain("canCancelGenerationTask(latest) ? await cancelGenerationTask(task.id) : latest");
         expect(page).not.toContain('runAction(detailTask.id, "cancel")');
         // 进行中统计按「非终态」兜底：后端可能出现枚举外的中间态（如 Agent 控制面超时任务），
         // 白名单匹配会让这些任务不在任何 tab 里，导致总数对不上。

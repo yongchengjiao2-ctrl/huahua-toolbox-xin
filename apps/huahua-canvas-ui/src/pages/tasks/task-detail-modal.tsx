@@ -1,14 +1,15 @@
 import { App, Button } from "antd";
-import { AlertCircle, Bug, Copy, Maximize2, RefreshCw, RotateCcw, X } from "lucide-react";
+import { AlertCircle, Bug, CircleStop, Copy, Maximize2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { MediaPreview } from "@/components/media-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { RelativeTime } from "@/components/ui/product/relative-time";
 import { currentLocale, translate } from "@/i18n";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
+import { canCancelGenerationTask, formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { canQueryFailedVideoProviderTask, formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { isTaskActive, isTaskFailed, isTaskRetryBlocked, providerCancelStatusLabel, taskAttentionReason, TaskBilling, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
@@ -24,6 +25,7 @@ type TaskDetailModalProps = {
     creditsEnabled: boolean;
     onClose: () => void;
     onRetry: (task: GenerationTask) => void;
+    onCancel: (task: GenerationTask) => void;
     onQueryProvider: (task: GenerationTask) => void;
     onExportDiagnostics: (task: GenerationTask) => void;
     onPreviewMedia: (media: { url: string; kind: "image" | "video"; title: string }) => void;
@@ -33,7 +35,7 @@ type TaskDetailModalProps = {
  * 任务详情弹窗：左侧是结果、提示词和运行日志，右侧是任务信息、参数和原始结果；操作集中在底栏。
  * 打开时先用列表里的摘要渲染，详情和日志到达后原位替换。
  */
-export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, canvasName, modelName, creditsEnabled, onClose, onRetry, onQueryProvider, onExportDiagnostics, onPreviewMedia }: TaskDetailModalProps) {
+export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, canvasName, modelName, creditsEnabled, onClose, onRetry, onCancel, onQueryProvider, onExportDiagnostics, onPreviewMedia }: TaskDetailModalProps) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const copyText = async (value: string) => {
@@ -60,6 +62,7 @@ export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, ca
                     creditsEnabled={creditsEnabled}
                     onClose={onClose}
                     onRetry={() => onRetry(task)}
+                    onCancel={() => onCancel(task)}
                     onQueryProvider={() => onQueryProvider(task)}
                     onExportDiagnostics={() => onExportDiagnostics(task)}
                     onPreviewMedia={onPreviewMedia}
@@ -81,14 +84,16 @@ function TaskDetailContent({
     creditsEnabled,
     onClose,
     onRetry,
+    onCancel,
     onQueryProvider,
     onExportDiagnostics,
     onPreviewMedia,
     onCopy,
-}: Omit<TaskDetailModalProps, "task" | "actingId" | "onRetry" | "onQueryProvider" | "onExportDiagnostics"> & {
+}: Omit<TaskDetailModalProps, "task" | "actingId" | "onRetry" | "onCancel" | "onQueryProvider" | "onExportDiagnostics"> & {
     task: GenerationTask;
     acting: boolean;
     onRetry: () => void;
+    onCancel: () => void;
     onQueryProvider: () => void;
     onExportDiagnostics: () => void;
     onCopy: (value: string) => void;
@@ -259,6 +264,11 @@ function TaskDetailContent({
                     <Copy aria-hidden="true" />
                 </button>
                 <div className="task-detail-actions">
+                    {canCancelGenerationTask(task) ? (
+                        <Button danger icon={<CircleStop className="size-4" />} loading={acting} onClick={onCancel}>
+                            {t("library.tasks.cancel.action")}
+                        </Button>
+                    ) : null}
                     {failed ? (
                         <Button icon={<Bug className="size-4" />} onClick={onExportDiagnostics}>
                             {t("library.tasks.detail.exportDiagnostics")}
@@ -314,7 +324,7 @@ function TaskResultGallery({ urls, taskType, title, onPreview }: { urls: string[
     );
 }
 
-function resultMediaUrls(value?: string) {
+export function resultMediaUrls(value?: string) {
     if (!value) return [];
     let parsed: unknown;
     try {
@@ -327,8 +337,11 @@ function resultMediaUrls(value?: string) {
         if (typeof item === "string") {
             const isInlineMedia = /^(data:image\/|data:video\/)/.test(item);
             const isMediaPath = /\.(png|jpe?g|webp|gif|avif|mp4|webm|mov)(?:$|\?)/i.test(item);
+            // 生成结果多数存成引擎资源地址 /api/resources/<id>/file（没有扩展名），花花部署在子路径下还要补接口前缀。
+            const isResourceUrl = /^\/api\/(?:public\/)?resources\/[^/]+\/file(?:$|\?)/.test(item);
             const isNamedMediaUrl = /^(https?:|blob:)/.test(item) && /(url|image|video|result|output|media)/i.test(key);
-            if ((isInlineMedia || isMediaPath || isNamedMediaUrl) && !urls.includes(item)) urls.push(item);
+            const url = withHuahuaApiPrefix(item);
+            if ((isInlineMedia || isMediaPath || isResourceUrl || isNamedMediaUrl) && !urls.includes(url)) urls.push(url);
             return;
         }
         if (Array.isArray(item)) return item.forEach((value) => visit(value, key));
