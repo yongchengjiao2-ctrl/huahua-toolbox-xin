@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 )
 
@@ -17,6 +16,19 @@ import (
 const agentQuoteTimeout = 4 * time.Second
 
 func (b *Bridge) quoteAgentCharge(userID, prompt string, input map[string]any) (service.AgentChargeQuote, bool) {
+	return b.quoteCharge(userID, "", prompt, input)
+}
+
+// quoteTeamCharge 给团队空间里的任务报价：扣该团队的积分池，可用额度受成员额度限制（HC-21）。
+func (b *Bridge) quoteTeamCharge(userID, teamID, prompt string, input map[string]any) (service.AgentChargeQuote, bool) {
+	huahuaTeam := b.HuahuaTeamIDOf(teamID)
+	if huahuaTeam == "" {
+		return service.AgentChargeQuote{}, false
+	}
+	return b.quoteCharge(userID, huahuaTeam, prompt, input)
+}
+
+func (b *Bridge) quoteCharge(userID, huahuaTeam, prompt string, input map[string]any) (service.AgentChargeQuote, bool) {
 	raw, err := json.Marshal(map[string]any{"prompt": prompt, "input": input})
 	if err != nil {
 		return service.AgentChargeQuote{}, false
@@ -39,14 +51,14 @@ func (b *Bridge) quoteAgentCharge(userID, prompt string, input map[string]any) (
 	if !ready {
 		return service.AgentChargeQuote{}, false
 	}
-	var link model.UserIdentity
-	if err := b.db.Where("provider = ? AND user_id = ?", IdentityProvider, userID).First(&link).Error; err != nil {
+	subject := b.subjectOf(userID)
+	if subject == "" {
 		return service.AgentChargeQuote{}, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentQuoteTimeout)
 	defer cancel()
 	var q LedgerQuote
-	if err := l.do(ctx, http.MethodPost, "/huahua/quote", link.Subject, req, &q); err != nil {
+	if err := l.doForTeam(ctx, http.MethodPost, "/huahua/quote", subject, huahuaTeam, req, &q); err != nil {
 		return service.AgentChargeQuote{}, false
 	}
 	available := q.AvailableMicros

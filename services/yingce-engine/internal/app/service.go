@@ -31,7 +31,9 @@ import (
 )
 
 type Service struct {
-	agentChargeQuoter        AgentChargeQuoter // HC-13：花花账本报价，见 huahua_agent_charge.go
+	gatewayActorSigner       GatewayActorSigner // HC-21：见 huahua_gateway_actor.go
+	teamChargeQuoter         TeamChargeQuoter   // HC-21
+	agentChargeQuoter        AgentChargeQuoter  // HC-13：花花账本报价，见 huahua_agent_charge.go
 	repo                     *repository.Repository
 	dataDir                  string
 	cancelMu                 sync.Mutex

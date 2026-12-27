@@ -452,6 +452,7 @@ func (g *OfficialGateway) handleHuahuaQuote(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	wallet := HuahuaWalletFor(g.membership, userID, 1, "")
+	available := QuoteAvailableMicros(g.membership, userID, req.TeamID, wallet.AvailableMicros)
 	var payable int64
 	if plan.Quote != nil {
 		payable = plan.Quote.PayableMicros
@@ -462,8 +463,8 @@ func (g *OfficialGateway) handleHuahuaQuote(w http.ResponseWriter, r *http.Reque
 		"ok":              true,
 		"quote":           plan.Quote,
 		"payableMicros":   payable,
-		"availableMicros": wallet.AvailableMicros,
-		"sufficient":      wallet.AvailableMicros >= payable,
+		"availableMicros": available,
+		"sufficient":      available >= payable,
 		"rechargeUrl":     wallet.RechargeURL,
 	})
 }

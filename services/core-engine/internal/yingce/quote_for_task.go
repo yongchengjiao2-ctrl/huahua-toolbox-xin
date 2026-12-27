@@ -97,7 +97,7 @@ func (tm *TaskManager) QuoteForTask(in SubmitTaskInput) (TaskQuotePlan, error) {
 		if _, mplan, _, _ := tm.membership.GetState(userID); mplan.DiscountBps > 0 {
 			discBps = mplan.DiscountBps
 		}
-		if _, activeTeam, _ := tm.membership.ListUserTeams(userID); activeTeam != nil && (in.TeamID != "" || activeTeam.ID != "") {
+		if activeTeam := billingTeamFor(tm.membership, userID, in.TeamID); activeTeam != nil {
 			acctScope = "team"
 			// membership 的小组扣费取「个人会员折扣」与「小组折扣」中更低的一个
 			if activeTeam.DiscountBps > 0 && activeTeam.DiscountBps < discBps {

@@ -341,8 +341,9 @@ func registerHuahuaCanvasRoutes(
 				payload := map[string]any{"ok": true, "quote": plan.Quote}
 				if memberEngine != nil {
 					wallet := yingce.HuahuaWalletFor(memberEngine, userID, 1, "")
-					payload["availableMicros"] = wallet.AvailableMicros
-					payload["sufficient"] = wallet.AvailableMicros >= plan.Quote.PayableMicros
+					available := yingce.QuoteAvailableMicros(memberEngine, userID, req.TeamID, wallet.AvailableMicros)
+					payload["availableMicros"] = available
+					payload["sufficient"] = available >= plan.Quote.PayableMicros
 				}
 				writeJSON(w, http.StatusOK, payload)
 				return

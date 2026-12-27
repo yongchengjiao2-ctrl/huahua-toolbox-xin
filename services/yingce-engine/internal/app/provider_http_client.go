@@ -317,6 +317,10 @@ func doBinaryWithConsumer(req *http.Request, onChunk func(string, []byte)) ([]by
 		return nil, "", err
 	}
 	ApplyDefaultOutboundHeaders(req)
+	if err := applyGatewayActor(req); err != nil { // HC-21：放在渠道自定义头之后，不会被覆盖
+		recordProviderRequest(req, startedAt, 0, nil, err)
+		return nil, "", err
+	}
 	client := providerRequestClient(requestTimeout, channelProxyURL, requestKind)
 	resp, err := client.Do(req)
 	if err != nil {
