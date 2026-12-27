@@ -251,7 +251,15 @@ func (s *Service) uploadRunningHubMedia(ctx context.Context, root string, config
 	if err != nil && isPublicMediaURL(strings.TrimSpace(media.URL)) {
 		// 任务里可能只携带了已公开的参考图/视频 URL；RunningHub 上传接口需要字节，
 		// 这里在 SSRF 白名单校验后下载一次，不把外部 URL 直接交给供应商。
-		raw, mimeType, err = getExternalBinary(withProviderRequestKind(ctx, "upload"), strings.TrimSpace(media.URL))
+		if strings.HasPrefix(media.StorageKey, "resource:") {
+			// 平台素材：地址由引擎自己签发，可能在本机。
+			raw, mimeType, err = getExternalBinary(withProviderRequestKind(ctx, "upload"), strings.TrimSpace(media.URL))
+		} else {
+			// 用户自填的外部地址：只允许公网。
+			var payload remoteResourcePayload
+			payload, err = downloadUserResource(strings.TrimSpace(media.URL), maxProviderResponseBytes)
+			raw, mimeType = payload.data, payload.mimeType
+		}
 	}
 	if err != nil {
 		return "", err

@@ -268,7 +268,8 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
 		"CANVAS_DATABASE_DRIVER=sqlite",
 		"CANVAS_AUTO_MIGRATE=true",
-		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
+		// HC-14：只放行本机（官方算力网关、引擎素材地址），不再用 CANVAS_ALLOW_PRIVATE_UPSTREAMS 放开整个内网（SSRF）。
+		// 站长确实要让引擎访问内网服务时，可在启动 core-engine 前自行设置该变量。
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
 		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
 		"HUAHUA_YINGCE_FAST_BOOT=1",

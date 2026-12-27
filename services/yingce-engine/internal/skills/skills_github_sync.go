@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"yingce/backend/internal/outbound"
 
 	"yingce/backend/builtin"
 	"yingce/backend/internal/kernel"
@@ -55,7 +56,7 @@ func (s *Service) syncGitHubSkillPackage(ctx context.Context, skill *model.Skill
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 2 * time.Minute}
+	client := outbound.GitHubHTTPClient(2 * time.Minute)
 	commit, err := heads.resolve(ctx, client, spec)
 	if err != nil {
 		return err
