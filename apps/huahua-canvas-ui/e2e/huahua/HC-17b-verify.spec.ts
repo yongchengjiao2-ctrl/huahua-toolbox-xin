@@ -1,6 +1,6 @@
 // HC-17b 第 3 批复验：
 //   A6  短剧剧情段 →「精修镜头 → 3D 导演台」→ 世界引擎打开（HC-16 报告留下的一项），关闭、刷新后可重新打开；
-//   S   安全回归：普通用户 / 无令牌 / 伪造 hh_role、hh_uid、X-Huahua-* 请求头访问 /admin/*、/internal/* 全部被拒。
+//   S   安全回归：普通用户 / 无令牌 / 伪造 hh_role、hh_uid、X-Huahua-* 请求头访问 /admin/*、/internal/*、站长后台通道 /yingce-canvas-admin/api/* 全部被拒。
 // 网址导入访问本机 / 内网见 HC-14 第 33 步；伪造 X-Huahua-Acting-User 的计费见 scripts/huahua-canvas-hc21-billing-e2e.cjs。
 import { expect, test, type Page } from "playwright/test";
 import { BASE, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, toolboxToken, USER } from "./helpers";
@@ -100,14 +100,14 @@ test("S 安全回归：/admin、/internal 只认真实站长身份", async () =>
     ];
     const routes: Array<[string, string]> = [
         ["GET", "/admin"], ["GET", "/admin/users"], ["GET", "/admin/channels"], ["GET", "/admin/settings/runtime-policy"], ["PUT", "/admin/settings/appearance"], ["POST", "/admin/huahua-sync"], ["GET", "/admin/huahua-sync"],
-        ["GET", "/internal"], ["GET", "/internal/huahua-status"], ["POST", "/internal/huahua-sync"], ["GET", "/%69nternal/huahua-status"], ["GET", "//internal/huahua-status"], ["GET", "/public/../internal/huahua-status"], ["GET", "/public/..%2fadmin/users"],
+        ["GET", "/internal"], ["GET", "/internal/huahua-status"], ["POST", "/internal/huahua-sync"], ["GET", "/%69nternal/huahua-status"], ["GET", "//internal/huahua-status"], ["GET", "/yingce-canvas-admin/api/admin/users"], ["GET", "/yingce-canvas-admin/api/admin/huahua-sync"], ["PUT", "/yingce-canvas-admin/api/admin/settings/appearance"], ["GET", "/yingce-canvas-admin/api/internal/huahua-status"], ["GET", "/public/../internal/huahua-status"], ["GET", "/public/..%2fadmin/users"],
     ];
     // Node 的 fetch 会先把 /../ 规范化，改用原始 HTTP 请求把路径原样发出去
     const http = await import("node:http");
     const raw = (method: string, path: string, headers: Record<string, string>) =>
         new Promise<number>((resolve, reject) => {
             const url = new URL(BASE);
-            const req = http.request({ host: url.hostname, port: url.port, method, path: `/yingce-canvas/api${path}`, headers: { ...JSON_HEADERS, ...headers } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode || 0)); });
+            const req = http.request({ host: url.hostname, port: url.port, method, path: path.startsWith("/yingce-canvas-admin/") ? path : `/yingce-canvas/api${path}`, headers: { ...JSON_HEADERS, ...headers } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode || 0)); });
             req.on("error", reject);
             req.end(method === "GET" ? undefined : "{}");
         });
