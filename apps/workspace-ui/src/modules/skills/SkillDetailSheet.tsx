@@ -75,7 +75,7 @@ export function SkillDetailSheet({
           </div>
           <div className="hh-row-wrap hh-gap-2">
             <Button size="sm" variant="soft" icon={<Zap />} loading={importing} onClick={() => onImport(skill)}>
-              入影策画布
+              入花花画布
             </Button>
             <Button variant="primary" size="sm" icon={<Bot />} onClick={() => onOpenAIInstall(skill)}>
               一键导入 AI 工具

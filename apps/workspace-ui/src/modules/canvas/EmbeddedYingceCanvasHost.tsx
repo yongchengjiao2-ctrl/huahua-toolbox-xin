@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConn } from "@/core/conn";
 import { openDetachedTool, openStandaloneCanvas } from "@/core/desktop";
 import { navigate } from "@/core/router";
 import { useUi } from "@/core/ui-store";
+import { LegacyDataPrompt } from "./LegacyDataPrompt";
 
 /** 画布（iframe）发给宿主的消息。约定见 docs/huahua-canvas/reports/HC-04.md「需要宿主配合」。 */
 export type HuahuaCanvasHostMessage =
@@ -51,6 +52,9 @@ export function EmbeddedYingceCanvasHost({
   const loginRequestedRef = useRef(false);
   const rechargePendingRef = useRef(false);
   const [reloadSeq, setReloadSeq] = useState(0);
+  // HC-20：画布加载完（身份 Cookie 已写好）再查旧版数据；没登录时不提示，免得把旧数据迁到访客名下。
+  const [frameLoadedFor, setFrameLoadedFor] = useState("");
+  const reloadFrame = useCallback(() => setReloadSeq((n) => n + 1), []);
   useEffect(() => {
     if (!loginRequestedRef.current || !token) return;
     loginRequestedRef.current = false;
@@ -178,6 +182,7 @@ export function EmbeddedYingceCanvasHost({
         ref={iframeRef}
         key={`${mode}:${uid || "local"}:${reloadSeq}`}
         src={iframeSrc}
+        onLoad={() => setFrameLoadedFor(uid)}
         title="花花画布"
         allow="clipboard-read; clipboard-write; fullscreen"
         style={{
@@ -188,6 +193,7 @@ export function EmbeddedYingceCanvasHost({
           background: "transparent",
         }}
       />
+      {uid && token ? <LegacyDataPrompt key={uid} ready={frameLoadedFor === uid} onMigrated={reloadFrame} /> : null}
     </div>
   );
 }

@@ -166,119 +166,6 @@ namespace HuahuaToolboxV6
             return false;
         }
 
-        public static string NormalizeYingceDir(string rawPath)
-        {
-            if (string.IsNullOrWhiteSpace(rawPath)) return "";
-            string clean = rawPath.Trim();
-            try
-            {
-                if (File.Exists(clean)) clean = Path.GetDirectoryName(clean);
-                if (string.IsNullOrEmpty(clean) || !Directory.Exists(clean)) return "";
-
-                var candidates = new List<string>
-                {
-                    clean,
-                    Path.Combine(clean, "tools", "yingce"),
-                    Path.Combine(clean, "yingce")
-                };
-                // Support Yingce 1.3.20–1.3.23 portable layout (<InstallRoot>\current.txt + <InstallRoot>\versions\<ver>)
-                string currentTxt = Path.Combine(clean, "current.txt");
-                if (File.Exists(currentTxt))
-                {
-                    try
-                    {
-                        string curVer = File.ReadAllText(currentTxt, Encoding.UTF8).Trim();
-                        if (!string.IsNullOrEmpty(curVer) && curVer.IndexOfAny(new[] { '/', '\\', ':' }) < 0)
-                        {
-                            candidates.Add(Path.Combine(clean, "versions", curVer));
-                        }
-                    }
-                    catch { }
-                }
-                string versionsRoot = Path.Combine(clean, "versions");
-                if (Directory.Exists(versionsRoot))
-                {
-                    try
-                    {
-                        string[] verDirs = Directory.GetDirectories(versionsRoot);
-                        Array.Sort(verDirs, StringComparer.OrdinalIgnoreCase);
-                        for (int vi = verDirs.Length - 1; vi >= 0; vi--)
-                        {
-                            candidates.Add(verDirs[vi]);
-                        }
-                    }
-                    catch { }
-                }
-                string parent = Path.GetDirectoryName(clean);
-                if (!string.IsNullOrEmpty(parent))
-                {
-                    candidates.Add(parent);
-                    string grand = Path.GetDirectoryName(parent);
-                    if (!string.IsNullOrEmpty(grand)) candidates.Add(grand);
-                }
-
-                foreach (string dir in candidates)
-                {
-                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
-                    string nodeExe = Path.Combine(dir, "runtime", "node", "node.exe");
-                    if (!File.Exists(nodeExe)) continue;
-                    string backendExe = Path.Combine(dir, "runtime", "canvas-backend.exe");
-                    string webIndex = Path.Combine(dir, "web", "dist", "index.html");
-                    if (File.Exists(backendExe) || File.Exists(webIndex))
-                    {
-                        return Path.GetFullPath(dir);
-                    }
-                }
-            }
-            catch { }
-            return "";
-        }
-
-        public static string ResolveYingceDir(string baseDir)
-        {
-            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string[] candidates = new[]
-            {
-                Path.Combine(baseDir ?? "", "tools", "yingce"),
-                ReadLink("yingce"),
-                Environment.GetEnvironmentVariable("HUAHUA_YINGCE_DIR"),
-                Environment.GetEnvironmentVariable("YINGCE_DIR"),
-                Path.Combine(GetDataRoot(), "runtimes", "yingce"),
-                Path.Combine(localApp, "YingceCanvas"),
-                Path.Combine(localApp, "花花的工具箱", "tools", "yingce"),
-                Path.Combine(localApp, "HuahuaToolboxV6", "tools", "yingce"),
-                Path.Combine(progFiles, "YingceCanvas")
-            };
-            foreach (string c in candidates)
-            {
-                string valid = NormalizeYingceDir(c);
-                if (!string.IsNullOrEmpty(valid)) return valid;
-            }
-            return "";
-        }
-
-        public static string ResolveYingceHostScript(string baseDir)
-        {
-            string direct = Path.Combine(baseDir ?? "", "tools", "yingce-host", "host-v3.cjs");
-            if (File.Exists(direct)) return direct;
-
-            string cur = baseDir;
-            for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
-            {
-                string cand = Path.Combine(cur, "tools", "yingce-host", "host-v3.cjs");
-                if (File.Exists(cand)) return cand;
-                cur = Path.GetDirectoryName(cur);
-            }
-
-            string legacy = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "花花的工具箱", "tools", "yingce-host", "host-v3.cjs");
-            if (File.Exists(legacy)) return legacy;
-
-            return "";
-        }
-
         public static string Resolve831ExtensionDir(string baseDir)
         {
             string direct = Path.Combine(baseDir ?? "", "tools", "831-extension");
@@ -2814,9 +2701,6 @@ namespace HuahuaToolboxV6
             string initialDir = RuntimeLinksStore.ReadLink(comp);
             switch (comp)
             {
-                case "yingce":
-                    description = "请选择影策个人版目录（需包含 runtime\\node\\node.exe 及 canvas-backend.exe / web\\dist）";
-                    break;
                 case "lx-music":
                     description = "请选择洛雪音乐目录（需包含 lx-music-desktop.exe）";
                     break;
@@ -2891,20 +2775,6 @@ namespace HuahuaToolboxV6
             string normalized = selected;
             switch (comp)
             {
-                case "yingce":
-                    normalized = RuntimeLinksStore.NormalizeYingceDir(selected);
-                    if (string.IsNullOrEmpty(normalized))
-                    {
-                        return new FolderPickResult
-                        {
-                            Ok = false,
-                            Cancelled = false,
-                            Component = comp,
-                            Path = selected,
-                            Error = "所选目录未找到有效的影策运行时（需要 runtime\\node\\node.exe 及 canvas-backend.exe 或 web\\dist\\index.html）"
-                        };
-                    }
-                    break;
                 case "lx-music":
                     normalized = RuntimeLinksStore.NormalizeLxMusicExe(selected);
                     if (string.IsNullOrEmpty(normalized))
@@ -2989,8 +2859,6 @@ namespace HuahuaToolboxV6
 
         public static Dictionary<string, object> CollectNativeCapabilities(string baseDir, string requestId)
         {
-            string yingcePath = RuntimeLinksStore.ResolveYingceDir(baseDir);
-            string yingceHostPath = RuntimeLinksStore.ResolveYingceHostScript(baseDir);
             string ext831Path = RuntimeLinksStore.Resolve831ExtensionDir(baseDir);
             string filmExePath = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
             string lxMusicPath = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
@@ -3024,9 +2892,6 @@ namespace HuahuaToolboxV6
             caps["tiktokDownloaderSupported"] = true;
             caps["windowPresetsSupported"] = true;
             caps["currentInstallDir"] = SelfUpdaterHost.ResolveInstallDirectory();
-            caps["yingceDetected"] = !string.IsNullOrEmpty(yingcePath) && !string.IsNullOrEmpty(yingceHostPath);
-            caps["yingcePath"] = yingcePath;
-            caps["yingceHostDetected"] = !string.IsNullOrEmpty(yingceHostPath);
             caps["ext831Detected"] = !string.IsNullOrEmpty(ext831Path);
             caps["ext831Path"] = ext831Path;
             caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath) || FilmBundle.IsAvailable;

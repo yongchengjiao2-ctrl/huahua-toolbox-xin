@@ -1837,18 +1837,18 @@ namespace HuahuaSetup
                 new FeatureSlide
                 {
                     IndexLabel = "01 / 05",
-                    Tag = "无限画布 · 影策个人版",
-                    ShortSummary = "原版画布真机嵌入，AI 读接口文档一键部署 105+ 模型",
-                    Headline = "原版影策画布真机嵌入 + AI 读接口文档一键部署",
+                    Tag = "无限画布 · 花花画布",
+                    ShortSummary = "内置完整无限画布，AI 读接口文档一键部署 105+ 模型",
+                    Headline = "内置花花画布 + AI 读接口文档一键部署",
                     Bullets = new string[]
                     {
-                        "真机内嵌原版影策个人版无限画布，支持停靠秒切与独立大窗；",
+                        "内置花花画布无限画布，支持工具箱内使用与独立大窗；",
                         "粘贴 OpenAPI/cURL/接口文档由 AI 自动解析部署新模型插件，105+ 渠道一键测活；",
                         "Skill 技能库自由上传下载并一键导入画布，支持云端多人实时协作。"
                     },
                     BadgeTitle = "105+ 渠道",
-                    BadgeSub = "影策画布 · AI 读文档部署",
-                    TipText = "支持停靠秒切与多人实时协作",
+                    BadgeSub = "花花画布 · AI 读文档部署",
+                    TipText = "支持独立大窗与多人实时协作",
                     Accent = Color.FromArgb(230, 138, 46),
                     SoftBg = Color.FromArgb(253, 242, 227),
                     SoftBorder = Color.FromArgb(243, 216, 178),
@@ -1904,7 +1904,7 @@ namespace HuahuaSetup
                     {
                         "内置 WebView2 分屏浏览器直接展示原版 831 Chrome 扩展插件，剧集/剧本一键采集；",
                         "独立启动原版「花花影视」与「洛雪音乐」（10 音源管理），原汁原味不阉割；",
-                        "FFmpeg / TTS / 影策 / 洛雪 / LibVLC 统一运行库中心，本机有则自动链接、无则按需下载。"
+                        "FFmpeg / TTS / 洛雪 / LibVLC 统一运行库中心，本机有则自动链接、无则按需下载。"
                     },
                     BadgeTitle = "原汁原味",
                     BadgeSub = "831 扩展 · 花花影视 · 洛雪音乐",
@@ -2775,7 +2775,7 @@ namespace HuahuaSetup
 
                     DrawMiniNode(g, n1, 56f * scale, 30f * scale, "AI 文档", slide, whiteBrush, accentBrush, miniFont, sf);
                     DrawMiniNode(g, n2, 56f * scale, 30f * scale, "模型插件", slide, whiteBrush, accentBrush, miniFont, sf);
-                    DrawMiniNode(g, n3, 70f * scale, 32f * scale, "影策画布", slide, accentBrush, whiteBrush, miniFont, sf);
+                    DrawMiniNode(g, n3, 70f * scale, 32f * scale, "花花画布", slide, accentBrush, whiteBrush, miniFont, sf);
                 }
                 else if (slide.VisualKind == 1)
                 {
@@ -3670,7 +3670,7 @@ namespace HuahuaSetup
             using (var sb = new SolidBrush(ThemePalette.InkSecondary))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
             {
-                g.DrawString("把剪辑、剧本、影策无限画布、剧查查情报、\nAI 创作与好友聊天装进一个清爽工作台", subFont, sb,
+                g.DrawString("把剪辑、剧本、花花画布、剧查查情报、\nAI 创作与好友聊天装进一个清爽工作台", subFont, sb,
                     new RectangleF(leftCard.X + Sf(18f), leftCard.Y + Sf(300f), leftCard.Width - Sf(36f), Sf(46f)), sf);
             }
 

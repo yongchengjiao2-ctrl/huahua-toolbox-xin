@@ -34,7 +34,6 @@ import {
   openHuahuaWeftcut,
   openLxMusic,
   openLxMusicSources,
-  openRealYingce,
   pickRuntimeFolder,
   postDesktopShellMessage,
   type NativeCapabilities,
@@ -182,7 +181,6 @@ interface RuntimeStatusSnapshot {
   ffmpeg?: ComponentStatus;
   tts?: TTSRuntimeInfo;
   huahuaEdit?: ComponentStatus;
-  yingce?: ComponentStatus;
   lxMusic?: ComponentStatus;
   libvlc?: ComponentStatus;
   petPack?: ComponentStatus;
@@ -250,14 +248,6 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
     icon: <Scissors size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\drama-roughcut（含 roughcut.py）",
     mirrorPlaceholder: "留空使用官方默认下载源，或粘贴自定义 ZIP 下载地址",
-  },
-  {
-    key: "yingce",
-    title: "影策无限画布",
-    subtitle: "原版嵌入式漫剧无限画布（需包含 runtime\\node\\node.exe 及 canvas-backend.exe / web\\dist）",
-    icon: <Sparkles size={16} />,
-    pathPlaceholder: "例如：D:\\Apps\\yingce 目录",
-    mirrorPlaceholder: "粘贴影策无限画布运行包 ZIP 镜像地址",
   },
   {
     key: "lx-music",
@@ -522,7 +512,6 @@ export function RuntimeHubPanel() {
       if (fromMap) return fromMap;
       if (key === "ffmpeg") return snapshot.ffmpeg || null;
       if (key === "huahua-edit") return snapshot.huahuaEdit || null;
-      if (key === "yingce") return snapshot.yingce || null;
       if (key === "lx-music") return snapshot.lxMusic || null;
       if (key === "libvlc") return snapshot.libvlc || null;
       if (key === "pet-library") return snapshot.petPack || null;
@@ -538,8 +527,6 @@ export function RuntimeHubPanel() {
       switch (key) {
         case "huahua-edit":
           return { detected: Boolean(nativeCaps.huahuaEditDetected), path: nativeCaps.huahuaEditPath || "" };
-        case "yingce":
-          return { detected: nativeCaps.yingceDetected, path: nativeCaps.yingcePath };
         case "lx-music":
           return { detected: nativeCaps.lxMusicDetected, path: nativeCaps.lxMusicPath };
         case "libvlc":
@@ -786,7 +773,7 @@ export function RuntimeHubPanel() {
     }
   };
 
-  // 统计 9 大配套组件就绪数（FFmpeg + TTS1 + TTS2 + 花花剪辑 + 影策 + 洛雪 + LibVLC + 桌宠 + 单机游戏）
+  // 统计各配套组件就绪数（FFmpeg + TTS1 + TTS2 + 花花剪辑 + 洛雪 + LibVLC + 桌宠 + 单机游戏）
   const readyCount = useMemo(() => {
     return RUNTIME_COMPONENTS.reduce((acc, def) => acc + (isComponentReady(def.key) ? 1 : 0), 0);
   }, [isComponentReady]);
@@ -864,7 +851,7 @@ export function RuntimeHubPanel() {
   if (loading && !snapshot) {
     return (
       <Panel title="运行库与外置软件管理中心" icon={<Cpu size={16} />}>
-        <LoadingBlock rows={6} label="正在扫描本机 FFmpeg、TTS、影策、洛雪音乐与 LibVLC 状态…" />
+        <LoadingBlock rows={6} label="正在扫描本机 FFmpeg、TTS、洛雪音乐与 LibVLC 状态…" />
       </Panel>
     );
   }
@@ -878,7 +865,7 @@ export function RuntimeHubPanel() {
       {/* 顶部概览与配套组件一键批量下载 */}
       <Panel
         title="配套组件与外置运行库管理中心"
-        subtitle="集中管理 FFmpeg、TTS 双配音引擎、花花剪辑、影策无限画布、洛雪音乐、LibVLC 影视解码、469 桌宠图集与单机怀旧游戏包"
+        subtitle="集中管理 FFmpeg、TTS 双配音引擎、花花剪辑、洛雪音乐、LibVLC 影视解码、469 桌宠图集与单机怀旧游戏包"
         icon={<Cpu size={16} />}
         actions={
           <div className="hh-row-wrap hh-gap-2">
@@ -906,7 +893,7 @@ export function RuntimeHubPanel() {
               icon={<CheckCircle2 />}
               hint={
                 missingComponentKeys.length === 0
-                  ? "全部 9 大配套组件已就绪"
+                  ? "全部配套组件已就绪"
                   : `尚缺 ${missingComponentKeys.length} 项，支持一键批量下载或挂载本地目录`
               }
             />
@@ -1046,7 +1033,7 @@ export function RuntimeHubPanel() {
         </div>
       </Panel>
 
-      {/* 9 大配套组件卡片列表 */}
+      {/* 配套组件卡片列表 */}
       <div className="hh-col hh-gap-3">
         {RUNTIME_COMPONENTS.map((def) => {
           const st = resolveComponentStatus(def.key);
@@ -1156,11 +1143,6 @@ export function RuntimeHubPanel() {
                     {inShell && def.key === "huahua-edit" && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
                       <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => openHuahuaWeftcut({ mode: "window" })}>
                         启动花花剪辑
-                      </Button>
-                    )}
-                    {inShell && def.key === "yingce" && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
-                      <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => openRealYingce("window")}>
-                        大窗启动
                       </Button>
                     )}
                     {inShell && def.key === "lx-music" && (

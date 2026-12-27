@@ -332,7 +332,7 @@ export default function BgmRecommender({ tool }: ToolPageProps) {
               导出 Skill ZIP
             </Button>
             <Button icon={<Package size={14} />} onClick={() => setInstallOpen(true)}>
-              安装到 Claude / Codex / 影策
+              安装到 Claude / Codex / WorkBuddy
             </Button>
           </>
         }
@@ -553,7 +553,7 @@ export default function BgmRecommender({ tool }: ToolPageProps) {
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         title="安装 / 导出剧本 BGM 推荐 Skill（完整 38 文件）"
-        description="一键将 script-bgm-recommender Skill 安装到本机 Claude / Codex / 影策 / OpenClaw，或导出通用 ZIP 包"
+        description="一键将 script-bgm-recommender Skill 安装到本机 Claude / Codex / WorkBuddy / OpenClaw，或导出通用 ZIP 包"
         size="md"
         footer={
           <>
@@ -572,7 +572,7 @@ export default function BgmRecommender({ tool }: ToolPageProps) {
             <div className="hh-col hh-gap-2">
               <Checkbox label="Claude Code (%USERPROFILE%\.claude\skills\script-bgm-recommender)" checked={installPlatforms.includes("claude")} onChange={() => toggleInstallPlat("claude")} />
               <Checkbox label="Codex / ChatGPT 桌面 (%USERPROFILE%\.agents\skills\script-bgm-recommender)" checked={installPlatforms.includes("codex")} onChange={() => toggleInstallPlat("codex")} />
-              <Checkbox label="影策 / WorkBuddy (%USERPROFILE%\.workbuddy\skills\script-bgm-recommender)" checked={installPlatforms.includes("yingce")} onChange={() => toggleInstallPlat("yingce")} />
+              <Checkbox label="WorkBuddy (%USERPROFILE%\.workbuddy\skills\script-bgm-recommender)" checked={installPlatforms.includes("yingce")} onChange={() => toggleInstallPlat("yingce")} />
               <Checkbox label="OpenClaw (%USERPROFILE%\.openclaw\skills\script-bgm-recommender)" checked={installPlatforms.includes("openclaw")} onChange={() => toggleInstallPlat("openclaw")} />
             </div>
           </Field>

@@ -596,20 +596,6 @@ func (m *Manager) installFromStaging(comp, root, stagingDir, targetDir string) e
 		InvalidateDirSizeCache(targetDir)
 		return nil
 
-	case ComponentYingce:
-		srcRoot := unwrapSingleTopDir(stagingDir)
-		insp, ok := inspectYingceDirectory(srcRoot)
-		if !ok {
-			return fmt.Errorf("%w: 解压包中未找到有效的影策个人版运行时（需要 runtime\\node\\node.exe 以及 runtime\\canvas-backend.exe 或 web\\dist\\index.html）", ErrValidationFailed)
-		}
-		if err := os.MkdirAll(targetDir, 0o755); err != nil {
-			return fmt.Errorf("创建影策目标目录失败: %w", err)
-		}
-		if err := copyDirRecursive(insp.dir, targetDir); err != nil {
-			return fmt.Errorf("安装影策个人版文件失败: %w", err)
-		}
-		return nil
-
 	case ComponentLxMusic:
 		var foundExe string
 		_ = filepath.WalkDir(stagingDir, func(p string, d os.DirEntry, err error) error {
@@ -710,8 +696,6 @@ func managedDirForComponent(root, comp string) string {
 		return filepath.Join(root, "tts", "tts1")
 	case ComponentTTS2:
 		return filepath.Join(root, "tts", "tts2")
-	case ComponentYingce:
-		return filepath.Join(root, "yingce")
 	case ComponentLxMusic:
 		return filepath.Join(root, "lx-music")
 	case ComponentLibVLC:

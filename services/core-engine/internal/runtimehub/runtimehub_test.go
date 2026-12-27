@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -614,24 +615,13 @@ func TestRuntimeHubRescanTaskListBodyCancelAndLoopbackTTSEndpointLink(t *testing
 	}
 }
 
-func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownloadAndSharedLinks(t *testing.T) {
+func TestRuntimeHubExternalComponents_LxMusicLibVLC_AutoDetectLinkDownloadAndSharedLinks(t *testing.T) {
 	baseTmp := t.TempDir()
 	managedRoot := filepath.Join(baseTmp, "runtimes")
 	stateDir := filepath.Join(baseTmp, "state")
 	sharedLinksFile := filepath.Join(baseTmp, "runtime-links.json")
 
-	// Prepare synthetic existing installations for yingce, lx-music, libvlc
-	existingYingce := filepath.Join(baseTmp, "existing-yingce")
-	if err := os.MkdirAll(filepath.Join(existingYingce, "runtime", "node"), 0o755); err != nil {
-		t.Fatalf("mkdir yingce node: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existingYingce, "runtime", "node", "node.exe"), []byte("NODE"), 0o755); err != nil {
-		t.Fatalf("write node.exe: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existingYingce, "runtime", "canvas-backend.exe"), []byte("BACKEND"), 0o755); err != nil {
-		t.Fatalf("write canvas-backend.exe: %v", err)
-	}
-
+	// Prepare synthetic existing installations for lx-music, libvlc
 	existingLxMusic := filepath.Join(baseTmp, "existing-lx-music")
 	if err := os.MkdirAll(existingLxMusic, 0o755); err != nil {
 		t.Fatalf("mkdir lx-music: %v", err)
@@ -653,7 +643,6 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 		RuntimeRoot:             managedRoot,
 		StateDir:                filepath.Join(baseTmp, "state_auto"),
 		RuntimeLinksFile:        filepath.Join(baseTmp, "auto-links.json"),
-		ExtraYingceDirs:         []string{existingYingce},
 		ExtraLxMusicDirs:        []string{existingLxMusic},
 		ExtraLibVLCDirs:         []string{existingLibVLC},
 		DisableSystemPathLookup: true,
@@ -666,17 +655,11 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 	SetDefaultManager(mgrAuto)
 
 	snapAuto := mgrAuto.GetStatus()
-	if snapAuto.Yingce == nil || snapAuto.Yingce.Status != StatusLinkedExisting {
-		t.Fatalf("expected yingce linked_existing, got %+v", snapAuto.Yingce)
-	}
 	if snapAuto.LxMusic == nil || snapAuto.LxMusic.Status != StatusLinkedExisting {
 		t.Fatalf("expected lx-music linked_existing, got %+v", snapAuto.LxMusic)
 	}
 	if snapAuto.LibVLC == nil || snapAuto.LibVLC.Status != StatusLinkedExisting {
 		t.Fatalf("expected libvlc linked_existing, got %+v", snapAuto.LibVLC)
-	}
-	if yDir, ok := ResolveYingceDir(); !ok || yDir != existingYingce {
-		t.Fatalf("ResolveYingceDir() = (%q, %v), want %q", yDir, ok, existingYingce)
 	}
 	if lxExe, ok := ResolveLxMusicPath(); !ok || !strings.HasSuffix(strings.ToLower(lxExe), "lx-music-desktop.exe") {
 		t.Fatalf("ResolveLxMusicPath() = (%q, %v)", lxExe, ok)
@@ -697,16 +680,17 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 	if err != nil {
 		t.Fatalf("NewManager(clean external): %v", err)
 	}
-	if snap := mgr.GetStatus(); snap.Yingce.Status != StatusMissingNeedDownload || snap.LxMusic.Status != StatusMissingNeedDownload || snap.LibVLC.Status != StatusMissingNeedDownload {
-		t.Fatalf("expected all external components missing_need_download, got yingce=%s lx=%s vlc=%s",
-			snap.Yingce.Status, snap.LxMusic.Status, snap.LibVLC.Status)
+	if snap := mgr.GetStatus(); snap.LxMusic.Status != StatusMissingNeedDownload || snap.LibVLC.Status != StatusMissingNeedDownload {
+		t.Fatalf("expected all external components missing_need_download, got lx=%s vlc=%s",
+			snap.LxMusic.Status, snap.LibVLC.Status)
 	}
 
 	// Invalid dir rejected
 	emptyDir := filepath.Join(baseTmp, "empty")
 	_ = os.MkdirAll(emptyDir, 0o755)
-	if _, err := mgr.LinkExistingRuntime(ComponentYingce, emptyDir); err == nil {
-		t.Fatalf("expected error linking invalid yingce dir")
+	// HC-20：旧版画布运行库已下线，不再接受关联
+	if _, err := mgr.LinkExistingRuntime("yingce", emptyDir); !errors.Is(err, ErrInvalidComponent) {
+		t.Fatalf("expected retired yingce component rejected, got %v", err)
 	}
 	if _, err := mgr.LinkExistingRuntime(ComponentLxMusic, emptyDir); err == nil {
 		t.Fatalf("expected error linking invalid lx-music dir")
@@ -716,9 +700,6 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 	}
 
 	// Valid manual link writes shared runtime-links.json
-	if _, err := mgr.LinkExistingRuntime(ComponentYingce, existingYingce); err != nil {
-		t.Fatalf("link yingce: %v", err)
-	}
 	if _, err := mgr.LinkExistingRuntime(ComponentLibVLC, existingLibVLC); err != nil {
 		t.Fatalf("link libvlc: %v", err)
 	}
@@ -730,7 +711,7 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 	if err := json.Unmarshal(rawLinks, &linksMap); err != nil {
 		t.Fatalf("unmarshal runtime-links.json: %v", err)
 	}
-	if linksMap[ComponentYingce] != existingYingce || linksMap[ComponentLibVLC] != filepath.Join(existingLibVLC, "win-x64") {
+	if linksMap[ComponentLibVLC] != filepath.Join(existingLibVLC, "win-x64") {
 		t.Fatalf("unexpected runtime-links.json content: %+v", linksMap)
 	}
 
@@ -749,11 +730,7 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 		t.Fatalf("expected lx-music picked up from external runtime-links.json update, got %+v", rescanSnap.LxMusic)
 	}
 
-	// 3. On-demand download & install for yingce (web/dist variant), lx-music, and libvlc
-	yingceZip, yingceSha := buildTestZip(t, map[string][]byte{
-		"yingce-pkg/runtime/node/node.exe": []byte("NODE_DL"),
-		"yingce-pkg/web/dist/index.html":   []byte("<html>yingce</html>"),
-	})
+	// 3. On-demand download & install for lx-music, and libvlc
 	lxZip, lxSha := buildTestZip(t, map[string][]byte{
 		"lx-music-pkg/lx-music-desktop.exe": []byte("LX_DL"),
 	})
@@ -765,8 +742,6 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/yingce.zip":
-			_, _ = w.Write(yingceZip)
 		case "/lx-music.zip":
 			_, _ = w.Write(lxZip)
 		case "/libvlc.zip":
@@ -782,7 +757,6 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 		path string
 		sha  string
 	}{
-		{ComponentYingce, "/yingce.zip", yingceSha},
 		{ComponentLxMusic, "/lx-music.zip", lxSha},
 		{ComponentLibVLC, "/libvlc.zip", vlcSha},
 	} {
@@ -801,9 +775,6 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 	}
 
 	finalSnap := mgr.GetStatus()
-	if finalSnap.Yingce.Status != StatusReady || !isPathInsideDir(finalSnap.Yingce.ActivePath, managedRoot) {
-		t.Fatalf("expected managed yingce ready, got %+v", finalSnap.Yingce)
-	}
 	if finalSnap.LxMusic.Status != StatusReady || !isPathInsideDir(finalSnap.LxMusic.ActivePath, managedRoot) {
 		t.Fatalf("expected managed lx-music ready, got %+v", finalSnap.LxMusic)
 	}
@@ -821,8 +792,7 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 		t.Fatalf("NewManager(host external): %v", err)
 	}
 	hostSnap := hostMgr.GetStatus()
-	t.Logf("Real host external detection: yingce=%s(%q) lx-music=%s(%q) libvlc=%s(%q)",
-		hostSnap.Yingce.Status, hostSnap.Yingce.ActivePath,
+	t.Logf("Real host external detection: lx-music=%s(%q) libvlc=%s(%q)",
 		hostSnap.LxMusic.Status, hostSnap.LxMusic.ActivePath,
 		hostSnap.LibVLC.Status, hostSnap.LibVLC.ActivePath)
 }
