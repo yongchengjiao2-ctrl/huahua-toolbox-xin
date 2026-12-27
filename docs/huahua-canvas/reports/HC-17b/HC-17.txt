@@ -1,0 +1,144 @@
+
+Running 8 tests using 1 worker
+
+✅ T01 团队列表：工具箱团队自动出现，角色为所有者：星河工作室
+✅ T02 进入团队空间：团队画布列表，新建团队画布
+✅ T03 团队素材
+✅ T04 团队创作
+✅ T05 成员：只读名单与角色，管理跳工具箱
+✅ T06 团队钱包：花花团队积分池
+✅ T07 建团队、邀请接口在画布里关闭（403，指向工具箱）
+✅ T08 团队外账号看不到该团队：404
+团队页异常 []
+  ✓  1 e2e/huahua/HC-17-misc.spec.ts:103:5 › HC-17 T 团队页 (11.8s)
+✅ E01 侧栏入口与默认页
+✅ E02 六种创作场景切换
+✅ E03 上传商品图、填写描述、点选短语
+✅ E04 平台与语言、图片模型、比例
+✅ E05 开始创作 → 识别商品并推荐 4 套视觉方向
+✅ E06 风格库
+✅ E07 选方向 → 自动策划 → 出图
+✅ E08 预览与下载单张：01-single.png
+✅ E09 导出交付（压缩包）：01-single.png
+✅ E10 修改这张：打开单张 AI 编辑
+✅ E11 做成视频：带入商品视频：/yingce-canvas/toolbox/video
+✅ E12 商品视频面板
+电商异常 []
+  ✓  2 e2e/huahua/HC-17-misc.spec.ts:166:5 › HC-17 E 电商模块 (20.1s)
+✅ E13 详情图 9 张：跳过选方向 → 直接策划 → 审阅方案
+✅ E14 确认方案 → 9 张全部出图
+✅ E15 整套导出 ZIP：电商图片.zip，9 张，718891 字节
+✅ E16 历史项目：列表与打开
+电商异常 []
+  ✓  3 e2e/huahua/HC-17-misc.spec.ts:271:5 › HC-17 F 电商模块：整套详情图与历史 (14.3s)
+✅ S01 个人信息：头像可改，账号安全交给工具箱
+✅ S02 偏好设置：主题、语言切换
+✅ S03 模型选择：四种能力的默认模型
+✅ S04 提示词模板：追加要求并保存
+✅ S05 Agent 记忆：手动添加
+✅ S06 反馈与建议：提交一条
+✅ S07 问题诊断：导出诊断包：huahua-canvas-diagnostics-20261227-153725-DIAG_B8206DA9.zip
+✅ S08 按设计隐藏：渠道、RunningHub、方舟素材库、对象存储
+设置异常 []
+  ✓  4 e2e/huahua/HC-17-misc.spec.ts:317:5 › HC-17 S 设置页 (23.4s)
+✅ A01 普通用户：没有入口、打不开页面、接口全部 403
+✅ A02 普通用户 + 伪造站长参数、Cookie、请求头
+❌ A03 无令牌冒充站长 ID：expect(received).toBe(expected) // Object.is equality
+
+Expected: 401
+Received: 200
+  ✘  5 e2e/huahua/HC-17-misc.spec.ts:424:5 › HC-17 A 画布运维：权限 (3.8s)
+✅ A04 站长从账号菜单进入画布运维；菜单里没有花花统一管理的页面
+✅ A05-01 运行总览（/admin）
+✅ A05-02 访问统计（/admin/traffic）
+✅ A05-03 请求明细（/admin/logs）
+✅ A05-04 系统性能（/admin/settings/system-performance）
+✅ A05-05 用户管理（/admin/users）
+✅ A05-06 系统公告（/admin/announcements）
+✅ A05-07 常驻通知（/admin/banner-announcements）
+✅ A05-08 用户反馈（/admin/feedbacks）
+✅ A05-09 Agent 记忆（/admin/agent-lessons）
+✅ A05-10 渠道与模型（/admin/channels）
+✅ A05-11 工作台工具（/admin/workbench-tools）
+✅ A05-12 提示词模板（/admin/prompt-templates）
+✅ A05-13 姿势库（/admin/pose-library）
+✅ A05-14 绘图工具（/admin/settings/drawing-engine）
+✅ A05-15 插件管理（/admin/plugins）
+✅ A05-16 MCP 管理（/admin/mcp）
+✅ A05-17 技能管理（/admin/skills）
+✅ A05-18 技能分类（/admin/skill-curation）
+✅ A05-19 存储资源（/admin/resources）
+✅ A05-20 官方素材库（/admin/official-assets）
+✅ A05-21 发现画布管理（/admin/discover-canvases）
+✅ A05-22 素材推荐审核（/admin/official-asset-recommendations）
+✅ A05-23 电商 Agent 配置（/admin/ecommerce/agent）
+✅ A05-24 知识与技能（/admin/ecommerce/library）
+✅ A05-25 知识与技能（/admin/ecommerce/library/skills）
+✅ A05-26 知识与技能（/admin/ecommerce/library/categories）
+✅ A05-27 站点及外观（/admin/settings/appearance）
+✅ A05-28 功能开放（/admin/settings/features）
+✅ A05-29 存储服务（/admin/settings/storage）
+✅ A05-30 数据库备份（/admin/settings/database-backup）
+✅ A05-31 资源与策略（/admin/settings/runtime-policy）
+✅ A05-32 方舟素材库（/admin/settings/ark-private-assets）
+✅ A05-33 第三方参数配置（/admin/settings/third-party）
+✅ A05-34 模型响应拦截（/admin/settings/response-interception）
+✅ A06 花花统一管理的 13 个页面：直接打开给出说明
+✅ A07 统一管理的写接口对站长也锁定
+画布运维页面异常 []
+  ✓  6 e2e/huahua/HC-17-misc.spec.ts:463:5 › HC-17 A 画布运维：各页面 (1.6m)
+✅ A08 渠道与模型：同步状态、立即同步、搜索
+✅ A09 系统公告：发布后普通用户能看到，再关闭
+✅ A10 功能开放：关掉图片生成立即生效，再打开；锁定项不可切换
+✅ A11 用户管理：停用后该用户打不开画布，启用后恢复；没有调积分、加用户
+✅ A12 电商 Agent 配置：上线检查全部就绪
+画布运维异常 []
+  ✓  7 e2e/huahua/HC-17-misc.spec.ts:510:5 › HC-17 B 画布运维：操作 (14.5s)
+✅ G01 画布运维 → 渠道与模型：部分失败、数量与原因
+✅ G02 站长后台「花花画布 → 同步」：部分失败、数量与原因
+  ✓  8 e2e/huahua/HC-17-misc.spec.ts:576:5 › HC-17 G 同步失败数量与原因 (2.5s)
+
+
+  1) e2e/huahua/HC-17-misc.spec.ts:424:5 › HC-17 A 画布运维：权限 ─────────────────────────────────────────
+
+    Error: [
+      {
+        "id": "A03",
+        "name": "无令牌冒充站长 ID",
+        "note": "\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m401\u001b[39m\nReceived: \u001b[31m200\u001b[39m"
+      }
+    ]
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 10
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "id": "A03",
+    +     "name": "无令牌冒充站长 ID",
+    +     "note": "expect(received).toBe(expected) // Object.is equality
+    +
+    + Expected: 401
+    + Received: 200",
+    +   },
+    + ]
+
+      33 |         finish() {
+      34 |             if (process.env.SHOT_DIR) fs.writeFileSync(path.join(process.env.SHOT_DIR, `results-${group}.json`), JSON.stringify({ ok, failed }, null, 2));
+    > 35 |             expect(failed, JSON.stringify(failed, null, 2)).toEqual([]);
+         |                                                             ^
+      36 |         },
+      37 |     };
+      38 | }
+        at finish (/home/user/huahua-toolbox-xin/apps/huahua-canvas-ui/e2e/huahua/HC-17-misc.spec.ts:35:61)
+        at /home/user/huahua-toolbox-xin/apps/huahua-canvas-ui/e2e/huahua/HC-17-misc.spec.ts:460:5
+
+    Error Context: ../../../../../tmp/claude-0/s/258618569868/scratchpad/pwout/HC-17-/HC-17-misc-HC-17-A-画布运维：权限/error-context.md
+
+  1 failed
+    e2e/huahua/HC-17-misc.spec.ts:424:5 › HC-17 A 画布运维：权限 ──────────────────────────────────────────
+  7 passed (3.1m)
+EXIT 1
