@@ -275,6 +275,10 @@ func main() {
 	}
 
 	serverCtx, serverCancel := context.WithCancel(context.Background())
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok {
+		coreListenPort.Store(int32(tcpAddr.Port))
+	}
+	startCanvasSupervisor(serverCtx, mode) // HC-21：云端模式随服务拉起画布引擎
 	if app.DramaIntel != nil && strings.TrimSpace(os.Getenv("HUAHUA_DISABLE_AUTO_SCHEDULER")) != "1" {
 		app.DramaIntel.StartScheduler(serverCtx)
 	}
@@ -1695,6 +1699,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
 	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
+	currentYingceSidecar().remoteURL = func() string { return resolveRemoteOfficialServerURL(licEng) } // HC-21
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
 		return nil, fmt.Errorf("init yingce drama studio store: %w", err)
 	}
@@ -3976,6 +3981,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/yingce/channels/probe",
 		"/api/v1/portal/admin/yingce/channels/delete",
 		"/api/v1/yingce/canvas-bootstrap",
+		canvasHealthPath, // HC-21：部署脚本与监控用，只返回是否正常
 		"/api/v1/yingce/pricing",
 		"/api/v1/yingce/pricing/estimate",
 		"/api/v1/yingce/studio/templates":

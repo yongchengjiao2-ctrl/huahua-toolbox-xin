@@ -3,6 +3,8 @@
 package main
 
 import (
+	"net/http/httputil"
+	"net/url"
 	"os/exec"
 	"syscall"
 	"testing"
@@ -71,4 +73,24 @@ func TestHC05StopWithoutEngine(t *testing.T) {
 	mgr.Stop(time.Second)
 	var nilMgr *yingceSidecarManager
 	nilMgr.Stop(time.Second)
+}
+
+// HC-21：引擎被信号杀掉（崩溃、内存不足）后要判为已结束，下一次请求或定时检查才会重新拉起。
+func TestHC21EngineKilledBySignalIsDetected(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	target, _ := url.Parse("http://127.0.0.1:1")
+	m := &yingceSidecarManager{cmd: cmd, exited: exited, targetURL: target, proxy: httputil.NewSingleHostReverseProxy(target)}
+	if m.runningTarget() == "" {
+		t.Fatal("进程还在时应判为运行中")
+	}
+	_ = cmd.Process.Kill()
+	<-exited
+	if m.runningTarget() != "" {
+		t.Fatal("被杀掉后应判为已结束")
+	}
 }

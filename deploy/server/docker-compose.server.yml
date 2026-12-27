@@ -8,6 +8,8 @@ services:
       dockerfile: deploy/server/Dockerfile
     container_name: huahua-core-server
     restart: unless-stopped
+    init: true  # 回收画布引擎与 Agent 子进程
+    stop_grace_period: 20s
     env_file:
       - path: .env.server
         required: false
@@ -35,6 +37,10 @@ services:
       HUAHUA_GOOGLE_CLIENT_ID: "${HUAHUA_GOOGLE_CLIENT_ID:-}"
       HUAHUA_GOOGLE_CLIENT_SECRET: "${HUAHUA_GOOGLE_CLIENT_SECRET:-}"
       HUAHUA_GOOGLE_REDIRECT_URI: "${HUAHUA_GOOGLE_REDIRECT_URI:-}"
+      # 花花画布：留空时用 /data 里的 SQLite；PostgreSQL 见 docker-compose.canvas-postgres.yml
+      HUAHUA_CANVAS_DATABASE_URL: "${HUAHUA_CANVAS_DATABASE_URL:-}"
+      HUAHUA_CANVAS_REDIS_URL: "${HUAHUA_CANVAS_REDIS_URL:-}"
+      HUAHUA_ENABLE_POINTS_BILLING: "${HUAHUA_ENABLE_POINTS_BILLING:-}"
     volumes:
       - huahua_server_data:/data
     expose:
@@ -47,7 +53,7 @@ services:
       start_period: 10s
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine  # 需要 1.27.3 以上（upstream resolve）
     container_name: huahua-gateway-nginx
     restart: unless-stopped
     depends_on:

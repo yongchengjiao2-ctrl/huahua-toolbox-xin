@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -296,27 +297,233 @@ func TestHC21TeamTaskChargesTeamPool(t *testing.T) {
 	}
 }
 
-// 本机模式接云端：网关 Key 不出本机，换成操作者自己的令牌；没有令牌就拒绝。
-func TestHC21LocalForwardUsesActorToken(t *testing.T) {
-	mgr := &yingceSidecarManager{mode: "local", gatewaySecret: "hhgw_x"}
-	globalYingceSidecarMu.Lock()
-	old := globalYingceSidecar
-	globalYingceSidecar = mgr
-	globalYingceSidecarMu.Unlock()
-	t.Cleanup(func() {
-		globalYingceSidecarMu.Lock()
-		globalYingceSidecar = old
-		globalYingceSidecarMu.Unlock()
-	})
-	mgr.rememberUserToken("u_a", "tok-a")
-	mgr.rememberUserToken("u_b", "tok-b")
-	for uid, want := range map[string]string{"u_a": "tok-a", "u_b": "tok-b", "u_c": ""} {
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		r.Header.Set("Authorization", "Bearer hhgw_x")
-		r.Header.Set(headerActingUser, uid)
-		c, ok := authenticateYingceInternalGateway(r)
-		if !ok || c.userID != uid || c.userToken != want {
-			t.Fatalf("%s: ok=%v %+v", uid, ok, c)
+// ---- 本机模式接云端：令牌必须和账号绑定 ----
+
+type hc21Cloud struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	accounts map[string]string // 令牌 → 账号 ID
+	asked    int
+	charged  []string // 生成请求按令牌归属的账号
+	leaked   bool
+}
+
+func newHC21Cloud(t *testing.T) *hc21Cloud {
+	c := &hc21Cloud{accounts: map[string]string{"tok-a": "u_a", "tok-b": "u_b"}}
+	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if strings.HasPrefix(tok, "hhgw_") || r.Header.Get(headerActingUser) != "" {
+			c.leaked = true
 		}
+		uid := c.accounts[tok]
+		if r.URL.Path == "/api/v1/auth/me" {
+			c.asked++
+		}
+		if uid == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "未登录"})
+			return
+		}
+		if r.URL.Path != "/api/v1/auth/me" {
+			c.charged = append(c.charged, uid)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"user": map[string]any{"id": uid, "username": "name_" + uid, "displayName": uid, "role": "admin"}})
+	}))
+	t.Cleanup(c.srv.Close)
+	t.Setenv("HUAHUA_OFFICIAL_API_SERVER", c.srv.URL)
+	return c
+}
+
+func (e *hc21Env) openCanvas(query string, cookies map[string]string) (uid, role string) {
+	r := httptest.NewRequest(http.MethodGet, "/yingce-canvas/api/auth/session"+query, nil)
+	for k, v := range cookies {
+		r.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	uid, _, _, role, _ = e.mgr.resolveHuahuaActor(r)
+	e.mgr.rememberUserToken(uid, e.mgr.canvasTokenFromRequest(r)) // 与反代处理一致
+	return uid, role
+}
+
+func (e *hc21Env) generateAs(uid string) int {
+	code, _ := e.call(http.MethodPost, "/images/generations", e.mgr.gatewaySecret, e.as(uid), map[string]any{"model": "gpt-image-1", "prompt": "x"})
+	return code
+}
+
+func TestHC21LocalForwardUsesActorToken(t *testing.T) {
+	cloud := newHC21Cloud(t)
+	e := newHC21Env(t, "local")
+	for tok, want := range map[string]string{"tok-a": "u_a", "tok-b": "u_b"} {
+		if uid, role := e.openCanvas("?hh_token="+tok+"&hh_uid="+want, nil); uid != want || role != "user" {
+			t.Fatalf("%s 识别为 %s/%s", tok, uid, role)
+		}
+	}
+	for _, uid := range []string{"u_a", "u_b", "u_a"} {
+		if code := e.generateAs(uid); code != http.StatusOK {
+			t.Fatalf("%s 生成: %d", uid, code)
+		}
+	}
+	if code := e.generateAs("u_c"); code != http.StatusUnauthorized {
+		t.Fatalf("没登录过的账号应当 401: %d", code)
+	}
+	if got := strings.Join(cloud.charged, ","); got != "u_a,u_b,u_a" || cloud.leaked {
+		t.Fatalf("云端按令牌扣的账号 %s，内部密钥外泄=%v", got, cloud.leaked)
+	}
+	// 同一令牌短时间内只核实一次。
+	asked := cloud.asked
+	e.openCanvas("", map[string]string{"huahua_canvas_token": "tok-a"})
+	if cloud.asked != asked {
+		t.Fatal("已核实的令牌不应重复询问云端")
+	}
+}
+
+// 伪造 hh_uid 不能花别人的积分；令牌与 hh_uid 不一致时，令牌只属于它真正的主人。
+func TestHC21ForgedUIDCannotUseStoredToken(t *testing.T) {
+	cloud := newHC21Cloud(t)
+	e := newHC21Env(t, "local")
+	e.openCanvas("?hh_token=tok-a&hh_uid=u_a", nil) // A 已登录，令牌已存
+
+	for name, c := range map[string]struct {
+		query   string
+		cookies map[string]string
+	}{
+		"只带 hh_uid":     {"?hh_uid=u_a", nil},
+		"只带 uid Cookie": {"", map[string]string{"huahua_canvas_uid": "u_a"}},
+		"无效令牌 + hh_uid": {"?hh_uid=u_a&hh_token=forged", nil},
+		"自称用户名":         {"?hh_uname=name_u_a", nil},
+	} {
+		if uid, _ := e.openCanvas(c.query, c.cookies); uid != "" {
+			t.Errorf("%s：不应认出身份，得到 %q", name, uid)
+		}
+	}
+	// 完整走一遍反代：401，不进引擎。
+	res, err := http.Get(e.srv.URL + "/yingce-canvas/api/wallet?hh_uid=u_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("伪造 hh_uid 应当 401: %d", res.StatusCode)
+	}
+	// B 的令牌配 A 的 hh_uid：身份是 B，A 名下的令牌不变。
+	if uid, _ := e.openCanvas("?hh_token=tok-b&hh_uid=u_a", nil); uid != "u_b" {
+		t.Fatalf("应以令牌为准，得到 %q", uid)
+	}
+	if a, b := e.mgr.storedUserToken("u_a"), e.mgr.storedUserToken("u_b"); a != "tok-a" || b != "tok-b" {
+		t.Fatalf("令牌存错账号：u_a=%s u_b=%s", a, b)
+	}
+	e.mgr.rememberUserToken("u_a", "tok-b") // 直接要求存到不一致的账号：不保存
+	if e.mgr.storedUserToken("u_a") != "tok-a" {
+		t.Fatal("uid 与令牌不一致时不应保存")
+	}
+	if len(cloud.charged) != 0 {
+		t.Fatalf("不应有任何扣费: %v", cloud.charged)
+	}
+}
+
+func TestHC21TokenClearedOnSwitchAndLogout(t *testing.T) {
+	newHC21Cloud(t)
+	e := newHC21Env(t, "local")
+	send := func(method, path, cookie string) *http.Response {
+		req, _ := http.NewRequest(method, e.srv.URL+path, nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "huahua_canvas_token", Value: cookie})
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res
+	}
+	e.openCanvas("?hh_token=tok-a", nil)
+	send(http.MethodGet, "/yingce-canvas/canvas?hh_token=tok-b", "tok-a") // 同一浏览器切到 B
+	if e.mgr.storedUserToken("u_a") != "" || e.generateAs("u_a") != http.StatusUnauthorized {
+		t.Fatal("切换账号后 A 的令牌应清掉")
+	}
+	e.openCanvas("?hh_token=tok-b", nil)
+	send(http.MethodPost, canvasLogoutPath, "") // 不带令牌的人清不掉别人的
+	if e.mgr.storedUserToken("u_b") != "tok-b" {
+		t.Fatal("别人不能清掉 B 的令牌")
+	}
+	if res := send(http.MethodPost, canvasLogoutPath, "tok-b"); res.StatusCode != http.StatusOK || len(res.Cookies()) != len(canvasSessionCookies) {
+		t.Fatalf("退出: %d %v", res.StatusCode, res.Cookies())
+	}
+	if e.mgr.storedUserToken("u_b") != "" {
+		t.Fatal("退出后令牌应清掉")
+	}
+}
+
+// 云端断网：核实过的令牌（含重启后）仍认本人，没核实过的不认。
+func TestHC21CloudIdentitySurvivesOffline(t *testing.T) {
+	cloud := newHC21Cloud(t)
+	dir := t.TempDir()
+	newMgr := func() *yingceSidecarManager {
+		return &yingceSidecarManager{mode: "local", dataDir: dir, remoteURL: func() string { return cloud.srv.URL }}
+	}
+	if _, ok := newMgr().verifyCloudToken(cloud.srv.URL, "tok-a"); !ok {
+		t.Fatal("首次核实失败")
+	}
+	cloud.srv.Close()
+	m := newMgr()
+	if id, ok := m.verifyCloudToken(cloud.srv.URL, "tok-a"); !ok || id.UserID != "u_a" {
+		t.Fatalf("断网重启后应仍认出本人: %+v", id)
+	}
+	if _, ok := m.verifyCloudToken(cloud.srv.URL, "tok-b"); ok {
+		t.Fatal("没核实过的令牌不能认")
+	}
+	if raw, _ := os.ReadFile(m.cloudIdentityFile()); len(raw) == 0 || bytes.Contains(raw, []byte("tok-a")) {
+		t.Fatal("落盘内容不应含令牌原文")
+	}
+}
+
+// 纯本机：不能自称本机已有账号。
+func TestHC21LocalAccountNeedsItsToken(t *testing.T) {
+	t.Setenv("HUAHUA_OFFICIAL_API_SERVER", "")
+	e := newHC21Env(t, "local")
+	id, tok := e.account("hc21_owner")
+	for _, q := range []string{"?hh_uid=" + id, "?hh_uid=x&hh_uname=hc21_owner"} {
+		if uid, _ := e.openCanvas(q, nil); uid != "" {
+			t.Fatalf("%s 被认成 %q", q, uid)
+		}
+	}
+	if uid, _ := e.openCanvas("?hh_uid="+id+"&hh_token="+tok, nil); uid != id {
+		t.Fatalf("本人登录: %q", uid)
+	}
+}
+
+// 纯本机、没记录云端地址：工具箱「连接云端」模式的令牌向官网核实；核实不了的 hh_uid 一律不认。
+func TestHC21UnverifiedUIDRejectedWithoutRemote(t *testing.T) {
+	cloud := newHC21Cloud(t)
+	t.Setenv("HUAHUA_OFFICIAL_API_SERVER", "")
+	e := newHC21Env(t, "local")
+	e.mgr.officialURLs = func() []string { return []string{cloud.srv.URL} }
+	if uid, _ := e.openCanvas("?hh_uid=u_a&hh_token=tok-a", nil); uid != "u_a" {
+		t.Fatalf("连接云端模式的本人被误伤: %q", uid)
+	}
+	for _, q := range []string{"?hh_uid=u_a", "?hh_uid=u_a&hh_token=forged", "?hh_uid=nobody", "?hh_uname=someone"} {
+		if uid, _ := e.openCanvas(q, nil); uid != "" {
+			t.Errorf("%s 不应认出身份: %q", q, uid)
+		}
+		res, err := http.Get(e.srv.URL + "/yingce-canvas/api/canvas-projects" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s 应当 401: %d", q, res.StatusCode)
+		}
+	}
+	// 没登录任何账号的正常用法不受影响。
+	for _, q := range []string{"", "?hh_uid=local-admin&hh_uname=local-admin"} {
+		if uid, role := e.openCanvas(q, nil); uid != "local-admin" || role != "user" {
+			t.Errorf("%q 本机默认身份: %q %s", q, uid, role)
+		}
+	}
+	// 本机账号的失效令牌不外发给官网。
+	id, _ := e.account("hc21_local")
+	asked := cloud.asked
+	if uid, _ := e.openCanvas("?hh_uid="+id+"&hh_token=expired-local", nil); uid != "" || cloud.asked != asked {
+		t.Fatalf("本机账号的失效令牌: uid=%q 外发=%v", uid, cloud.asked != asked)
 	}
 }

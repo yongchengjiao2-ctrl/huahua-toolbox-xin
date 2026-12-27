@@ -130,7 +130,7 @@ func TestHC17CanvasOpsPermissionsAndPartialSync(t *testing.T) {
 		t.Fatalf("被拦的请求有 %d 个到达了引擎", n)
 	}
 
-	// 冒充站长 ID 时不能得到站长本人的身份；冒充其他 ID 仍是普通用户（本机模式的云端账号要靠它）。
+	// 冒充站长 ID 时不能得到站长本人的身份；冒充其他账号也不认。
 	idOf := func(query string) (string, bool) {
 		uid, _, _, _, isAdmin := mgr.resolveHuahuaActor(httptest.NewRequest("GET", "/yingce-canvas/api/auth/session"+query, nil))
 		return uid, isAdmin
@@ -141,8 +141,9 @@ func TestHC17CanvasOpsPermissionsAndPartialSync(t *testing.T) {
 	if code, body := do("GET", "/canvas-projects?hh_uid="+adminID, nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("没有有效令牌的站长 ID 应 401：%d %s", code, body)
 	}
-	if uid, _ := idOf("?hh_uid=" + memberID); uid != memberID {
-		t.Fatalf("普通 hh_uid 应保留：%s", uid)
+	// HC-21：普通账号同样要有令牌，否则能读到对方在这台电脑上的画布。
+	if uid, _ := idOf("?hh_uid=" + memberID); uid != "" {
+		t.Fatalf("未验证的 hh_uid 不应认出身份：%s", uid)
 	}
 
 	// 站长：运维接口进引擎并带 admin 角色；内部接口同样不转发。

@@ -213,6 +213,8 @@ export function logoutRemote() {
   const mode = useConn.getState().mode;
   clearCloudSession();
   useConn.getState().clearAuth();
+  // 花花画布的登录 Cookie 是 HttpOnly，由服务端一起清掉
+  void fetch("/yingce-canvas/session/logout", { method: "POST", credentials: "same-origin", keepalive: true }).catch(() => undefined);
   toast("已退出当前账号");
   if (mode === "local") {
     void useSession.getState().bootstrap();
