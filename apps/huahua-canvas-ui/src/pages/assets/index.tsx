@@ -479,6 +479,17 @@ export default function AssetsPage() {
         }
     };
 
+    /** 列表按服务端分页读取：新素材要先提交到服务端再刷新，否则上传模型、导入素材包后列表里看不到。 */
+    const commitNewAssets = async () => {
+        await flushAssetStorePersistence();
+        try {
+            await saveRemoteUserDataNow([]);
+        } catch (error) {
+            message.warning(localSavedRemotePendingMessage(t("library.assets.savedLocal"), error));
+        }
+        await invalidateAssetLibrary();
+    };
+
     const readModelFile = async (file?: File) => {
         if (!file || !/\.(glb|gltf)$/i.test(file.name)) return;
         const uploaded = await uploadMediaFile(file, "model");
@@ -492,6 +503,7 @@ export default function AssetsPage() {
             data: { url: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, fileName: file.name },
             metadata: { source: "manual" },
         });
+        await commitNewAssets();
         // 直传失败时文件只落在本机，云端同步会重传；此时不能说成"已保存"。
         if (uploaded.pendingRemoteUpload) message.warning(uploaded.remoteUploadError ? t("library.assets.modelPendingWithError", { error: uploaded.remoteUploadError }) : t("library.assets.modelPending"));
         else message.success(t("library.assets.modelSaved"));
@@ -595,6 +607,7 @@ export default function AssetsPage() {
                 }
                 addAsset(payload as Parameters<typeof addAsset>[0]);
             });
+            await commitNewAssets();
             message.success(t("library.assets.imported", { count: importedAssets.length }));
         } catch {
             message.error(t("library.assets.importFailed"));

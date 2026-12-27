@@ -2,8 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { replaceBrandDeep } from "@/huahua/brand";
+import { replaceBrandDeep, withHuahuaApiPrefix } from "@/huahua/brand";
 import { SkillShowcaseCover } from "@/pages/skills/skill-showcase-cover";
+import { resultMediaUrls } from "@/pages/tasks/task-detail-modal";
 import { TaskGridCard } from "@/pages/tasks/task-grid-card";
 import { TaskListRow } from "@/pages/tasks/task-list-row";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -36,4 +37,11 @@ test("插件清单里的上游品牌名换成花花画布，标识与地址不�
 
 test("技能封面：外链原样使用", () => {
     expect(renderToStaticMarkup(<SkillShowcaseCover variant="card" media={[{ type: "image", showcaseUri: "", showcaseUrl: "https://example.com/a.webp" }]} />)).toContain('src="https://example.com/a.webp"');
+});
+
+test("任务结果里的引擎资源地址能识别成可预览媒体", () => {
+    const url = "/api/resources/abc123/file";
+    expect(resultMediaUrls(JSON.stringify({ mode: "video", video: { url, resourceId: "abc123", storageKey: "resource:abc123" } }))).toEqual([withHuahuaApiPrefix(url)]);
+    expect(withHuahuaApiPrefix(url, "/yingce-canvas/api")).toBe("/yingce-canvas/api/resources/abc123/file");
+    expect(resultMediaUrls(JSON.stringify({ text: "见 /api/resources/abc123/file 说明" }))).toEqual([]);
 });

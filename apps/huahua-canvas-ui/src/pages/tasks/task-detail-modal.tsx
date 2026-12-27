@@ -3,6 +3,7 @@ import { AlertCircle, Bug, CircleStop, Copy, Maximize2, RefreshCw, RotateCcw, X 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { MediaPreview } from "@/components/media-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -323,7 +324,7 @@ function TaskResultGallery({ urls, taskType, title, onPreview }: { urls: string[
     );
 }
 
-function resultMediaUrls(value?: string) {
+export function resultMediaUrls(value?: string) {
     if (!value) return [];
     let parsed: unknown;
     try {
@@ -336,8 +337,11 @@ function resultMediaUrls(value?: string) {
         if (typeof item === "string") {
             const isInlineMedia = /^(data:image\/|data:video\/)/.test(item);
             const isMediaPath = /\.(png|jpe?g|webp|gif|avif|mp4|webm|mov)(?:$|\?)/i.test(item);
+            // 生成结果多数存成引擎资源地址 /api/resources/<id>/file（没有扩展名），花花部署在子路径下还要补接口前缀。
+            const isResourceUrl = /^\/api\/(?:public\/)?resources\/[^/]+\/file(?:$|\?)/.test(item);
             const isNamedMediaUrl = /^(https?:|blob:)/.test(item) && /(url|image|video|result|output|media)/i.test(key);
-            if ((isInlineMedia || isMediaPath || isNamedMediaUrl) && !urls.includes(item)) urls.push(item);
+            const url = withHuahuaApiPrefix(item);
+            if ((isInlineMedia || isMediaPath || isResourceUrl || isNamedMediaUrl) && !urls.includes(url)) urls.push(url);
             return;
         }
         if (Array.isArray(item)) return item.forEach((value) => visit(value, key));
