@@ -7,6 +7,15 @@ export const APP_BASE: string = import.meta.env.BASE_URL || "/";
 /** 去掉末尾斜杠的部署前缀；根部署时为空串。 */
 export const APP_BASE_PATH = APP_BASE.replace(/\/+$/, "");
 
+/** HC-18：站长后台内嵌的画布运维地址前缀（core-engine 只放行校验过的站长），与 yingce_canvas_ops_routes.go 一致。 */
+export const HUAHUA_OPS_BASE_PATH = APP_BASE_PATH ? `${APP_BASE_PATH}-admin` : "";
+
+/** 当前页面是不是运维入口。 */
+export const HUAHUA_OPS = Boolean(HUAHUA_OPS_BASE_PATH) && typeof window !== "undefined" && `${window.location?.pathname ?? ""}/`.startsWith(`${HUAHUA_OPS_BASE_PATH}/`);
+
+/** 接口前缀：画布走 /yingce-canvas/api，运维走 /yingce-canvas-admin/api，两边的登录身份互不影响。 */
+export const HUAHUA_API_BASE: string = HUAHUA_OPS ? `${HUAHUA_OPS_BASE_PATH}/api` : String(import.meta.env.VITE_CANVAS_BACKEND_URL || "/api");
+
 /** 把应用内路径（以 / 开头）变成浏览器地址，用于 window.location、<a href>、window.open。 */
 export function appUrl(path: string): string {
     if (!path.startsWith("/") || path.startsWith("//")) return path;
@@ -17,6 +26,7 @@ export function appUrl(path: string): string {
 /** 浏览器地址去掉部署前缀，得到路由里的路径（用于直接读 window.location.pathname 的上游代码）。 */
 export function stripAppBase(pathname: string): string {
     if (!APP_BASE_PATH) return pathname;
+    if (HUAHUA_OPS && pathname.startsWith(HUAHUA_OPS_BASE_PATH)) return pathname.slice(HUAHUA_OPS_BASE_PATH.length) || "/";
     if (pathname === APP_BASE_PATH) return "/";
     return pathname.startsWith(`${APP_BASE_PATH}/`) ? pathname.slice(APP_BASE_PATH.length) : pathname;
 }
@@ -53,7 +63,7 @@ export const UPSTREAM_ATTRIBUTION = {
  * 花花画布的接口挂在 /yingce-canvas/api 下（VITE_CANVAS_BACKEND_URL），这里把 /api/ 开头的地址换成接口前缀；
  * 绝对地址、已带前缀的地址原样返回。
  */
-export function withHuahuaApiPrefix(url: string, apiBase: string = String(import.meta.env.VITE_CANVAS_BACKEND_URL || "/api")): string {
+export function withHuahuaApiPrefix(url: string, apiBase: string = HUAHUA_API_BASE): string {
     const base = apiBase.replace(/\/+$/, "");
     if (!url || !url.startsWith("/api/") || !base || base === "/api" || /^https?:\/\//i.test(base)) return url;
     return base + url.slice("/api".length);
@@ -65,4 +75,9 @@ export function replaceBrandDeep<T>(value: T): T {
     if (Array.isArray(value)) return value.map((item) => replaceBrandDeep(item)) as T;
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceBrandDeep(item)])) as T;
     return value;
+}
+
+/** 花花站长后台里画布运维页的地址（只有站长能打开）；page、tab 见 apps/webmaster-admin-ui/src/pages/canvas/ops-pages.ts。 */
+export function consoleUrl(page: string, tab: string): string {
+    return `/admin/next/#/${page}/${tab}`;
 }

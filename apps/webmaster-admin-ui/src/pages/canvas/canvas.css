@@ -23,7 +23,6 @@
 .hc7-sync dd { margin: 0; font-variant-numeric: tabular-nums; }
 .hc7-sync__err { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--hh-danger-soft); color: var(--hh-danger-text); font-size: 13px; }
 .hc7-sync__fails { margin: 6px 0 0; padding-left: 18px; max-height: 200px; overflow: auto; }
-.hc7-note p { margin: 0; }
 .hc7-dialog-hint { margin: 8px 0 0; font-size: 12px; }
 @media (max-width: 760px) {
   .hc7-defaults { grid-template-columns: repeat(2, minmax(0, 1fr)); }

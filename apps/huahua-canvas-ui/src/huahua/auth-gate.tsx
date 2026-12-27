@@ -4,8 +4,9 @@ import { Button, Modal } from "antd";
 import { Navigate } from "react-router";
 
 import { useAuthDialogStore } from "@/stores/use-auth-dialog-store";
-import { HUAHUA_BRAND, HUAHUA_LOGO } from "./brand";
+import { HUAHUA_BRAND, HUAHUA_LOGO, HUAHUA_OPS } from "./brand";
 import { postToHost } from "./host-bridge";
+import { OPS_MESSAGE, postToConsole } from "./ops";
 
 /** /login、/register、/forgot-password：直接回到首页。 */
 export function HuahuaAuthRedirect() {
@@ -27,8 +28,10 @@ function SignInNotice() {
 /** 受保护页面没有识别到花花账号时显示（替代上游的登录跳转）。 */
 export function HuahuaSignInRequired({ next }: { next: string }) {
     useEffect(() => {
-        postToHost({ type: "huahua:request-login", next });
+        if (HUAHUA_OPS) postToConsole({ type: OPS_MESSAGE.signedOut });
+        else postToHost({ type: "huahua:request-login", next });
     }, [next]);
+    if (HUAHUA_OPS) return <main className="flex h-dvh items-center justify-center bg-background text-sm text-foreground/60">登录已失效，请重新登录花花站长后台。</main>;
     return (
         <main className="flex h-dvh items-center justify-center bg-background text-foreground">
             <SignInNotice />

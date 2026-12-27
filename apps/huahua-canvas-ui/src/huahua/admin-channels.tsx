@@ -73,7 +73,7 @@ export default function HuahuaChannelsPage() {
     return (
         <AdminPageFrame
             title="渠道与模型"
-            description="模型、售价和上下架在花花站长后台「AI 服务 → 花花画布」里改，保存后自动同步到这里；本页只读。"
+            description="模型、售价和上下架在花花站长后台「花花画布 → 模型与同步」里改，保存后自动同步到这里；本页只读。"
             scroll
             actions={
                 <>

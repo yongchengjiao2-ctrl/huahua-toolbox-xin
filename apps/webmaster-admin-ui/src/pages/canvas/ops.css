@@ -1,0 +1,5 @@
+/* HC-18 · 画布运维：内嵌页撑满剩余高度，自己滚动 */
+.hc18 { height: 100vh; box-sizing: border-box; padding: 18px 16px 16px; }
+.hc18-frame { flex: 1; min-height: 0; display: flex; border: 1px solid var(--hh-border); border-radius: 12px; overflow: hidden; background: var(--hh-surface); }
+.hc18-frame iframe { flex: 1; width: 100%; height: 100%; border: 0; }
+.hc18-frame p { margin: auto; }

@@ -1,6 +1,8 @@
+import { HUAHUA_OPS } from "@/huahua/brand";
 import { workspaceTeamId } from "./workspace-routes";
 
-const ACTIVE_USER_SCOPE_KEY = "yingce:active-user-scope";
+// HC-18：运维页的站长和画布里的用户可能不是同一个账号，各记各的，否则两边会互相判定「账号已切换」。
+const ACTIVE_USER_SCOPE_KEY = HUAHUA_OPS ? "huahua:ops-active-user-scope" : "yingce:active-user-scope";
 const GUEST_SCOPE = "guest";
 let userScopedPersistenceSuppressionDepth = 0;
 let activeUserScope = GUEST_SCOPE;

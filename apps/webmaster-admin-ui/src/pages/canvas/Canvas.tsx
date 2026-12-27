@@ -11,7 +11,7 @@
  */
 import "./canvas.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Cpu, Info, Pencil, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
+import { Activity, Cpu, Pencil, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
 import { Button, Card, Chip, Dialog, EmptyState, Input, Seg, Switch, Table, useToast, type Column } from "@hh/ui";
 import { request } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
@@ -91,8 +91,8 @@ export function CanvasPage() {
   const role = useAuth((s) => s.role);
   return (
     <div className="adm-page hc7">
-      <PageHeader title="花花画布" subtitle="画布能用哪些模型、默认用哪个、多少积分，以及同步给画布引擎的情况" />
-      {role !== "super" ? <NoAccess page="canvas" label="花花画布" /> : <CanvasAdmin />}
+      <PageHeader title="模型与同步" subtitle="画布能用哪些模型、默认用哪个、多少积分，以及同步给画布引擎的情况" />
+      {role !== "super" ? <NoAccess page="canvas" label="模型与同步" /> : <CanvasAdmin />}
     </div>
   );
 }
@@ -116,9 +116,6 @@ function CanvasAdmin() {
       <ModelsSection catalog={catalog} err={err} onChange={setCatalog} reload={load} />
       <ChannelsSection onChanged={load} />
       <SyncSection initial={catalog?.sync} />
-      <Card padding="md" className="hc7-note" icon={<Info />} title="画布运维入口">
-        <p className="hh-muted">画布里的「画布运维」（公告、灵感、官方素材、技能审核等）目前只有站长在画布内可见，第 4 批会迁到这里。</p>
-      </Card>
     </>
   );
 }
