@@ -31,6 +31,7 @@ type ecommerceProviderConfig struct {
 	TextProvider                       *providerConfig
 	ImageProvider                      *providerConfig
 	TextThinkingLevel                  string
+	ActorUserID                        string // HC-21：识图、策划调用按这个用户计费
 }
 
 func ecommerceDuration(name string, fallback int) time.Duration {
@@ -168,6 +169,7 @@ func (s *Service) ecommerceConfiguredTextFor(userID string, cfg ecommerceProvide
 		}
 	}
 	cfg.TextProvider = &resolved
+	cfg.ActorUserID = userID
 	cfg.TextModel = resolved.Model
 	return cfg, nil
 }
@@ -245,6 +247,7 @@ func (s *Service) ecommerceChatJSON(ctx context.Context, cfg ecommerceProviderCo
 	if cfg.TextProvider != nil {
 		callCtx, cancel := context.WithTimeout(ctx, cfg.TextTimeout)
 		defer cancel()
+		callCtx = s.withGatewayActor(callCtx, GatewayActor{UserID: cfg.ActorUserID})
 		provider := *cfg.TextProvider
 		provider.SystemPrompt = system
 		input := canvasGenerationInput{Mode: "text", Prompt: prompt, Config: provider, TextOptions: canvasTextOptions{ThinkingLevel: cfg.TextThinkingLevel}}

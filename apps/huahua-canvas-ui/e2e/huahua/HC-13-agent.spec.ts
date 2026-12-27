@@ -1,6 +1,6 @@
 // HC-13 画布 Agent 走查：对话、@节点、/技能、记忆、附件、审批与权限、额度检查、在画布上动手。
 // 模型走 core-engine 内置演练网关（official_gateway_agent.go 按关键词回工具调用），不需要真实上游。
-// 5 组互相独立、各用自己的账号，可以用 -g 单独跑，但不要并行：本机网关按最近活跃的账号记账，同时用多个账号会串；编号与 docs/huahua-canvas/reports/HC-13.md 功能清单一致。
+// 5 组互相独立、各用自己的账号，可以用 -g 单独跑，但不要并行：额度组会临时切换全站计费模式，会影响同时在跑的其他组。
 // 额度组需要 core-engine 以 HUAHUA_ENABLE_POINTS_BILLING=true 启动（否则首月全开放，什么都不扣，该组自动跳过）。
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -235,7 +235,7 @@ test("HC-13 二组：媒体生成、附件、引用（B01–B08）", async ({ br
         await expect(status(page)).toHaveText(/已完成/, { timeout: 30_000 });
     });
     await step("B06", "选中节点随消息带上，可去掉", async () => {
-        await page.locator('[data-node-kind="video"]').first().click({ position: { x: 40, y: 200 } });
+        await page.locator('[data-node-kind="video"]:not([data-node-id^="previs-"])').first().click({ position: { x: 40, y: 200 } });
         await expect(panel(page).getByText(/已选 1 个节点/)).toBeVisible();
         await button(page, "这条消息不带选中的节点").click();
     });

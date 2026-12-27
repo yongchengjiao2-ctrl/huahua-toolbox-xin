@@ -255,6 +255,14 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// HC-13：引擎签发的本机素材地址云端上游拿不到，转发前内联；读取失败时还没有冻结积分。
+	if chRec.ExecutionMode != "local_synth" {
+		if err := inlineChatImages(r.Context(), msgs); err != nil {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_image", err.Error())
+			return
+		}
+	}
+
 	reqID := "ogw_" + randHex(8)
 	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID)
 	if err != nil {

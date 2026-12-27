@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { isMissingVideoResult } from "@/lib/creation-message-recovery";
 import { workspaceApiPath, workspaceTeamId } from "@/lib/workspace-routes";
@@ -214,6 +215,7 @@ export async function listGenerationTasks(limit = 30, options?: { projectId?: st
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     observeGenerationTaskStatuses(backendTasks);
     return backendTasks
+        .map(withTaskPreviewPrefix)
         .filter((task) => !options?.projectId || task.projectId === options.projectId)
         .filter((task) => !options?.activeOnly || task.status === "queued" || task.status === "running")
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
@@ -240,10 +242,16 @@ export function queryGenerationTask(id: string, options?: { signal?: AbortSignal
     return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(observedTask);
 }
 
+/** 引擎给的预览地址是 /api/resources/…，花花部署在子路径下要补接口前缀，否则创作历史、完成提醒里的缩略图全是 404。 */
+export function withTaskPreviewPrefix(task: GenerationTask): GenerationTask {
+    if (!task?.previewUrl && !task?.previewPosterUrl) return task;
+    return { ...task, ...(task.previewUrl ? { previewUrl: withHuahuaApiPrefix(task.previewUrl) } : {}), ...(task.previewPosterUrl ? { previewPosterUrl: withHuahuaApiPrefix(task.previewPosterUrl) } : {}) };
+}
+
 /** 所有任务读取都汇入完成跟踪，生成完成提醒不依赖某个页面是否还在轮询。 */
 function observedTask(task: GenerationTask) {
     observeGenerationTaskStatus(task);
-    return task;
+    return withTaskPreviewPrefix(task);
 }
 
 type GenerationTaskSubscriptionDependencies = {

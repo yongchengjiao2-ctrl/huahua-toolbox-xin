@@ -14,12 +14,19 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/outbound"
+)
+
+// 仓库地址会拼进 api.github.com / codeload.github.com 的路径，只接受 GitHub 允许的名称字符，拒绝 . 与 .. 这类路径片段。
+var (
+	githubOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$`)
+	githubRepoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 )
 
 type SkillGitHubDiscoverRequest struct {
@@ -60,7 +67,7 @@ func (s *Service) DiscoverGitHubSkills(ctx context.Context, userID string, req S
 	if err != nil {
 		return nil, err
 	}
-	result, err := discoverGitHubSkillsWithClient(ctx, &http.Client{Timeout: 2 * time.Minute}, spec)
+	result, err := discoverGitHubSkillsWithClient(ctx, outbound.GitHubHTTPClient(2*time.Minute), spec)
 	if err != nil {
 		var appErr *kernel.AppError
 		if errors.As(err, &appErr) {
@@ -152,7 +159,7 @@ func discoverGitHubSkillsWithClient(ctx context.Context, client *http.Client, sp
 
 func parseGitHubSkillURL(rawURL string, requestedRef string, requestedSubdir string) (githubSkillSpec, error) {
 	target, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || target.Scheme != "https" || !strings.EqualFold(target.Hostname(), "github.com") || target.User != nil {
+	if err != nil || target.Scheme != "https" || !strings.EqualFold(target.Hostname(), "github.com") || target.User != nil || target.Port() != "" {
 		return githubSkillSpec{}, kernel.BadAuthRequest("请输入公开的 https://github.com 仓库地址")
 	}
 	parts := strings.Split(strings.Trim(target.Path, "/"), "/")
@@ -171,14 +178,14 @@ func parseGitHubSkillURL(rawURL string, requestedRef string, requestedSubdir str
 	if len(parts) > 2 && parts[2] != "tree" {
 		return githubSkillSpec{}, kernel.BadAuthRequest("GitHub 地址必须指向仓库根目录或 tree 子目录")
 	}
-	if spec.Owner == "" || spec.Repo == "" {
+	if !githubOwnerPattern.MatchString(spec.Owner) || !githubRepoPattern.MatchString(spec.Repo) || strings.Trim(spec.Repo, ".") == "" || strings.Contains(spec.Ref, "..") {
 		return githubSkillSpec{}, kernel.BadAuthRequest("GitHub 仓库地址无效")
 	}
 	return spec, nil
 }
 
 func fetchGitHubSkillArchive(ctx context.Context, spec githubSkillSpec) (skillPackageArchive, string, string, string, error) {
-	client := &http.Client{Timeout: 2 * time.Minute}
+	client := outbound.GitHubHTTPClient(2 * time.Minute)
 	return fetchGitHubSkillArchiveWithClient(ctx, client, spec)
 }
 

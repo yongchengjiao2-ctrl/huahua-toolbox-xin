@@ -561,30 +561,6 @@ test("HC-17 B 画布运维：操作", async ({ browser }) => {
         expect((await callApi(user.page, "GET", "/canvas-projects")).body?.code).toBe(0);
         await user.context.close();
     });
-    await item(page, "A13", "站长后台「花花画布」：支持图片输入 自动 / 开 / 关，同步到画布", async () => {
-        // 用画布这边的令牌：同一账号再次登录会让之前的令牌失效。
-        const token = (await context.cookies()).find((cookie) => cookie.name === "huahua_canvas_token")!.value;
-        const web = await context.newPage();
-        await web.addInitScript((value) => localStorage.setItem("hh-webmaster-admin-token", value), token);
-        await web.goto("/admin/next/#/canvas");
-        const seg = web.getByLabel("DeepSeek V3 (短剧爽点扩写与提示词) 支持图片输入");
-        await expect(seg).toBeVisible({ timeout: 20_000 });
-        await expect(seg).toContainText("自动（不支持）");
-        const vision = async () => {
-            const models = (await callApi(page, "GET", "/admin/channel-models")).body?.data?.models as Array<{ modelKey: string; capabilityConfig?: { text?: { references?: { maxImages?: number } } } }>;
-            return models.find((entry) => entry.modelKey === seen)?.capabilityConfig?.text?.references?.maxImages ?? 0;
-        };
-        const seen = await seg.locator("xpath=ancestor::tr").locator(".hc7-model__key").innerText();
-        expect(await vision()).toBe(0);
-        await seg.getByText("开", { exact: true }).click();
-        await expect.poll(vision, { timeout: 15_000 }).toBeGreaterThan(0);
-        await seg.scrollIntoViewIfNeeded();
-        if (process.env.SHOT_DIR) await web.screenshot({ path: path.join(process.env.SHOT_DIR, "A13-webmaster.png") });
-        await seg.getByText("自动", { exact: true }).click();
-        await expect.poll(vision, { timeout: 15_000 }).toBe(0);
-        await web.close();
-        return seen;
-    });
     await item(page, "A12", "电商 Agent 配置：上线检查全部就绪", async () => {
         await open(page, "/admin/ecommerce/agent");
         await expect(page.getByText("可以使用").first()).toBeVisible({ timeout: 15_000 });

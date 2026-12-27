@@ -14,7 +14,7 @@ func BridgeSkillMarkdown(serverOrigin string) string {
 	}
 	return fmt.Sprintf(`---
 name: yingce-bridge
-description: 通过 yingce-bridge 连接在线花花画布工作台（画布、素材、任务），并管理本地受控执行桥接。
+description: 通过 yingce-bridge 连接花花画布在线工作台（画布、素材、任务），并管理本地受控执行桥接。
 ---
 
 # yingce-bridge 使用技能
@@ -37,7 +37,7 @@ yingce-bridge doctor
 yingce-bridge login --server %s
 `+"```"+`
 
-并在浏览器打开配对页面核对服务域名与 Ed25519 公钥指纹后确认绑定。**绝不要向用户索要花花登录密码或 Cookie。**
+并在浏览器打开配对页面核对服务域名与 Ed25519 公钥指纹后确认绑定。**绝不要向用户索要花花账号密码或 Cookie。**
 
 ## 2. 双向接入：通过 MCP 操作在线花花画布
 

@@ -345,7 +345,7 @@ export default function OfficialAssetRecommendationsPage() {
                                         category: normalizeAssetCategory(publishTarget.assetCategory, "material"),
                                         tagsText: publishTarget.assetTags?.join("，"),
                                         sourceName: "用户推荐",
-                                        licenseNote: publishTarget.consentVersion === "commercial-use-v1" && publishTarget.consentAt ? "推荐人已授权出彩及用户使用，包括商业用途；版权归原权利人所有。" : "",
+                                        licenseNote: publishTarget.consentVersion === "commercial-use-v1" && publishTarget.consentAt ? "推荐人已授权花花画布及用户使用，包括商业用途；版权归原权利人所有。" : "",
                                     }}
                                 >
                                     <Form.Item name="title" label="名称" rules={[{ required: true, message: "请输入素材名称" }]}>

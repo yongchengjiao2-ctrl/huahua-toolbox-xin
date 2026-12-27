@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -133,7 +132,7 @@ func (s *Service) EagleLibrary(rawBaseURL string) (*EagleLibrary, error) {
 		return nil, err
 	}
 	if response.Status != "success" {
-		return nil, errors.New("Eagle 未返回成功状态，请确认 Eagle 已启动并打开素材库")
+		return nil, eagleFailure("Eagle 未返回成功状态，请确认 Eagle 已启动并打开素材库")
 	}
 	folders := flattenEagleFolders(response.Data.Folders, "")
 	return &EagleLibrary{
@@ -174,7 +173,7 @@ func (s *Service) EagleItems(rawBaseURL string, query EagleItemQuery) ([]EagleIt
 		return nil, err
 	}
 	if response.Status != "success" {
-		return nil, errors.New("Eagle 未返回素材列表")
+		return nil, eagleFailure("Eagle 未返回素材列表")
 	}
 	for index := range response.Data {
 		item := &response.Data[index]
@@ -205,11 +204,11 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 		return nil, err
 	}
 	if response.Status != "success" || strings.TrimSpace(response.Data) == "" {
-		return nil, errors.New("Eagle 未返回素材路径")
+		return nil, eagleFailure("Eagle 未返回素材路径")
 	}
 	thumbnailPath, err := url.PathUnescape(response.Data)
 	if err != nil {
-		return nil, errors.New("Eagle 素材路径编码无效")
+		return nil, eagleFailure("Eagle 素材路径编码无效")
 	}
 	originalPath, err := eagleOriginalPath(thumbnailPath, itemID, library.LibraryPath)
 	if err != nil {
@@ -217,7 +216,7 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 	}
 	file, err := os.Open(originalPath)
 	if err != nil {
-		return nil, errors.New("无法读取 Eagle 原始文件，请确认素材库仍处于可用状态")
+		return nil, eagleFailure("无法读取 Eagle 原始文件，请确认素材库仍处于可用状态")
 	}
 	stat, err := file.Stat()
 	if err != nil {
@@ -250,7 +249,7 @@ func (s *Service) AddEagleItem(rawBaseURL string, request EagleAddItemRequest) (
 		return nil, err
 	}
 	if response.Status != "success" {
-		return nil, errors.New("Eagle 拒绝写入素材")
+		return nil, eagleFailure("Eagle 拒绝写入素材")
 	}
 	return &response.Data, nil
 }
@@ -290,7 +289,7 @@ func (s *Service) CreateEagleFolder(rawBaseURL string, name string, parentID str
 		return err
 	}
 	if response.Status != "success" {
-		return errors.New("Eagle 文件夹创建失败")
+		return eagleFailure("Eagle 文件夹创建失败")
 	}
 	return nil
 }
@@ -315,11 +314,16 @@ func validateEagleBaseURL(raw string) (*url.URL, error) {
 	return parsed, nil
 }
 
+// eagleFailure 让连接、读取 Eagle 失败的原因能显示给用户；普通 error 会被接口层折叠成「系统处理失败，请稍后重试」。
+func eagleFailure(message string) error {
+	return NewAppError(http.StatusBadGateway, message)
+}
+
 func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload any, target any) error {
 	requestURL := *baseURL
 	endpointURL, err := url.Parse(endpoint)
 	if err != nil || endpointURL.IsAbs() || endpointURL.Host != "" || endpointURL.Path == "" {
-		return errors.New("Eagle API 路径无效")
+		return eagleFailure("Eagle API 路径无效")
 	}
 	requestURL.Path = strings.TrimRight(requestURL.Path, "/") + endpointURL.Path
 	requestURL.RawQuery = endpointURL.RawQuery
@@ -344,17 +348,17 @@ func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload 
 	client := &http.Client{Timeout: 2 * time.Minute, Transport: transport}
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.New("无法连接 Eagle，请确认 Eagle 已启动并打开素材库")
+		return eagleFailure("无法连接 Eagle，请确认 Eagle 已启动并打开素材库")
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		if response.StatusCode == http.StatusNotFound {
-			return errors.New("Eagle 未找到当前接口或素材，请确认 Eagle 已打开素材库并使用默认 API 地址")
+			return eagleFailure("Eagle 未找到当前接口或素材，请确认 Eagle 已打开素材库并使用默认 API 地址")
 		}
-		return fmt.Errorf("Eagle API 返回 HTTP %d", response.StatusCode)
+		return eagleFailure(fmt.Sprintf("Eagle API 返回 HTTP %d", response.StatusCode))
 	}
 	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
-		return errors.New("Eagle API 返回了无法解析的数据")
+		return eagleFailure("Eagle API 返回了无法解析的数据")
 	}
 	return nil
 }
@@ -363,12 +367,12 @@ func eagleOriginalPath(thumbnailPath string, itemID string, libraryPath string) 
 	thumbnailPath = filepath.Clean(filepath.FromSlash(thumbnailPath))
 	libraryPath = filepath.Clean(filepath.FromSlash(libraryPath))
 	if libraryPath == "." || !filepath.IsAbs(libraryPath) {
-		return "", errors.New("Eagle 素材库路径无效，无法安全读取原文件")
+		return "", eagleFailure("Eagle 素材库路径无效，无法安全读取原文件")
 	}
 	itemDir := filepath.Join(libraryPath, "images", itemID+".info")
 	rel, err := filepath.Rel(itemDir, thumbnailPath)
 	if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
-		return "", errors.New("Eagle 素材路径不在当前素材库内")
+		return "", eagleFailure("Eagle 素材路径不在当前素材库内")
 	}
 	base := filepath.Base(thumbnailPath)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
@@ -381,7 +385,7 @@ func eagleOriginalPath(thumbnailPath string, itemID string, libraryPath string) 
 	}
 	entries, err := os.ReadDir(itemDir)
 	if err != nil {
-		return "", errors.New("Eagle 原文件目录不存在")
+		return "", eagleFailure("Eagle 原文件目录不存在")
 	}
 	candidates := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -391,7 +395,7 @@ func eagleOriginalPath(thumbnailPath string, itemID string, libraryPath string) 
 		candidates = append(candidates, filepath.Join(itemDir, entry.Name()))
 	}
 	if len(candidates) == 0 {
-		return "", errors.New("Eagle 原始文件不存在")
+		return "", eagleFailure("Eagle 原始文件不存在")
 	}
 	sort.Strings(candidates)
 	return candidates[0], nil

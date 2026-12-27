@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { Asset } from "@/stores/use-asset-store";
 
@@ -22,8 +23,9 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
         const poster = asset.coverUrl && asset.coverUrl !== asset.data.url ? asset.coverUrl : undefined;
         return (
             <video
-                src={asset.data.url}
-                poster={poster}
+                // 引擎登记的生成视频地址是 /api/resources/…，子路径部署要补接口前缀，否则素材库里封面和播放都是 404。
+                src={withHuahuaApiPrefix(asset.data.url)}
+                poster={poster && withHuahuaApiPrefix(poster)}
                 aria-label={alt}
                 muted
                 playsInline
