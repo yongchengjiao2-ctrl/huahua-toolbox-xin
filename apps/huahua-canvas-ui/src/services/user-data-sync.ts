@@ -1,6 +1,6 @@
 import { canonicalize } from "json-canonicalize";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
-import { deleteRemoteAssets, deleteRemoteCanvasProject, applyRemoteCanvasOperations, getRemoteAsset, getRemoteAssetsByIds, getRemoteCanvasProject, listRemoteAssetsPage, upsertRemoteAsset } from "@/services/api/user-data";
+import { deleteRemoteAssets, deleteRemoteCanvasProject, applyRemoteCanvasOperations, findRemoteAsset, getRemoteAsset, getRemoteAssetsByIds, getRemoteCanvasProject, listRemoteAssetsPage, upsertRemoteAsset } from "@/services/api/user-data";
 import type { CanvasOperation, CanvasOperationsRequest } from "@/services/api/user-data";
 import { ApiError } from "@/services/api/request";
 import { canvasContentHash, sameCanvasContent } from "@/lib/canvas/canvas-content";
@@ -1450,15 +1450,15 @@ async function syncRemoteAssetBatch(dirtyAssets: Asset[], uploaded: Map<string, 
         const baseline = acknowledgedAssets.get(source.id);
         if (!baseline) {
             // 空缓存重建后也可能已有用户编辑；用实际生成默认值三方合并，不能整笔覆盖。
-            let remote: Asset;
+            let remote: Asset | null;
             try {
-                remote = (await getRemoteAsset(source.id)).asset;
+                remote = await findRemoteAsset(source.id);
             } catch (error) {
                 if (assetSyncEpoch !== sessionEpoch) throw new Error("账号已切换，已停止保存素材");
-                if (error instanceof ApiError && error.status === 404) continue;
                 throw error;
             }
             if (assetSyncEpoch !== sessionEpoch) throw new Error("账号已切换，已停止保存素材");
+            if (!remote) continue;
             const current = useAssetStore.getState().assets.find((asset) => asset.id === source.id);
             if (!sameEntitySnapshot(current, source)) throw new Error("素材仍在编辑，请重新同步");
             const [asset] = parseAssetRecordList([remote]);

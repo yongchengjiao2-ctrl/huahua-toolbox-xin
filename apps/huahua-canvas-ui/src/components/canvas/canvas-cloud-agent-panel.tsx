@@ -800,7 +800,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         setProfileError(undefined);
         setProfileView(null);
         try {
-            const result = await getAgentProfile({ projectId: domainProjectId, canvasId });
+            const result = await getAgentProfile({ projectId: domainProjectId, canvasId: cloudHistoryCanvasId });
             if (profileRequestRef.current === requestId) setProfileView(result);
             return result;
         } catch (cause) {
@@ -809,7 +809,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         } finally {
             if (profileRequestRef.current === requestId) setProfileLoading(false);
         }
-    }, [canvasId, domainProjectId]);
+        // HC-13：画布第一次保存到服务端之前只读用户/项目级偏好，保存成功后 cloudHistoryCanvasId 出现再补读画布级。
+    }, [cloudHistoryCanvasId, domainProjectId]);
 
     const reloadProfile = useCallback(async () => {
         await fetchProfile().catch(() => undefined);
@@ -822,6 +823,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const saveProfile = async (input: { scope: AgentProfileScope; projectId?: string; canvasId?: string; content: string; revision: number }) => {
         setProfileSaving(true);
         try {
+            if (input.scope === "canvas" && input.canvasId && !cloudHistoryCanvasId) await prepareCanvasForCloudAction(input.canvasId);
             const result = await updateAgentProfile(input);
             setProfileView(result);
             setProfileError(undefined);

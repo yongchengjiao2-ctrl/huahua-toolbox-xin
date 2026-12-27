@@ -385,7 +385,7 @@ func (b *Bridge) officialChannelID() (string, error) {
 func (b *Bridge) saveModel(actor *model.User, channelID string, current *model.ChannelModel, m SyncModel) (*model.ChannelModel, string, error) {
 	protocol := ProtocolForCapability(m.Capability)
 	if current != nil && current.Enabled && current.DisplayName == m.DisplayName && current.Capability == m.Capability &&
-		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) && !imageTierMissing(current) {
+		current.Protocol == protocol && sameTags(current.Tags, tagsFor(m)) && b.pricesMatch(current, m) && !imageTierMissing(current) && !textVisionMissing(current) {
 		return current, "unchanged", nil
 	}
 	enabled := true

@@ -17,6 +17,10 @@ func capabilityConfigFor(protocol, modelKey string) *service.ModelCapabilityConf
 	if cfg != nil && cfg.Image != nil && cfg.Image.Size.DefaultTier == "" && !cfg.Image.Resolution.Supported {
 		cfg.Image.Size.DefaultTier = defaultImageTier(cfg.Image.Size.Presets)
 	}
+	if cfg != nil && cfg.Text != nil && textModelSeesImages(modelKey) {
+		cfg.Text.References.MaxImages = visionMaxImages
+		cfg.Text.References.MaxImageBytes = visionMaxImageBytes
+	}
 	return cfg
 }
 
