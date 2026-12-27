@@ -1,6 +1,7 @@
 package yingce
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -54,4 +55,40 @@ func (ps *PricingStore) SetCanvasImageInput(catalog []CanvasCatalogModel, modelK
 	}
 	ps.config.CanvasImageInput = next // 整体替换：已交出去的配置副本不受影响
 	return ps.touchLocked(actor)
+}
+
+// inlineChatImages 就地改写对话消息里的图片：只有引擎签发的本机素材地址（登记过的主机 + /api/public/resources/，
+// 规则见 inlineLoopbackMedia）会读出来内联成 data URL；data URL 与外网地址原样转给上游。
+func inlineChatImages(ctx context.Context, messages []any) error {
+	for _, item := range messages {
+		message, _ := item.(map[string]any)
+		parts, _ := message["content"].([]any)
+		for _, raw := range parts {
+			part, _ := raw.(map[string]any)
+			if part == nil || part["type"] != "image_url" {
+				continue
+			}
+			image, nested := part["image_url"].(map[string]any)
+			url, _ := part["image_url"].(string)
+			if nested {
+				url, _ = image["url"].(string)
+			}
+			if url == "" || strings.HasPrefix(url, "data:") {
+				continue
+			}
+			media := []MediaInput{{URL: url}}
+			if err := inlineLoopbackMedia(ctx, media); err != nil {
+				return err
+			}
+			if media[0].DataURL == "" {
+				continue
+			}
+			if nested {
+				image["url"] = media[0].DataURL
+			} else {
+				part["image_url"] = media[0].DataURL
+			}
+		}
+	}
+	return nil
 }
