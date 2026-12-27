@@ -64,6 +64,10 @@ func (r *Repository) checkCanvasEditLeases(before *model.CanvasProject, after *m
 	if err != nil {
 		return err
 	}
+	// 花花 HC-25：没有人持有编辑租约、请求也没带凭据时，下面两个循环都是空的，不必把整张画布解析两遍。
+	if len(leases) == 0 && len(r.canvasEditProofs) == 0 {
+		return nil
+	}
 	oldNodes, err := canvasLeaseNodes(before.PayloadJSON)
 	if err != nil {
 		return err
