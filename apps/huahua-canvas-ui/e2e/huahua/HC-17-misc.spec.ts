@@ -571,7 +571,7 @@ test("HC-17 B 画布运维：操作", async ({ browser }) => {
     finish();
 });
 
-// 同步部分失败的显示：需要另起一个「引擎旁边没有插件目录」的实例（把 yingce-engine 复制到仓库外再指给 HUAHUA_YINGCE_ENGINE_BIN），
+// 同步部分失败的显示：需要另起一个「引擎旁边没有插件目录」的实例（把 yingce-engine 复制到仓库外再指给 HUAHUA_YINGCE_ENGINE_BIN，并且从仓库外的目录启动 core-engine，否则会按当前目录找到 plugins/），
 // 所有模型都会报「请选择有效的模型请求协议」。地址用 BROKEN_BASE 传入，没传就跳过。
 test("HC-17 G 同步失败数量与原因", async ({ browser }) => {
     const base = process.env.BROKEN_BASE || "";
