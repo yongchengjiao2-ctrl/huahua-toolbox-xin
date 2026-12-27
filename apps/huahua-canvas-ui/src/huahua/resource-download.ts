@@ -88,23 +88,24 @@ export async function withHuahuaResources<T>(urls: string[], load: () => Promise
     }
 }
 
-/** 图片、视频加载失败时查一次原因；同一个原因短时间内只提示一次。 */
-export function watchHuahuaMediaErrors(target: Window) {
+/**
+ * 页面里的静态文件（<img>、CSS 背景图等）返回 503 时查一次原因；同一个原因短时间内只提示一次。
+ * CSS 背景图加载失败没有 error 事件，所以看浏览器的资源加载记录。
+ */
+export function watchHuahuaResourceFailures() {
     let last = "";
     let lastAt = 0;
-    const handle = (event: Event) => {
-        const element = event.target;
-        if (!(element instanceof HTMLImageElement || element instanceof HTMLVideoElement)) return;
-        const url = element.currentSrc || element.src;
-        if (!url || !huahuaResourcePath(url)) return;
-        void readStatus(url).then((status) => {
+    const observer = new PerformanceObserver((list) => {
+        const failed = (list.getEntries() as PerformanceResourceTiming[]).find((entry) => entry.responseStatus === 503 && huahuaResourcePath(entry.name));
+        if (!failed) return;
+        void readStatus(failed.name).then((status) => {
             if (status?.state !== "failed" || !status.message) return;
             if (status.message === last && Date.now() - lastAt < 15_000) return;
             last = status.message;
             lastAt = Date.now();
             notify({ type: "error", content: status.message });
         });
-    };
-    target.addEventListener("error", handle, true);
-    return () => target.removeEventListener("error", handle, true);
+    });
+    observer.observe({ type: "resource" });
+    return () => observer.disconnect();
 }

@@ -258,7 +258,7 @@ func (s *canvasResourceStore) download(f canvasResource, job *canvasResourceJob)
 		return fmt.Errorf("%s保存失败，请检查磁盘空间和目录权限", f.Label)
 	}
 	log.Printf("[花花画布] %s 下载中断：%v", f.Path, last)
-	return fmt.Errorf("%s下载失败，请检查网络后重试（已下载的部分会保留，重试时接着下）", f.Label)
+	return fmt.Errorf("%s下载失败，请检查网络后重试", f.Label)
 }
 
 // fetch 从 .part 已有的位置接着下载，直到写满 f.Size。

@@ -2,7 +2,7 @@
 import { App } from "antd";
 import { useEffect } from "react";
 
-import { onHuahuaResourceNotice, watchHuahuaMediaErrors } from "./resource-download";
+import { onHuahuaResourceNotice, watchHuahuaResourceFailures } from "./resource-download";
 
 const MESSAGE_KEY = "huahua-resource";
 
@@ -14,7 +14,7 @@ export function HuahuaResourceNotice() {
             else if (notice.type === "loading") message.loading({ key: MESSAGE_KEY, content: notice.content, duration: 0 });
             else message.error({ key: MESSAGE_KEY, content: notice.content, duration: 6 });
         });
-        const stopErrors = watchHuahuaMediaErrors(window);
+        const stopErrors = watchHuahuaResourceFailures();
         return () => {
             stopNotice();
             stopErrors();

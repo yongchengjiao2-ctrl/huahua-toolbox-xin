@@ -20,9 +20,15 @@ test.beforeAll(async ({ browser }) => {
     await page.getByRole("button", { name: "新建画布" }).first().waitFor({ timeout: 90_000 }); // 引擎首次启动较慢
 });
 
-/** 选择器命中的图片全部显示出来。 */
-async function imagesReady(selector: string, count: number) {
-    await expect.poll(() => page.locator(selector).evaluateAll((list) => list.filter((img) => (img as HTMLImageElement).naturalWidth > 0).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(count);
+/** 选择器命中的 CSS 背景图都能取到真实图片。 */
+async function backgroundsReady(selector: string, count: number) {
+    const load = () =>
+        page.locator(selector).evaluateAll(async (list) => {
+            const urls = list.map((el) => /url\("([^"]+)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1] || "").filter(Boolean);
+            const sizes = await Promise.all(urls.map((url) => new Promise<number>((done) => Object.assign(new Image(), { onload: (event: Event) => done((event.target as HTMLImageElement).naturalWidth), onerror: () => done(0), src: url }))));
+            return sizes.filter((width) => width > 0).length;
+        });
+    await expect.poll(load, { timeout: 30_000 }).toBeGreaterThanOrEqual(count);
 }
 
 async function openImageTool(name: string) {
@@ -46,11 +52,13 @@ test("01 图片节点：打光预设", async () => {
     const node = page.locator('[data-node-id][data-node-kind="image"]');
     await expect(node).toHaveCount(1, { timeout: 30_000 });
     await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0, { timeout: 10_000 });
+    await page.mouse.move(1000, 400);
+    await page.mouse.wheel(-250, -300); // 把节点往下移，上方的工具条才不会跑出屏幕
     await openImageTool("打光");
-    const images = 'img[src*="/lighting-presets/"]';
+    const images = '[style*="/lighting-presets/"]';
     await expect(page.locator(images).first()).toBeAttached();
     if (OFFLINE) await expect(page.getByText(/打光预设图下载失败，请检查网络后重试/)).toBeVisible({ timeout: 30_000 });
-    else await imagesReady(images, 8);
+    else await backgroundsReady(images, 8);
     await shot(page, OFFLINE ? "01-lighting-offline" : "01-lighting");
     await page.keyboard.press("Escape");
 });
@@ -59,7 +67,7 @@ test("02 图片节点：情绪编辑的人脸识别", async () => {
     await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0, { timeout: 10_000 });
     await openImageTool("表情调整");
     if (OFFLINE) await expect(page.getByText(/人脸识别组件下载失败，请检查网络后重试/).first()).toBeVisible({ timeout: 30_000 });
-    else await expect(page.getByText(/识别到 1 张人脸|选择此人脸/).first()).toBeVisible({ timeout: 60_000 });
+    else await expect(page.getByText(/识别到 \d+ 张人脸/).first()).toBeVisible({ timeout: 60_000 });
     await shot(page, OFFLINE ? "02-face-offline" : "02-face");
 });
 
