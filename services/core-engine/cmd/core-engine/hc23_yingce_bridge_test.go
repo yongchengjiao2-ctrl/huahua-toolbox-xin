@@ -44,7 +44,7 @@ func TestYingceBridgeRoutes(t *testing.T) {
 		return res
 	}
 
-	for _, item := range [][2]string{{"POST", "/api/bridge/device-authorizations"}, {"POST", "/api/bridge/device-authorizations/token"}, {"POST", "/api/bridge/device-tokens/refresh"}, {"GET", "/api/bridge/v1/connect"}, {"GET", "/api/bridge/download/skill.md"}} {
+	for _, item := range [][2]string{{"POST", "/api/bridge/device-authorizations"}, {"POST", "/api/bridge/device-authorizations/token"}, {"POST", "/api/bridge/device-tokens/refresh"}, {"GET", "/api/bridge/v1/connect"}, {"GET", "/api/bridge/download/skill.md"}, {"GET", "/api/ark-portraits/callback/state1"}} {
 		if res := do(item[0], item[1]); res.StatusCode != http.StatusOK || seen == nil || seen.URL.Path != item[1] {
 			t.Fatalf("%v 应转给引擎：status=%d", item, res.StatusCode)
 		}
@@ -57,7 +57,7 @@ func TestYingceBridgeRoutes(t *testing.T) {
 		}
 	}
 	// 网页侧接口和写错方法的一律不转发
-	for _, item := range [][2]string{{"GET", "/api/bridge/devices"}, {"POST", "/api/bridge/jobs"}, {"POST", "/api/bridge/device-authorizations/approve"}, {"GET", "/api/bridge/device-authorizations"}, {"GET", "/api/bridge/session-grants"}} {
+	for _, item := range [][2]string{{"GET", "/api/bridge/devices"}, {"POST", "/api/bridge/jobs"}, {"POST", "/api/bridge/device-authorizations/approve"}, {"GET", "/api/bridge/device-authorizations"}, {"GET", "/api/bridge/session-grants"}, {"POST", "/api/ark-portraits/callback/state1"}} {
 		if res := do(item[0], item[1]); res.StatusCode != http.StatusNotFound || seen != nil {
 			t.Fatalf("%v 不应转发：status=%d", item, res.StatusCode)
 		}

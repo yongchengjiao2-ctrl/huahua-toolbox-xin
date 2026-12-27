@@ -21,18 +21,26 @@ func isYingceBridgeDevicePath(method, path string) bool {
 	case "/api/bridge/device-authorizations", "/api/bridge/device-authorizations/token", "/api/bridge/device-tokens/refresh":
 		return method == http.MethodPost
 	}
-	return strings.HasPrefix(path, "/api/bridge/v1/")
+	return strings.HasPrefix(path, "/api/bridge/v1/") || isArkPortraitCallback(method, path)
+}
+
+// isArkPortraitCallback 是方舟真人认证完成后手机浏览器回跳的地址，凭一次性 state 校验，手机上没有花花登录态。
+// 上游要求回调地址只能填「站点根地址」，所以也落在根路径。
+func isArkPortraitCallback(method, path string) bool {
+	return method == http.MethodGet && strings.HasPrefix(path, "/api/ark-portraits/callback/")
 }
 
 func registerYingceBridgeRoutes(mux *http.ServeMux, ensure func(*http.Request) (*httputil.ReverseProxy, error), ssoSecret string) {
-	mux.HandleFunc("/bridge/pair", func(w http.ResponseWriter, r *http.Request) {
-		target := "/yingce-canvas/bridge/pair"
-		if r.URL.RawQuery != "" {
-			target += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, target, http.StatusFound)
-	})
-	mux.HandleFunc("/api/bridge/", func(w http.ResponseWriter, r *http.Request) {
+	for _, page := range []string{"/bridge/pair", "/ark-portrait/result"} { // 配对页、真人认证结果页
+		mux.HandleFunc(page, func(w http.ResponseWriter, r *http.Request) {
+			target := "/yingce-canvas" + page
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusFound)
+		})
+	}
+	forward := func(w http.ResponseWriter, r *http.Request) {
 		if !isYingceBridgeDevicePath(r.Method, r.URL.Path) {
 			writeCanvasEnvelope(w, http.StatusNotFound, nil, "接口不存在")
 			return
@@ -52,5 +60,7 @@ func registerYingceBridgeRoutes(mux *http.ServeMux, ensure func(*http.Request) (
 		outReq.Header.Set("X-Huahua-SSO-Secret", ssoSecret)
 		outReq.Header.Set("X-Forwarded-Host", r.Host) // 引擎据此给出上传、下载地址
 		proxy.ServeHTTP(w, outReq)
-	})
+	}
+	mux.HandleFunc("/api/bridge/", forward)
+	mux.HandleFunc("/api/ark-portraits/callback/", forward)
 }

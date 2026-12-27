@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { withHuahuaApiPrefix } from "../src/huahua/brand";
+
 const src = (file: string) => readFileSync(resolve(import.meta.dir, "../src", file), "utf8");
 const regexIn = (file: string, marker: RegExp) => {
     const hit = src(file).match(marker);
@@ -27,5 +29,10 @@ describe("子路径部署", () => {
     test("读浏览器地址的地方先去掉部署前缀", () => {
         expect(src("services/site-traffic.ts")).toContain("stripAppBase(location.pathname)");
         expect(src("components/canvas/canvas-cloud-agent-panel.tsx")).not.toMatch(/`\$\{window\.location\.pathname\}/);
+    });
+
+    test("只读分享、发现画布返回的地址整份补前缀", () => {
+        for (const file of ["services/api/canvas-share.ts", "services/api/discover.ts"]) expect(src(file)).toContain(".then(withHuahuaApiPrefixDeep)");
+        expect(withHuahuaApiPrefix("/api/public/canvas-shares/t/resources/r/file", "/yingce-canvas/api")).toBe("/yingce-canvas/api/public/canvas-shares/t/resources/r/file");
     });
 });
