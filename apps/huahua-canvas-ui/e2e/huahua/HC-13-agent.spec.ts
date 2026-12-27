@@ -374,7 +374,7 @@ test("HC-13 四组：停止、排队、插话、历史、恢复（D01–D08）",
         await expect(status(page)).toHaveText(/已完成/, { timeout: 30_000 });
     });
     await step("D03", "排队消息移出", async () => {
-        await input(page).fill(long);
+        await input(page).fill("写长一点、很长的故事"); // 这一轮要撑到 D04 插话
         await input(page).press("Enter");
         await button(page, "停止本轮").waitFor();
         await input(page).fill("这句要移出");
