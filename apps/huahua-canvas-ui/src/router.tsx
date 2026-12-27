@@ -17,6 +17,7 @@ import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { teamIdFromPath } from "@/lib/team-query-keys";
 import { workspacePagePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { HUAHUA_SSO_ONLY } from "@/huahua/policy";
 import { APP_BASE_PATH } from "@/huahua/brand";
 import { HuahuaAuthDialogHost, HuahuaAuthRedirect } from "@/huahua/auth-gate";
 import { HuahuaWalletHost } from "@/huahua/wallet";
@@ -35,7 +36,6 @@ const SMSSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pa
 const EmailSettingsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.EmailSettingsPage })));
 const FeatureAvailabilityPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.FeatureAvailabilityPage })));
 const AgentLessonsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AgentLessonsPage })));
-const ChannelsPage = lazyAdminPage(() => import("@/pages/admin/channels/channels-page"));
 const RequestProtocolsPage = lazyAdminPage(() => import("@/pages/admin/request-protocols/protocols-page"));
 const LogicalModelsPage = lazyAdminPage(() => import("@/pages/admin/logical-models/logical-models-page"));
 const AdminPluginsPage = lazyAdminPage(() => import("@/pages/admin/plugins/plugins-page"));
@@ -67,6 +67,8 @@ const StoryboardPromptsPage = lazyAdminPage(() => import("@/pages/admin/storyboa
 const AdminFeedbacksPage = lazyAdminPage(() => import("@/pages/admin/feedbacks/feedbacks-page"));
 const UsersPage = lazyAdminPage(() => import("@/pages/admin/users/users-page"));
 const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/user-groups-page"));
+// HC-17：官方渠道由花花站长后台下发，画布运维里只读。
+const HuahuaChannelsPage = lazyAdminPage(() => import("@/huahua/admin-channels"));
 const HuahuaAboutPage = preloadableLazy(() => import("@/huahua/about-page"));
 const AssetsPage = workspaceRoutePages.assets;
 const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
@@ -101,9 +103,6 @@ const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").
 // HC-09：团队成员与团队钱包用花花版（名单只读、钱包显示花花团队积分池），管理操作跳工具箱。
 const TeamMembersPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamMembersPane })));
 const TeamWalletPage = preloadableLazy<object>(() => import("@/huahua/teams").then((module) => ({ default: module.HuahuaTeamWalletPane })));
-
-/** 花花画布只用花花工具箱账号登录；登录、注册、找回密码界面全部隐藏。 */
-const HUAHUA_SSO_ONLY = true;
 
 function deferred(element: ReactNode, fallback: ReactNode = <WorkspaceRouteLoader />) {
     return <Suspense fallback={fallback}>{element}</Suspense>;
@@ -327,7 +326,7 @@ const routes: RouteObject[] = [
                     { path: "login-logs", element: <LoginLogsPage /> },
                     { path: "email-logs", element: <EmailLogsPage /> },
                     { path: "feedbacks", element: <AdminFeedbacksPage /> },
-                    { path: "channels", element: <ChannelsPage /> },
+                    { path: "channels", element: <HuahuaChannelsPage /> },
                     { path: "request-protocols", element: <RequestProtocolsPage /> },
                     // 关闭前台模型只影响用户端模型来源；后台仍可进入，便于开启前先配置。
                     { path: "models", element: <LogicalModelsPage /> },

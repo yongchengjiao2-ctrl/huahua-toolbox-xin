@@ -461,15 +461,15 @@ func TestHC21CloudIdentitySurvivesOffline(t *testing.T) {
 	newMgr := func() *yingceSidecarManager {
 		return &yingceSidecarManager{mode: "local", dataDir: dir, remoteURL: func() string { return cloud.srv.URL }}
 	}
-	if _, ok := newMgr().verifyCloudToken("tok-a"); !ok {
+	if _, ok := newMgr().verifyCloudToken(cloud.srv.URL, "tok-a"); !ok {
 		t.Fatal("首次核实失败")
 	}
 	cloud.srv.Close()
 	m := newMgr()
-	if id, ok := m.verifyCloudToken("tok-a"); !ok || id.UserID != "u_a" {
+	if id, ok := m.verifyCloudToken(cloud.srv.URL, "tok-a"); !ok || id.UserID != "u_a" {
 		t.Fatalf("断网重启后应仍认出本人: %+v", id)
 	}
-	if _, ok := m.verifyCloudToken("tok-b"); ok {
+	if _, ok := m.verifyCloudToken(cloud.srv.URL, "tok-b"); ok {
 		t.Fatal("没核实过的令牌不能认")
 	}
 	if raw, _ := os.ReadFile(m.cloudIdentityFile()); len(raw) == 0 || bytes.Contains(raw, []byte("tok-a")) {
@@ -489,5 +489,41 @@ func TestHC21LocalAccountNeedsItsToken(t *testing.T) {
 	}
 	if uid, _ := e.openCanvas("?hh_uid="+id+"&hh_token="+tok, nil); uid != id {
 		t.Fatalf("本人登录: %q", uid)
+	}
+}
+
+// 纯本机、没记录云端地址：工具箱「连接云端」模式的令牌向官网核实；核实不了的 hh_uid 一律不认。
+func TestHC21UnverifiedUIDRejectedWithoutRemote(t *testing.T) {
+	cloud := newHC21Cloud(t)
+	t.Setenv("HUAHUA_OFFICIAL_API_SERVER", "")
+	e := newHC21Env(t, "local")
+	e.mgr.officialURLs = func() []string { return []string{cloud.srv.URL} }
+	if uid, _ := e.openCanvas("?hh_uid=u_a&hh_token=tok-a", nil); uid != "u_a" {
+		t.Fatalf("连接云端模式的本人被误伤: %q", uid)
+	}
+	for _, q := range []string{"?hh_uid=u_a", "?hh_uid=u_a&hh_token=forged", "?hh_uid=nobody", "?hh_uname=someone"} {
+		if uid, _ := e.openCanvas(q, nil); uid != "" {
+			t.Errorf("%s 不应认出身份: %q", q, uid)
+		}
+		res, err := http.Get(e.srv.URL + "/yingce-canvas/api/canvas-projects" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s 应当 401: %d", q, res.StatusCode)
+		}
+	}
+	// 没登录任何账号的正常用法不受影响。
+	for _, q := range []string{"", "?hh_uid=local-admin&hh_uname=local-admin"} {
+		if uid, role := e.openCanvas(q, nil); uid != "local-admin" || role != "user" {
+			t.Errorf("%q 本机默认身份: %q %s", q, uid, role)
+		}
+	}
+	// 本机账号的失效令牌不外发给官网。
+	id, _ := e.account("hc21_local")
+	asked := cloud.asked
+	if uid, _ := e.openCanvas("?hh_uid="+id+"&hh_token=expired-local", nil); uid != "" || cloud.asked != asked {
+		t.Fatalf("本机账号的失效令牌: uid=%q 外发=%v", uid, cloud.asked != asked)
 	}
 }

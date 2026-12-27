@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"huahua-toolbox/core-engine/internal/auth"
 )
 
 func TestEmbeddedYingceCanvasSPAAndSidecarSSO(t *testing.T) {
@@ -45,7 +47,11 @@ func TestEmbeddedYingceCanvasSPAAndSidecarSSO(t *testing.T) {
 	}()
 
 	// 1. Direct SPA entry /yingce-canvas/canvas must serve 花花画布 HTML without intermediate redirect
-	resHTML, err := http.Get(srv.URL + "/yingce-canvas/canvas?embedded=1&hh_uid=u_test88&hh_uname=huahua_pro&hh_disp=花花会员&hh_role=member")
+	member, memberToken, err := app.Auth.SyncExternalUserAndIssueToken("", "huahua_pro", "花花会员", auth.RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resHTML, err := http.Get(srv.URL + "/yingce-canvas/canvas?embedded=1&hh_token=" + memberToken + "&hh_uid=" + member.ID + "&hh_uname=huahua_pro&hh_disp=花花会员&hh_role=member")
 	if err != nil {
 		t.Fatalf("GET /yingce-canvas/canvas failed: %v", err)
 	}

@@ -42,11 +42,12 @@ type yingceSidecarManager struct {
 	gatewaySecret string
 
 	// HC-21：本机模式接云端时，官方网关要用操作者自己的云端登录令牌转发（只在内存，按账号记）。
-	userTokenMu sync.Mutex
-	userTokens  map[string]string
-	remoteURL   func() string // 官方云端地址；空串表示纯本机
-	cloudMu     sync.Mutex
-	cloudIDs    map[string]cloudIdentity // 令牌 SHA-256 → 云端账号，见 yingce_cloud_identity.go
+	userTokenMu  sync.Mutex
+	userTokens   map[string]string
+	remoteURL    func() string   // 官方云端地址；空串表示纯本机
+	officialURLs func() []string // 测试用；为空时取 officialCloudOrigins
+	cloudMu      sync.Mutex
+	cloudIDs     map[string]cloudIdentity // 令牌 SHA-256 → 云端账号，见 yingce_cloud_identity.go
 
 	cmd        *exec.Cmd
 	exited     chan struct{} // cmd.Wait 返回后关闭
@@ -65,11 +66,14 @@ type yingceSidecarManager struct {
 type canvasSyncState struct {
 	LastAttemptAt  time.Time         `json:"lastAttemptAt"`
 	LastSuccessAt  time.Time         `json:"lastSuccessAt"`
-	LastResult     string            `json:"lastResult"` // ok | failed | engine_not_running | ""（还没同步过）
+	LastResult     string            `json:"lastResult"` // ok | partial（送达但有模型失败）| failed | engine_not_running | ""（还没同步过）
 	LastError      string            `json:"lastError,omitempty"`
 	LastTrigger    string            `json:"lastTrigger,omitempty"` // startup | periodic | manual | auto
 	LastModelCount int               `json:"lastModelCount"`
 	LastDefaults   map[string]string `json:"lastDefaults,omitempty"`
+	// HC-17：引擎返回的失败模型（数量与原因）
+	LastFailedCount int                 `json:"lastFailedCount"`
+	LastFailures    []canvasSyncFailure `json:"lastFailures,omitempty"`
 }
 
 // yingcePublicResourcePrefix 是引擎签名资源地址的根路径前缀（见 registerEmbeddedYingceCanvasRoutes）。
@@ -360,6 +364,8 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 	models, _ := payload["models"].([]map[string]any)
 	defaults, _ := payload["defaultModels"].(map[string]string)
 	body, _ := json.Marshal(payload)
+	var failures []canvasSyncFailure
+	failedCount := 0
 	err := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -374,12 +380,13 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 		if err != nil {
 			return err
 		}
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, canvasSyncResponseLimit))
 		_ = resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, clampBytes(strings.TrimSpace(string(respBody)), 4<<10))
 		}
-		return nil
+		failures, failedCount, err = parseCanvasSyncFailures(respBody)
+		return err
 	}()
 	now := time.Now()
 	m.syncMu.Lock()
@@ -387,9 +394,14 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 	m.syncState.LastTrigger = trigger
 	m.syncState.LastModelCount = len(models)
 	m.syncState.LastDefaults = defaults
+	m.syncState.LastFailedCount = failedCount
+	m.syncState.LastFailures = failures
 	if err != nil {
 		m.syncState.LastResult = "failed"
 		m.syncState.LastError = err.Error()
+	} else if failedCount > 0 {
+		m.syncState.LastResult = "partial"
+		m.syncState.LastError = ""
 	} else {
 		m.syncState.LastResult = "ok"
 		m.syncState.LastError = ""
@@ -532,12 +544,9 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 	}
 
 	// 2. 本机模式下工具箱登录的是云端账号：由云端确认令牌属于谁，身份以云端返回的为准。
-	//    hh_uid / hh_uname / hh_disp 谁都能写进地址栏或 Cookie，不能证明身份；一律当普通用户，hh_role=admin 不给站长权限。
+	//    hh_uid / hh_uname 谁都能写进地址栏或 Cookie，不能证明身份；这条路一律当普通用户，hh_role=admin 不给站长权限。
 	//    站长要用画布运维，用本机能验证的站长账号登录，或在云端（server 模式）打开。
 	if m.mode != "server" && r != nil {
-		if id, ok := m.verifyCloudToken(m.canvasTokenFromRequest(r)); ok {
-			return id.UserID, defaultStr(id.Username, id.UserID), defaultStr(id.DisplayName, defaultStr(id.Username, id.UserID)), "user", false
-		}
 		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
 		if cUID == "" {
 			cUID = decodeCookieVal(r, "huahua_canvas_uid")
@@ -546,25 +555,13 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		if cUname == "" {
 			cUname = decodeCookieVal(r, "huahua_canvas_uname")
 		}
-		cDisp := strings.TrimSpace(r.URL.Query().Get("hh_disp"))
-		if cDisp == "" {
-			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
+		if id, ok := m.verifyCanvasToken(m.canvasTokenFromRequest(r), m.isLocalAccount(cUID)); ok {
+			return id.UserID, defaultStr(id.Username, id.UserID), defaultStr(id.DisplayName, defaultStr(id.Username, id.UserID)), "user", false
 		}
+		// 自称某个账号却拿不出能证明它的令牌：不认，返回空 uid，接口据此回 401 让宿主重新登录。
+		// 即使只给普通权限，也会读到对方在这台电脑上的画布和素材。没登录任何账号（local-admin）走下面的兜底。
 		if (cUID != "" || cUname != "") && cUID != "local-admin" {
-			// 接了云端却拿不出有效令牌，或自称是本机已有账号却没有它的令牌：不认，要求重新登录。
-			if m.remoteServer() != "" || m.isLocalAccount(cUID) || m.isLocalAccount(cUname) {
-				return "", "", "", "user", false
-			}
-			if cUID == "" {
-				cUID = "hh_" + cUname
-			}
-			if cUname == "" {
-				cUname = cUID
-			}
-			if cDisp == "" {
-				cDisp = cUname
-			}
-			return cUID, cUname, cDisp, "user", false
+			return "", "", "", "user", false
 		}
 	}
 
@@ -744,13 +741,20 @@ func registerEmbeddedYingceCanvasRoutes(
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
 
+			// HC-17：引擎内部接口（huahua-sync 等）只凭 SSO 密钥放行，而下面的反代会替所有人带上密钥，
+			// 所以绝不能从用户侧转发，否则任何登录用户都能改写官方渠道。站长也只能走 core-engine 自己的同步接口。
+			if apiSub == "/internal" || strings.HasPrefix(apiSub, "/internal/") {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"code": http.StatusForbidden,
+					"data": nil,
+					"msg":  "这是花花工具箱的内部接口，不对外开放",
+				})
+				return
+			}
+
 			if (uid == "" || (mode == "server" && uid == canvasGuestUserID)) && r.Method == http.MethodGet && apiSub == "/auth/session" {
 				// 与上游约定一致：没登录时会话为空，前端据此显示「请从花花工具箱打开」。
 				writeCanvasEnvelope(w, http.StatusOK, map[string]any{"user": nil}, "")
-				return
-			}
-			if uid == "" { // 自称某个账号但令牌证明不了（见 resolveHuahuaActor）
-				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "登录已失效，请在花花工具箱重新登录后再打开花花画布")
 				return
 			}
 			// HC-21：云端必须登录；没登录的只放行只读公开接口，不共用访客账号。
@@ -761,7 +765,7 @@ func registerEmbeddedYingceCanvasRoutes(
 
 			// Enforce admin-only channel management: users select preferred models, never raw API channels
 			if !isAdmin {
-				if strings.HasPrefix(apiSub, "/admin/") ||
+				if apiSub == "/admin" || strings.HasPrefix(apiSub, "/admin/") ||
 					(strings.HasPrefix(apiSub, "/channels") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) {
 					writeJSON(w, http.StatusForbidden, map[string]any{
 						"code": http.StatusForbidden,
@@ -770,6 +774,20 @@ func registerEmbeddedYingceCanvasRoutes(
 					})
 					return
 				}
+			}
+
+			if uid == "" {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"code": http.StatusUnauthorized,
+					"data": nil,
+					"msg":  "登录已失效，请在花花工具箱重新登录后再打开画布",
+				})
+				return
+			}
+
+			// HC-17：「画布运维」里的模型同步状态（只有站长能走到这里）。
+			if isAdmin && mgr.serveCanvasOpsSync(w, r, apiSub) {
+				return
 			}
 
 			mgr.rememberUserToken(uid, mgr.canvasTokenFromRequest(r)) // HC-21

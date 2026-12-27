@@ -222,6 +222,7 @@ func (b *Bridge) Sync(req SyncRequest) (*SyncResult, error) {
 		result.Disabled = append(result.Disabled, item.ModelKey)
 	}
 	result.LogicalModels = b.syncLogicalModels(actor, synced, existing, wanted)
+	b.ensureEcommerceStages(actor, synced) // HC-17
 
 	if _, err := b.ensureUserGroup(channelID); err != nil {
 		return nil, fmt.Errorf("更新花花用户分组：%w", err)

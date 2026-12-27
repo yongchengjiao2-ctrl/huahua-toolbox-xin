@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -19,7 +20,7 @@ import (
 // 令牌是否仍有效由云端在每次扣费时判断）。宿主传来的 hh_uid 谁都能写，只在令牌证明它是本人时才采用：
 //   - 令牌有效：身份以云端返回的账号为准，hh_uid 写成别人也没用；令牌只存到这个账号名下；
 //   - 令牌无效或没有令牌：不采用 hh_uid，更不会用到别人之前存下的令牌。
-// 落盘的只有令牌的 SHA-256 和账号资料，用于断网时仍能认出本人；令牌本身只在内存。
+// 落盘的只有「云端地址 + 令牌」的 SHA-256 和账号资料，用于断网时仍能认出本人；令牌本身只在内存。
 
 const (
 	cloudIdentityRecheck  = 10 * time.Minute // 多久重新向云端核实一次
@@ -57,13 +58,41 @@ func (m *yingceSidecarManager) cloudIdentityFile() string {
 	return filepath.Join(m.dataDir, "yingce-cloud-identities.json")
 }
 
-// verifyCloudToken 返回令牌对应的云端账号；返回 false 表示不能证明身份。
-func (m *yingceSidecarManager) verifyCloudToken(token string) (cloudIdentity, bool) {
-	server := m.remoteServer()
+// verifyCanvasToken 认定画布请求的云端身份。本机记录了云端地址就向它核实；没记录时（工具箱「连接云端」模式）
+// 向官网核实。claimsLocal 为真表示请求自称的是本机账号，令牌既然过不了本机验证，就不再拿去问官网。
+func (m *yingceSidecarManager) verifyCanvasToken(token string, claimsLocal bool) (cloudIdentity, bool) {
+	if server := m.remoteServer(); server != "" {
+		return m.verifyCloudToken(server, token)
+	}
+	if m.mode == "server" || token == "" || claimsLocal {
+		return cloudIdentity{}, false
+	}
+	for _, server := range m.officialServers() {
+		if id, ok := m.verifyCloudToken(server, token); ok {
+			return id, true
+		}
+	}
+	return cloudIdentity{}, false
+}
+
+func (m *yingceSidecarManager) officialServers() []string {
+	if m.officialURLs != nil {
+		return m.officialURLs()
+	}
+	var out []string
+	for origin := range officialCloudOrigins() {
+		out = append(out, origin)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// verifyCloudToken 向 server 核实令牌属于谁；返回 false 表示不能证明身份。
+func (m *yingceSidecarManager) verifyCloudToken(server, token string) (cloudIdentity, bool) {
 	if token == "" || server == "" {
 		return cloudIdentity{}, false
 	}
-	key := tokenHash(token)
+	key := tokenHash(server + "\n" + token)
 	m.cloudMu.Lock()
 	defer m.cloudMu.Unlock() // 同一时刻只核实一次，避免页面首屏的并发请求重复询问
 	if m.cloudIDs == nil {
@@ -78,7 +107,6 @@ func (m *yingceSidecarManager) verifyCloudToken(token string) (cloudIdentity, bo
 		}
 	}
 	known, ok := m.cloudIDs[key]
-	ok = ok && known.Server == server
 	if ok && !known.rejectedAt.IsZero() && time.Since(known.rejectedAt) < cloudIdentityRejected {
 		return cloudIdentity{}, false
 	}
@@ -158,7 +186,7 @@ func (m *yingceSidecarManager) rememberUserToken(uid, token string) {
 	if uid == "" || token == "" {
 		return
 	}
-	id, ok := m.verifyCloudToken(token)
+	id, ok := m.verifyCloudToken(m.remoteServer(), token)
 	if !ok || id.UserID != uid {
 		return
 	}
