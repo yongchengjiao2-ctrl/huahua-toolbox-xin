@@ -306,6 +306,7 @@ test("16 灵感大厅：按类型筛选（全部 / 图片 / 视频 / 文本）",
 });
 
 test("17 灵感大厅：搜索", async () => {
+    const total = await hallCount();
     const search = hall().getByRole("searchbox", { name: "搜索灵感" }).or(hall().getByLabel("搜索灵感"));
     await search.first().fill("人像");
     await page.waitForTimeout(600);
@@ -314,6 +315,7 @@ test("17 灵感大厅：搜索", async () => {
     await expect(hall().locator(".inspiration-card").first()).toContainText(/人像/);
     await shot(page, "17-inspiration-search");
     await search.first().fill("");
+    await expect.poll(hallCount).toBe(total);
 });
 
 test("18 灵感大厅：更多筛选（来源 / 分类 / 收藏视图 / 排序）与清除", async () => {
@@ -517,7 +519,8 @@ test("27 工作台：站长关闭后用户侧隐藏入口并提示「暂未开�
     await shot(page, "27-workbench-closed");
     expect((await api("PATCH", "/yingce-canvas/api/admin/settings/features", at, { imageWorkbenchEnabled: true })).status).toBe(200);
     await page.reload();
-    await expect(page.getByRole("button", { name: /生成图片/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("complementary", { name: "图片创作面板" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".wb-submit")).toBeVisible();
 });
 
 // ───────────── 素材解析 ─────────────
