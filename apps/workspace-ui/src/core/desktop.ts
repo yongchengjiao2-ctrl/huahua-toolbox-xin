@@ -4,7 +4,7 @@
  *
  * 发出：chat_attention / chat_clear_attention / chat_toast / open_standalone_chat /
  *       open_detached_tool / desktop_pet_update /
- *       open_real_yingce / open_831_browser / update_overlay_bounds / hide_embedded_overlays /
+ *       open_831_browser / update_overlay_bounds / hide_embedded_overlays /
  *       open_huahua_film / restore_huahua_film / open_lx_music / open_lx_music_sources /
  *       pick_runtime_folder / get_native_capabilities /
  *       pick_folder / pick_folders / pick_file / pick_files / save_file / open_in_explorer /
@@ -29,7 +29,6 @@
 type Handler = (msg: any) => void;
 
 export type RuntimeComponentKey =
-  | "yingce"
   | "lx-music"
   | "libvlc"
   | "ffmpeg"
@@ -41,7 +40,6 @@ export type RuntimeComponentKey =
   | "codex-edit";
 
 export type EmbeddedOverlayTarget =
-  | "yingce"
   | "browser831"
   | "codex"
   | "tts"
@@ -95,9 +93,6 @@ export interface NativeDialogResult {
 export interface NativeCapabilities {
   shellVersion?: string;
   nativeFileDialogsSupported?: boolean;
-  yingceDetected: boolean;
-  yingcePath: string;
-  yingceHostDetected: boolean;
   ext831Detected: boolean;
   ext831Path: string;
   filmExeDetected: boolean;
@@ -186,9 +181,6 @@ function normalizeCapabilities(raw: any): NativeCapabilities {
   return {
     shellVersion: typeof raw?.shellVersion === "string" ? raw.shellVersion : undefined,
     nativeFileDialogsSupported: typeof raw?.nativeFileDialogsSupported === "boolean" ? raw.nativeFileDialogsSupported : true,
-    yingceDetected: Boolean(raw?.yingceDetected),
-    yingcePath: String(raw?.yingcePath || ""),
-    yingceHostDetected: Boolean(raw?.yingceHostDetected),
     ext831Detected: Boolean(raw?.ext831Detected),
     ext831Path: String(raw?.ext831Path || ""),
     filmExeDetected: Boolean(raw?.filmExeDetected),
@@ -384,51 +376,6 @@ export function measure831Bounds(el: HTMLElement): NativeOverlayBounds {
   return bounds;
 }
 
-export interface YingceSessionBridgeContext {
-  token?: string;
-  userId?: string;
-  teamId?: string;
-  apiBase?: string;
-}
-
-let yingceContextProvider: (() => YingceSessionBridgeContext) | null = null;
-
-export function setYingceSessionContextProvider(fn: () => YingceSessionBridgeContext) {
-  yingceContextProvider = fn;
-}
-
-/** 实时向嵌入或独立运行的影策画布 v1.3.23 同步当前花花登录令牌与活跃小组 ID */
-export function syncYingceSession(override?: YingceSessionBridgeContext): boolean {
-  if (!isInDesktopShell()) return false;
-  const ctx = { ...(yingceContextProvider ? yingceContextProvider() : {}), ...(override || {}) };
-  return postDesktopShellMessage({
-    type: "sync_yingce_session",
-    action: "sync_yingce_session",
-    token: ctx.token || "",
-    userId: ctx.userId || "",
-    teamId: ctx.teamId || "",
-    apiBase: ctx.apiBase || "",
-  });
-}
-
-/** 嵌入或独立大窗打开原版「影策个人版画布 v1.3.23」（自动同步官方 API 网关与小组算力池上下文） */
-export function openRealYingce(mode: "dock" | "window", el?: HTMLElement | null): boolean {
-  if (!isInDesktopShell()) return false;
-  const safeMode = mode === "window" ? "window" : "dock";
-  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
-  const ctx = yingceContextProvider ? yingceContextProvider() : {};
-  return postDesktopShellMessage({
-    type: "open_real_yingce",
-    action: "open_real_yingce",
-    mode: safeMode,
-    bounds,
-    token: ctx.token || "",
-    userId: ctx.userId || "",
-    teamId: ctx.teamId || "",
-    apiBase: ctx.apiBase || "",
-  });
-}
-
 /** 嵌入或独立大窗打开原版「831 内置 Chrome 扩展浏览器」 */
 export function open831Browser(
   mode: "dock" | "window",
@@ -450,7 +397,7 @@ export function open831Browser(
 
 /** 实时同步已停靠原生嵌入层的屏幕物理矩形 */
 export function updateOverlayBounds(
-  target: "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "tiktok_downloader" | "review",
+  target: "browser831" | "codex" | "tts" | "vsr" | "manga" | "tiktok_downloader" | "review",
   el: HTMLElement | null
 ): boolean {
   if (!isInDesktopShell() || !el) return false;

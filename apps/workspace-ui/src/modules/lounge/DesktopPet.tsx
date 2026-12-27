@@ -219,7 +219,7 @@ const WORKFLOW_STAGES: Array<{
   {
     key: "stage_review_ops",
     title: "⑤ 审片协同·秒薪台账与日常管理",
-    subtitle: "分屏审片导时间轴、影策协同画布、秒薪核算、项目排期与备忘录",
+    subtitle: "分屏审片导时间轴、花花画布、秒薪核算、项目排期与备忘录",
   },
 ];
 

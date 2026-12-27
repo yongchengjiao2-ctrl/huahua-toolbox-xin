@@ -348,7 +348,7 @@ export function MediaAssetPublishDialog({
             ? "上传并发布声音资产"
             : "上传并发布资产图（支持多图三视图）"
       }
-      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，并可随时一键连入影策无限画布与协作画布"
+      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，并可随时一键连入花花画布与协作画布"
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>

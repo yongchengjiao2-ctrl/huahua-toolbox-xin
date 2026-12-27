@@ -3639,7 +3639,7 @@ func CompileSpecToManifest(spec ExtractedAPISpec, pluginID, providerID, pluginNa
 		ID:            pluginID,
 		Name:          pluginName,
 		Version:       "1.0.0",
-		Author:        "AI Auto-Deploy / 影策",
+		Author:        "AI Auto-Deploy / 花花画布",
 		Description:   desc,
 		Documentation: renderCompiledPluginDocumentation(spec, pluginID, providerID, pluginName),
 		Permissions:   []string{"generation.run", "media.read"},

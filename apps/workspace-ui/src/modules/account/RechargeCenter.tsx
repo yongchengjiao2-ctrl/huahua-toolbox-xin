@@ -427,7 +427,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
               </div>
             }
           >
-            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，充值到账后工具箱与影策画布余额实时同步生效。
+            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，充值到账后工具箱与花花画布余额实时同步生效。
           </Alert>
 
           {/* 小组统一负责人专属：充值入账目标选择 */}

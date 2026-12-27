@@ -273,15 +273,15 @@ type sceneMetaSpec struct {
 }
 
 var builtinSceneSpecs = []sceneMetaSpec{
-	{Scene: "canvas_ai_gen", Label: "AI 画布生成", Category: "影策创作", DefaultPoints: 10, Description: "无限画布多模态节点单次生成"},
-	{Scene: "831_video_gen", Label: "831 批量生视频", Category: "影策创作", DefaultPoints: 25, Description: "831 短剧工作流单镜头视频生成"},
+	{Scene: "canvas_ai_gen", Label: "AI 画布生成", Category: "画布创作", DefaultPoints: 10, Description: "无限画布多模态节点单次生成"},
+	{Scene: "831_video_gen", Label: "831 批量生视频", Category: "画布创作", DefaultPoints: 25, Description: "831 短剧工作流单镜头视频生成"},
 	{Scene: "ai_roughcut", Label: "AI 剧本粗剪", Category: "智能剪辑", DefaultPoints: 15, Description: "国内/海外短剧人声对齐粗剪"},
 	{Scene: "codex_mcp_edit", Label: "Codex 自然语言精剪", Category: "智能剪辑", DefaultPoints: 8, Description: "Codex MCP 时间轴自动剪辑指令"},
 	{Scene: "tts_synth", Label: "云端配音合成", Category: "语音音频", DefaultPoints: 5, Description: "平台云端 TTS 语音合成单次调用"},
 	{Scene: "video_inpaint", Label: "视频去字幕/重绘", Category: "画面增强", DefaultPoints: 20, Description: "视频画面修复与局部重绘"},
 	{Scene: "llm_prompt", Label: "文案脚本大模型", Category: "文本创作", DefaultPoints: 2, Description: "短剧脚本拆解与爆款文案生成"},
-	{Scene: "image_gen", Label: "分镜图像生成", Category: "影策创作", DefaultPoints: 6, Description: "角色资产与分镜画面单张生成"},
-	{Scene: "manga_gen", Label: "漫剧分镜合成", Category: "影策创作", DefaultPoints: 12, Description: "海外/国内动态漫剧单镜生成"},
+	{Scene: "image_gen", Label: "分镜图像生成", Category: "画布创作", DefaultPoints: 6, Description: "角色资产与分镜画面单张生成"},
+	{Scene: "manga_gen", Label: "漫剧分镜合成", Category: "画布创作", DefaultPoints: 12, Description: "海外/国内动态漫剧单镜生成"},
 	{Scene: "pet_llm_chat", Label: "桌宠 AI 对话调度", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠智能助手单轮官方大模型对话"},
 	{Scene: "pet_voice_asr", Label: "桌宠语音识别 (ASR)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠麦克风语音转文字单次调用"},
 	{Scene: "pet_voice_tts", Label: "桌宠语音播报 (TTS)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠回复语音播报合成单次调用"},

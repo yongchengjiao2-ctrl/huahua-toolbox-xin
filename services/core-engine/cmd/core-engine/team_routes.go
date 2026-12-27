@@ -183,11 +183,11 @@ func initAndRegisterTeam(
 					Count:       skillsCount,
 					Enabled:     shareSkills,
 					ToolID:      "skill-hub",
-					Extra:       "支持一键同步到影策与剪辑流",
+					Extra:       "支持一键同步到花花画布与剪辑流",
 				},
 				{
 					Type:        "canvas",
-					Title:       "共享影策无限画布房间",
+					Title:       "共享花花画布房间",
 					Description: "多人同屏协同分镜、资产出图与实时画布协作",
 					Count:       canvasRooms,
 					Enabled:     shareCanvas,

@@ -27,7 +27,7 @@ type taskRuntime struct {
 
 // Manager coordinates unified runtime root layout, auto-detection, manual linking,
 // and on-demand verified downloads for FFmpeg, TTS (tts1 / tts2 / unified tts),
-// and external native components (yingce / lx-music / libvlc).
+// and external native components (lx-music / libvlc).
 type Manager struct {
 	mu                      sync.RWMutex
 	runtimeRoot             string
@@ -39,7 +39,6 @@ type Manager struct {
 	defaultMirrors          map[string]string
 	extraFFmpegDirs         []string
 	extraTTSDirs            []string
-	extraYingceDirs         []string
 	extraLxMusicDirs        []string
 	extraLibVLCDirs         []string
 	disableSystemPathLookup bool
@@ -147,15 +146,6 @@ func ResolveRoughcutDir() (string, bool) {
 	return st.ActivePath, true
 }
 
-// ResolveYingceDir returns the active Yingce Canvas directory from the global Manager.
-func ResolveYingceDir() (string, bool) {
-	m := DefaultManager()
-	if m == nil {
-		return "", false
-	}
-	return m.ResolveYingceDir()
-}
-
 // ResolveLxMusicPath returns the active LX Music executable path from the global Manager.
 func ResolveLxMusicPath() (string, bool) {
 	m := DefaultManager()
@@ -218,7 +208,6 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		ComponentTTS:      "",
 		ComponentTTS1:     "",
 		ComponentTTS2:     "",
-		ComponentYingce:   DefaultYingceMirrorURL,
 		ComponentLxMusic:  "",
 		ComponentLibVLC:   "",
 		ComponentRoughcut: firstNonEmptyTrimmed(os.Getenv("HUAHUA_ROUGHCUT_PACK_URL"), DefaultRoughcutMirrorURL),
@@ -253,7 +242,6 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		defaultMirrors:          mirrors,
 		extraFFmpegDirs:         append([]string(nil), opts.ExtraFFmpegDirs...),
 		extraTTSDirs:            append([]string(nil), opts.ExtraTTSDirs...),
-		extraYingceDirs:         append([]string(nil), opts.ExtraYingceDirs...),
 		extraLxMusicDirs:        append([]string(nil), opts.ExtraLxMusicDirs...),
 		extraLibVLCDirs:         append([]string(nil), opts.ExtraLibVLCDirs...),
 		disableSystemPathLookup: opts.DisableSystemPathLookup,
@@ -324,20 +312,6 @@ func (m *Manager) ResolveTTSRuntime() TTSRuntimeInfo {
 	return m.ttsInfo
 }
 
-// ResolveYingceDir returns the active Yingce Canvas installation directory if ready or linked.
-func (m *Manager) ResolveYingceDir() (string, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	st := m.components[ComponentYingce]
-	if st == nil || strings.TrimSpace(st.ActivePath) == "" {
-		return "", false
-	}
-	if st.Status != StatusReady && st.Status != StatusLinkedExisting {
-		return "", false
-	}
-	return st.ActivePath, true
-}
-
 // ResolveLxMusicPath returns the active lx-music-desktop executable path if ready or linked.
 func (m *Manager) ResolveLxMusicPath() (string, bool) {
 	m.mu.RLock()
@@ -397,7 +371,6 @@ func (m *Manager) SetRuntimeRoot(newRoot string) (*RuntimeStatusSnapshot, error)
 		filepath.Join(abs, "tts", "tts2"),
 		filepath.Join(abs, "tts", "models"),
 		filepath.Join(abs, "tts", "voices"),
-		filepath.Join(abs, "yingce"),
 		filepath.Join(abs, "lx-music"),
 		filepath.Join(abs, "libvlc", "win-x64"),
 	}
@@ -420,7 +393,7 @@ func (m *Manager) SetRuntimeRoot(newRoot string) (*RuntimeStatusSnapshot, error)
 
 // ScanAndDetect runs the full detection pipeline:
 // 1. Saved manual linked paths (linkedPaths.json + shared runtime-links.json)
-// 2. Unified managed root (<runtimeRoot>\ffmpeg, tts, yingce, lx-music, libvlc)
+// 2. Unified managed root (<runtimeRoot>\ffmpeg, tts, lx-music, libvlc)
 // 3. System PATH + Windows common directories (pure existence probe, never hard-failing)
 func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	// Pick up any manual links written externally by HuahuaToolbox.exe or HuahuaFilm.exe.
@@ -443,7 +416,6 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	tts2Status := m.detectTTSComponent(ComponentTTS2, root, linkedCopy, activeCopy[ComponentTTS2])
 	ttsUnifiedStatus, ttsInfo := m.buildUnifiedTTSStatus(root, linkedCopy[ComponentTTS], tts1Status, tts2Status, activeCopy[ComponentTTS])
 	huahuaEditStatus := m.detectHuahuaEdit(root, linkedCopy[ComponentHuahuaEdit], activeCopy[ComponentHuahuaEdit])
-	yingceStatus := m.detectYingce(root, linkedCopy[ComponentYingce], activeCopy[ComponentYingce])
 	lxMusicStatus := m.detectLxMusic(root, linkedCopy[ComponentLxMusic], activeCopy[ComponentLxMusic])
 	libvlcStatus := m.detectLibVLC(root, linkedCopy[ComponentLibVLC], activeCopy[ComponentLibVLC])
 	petPackStatus := m.detectPackDir(ComponentPetPack, "花花桌宠图集扩展包 (469 角色)", "pet-library", "catalog.json", root, linkedCopy[ComponentPetPack], activeCopy[ComponentPetPack])
@@ -456,7 +428,6 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	tts2Status.UpdatedAt = now
 	ttsUnifiedStatus.UpdatedAt = now
 	huahuaEditStatus.UpdatedAt = now
-	yingceStatus.UpdatedAt = now
 	lxMusicStatus.UpdatedAt = now
 	libvlcStatus.UpdatedAt = now
 	petPackStatus.UpdatedAt = now
@@ -469,7 +440,6 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	m.components[ComponentTTS1] = tts1Status
 	m.components[ComponentTTS2] = tts2Status
 	m.components[ComponentHuahuaEdit] = huahuaEditStatus
-	m.components[ComponentYingce] = yingceStatus
 	m.components[ComponentLxMusic] = lxMusicStatus
 	m.components[ComponentLibVLC] = libvlcStatus
 	m.components[ComponentPetPack] = petPackStatus
@@ -547,19 +517,6 @@ func (m *Manager) LinkExistingRuntimeWithEndpoint(component, targetPath, endpoin
 			Path:        rawPath,
 			EndpointURL: rawEndpoint,
 			LinkedAt:    time.Now(),
-		}
-
-	case ComponentYingce:
-		if rawPath == "" {
-			return nil, fmt.Errorf("%w: 请提供本机影策个人版目录路径", ErrInvalidPath)
-		}
-		insp, err := validateYingceDir(rawPath)
-		if err != nil {
-			return nil, err
-		}
-		rec = linkedRecord{
-			Path:     insp.dir,
-			LinkedAt: time.Now(),
 		}
 
 	case ComponentLxMusic:
@@ -1188,7 +1145,6 @@ func (m *Manager) buildSnapshotLocked() *RuntimeStatusSnapshot {
 		FFmpeg:           comps[ComponentFFmpeg],
 		TTS:              m.ttsInfo,
 		HuahuaEdit:       comps[ComponentHuahuaEdit],
-		Yingce:           comps[ComponentYingce],
 		LxMusic:          comps[ComponentLxMusic],
 		LibVLC:           comps[ComponentLibVLC],
 		PetPack:          comps[ComponentPetPack],
@@ -1544,120 +1500,6 @@ func commonTTSDirs(comp string) []string {
 	return discoverDynamicTTSDirs(comp)
 }
 
-type inspectedYingce struct {
-	dir        string
-	nodeExe    string
-	backendExe string
-	webIndex   string
-	notes      string
-}
-
-func inspectYingceDirectory(rawPath string) (inspectedYingce, bool) {
-	clean := strings.TrimSpace(rawPath)
-	if clean == "" {
-		return inspectedYingce{}, false
-	}
-	if abs, err := filepath.Abs(clean); err == nil {
-		clean = abs
-	}
-	fi, err := os.Stat(clean)
-	if err != nil {
-		return inspectedYingce{}, false
-	}
-	baseDir := clean
-	if !fi.IsDir() {
-		baseDir = filepath.Dir(clean)
-	}
-
-	candidates := []string{
-		baseDir,
-		filepath.Join(baseDir, "tools", "yingce"),
-		filepath.Join(baseDir, "yingce"),
-	}
-	// Support Yingce 1.3.20–1.3.23 portable layout (<InstallRoot>/current.txt + <InstallRoot>/versions/<ver>)
-	if curBytes, rErr := os.ReadFile(filepath.Join(baseDir, "current.txt")); rErr == nil {
-		if ver := strings.TrimSpace(string(curBytes)); ver != "" && !strings.ContainsAny(ver, `/\`) {
-			candidates = append(candidates, filepath.Join(baseDir, "versions", ver))
-		}
-	}
-	if verEntries, rErr := os.ReadDir(filepath.Join(baseDir, "versions")); rErr == nil && len(verEntries) > 0 {
-		var verNames []string
-		for _, e := range verEntries {
-			if e.IsDir() {
-				verNames = append(verNames, e.Name())
-			}
-		}
-		sort.Slice(verNames, func(i, j int) bool { return verNames[i] > verNames[j] })
-		for _, vn := range verNames {
-			candidates = append(candidates, filepath.Join(baseDir, "versions", vn))
-		}
-	}
-	// If user selected <yingce>\runtime or <yingce>\runtime\node, also check parent dirs.
-	parent := filepath.Dir(baseDir)
-	if parent != "" && parent != baseDir {
-		candidates = append(candidates, parent)
-		grand := filepath.Dir(parent)
-		if grand != "" && grand != parent {
-			candidates = append(candidates, grand)
-		}
-	}
-
-	seen := make(map[string]bool)
-	for _, dir := range candidates {
-		norm := strings.ToLower(filepath.Clean(dir))
-		if seen[norm] || !isDir(dir) {
-			continue
-		}
-		seen[norm] = true
-
-		nodeExe := firstRegularFile(
-			filepath.Join(dir, "runtime", "node", "node.exe"),
-			filepath.Join(dir, "runtime", "node", "node"),
-		)
-		if nodeExe == "" {
-			continue
-		}
-		backendExe := firstRegularFile(
-			filepath.Join(dir, "runtime", "canvas-backend.exe"),
-			filepath.Join(dir, "runtime", "canvas-backend"),
-		)
-		webIndex := firstRegularFile(filepath.Join(dir, "web", "dist", "index.html"))
-		if backendExe == "" && webIndex == "" {
-			continue
-		}
-		var parts []string
-		if backendExe != "" {
-			parts = append(parts, "canvas-backend")
-		}
-		if webIndex != "" {
-			parts = append(parts, "web/dist")
-		}
-		return inspectedYingce{
-			dir:        dir,
-			nodeExe:    nodeExe,
-			backendExe: backendExe,
-			webIndex:   webIndex,
-			notes:      "已检测到影策本地运行时（node + " + strings.Join(parts, " + ") + "）",
-		}, true
-	}
-	return inspectedYingce{}, false
-}
-
-func validateYingceDir(rawPath string) (inspectedYingce, error) {
-	clean := strings.TrimSpace(rawPath)
-	if clean == "" {
-		return inspectedYingce{}, fmt.Errorf("%w: 影策目录路径为空", ErrInvalidPath)
-	}
-	if _, err := os.Stat(clean); err != nil {
-		return inspectedYingce{}, fmt.Errorf("%w: 路径 %s 不存在", ErrInvalidPath, clean)
-	}
-	insp, ok := inspectYingceDirectory(clean)
-	if !ok {
-		return inspectedYingce{}, fmt.Errorf("%w: 目录 %s 中未找到有效的影策运行时（需要 runtime\\node\\node.exe 以及 runtime\\canvas-backend.exe 或 web\\dist\\index.html）", ErrValidationFailed, clean)
-	}
-	return insp, nil
-}
-
 func validateLxMusicPath(rawPath string) (string, error) {
 	clean := strings.TrimSpace(rawPath)
 	if clean == "" {
@@ -1723,101 +1565,6 @@ func validateLibVLCPath(rawPath string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: 目录 %s 下未找到 libvlc.dll", ErrValidationFailed, clean)
-}
-
-func (m *Manager) detectYingce(root string, linked linkedRecord, activeTaskID string) *ComponentStatus {
-	managedDir := filepath.Join(root, "yingce")
-	st := &ComponentStatus{
-		Component:          ComponentYingce,
-		DisplayName:        "影策个人版 · 无限画布引擎",
-		Status:             StatusMissingNeedDownload,
-		ManagedDir:         managedDir,
-		LinkedPath:         linked.Path,
-		DetectedCandidates: []DetectedCandidate{},
-		ActiveTaskID:       activeTaskID,
-		DefaultMirrorURL:   m.mirrorFor(ComponentYingce),
-	}
-
-	type searchProbe struct {
-		path   string
-		source string
-	}
-	var probes []searchProbe
-	if strings.TrimSpace(linked.Path) != "" {
-		probes = append(probes, searchProbe{path: linked.Path, source: SourceLinked})
-	}
-	probes = append(probes, searchProbe{path: managedDir, source: SourceManagedRoot})
-	for _, d := range m.extraYingceDirs {
-		if strings.TrimSpace(d) != "" {
-			probes = append(probes, searchProbe{path: d, source: SourceCommonDir})
-		}
-	}
-	if !m.disableSystemPathLookup {
-		if envDir := strings.TrimSpace(os.Getenv("HUAHUA_YINGCE_DIR")); envDir != "" {
-			probes = append(probes, searchProbe{path: envDir, source: SourceSystemPath})
-		}
-	}
-	if !m.disableCommonDirs {
-		for _, d := range commonYingceDirs() {
-			probes = append(probes, searchProbe{path: d, source: SourceCommonDir})
-		}
-	}
-
-	seen := make(map[string]bool)
-	var brokenLinkErr string
-	for _, p := range probes {
-		insp, ok := inspectYingceDirectory(p.path)
-		if !ok {
-			if p.source == SourceLinked {
-				brokenLinkErr = "目录不存在或缺少 runtime\\node\\node.exe / canvas-backend.exe"
-			}
-			continue
-		}
-		key := strings.ToLower(filepath.Clean(insp.dir))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-
-		entry := insp.backendExe
-		if entry == "" {
-			entry = insp.nodeExe
-		}
-		st.DetectedCandidates = append(st.DetectedCandidates, DetectedCandidate{
-			Path:        insp.dir,
-			Source:      p.source,
-			EntryScript: entry,
-			Notes:       insp.notes,
-		})
-		if st.ActivePath == "" {
-			st.ActivePath = insp.dir
-			st.EntryScript = entry
-			st.Source = p.source
-			if p.source == SourceManagedRoot || isPathInsideDir(insp.dir, managedDir) {
-				st.Status = StatusReady
-				st.Message = fmt.Sprintf("影策个人版已在统一运行库目录 %s 就绪", insp.dir)
-			} else {
-				st.Status = StatusLinkedExisting
-				st.Message = fmt.Sprintf("已在 %s 检测到影策个人版，已自动关联，可直接嵌入运行！", insp.dir)
-			}
-			st.ActionHint = "支持在工作台嵌入运行或一键弹出独立大窗"
-		}
-	}
-
-	if activeTaskID != "" {
-		st.Status = StatusDownloading
-		st.Message = "正在下载并安装影策个人版到统一运行库目录..."
-		st.ActionHint = "请等待下载校验与安全解压完成"
-	} else if st.ActivePath == "" {
-		st.Status = StatusMissingNeedDownload
-		if brokenLinkErr != "" {
-			st.Message = fmt.Sprintf("本机未检测到可用影策个人版（原链接 %s 已失效：%s）", linked.Path, brokenLinkErr)
-		} else {
-			st.Message = "本机未检测到影策个人版运行时，请手动选择已有影策目录或通过下载包安装"
-		}
-		st.ActionHint = "点击「选择本地影策目录」立即关联，或配置镜像包下载安装"
-	}
-	return st
 }
 
 func (m *Manager) detectLxMusic(root string, linked linkedRecord, activeTaskID string) *ComponentStatus {
@@ -2004,33 +1751,6 @@ func (m *Manager) detectLibVLC(root string, linked linkedRecord, activeTaskID st
 		st.ActionHint = "安装 VLC 或选择已有 libvlc\\win-x64 目录即可解锁独立花花影视播放"
 	}
 	return st
-}
-
-func commonYingceDirs() []string {
-	var dirs []string
-	if exePath, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exePath)
-		dirs = append(dirs, filepath.Join(exeDir, "tools", "yingce"))
-	}
-	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-		dirs = append(dirs,
-			filepath.Join(localAppData, "YingceCanvas"),
-			filepath.Join(localAppData, "花花的工具箱", "tools", "yingce"),
-			filepath.Join(localAppData, "HuahuaToolboxV6", "tools", "yingce"),
-		)
-	}
-	if envDir := strings.TrimSpace(os.Getenv("HUAHUA_YINGCE_DIR")); envDir != "" {
-		dirs = append(dirs, envDir)
-	}
-	if envDir2 := strings.TrimSpace(os.Getenv("YINGCE_DIR")); envDir2 != "" {
-		dirs = append(dirs, envDir2)
-	}
-	if runtime.GOOS == "windows" {
-		if pf := strings.TrimSpace(os.Getenv("ProgramFiles")); pf != "" {
-			dirs = append(dirs, filepath.Join(pf, "YingceCanvas"))
-		}
-	}
-	return dirs
 }
 
 func commonLxMusicDirs() []string {
@@ -2240,8 +1960,6 @@ func normalizeComponent(raw string) (string, bool) {
 		return ComponentTTS2, true
 	case "huahua-edit", "huahua_edit", "codex-edit", "ai-edit":
 		return ComponentHuahuaEdit, true
-	case "yingce", "yingce-canvas", "canvas":
-		return ComponentYingce, true
 	case "lx-music", "lxmusic", "lx_music", "music":
 		return ComponentLxMusic, true
 	case "libvlc", "vlc", "huahua-film-vlc":

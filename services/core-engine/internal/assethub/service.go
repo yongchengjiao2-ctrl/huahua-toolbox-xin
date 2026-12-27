@@ -1149,7 +1149,7 @@ func (s *Service) SyncAssetToYingceDisk(actor Actor, assetID string) (*YingceAss
 
 	dirs := s.resolveWritableYingceAssetsDirs()
 	if len(dirs) == 0 {
-		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "未能解析影策资产落盘目录", nil)
+		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "未能解析花花画布资产落盘目录", nil)
 	}
 
 	s.mu.RLock()
@@ -1195,7 +1195,7 @@ func (s *Service) SyncAssetToYingceDisk(actor Actor, assetID string) (*YingceAss
 	}
 
 	if len(syncedPaths) == 0 {
-		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "同步媒体资产到影策目录失败", nil)
+		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "同步媒体资产到花花画布目录失败", nil)
 	}
 
 	return &YingceAssetSyncResult{
