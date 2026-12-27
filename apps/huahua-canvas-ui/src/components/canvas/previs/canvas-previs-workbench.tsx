@@ -1833,7 +1833,7 @@ export function CanvasPrevisWorkbench({
                             if (action === "world") openWorldSettings();
                             else if (action === "shot") openShotSettings();
                             else if (action === "layout") openAddDialog("layout");
-                            else if (action === "building") openAddDialog("prop", "base");
+                            else if (action === "building") openAddDialog("prop", "building");
                             else if (action === "nature") openAddDialog("prop", "plant");
                             else if (action === "base") openAddDialog("prop", "base");
                             else if (action === "actor") openAddDialog("actor");
