@@ -86,15 +86,15 @@ const [size = "500", rounds = "10", left = "huahua", right = "upstream"] = proce
             await page.mouse.up();
             await saved;
             await page.waitForTimeout(600);
-            const undone = page.evaluate((target) => new Promise((done) => {
-                window.__undo = { ...target, done };
-                setTimeout(() => {
-                    const el = document.querySelector(`[data-node-id="${target.id}"]`);
-                    done(`撤销 10 秒未回到原位：按键${window.__undo?.at ? "已" : "未"}收到，原 left=${target.left}，现 left=${el?.getBoundingClientRect().left}，焦点=${document.activeElement?.outerHTML.slice(0, 200)}`);
-                }, 10_000);
-            }), { id: t.id, left: t.left });
+            // 钩子必须先装好再按键；两者同时发出时按键可能先到，就永远等不到计时
+            await page.evaluate((target) => {
+                window.__undone = new Promise((done) => {
+                    window.__undo = { ...target, done };
+                    setTimeout(() => done(`撤销 10 秒未回到原位：按键${window.__undo?.at ? "已" : "未"}收到，原 left=${target.left}，现 left=${document.querySelector(`[data-node-id="${target.id}"]`)?.getBoundingClientRect().left}`), 10_000);
+                });
+            }, { id: t.id, left: t.left });
             await page.keyboard.press("Control+z");
-            const undoMs = await undone;
+            const undoMs = await page.evaluate(() => window.__undone);
             if (typeof undoMs !== "number") throw new Error(undoMs);
             add("撤销ms", undoMs);
             await page.waitForTimeout(1800);
