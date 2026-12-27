@@ -73,7 +73,7 @@ function OpsFrame({ path, label }: { path: string; label: string }) {
 
   // 后台切分栏 → 内嵌页跟着切（内嵌页自己跳转引起的变化不回发）
   useEffect(() => {
-    if (!at.current || at.current === path) return;
+    if (!at.current || (at.current === path && !pending.current)) return;
     pending.current = { path, until: Date.now() + 3000 };
     send({ type: "huahua-ops:navigate", path });
   }, [path, send]);
