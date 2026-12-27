@@ -1,10 +1,10 @@
 import { Button } from "antd";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { AlertCircle, RotateCcw } from "lucide-react";
+import { AlertCircle, CircleStop, RotateCcw } from "lucide-react";
 
 import { MediaPreview } from "@/components/media-preview";
-import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
+import { canCancelGenerationTask, generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
 import { formatModelName, isTaskActive, isTaskFailed, isTaskRetryBlocked, TaskDate, taskDistinctFailureDetail, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
@@ -12,7 +12,7 @@ import { TaskVideoThumbnail } from "./task-video-thumbnail";
 import { progressFillStyle } from "@/lib/progress-fill";
 
 /** 网格卡片：封面上叠状态；运行中在封面底部显示进度，失败在封面上给出原因。整卡点击打开详情。 */
-export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry }: { task: GenerationTask; effectiveConfig: AiConfig; actingId: string; onOpen: () => void; onRetry: () => void }) {
+export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry, onCancel }: { task: GenerationTask; effectiveConfig: AiConfig; actingId: string; onOpen: () => void; onRetry: () => void; onCancel?: () => void }) {
     const { t } = useTranslation();
     const active = isTaskActive(task);
     const failed = isTaskFailed(task);
@@ -46,6 +46,11 @@ export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry 
                             <b style={progressFillStyle(task.progress || 0)} />
                         </i>
                     </div>
+                ) : null}
+                {onCancel && canCancelGenerationTask(task) ? (
+                    <Tooltip title={t("library.tasks.cancel.action")}>
+                        <Button className="task-center-card-retry" size="small" icon={<CircleStop className="size-3.5" />} aria-label={t("library.tasks.cancel.action")} loading={actingId === task.id} onClick={onCancel} />
+                    </Tooltip>
                 ) : null}
                 {/* 审核失败的任务无法自动重试：卡片上不放按钮，原因写在标题下方，详情里也有说明。 */}
                 {failed && !retryBlocked ? (

@@ -1235,7 +1235,7 @@ export default function AssetsPage() {
                 <Space direction="vertical" className="w-full">
                     <Typography.Text>推荐「{recommendAsset?.title}」后，原个人素材仍保留；管理员审核通过后，官方库会直接引用同一份资源，不会为每个用户复制文件。</Typography.Text>
                     <Checkbox checked={recommendConsent} onChange={(event) => setRecommendConsent(event.target.checked)}>
-                        我确认有权授权出彩及其用户使用此素材（包括商业用途）；版权仍归原权利人所有。
+                        我确认有权授权花花画布及其用户使用此素材（包括商业用途）；版权仍归原权利人所有。
                     </Checkbox>
                     <Input.TextArea value={recommendNote} maxLength={2000} showCount rows={4} placeholder="可补充素材用途、来源或合规说明（选填）" onChange={(event) => setRecommendNote(event.target.value)} />
                 </Space>
