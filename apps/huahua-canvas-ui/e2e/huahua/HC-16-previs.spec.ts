@@ -615,7 +615,10 @@ test("A5 入口：图片节点「工具 → 生成预演台」交给画布 Agent
     await page.getByRole("menuitem", { name: "生成预演台" }).dispatchEvent("click"); // 菜单很长，这一项在视口下沿
     await page.waitForTimeout(4000);
     // 交给 Agent：面板打开，带着图片引用自动发出「复现为预演台」的请求（Agent 是否成功取决于花花网关的视觉模型，归 HC-13）
-    await expect(page.getByText(/预演台|世界引擎/).last()).toBeVisible();
+    const agent = page.getByRole("complementary", { name: "Agent 工作台" });
+    await expect(agent).toBeVisible();
+    await expect(agent.getByText("根据此图生成世界引擎场景").first()).toBeVisible();
+    // 演练环境里花花官方渠道没有标「支持图片输入」的文本模型，Agent 会提示配置后重试（见报告 §5）
     await shot("A5-image-to-previs-agent");
 });
 
