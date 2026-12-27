@@ -79,6 +79,7 @@ type PricingConfig struct {
 	// HC-07：花花画布模型上下架与默认模型（站长后台「花花画布」页维护，经 huahua-sync 下发）
 	CanvasDelisted      []string          `json:"canvasDelisted,omitempty"`      // 已下架的模型 modelKey（小写比较）
 	CanvasDefaultModels map[string]string `json:"canvasDefaultModels,omitempty"` // 能力 image/video/audio/text → modelKey
+	CanvasImageInput    map[string]bool   `json:"canvasImageInput,omitempty"`    // HC-13：站长明确设定的「支持图片输入」，modelKey（小写）→ 是否支持
 	UpdatedBy           string            `json:"updatedBy,omitempty"`
 	UpdatedAt           time.Time         `json:"updatedAt"`
 }
@@ -569,9 +570,9 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 	}
 	if in.ResetDefaults {
 		// 恢复默认售价时保留画布模型的上下架与默认模型设置
-		keepDelisted, keepDefaults := ps.config.CanvasDelisted, ps.config.CanvasDefaultModels
+		keepDelisted, keepDefaults, keepImageInput := ps.config.CanvasDelisted, ps.config.CanvasDefaultModels, ps.config.CanvasImageInput
 		ps.config = DefaultPricingConfig()
-		ps.config.CanvasDelisted, ps.config.CanvasDefaultModels = keepDelisted, keepDefaults
+		ps.config.CanvasDelisted, ps.config.CanvasDefaultModels, ps.config.CanvasImageInput = keepDelisted, keepDefaults, keepImageInput
 		ps.config.UpdatedBy = actor
 		ps.config.UpdatedAt = time.Now()
 		if err := ps.saveLocked(); err != nil {

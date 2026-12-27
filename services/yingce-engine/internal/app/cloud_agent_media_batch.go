@@ -433,7 +433,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 			return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentMediaBatchItemAdmissionError(index, err))
 		}
 		preparation := &creationTaskPreparation{}
-		req.creationPrepare = preparation
+		req.creationPrepare, req.agentCharge = preparation, s.unlimitedAgentCharge()
 		task, err := s.CreateTask(run.UserID, req)
 		if err != nil {
 			return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentMediaBatchItemAdmissionError(index, err))
@@ -459,10 +459,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		if err != nil {
 			return err
 		}
-		amount := int64(0)
-		if preparation.Order != nil {
-			amount = preparation.Order.AmountMicrocredits
-		}
+		amount := preparation.preparedAmount()
 		total += amount
 		videoSeconds += plan.Args.Duration
 		prepared = append(prepared, cloudAgentMediaBatchPrepared{plan: plan, model: modelName, item: cloudAgentMediaBatchItem{
@@ -478,7 +475,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", fmt.Sprintf("本批视频共 %d 秒，超过本轮剩余视频时长预算 %d 秒；请拆批，或请用户调高预算", videoSeconds, budget.MaxVideoSeconds-state.VideoSeconds)))
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := cloudAgentChargeRecords(s.repo, run.UserID, state.TaskIDs)
 	if err != nil {
 		return err
 	}
@@ -833,7 +830,7 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	if batch.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+item.Duration > budget.MaxVideoSeconds {
 		return s.markCloudAgentMediaBatchItemFailed(run, state, index, "已超过本轮视频时长预算，未提交")
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	orders, err := cloudAgentChargeRecords(s.repo, run.UserID, state.TaskIDs)
 	if err != nil {
 		return err
 	}

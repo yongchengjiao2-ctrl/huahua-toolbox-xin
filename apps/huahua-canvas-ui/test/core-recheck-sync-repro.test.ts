@@ -145,6 +145,11 @@ for (const withCopy of [false, true]) {
         const canvasAdapter = apiClient.defaults.adapter as AxiosAdapter;
         apiClient.defaults.adapter = async (config) => {
             const url = String(config.url);
+            if (url === "/assets/batch") {
+                // 与服务端一致：只返回存在的素材，不存在的不报错。
+                const found = (JSON.parse(config.data).ids as string[]).flatMap((id) => assets.get(id) ?? []);
+                return { config, status: 200, statusText: "", headers: {}, data: { code: 0, data: { assets: found } } };
+            }
             if (url.startsWith("/assets/")) {
                 requests.push(`${config.method} ${url}`);
                 const id = url.slice("/assets/".length);

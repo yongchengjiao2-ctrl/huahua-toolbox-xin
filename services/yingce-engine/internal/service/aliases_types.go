@@ -54,6 +54,7 @@ type (
 	APICallLogPage                         = app.APICallLogPage
 	APICallLogQuery                        = app.APICallLogQuery
 	AccountFileStorageUsage                = app.AccountFileStorageUsage
+	AgentChargeQuote                       = app.AgentChargeQuote
 	AdminAppearanceSetting                 = app.AdminAppearanceSetting
 	AdminStorageGrantRequest               = app.AdminStorageGrantRequest
 	AdminUserStorage                       = app.AdminUserStorage

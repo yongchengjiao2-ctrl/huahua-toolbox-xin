@@ -258,7 +258,8 @@ func validateCloudAgentProfileSnapshot(profile cloudAgentProfileSnapshot, policy
 				return errors.New("Agent runtime project profile scope is invalid")
 			}
 		case model.AgentProfileScopeCanvas:
-			if layer.ProjectID == "" || layer.CanvasID == "" {
+			// 自由画布不属于任何项目，保存画布级偏好时 ProjectID 就是空的（HC-13）；要求非空会让这张画布的每次运行都 500。
+			if layer.CanvasID == "" {
 				return errors.New("Agent runtime canvas profile scope is invalid")
 			}
 		}

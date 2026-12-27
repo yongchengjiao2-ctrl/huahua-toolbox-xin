@@ -28,7 +28,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 	if err != nil {
 		return nil, err
 	}
-	logicalModels, err := s.PublicLogicalModels(access, intent)
+	logicalModels, err := s.cloudAgentLogicalModels(access, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +69,16 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 		"pricingGuidance":    "所有价格字段 unitPriceMicrocredits 和 Token 单价均为微积分；1 积分 = 1,000,000 微积分。优先使用每个价格档的 priceCredits，不要自行猜测或移动小数点。报价、预算和用户回复统一使用 priceCredits / 积分。",
 		"generationGuidance": "复制 generationArguments，补 prompt 和 referenceNodeIds 即可；续用草稿传 nodeId，新节点 ID/标题/连线交执行器。规格默认省略；用户本轮要求改变时传支持值与 configurationChange，其他已有配置继承。不要传 parameters、binding、count 或 image_to_image。",
 	}, nil
+}
+
+// cloudAgentLogicalModels 只在前台模型模式开启时给出前台模型。关闭时任务准入会以「模型目录已更新」拒绝
+// 任何 logicalModelId（resolveTaskModelSelection），再列给 Agent 只会让每次媒体生成都失败（HC-13）。
+func (s *Service) cloudAgentLogicalModels(access *userGroupAccess, intent *ModelRequestIntent) ([]PublicLogicalModel, error) {
+	enabled, err := s.FeatureEnabled(FeatureFrontendModels)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	return s.PublicLogicalModels(access, intent)
 }
 
 func cloudAgentPriceTiersWithCredits(tiers []PublicLogicalModelPriceTier) []PublicLogicalModelPriceTier {
@@ -416,7 +426,7 @@ func (s *Service) cloudAgentMediaModelName(a cloudAgentMediaArgs) (string, error
 	if err != nil {
 		return "", err
 	}
-	logicalModels, err := s.PublicLogicalModels(access, nil)
+	logicalModels, err := s.cloudAgentLogicalModels(access, nil)
 	if err != nil {
 		return "", err
 	}

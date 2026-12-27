@@ -105,6 +105,8 @@ export function useCanvasProjectLifecycle({
     const renameProject = useCanvasStore((state) => state.renameProject);
     const currentProject = useCanvasStore((state) => state.openProject(projectId));
     const isDraft = useCanvasStore((state) => Boolean(state.getDraftProject(projectId)));
+    // HC-13：本机新建、还没第一次保存成功的画布（revision=0）服务端查不到，此时轮询/订阅只会得到 404。
+    const awaitingFirstSave = currentProject?.revision === 0;
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const [loadError, setLoadError] = useState("");
     const [loadAttempt, setLoadAttempt] = useState(0);
@@ -366,7 +368,7 @@ export function useCanvasProjectLifecycle({
     }, [currentProject, draftIntent, isDraft, location, navigate]);
 
     useEffect(() => {
-        if (!projectLoaded || !sessionHydrated || isDraft) return;
+        if (!projectLoaded || !sessionHydrated || isDraft || awaitingFirstSave) return;
         const scope = getActiveUserScope();
         let connected = false;
         let agentActive = false;
@@ -412,7 +414,7 @@ export function useCanvasProjectLifecycle({
             stop();
             clearInterval(leaseTimer);
         };
-    }, [isDraft, projectId, projectLoaded, sessionHydrated, userId]);
+    }, [awaitingFirstSave, isDraft, projectId, projectLoaded, sessionHydrated, userId]);
 
     useEffect(() => {
         if (!projectLoaded || historyPausedRef.current) return;
