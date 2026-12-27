@@ -18,7 +18,8 @@ const [size = "500", rounds = "10", left = "huahua", right = "upstream"] = proce
                 const count = document.querySelectorAll("[data-node-id]").length;
                 if (count && !window.__first) window.__first = now;
                 const u = window.__undo;
-                if (u?.at && Math.abs(document.querySelector(`[data-node-id="${u.id}"]`).getBoundingClientRect().left - u.left) < 2) {
+                const el = u?.at && document.querySelector(`[data-node-id="${u.id}"]`);
+                if (el && Math.abs(el.getBoundingClientRect().left - u.left) < 2) {
                     u.done(now - u.at);
                     window.__undo = null;
                 }
@@ -85,9 +86,17 @@ const [size = "500", rounds = "10", left = "huahua", right = "upstream"] = proce
             await page.mouse.up();
             await saved;
             await page.waitForTimeout(600);
-            const undone = page.evaluate((target) => new Promise((done) => (window.__undo = { ...target, done })), { id: t.id, left: t.left });
+            const undone = page.evaluate((target) => new Promise((done) => {
+                window.__undo = { ...target, done };
+                setTimeout(() => {
+                    const el = document.querySelector(`[data-node-id="${target.id}"]`);
+                    done(`撤销 10 秒未回到原位：按键${window.__undo?.at ? "已" : "未"}收到，原 left=${target.left}，现 left=${el?.getBoundingClientRect().left}，焦点=${document.activeElement?.outerHTML.slice(0, 200)}`);
+                }, 10_000);
+            }), { id: t.id, left: t.left });
             await page.keyboard.press("Control+z");
-            add("撤销ms", await undone);
+            const undoMs = await undone;
+            if (typeof undoMs !== "number") throw new Error(undoMs);
+            add("撤销ms", undoMs);
             await page.waitForTimeout(1800);
         }
         await page.close();
