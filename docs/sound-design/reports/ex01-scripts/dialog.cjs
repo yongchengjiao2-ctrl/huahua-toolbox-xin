@@ -6,7 +6,7 @@ const { start, make, US } = require('./lib.cjs'); const [, , W, PORT, OUT, ...si
     const [vw, vh] = s.split('x').map(Number), { b, c, api, open, errs } = await start(W, PORT, vw, vh, 2);
     await api('PUT', '/api/cut/settings', { splashOff: true }).catch(() => 0); if (!id) id = (await make(api, W)).id; await open(id);
     for (const theme of ['深', '浅']) {
-      const r = await c.locator('.tl-scroll canvas').boundingBox(); await c.mouse.click(r.x + 200, r.y + 9); await c.keyboard.press('Control+e'); const d = c.locator('.export-dialog'); await d.waitFor(); if (theme === '浅') await c.evaluate(() => document.querySelectorAll('.hh-dark').forEach((e) => e.classList.replace('hh-dark', 'hh-light'))); await c.waitForTimeout(900);
+      const r = await c.locator('.tl-scroll canvas').boundingBox(); await c.mouse.click(r.x + 200, r.y + 9); await c.keyboard.press('Control+e'); const d = c.locator('.export-dialog'); await d.waitFor(); await c.waitForTimeout(theme === '深' ? 4000 : 0); if (theme === '浅') await c.evaluate(() => document.querySelectorAll('.hh-dark').forEach((e) => e.classList.replace('hh-dark', 'hh-light'))); await c.waitForTimeout(900);
       const pick = async (g, v) => { await d.getByRole('radiogroup', { name: g, exact: true }).getByRole('radio', { name: v, exact: true }).click(); await c.waitForTimeout(700); };
       const shot = async (n) => {
         await d.screenshot({ path: `${OUT}/${s}-${theme}-${n}.png` });

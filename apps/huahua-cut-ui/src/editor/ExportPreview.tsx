@@ -15,6 +15,7 @@ export function ExportPreview({ ratio, fit, fill, onFrame }: Pick<ExportOptions,
   const ref = useRef<HTMLCanvasElement>(null);
   const painter = useRef<ReturnType<typeof stillPainter>>(null);
   const [got, setGot] = useState<{ key: string; f: ExportFrame }>();
+  const painted = useRef(false);
   const reshape = reshapes(p, ratio);
   // 只有换了比例才要请引擎重新摆文字
   const key = reshape ? `${p.id}@${p.rev}@${ratio}@${fit}` : "";
@@ -37,9 +38,11 @@ export function ExportPreview({ ratio, fit, fill, onFrame }: Pick<ExportOptions,
   const latest = useRef<() => boolean>(() => true);
   latest.current = () => !f || !ref.current || !painter.current || paintExport(ref.current, painter.current, p, f, shownAt(p, t), { fit, fill }, reshape);
   useEffect(() => { // 视频要先跳到这一帧才画得出来，没好就下一帧再试
+    const shown = document.querySelector<HTMLCanvasElement>(".stagebox canvas"), cv = ref.current;
+    if (!painted.current && !reshape && shown?.width && cv) cv.getContext("2d")!.drawImage(shown, 0, 0, cv.width, cv.height); // 播放器里正是这一帧，先放上，免得黑一下
     let raf = 0;
-    const until = performance.now() + 8000;
-    const go = () => { if (!latest.current() && performance.now() < until) raf = requestAnimationFrame(go); };
+    const until = performance.now() + 30000;
+    const go = () => { if (latest.current()) painted.current = true; else if (performance.now() < until) raf = requestAnimationFrame(go); };
     raf = requestAnimationFrame(go);
     return () => cancelAnimationFrame(raf);
   }, [f, t, w, h, fit, fill, p]); // eslint-disable-line react-hooks/exhaustive-deps
