@@ -60,7 +60,10 @@ func dramaDailyDue(now time.Time, loc *time.Location, lastRunDate string) bool {
 
 func saveDramaDailyStateLocked(file string) {
 	b, _ := json.MarshalIndent(dramaDailyStat, "", "  ")
-	_ = os.WriteFile(file, b, 0o644)
+	// 先写临时文件再换名，写到一半断电或关闭也不会弄坏原来的记录
+	if os.WriteFile(file+".tmp", b, 0o644) == nil {
+		_ = os.Rename(file+".tmp", file)
+	}
 }
 
 func runDramaDailyCollect(ctx context.Context, file string, svc *studio.Service, loc *time.Location) {

@@ -8,7 +8,7 @@ import { PublishedPlans } from "./PublishedPlans";
 import {
   AudioLines, Bot, Captions, ChevronRight, Copy, Folder, FolderPlus, FolderSymlink, Pencil, Trash2, Play, Plus, Search, X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { CapIcon, ImportFolderIcon, ImportIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
 import { mediaDir } from "@/lib/mediaDir";
@@ -148,7 +148,10 @@ const appendPicked = (n: Picked) => {
 
 const day = (ms: number) => { const d = new Date(ms), n = (v: number) => String(v).padStart(2, "0"); return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}:${n(d.getMinutes())}`; };
 
-function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
+interface CardActs { pick(id: string, e: React.MouseEvent | React.KeyboardEvent): void; menu(e: React.MouseEvent, id: string): void }
+/** acts 一直是同一个对象：换排序、换视图时只挪位置，几百张卡片不用重画 */
+const MediaCard = memo(function MediaCard({ m, on, flash, acts }: { m: Media; on: boolean; flash: boolean; acts: { current: CardActs } }) {
+  const onPick = (e: React.MouseEvent | React.KeyboardEvent) => acts.current.pick(m.id, e), onMenu = (e: React.MouseEvent) => acts.current.menu(e, m.id);
   const pid = useCut((s) => s.project!.id);
   const [hover, setHover] = useState(false);
   const read = useOrder((s) => s.times[m.id]), made = madeOf(m, read ? { [m.id]: read } : {}), list = useOrder((s) => s.view === "list");
@@ -189,7 +192,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
       {list && <span className="as__meta">{[m.kind === "image" ? "图片" : shortDur(m.durationUs), made && day(made.at).slice(5, 10)].filter(Boolean).join(" · ")}</span>}
     </div>
   );
-}
+});
 
 /** 素材右键菜单：放进时间线、移到文件夹、删除。选了几个就对几个一起做 */
 function MediaMenu({ x, y, ids, folders: dirs, moving, onClose }: Picked & { x: number; y: number; moving?: boolean; onClose: () => void }) {
@@ -432,6 +435,8 @@ function MediaTab() {
     if (n.ids !== picked || n.folders !== dirs) { from.current = n.ids[0] || ""; selectMedia(n.ids, n.folders); }
     setMenu({ x: e.clientX, y: e.clientY, ...n });
   };
+  const acts = useRef<CardActs>(null!);
+  acts.current = { pick, menu: (e, id) => menuFor(e, withMedia(id)) };
   const crumbs = dir ? dir.split("/") : [];
   const newFolder = () => {
     let name = "新建文件夹";
@@ -506,8 +511,7 @@ function MediaTab() {
           {children.map((f) => (
             <FolderCard key={f} path={f} count={itemsIn(f)} on={dirs.includes(f)} renaming={renaming === f} onOpen={() => setDir(f)} onPick={() => pickFolder(f)} onMenu={(e) => menuFor(e, withFolder(f))} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
           ))}
-          {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} flash={flash.includes(m.id)} onPick={(e) => pick(m.id, e)}
-            onMenu={(e) => menuFor(e, withMedia(m.id))} />)}
+          {list.map((m) => <MediaCard key={m.id} m={m} on={picked.includes(m.id)} flash={flash.includes(m.id)} acts={acts} />)}
           {!children.length && !list.length && <div className="mfolder-empty">{find ? `没有名字里带「${q}」的素材` : sub !== "all" ? "这里没有这一类素材" : "这个文件夹是空的，把素材拖到上面的路径上就能移进来"}</div>}
         </div>
       )}

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -105,25 +106,26 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 }
 
 func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []*PlanStep, manual bool, expected *int64, bind ...func(*EditPlan)) (*EditPlan, error) {
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	projectID = e.resolveID(projectID)
 	if _, ok := e.projects[projectID]; !ok {
-		e.mu.Unlock()
+		unlock()
 		return nil, errors.New("草稿不存在（先在花花剪辑中打开一个草稿）")
 	}
 	if len(steps) == 0 {
-		e.mu.Unlock()
+		unlock()
 		return nil, errors.New("计划没有步骤")
 	}
 	refs := map[string]int{}
 	for i, s := range steps {
 		if s == nil {
-			e.mu.Unlock()
+			unlock()
 			return nil, fmt.Errorf("第 %d 步为空", i+1)
 		}
 		s.Status = "waiting"
 		if s.Op.Type == "" {
-			e.mu.Unlock()
+			unlock()
 			return nil, fmt.Errorf("第 %d 步缺少 op.type", i+1)
 		}
 		known := false
@@ -133,12 +135,12 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 			}
 		}
 		if !known && !(len(bind) > 0 && (s.Op.Type == opAddMedia || s.Op.Type == opExport)) {
-			e.mu.Unlock()
+			unlock()
 			return nil, fmt.Errorf("第 %d 步: %v %s", i+1, ErrUnknownOp, s.Op.Type)
 		}
 		for _, d := range s.DependsOn {
 			if d < 0 || d >= i {
-				e.mu.Unlock()
+				unlock()
 				return nil, fmt.Errorf("第 %d 步 dependsOn 只能指向之前的步骤（从 0 开始计数）", i+1)
 			}
 		}
@@ -170,12 +172,12 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 		current := e.projects[projectID]
 		if current.Rev != *expected {
 			rev := current.Rev
-			e.mu.Unlock()
+			unlock()
 			return nil, &RevisionConflict{Rev: rev}
 		}
 		work := restore(snapshot(current))
 		if _, err := dryRun(work, steps); err != nil {
-			e.mu.Unlock()
+			unlock()
 			return nil, err
 		}
 		plan.Marks = diffMarks(current, work)
@@ -187,7 +189,7 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 	e.plans[plan.ID] = plan
 	auto := !e.Settings.RequirePlanApproval && !manual
 	plan.NeedsApproval = !auto
-	e.mu.Unlock()
+	unlock()
 	e.publishPlan(plan.ID, projectID)
 	if auto {
 		_ = e.ApprovePlan(plan.ID, 0, 0)
@@ -297,20 +299,21 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 	if err := e.agentMayRun(id); err != nil {
 		return err
 	}
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	p, ok := e.plans[id]
 	if !ok {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("计划不存在")
 	}
 	if p.Status != "pending" {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("计划已处理")
 	}
 	if proj := e.projects[p.ProjectID]; p.expectedRev != nil && proj != nil && *p.expectedRev != proj.Rev {
 		rev := proj.Rev
 		e.voidPlanLocked(p)
-		e.mu.Unlock()
+		unlock()
 		e.publishPlan(id, p.ProjectID)
 		return &RevisionConflict{Rev: rev}
 	}
@@ -322,7 +325,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		}
 		if current != p.base && !e.followsStreamLocked(p, current) {
 			e.voidPlanLocked(p)
-			e.mu.Unlock()
+			unlock()
 			e.publishPlan(id, p.ProjectID)
 			return errPlanStale
 		}
@@ -343,7 +346,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 	p.Status, p.Cursors, p.Pace = "running", cursors, pace
 	if _, ok := e.projects[p.ProjectID]; !ok {
 		p.Status, p.Error = "failed", "草稿已删除"
-		e.mu.Unlock()
+		unlock()
 		e.publishPlan(id, p.ProjectID)
 		return errors.New(p.Error)
 	}
@@ -358,7 +361,7 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 	p.cancel = cancel
 	finished := make(chan struct{})
 	e.planRun[p.ProjectID] = finished
-	e.mu.Unlock()
+	unlock()
 	e.publishPlan(id, p.ProjectID)
 	go func() {
 		if previous != nil {
@@ -457,10 +460,10 @@ func trackDelta(prev, next *Project) *planPatch {
 
 func (e *Engine) setStep(planID string, idx int, fn func(*PlanStep)) {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if p, ok := e.plans[planID]; ok && idx < len(p.Steps) {
 		fn(p.Steps[idx])
 	}
-	e.mu.Unlock()
 }
 
 // resolveRefs 把 args 中的 "$ref" / "$ref#1" / "$ref.track" 替换成真实 ID。
@@ -597,16 +600,24 @@ func (p *EditPlan) stopLocked() {
 	}
 }
 
+// holdLock 上锁并返回解锁函数，多调用一次也没关系。配合 defer 用：中途崩溃时锁也会放开，
+// 不会让后面的操作一直等着；要提前放开时直接调用。
+func holdLock(mu sync.Locker) (unlock func()) {
+	mu.Lock()
+	return sync.OnceFunc(mu.Unlock)
+}
+
 func (e *Engine) planCtl(id string, fn func(*EditPlan) error) error {
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	p, ok := e.plans[id]
 	if !ok {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("计划不存在")
 	}
 	err := fn(p)
 	pid := p.ProjectID
-	e.mu.Unlock()
+	unlock()
 	if err == nil {
 		e.publishPlan(id, pid)
 	}
@@ -615,10 +626,11 @@ func (e *Engine) planCtl(id string, fn func(*EditPlan) error) error {
 
 // UndoPlan 撤销这一轮计划：只有它是最近一步修改时才可以（之后还有别的修改要先撤销它们）。
 func (e *Engine) UndoPlan(id string, actor Actor) error {
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	p, ok := e.plans[id]
 	if !ok {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("计划不存在")
 	}
 	pid := p.ProjectID
@@ -630,11 +642,11 @@ func (e *Engine) UndoPlan(id string, actor Actor) error {
 	undone := p.Undone
 	current := e.projects[pid]
 	if current == nil {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("草稿不存在")
 	}
 	rev := current.Rev
-	e.mu.Unlock()
+	unlock()
 	if top != id {
 		if undone {
 			return errors.New("这一轮已经撤销了")

@@ -515,7 +515,8 @@ func removeStr(s []string, v string) []string {
 // update 在锁内改分析结果并落盘、推送。
 func (e *Engine) updateAnalysis(pid, mid string, fn func(*MediaAnalysis)) {
 	a := e.an()
-	a.mu.Lock()
+	unlock := holdLock(&a.mu)
+	defer unlock()
 	pa := e.paLocked(pid)
 	it := pa.items[mid]
 	if it == nil {
@@ -525,7 +526,7 @@ func (e *Engine) updateAnalysis(pid, mid string, fn func(*MediaAnalysis)) {
 	fn(it)
 	it.UpdatedAt = time.Now()
 	e.saveAnalysisLocked(pid, pa)
-	a.mu.Unlock()
+	unlock()
 	e.publishAnalysis(pid)
 }
 

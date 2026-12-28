@@ -207,10 +207,11 @@ func (e *Engine) saveAgentLocked(s *agentSession) error {
 }
 
 func (e *Engine) updateAgent(s *agentSession, fn func()) {
-	s.mu.Lock()
+	unlock := holdLock(&s.mu)
+	defer unlock()
 	fn()
 	_ = e.saveAgentLocked(s)
-	s.mu.Unlock()
+	unlock()
 	e.pushAgent(s)
 }
 

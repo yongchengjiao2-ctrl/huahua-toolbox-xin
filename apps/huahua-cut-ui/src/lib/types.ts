@@ -56,6 +56,7 @@ export interface Clip {
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
   /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
   duckDb?: number; duckUnder?: string[]; sfxMeta?: unknown;
+  /** 声音设计写进来的：哪一次设计、第几版、哪一类（full 是完整音轨） */ soundDesign?: { designId: string; version: number; kind: string };
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null; mask?: Mask | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
@@ -68,7 +69,7 @@ export interface Clip {
 }
 /** 复合片段里面的几条轨道，时间从它的开头算 */
 export interface Compound { width: number; height: number; tracks: Track[] }
-export interface Track { audioRole?:string; /** 声音设计的类别 */ soundKind?: string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
+export interface Track { audioRole?:string; /** 声音设计的类别，轨道头按它显示中文名和图标 */ soundKind?: string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
@@ -76,6 +77,12 @@ export interface Project {
   media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
   /** 素材面板的文件夹（「a/b」形式） */
   folders?: string[];
+  /** 声音设计：同一选区的几版都在这里，current 是时间线上那一版 */
+  soundDesigns?: SoundDesignInfo[];
+}
+export interface SoundDesignInfo {
+  id: string; action: "design" | "split"; source?: string; startUs: number; durationUs: number; current: number; original?: string;
+  versions: { version: number; kinds: string[]; partial?: boolean; tracks: { kind: string; mediaId: string; durationUs: number; volume: number }[]; createdAt: string }[];
 }
 export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
 export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; undoPlanId?: string }
