@@ -264,6 +264,18 @@ export function needsOf(c: SoundConfig, d: Draft): Need[] {
   return out;
 }
 
+/* ---------------- 功能目录里的两项 ---------------- */
+/** 功能目录里归声音设计页管的功能：开关、单价、模型都不在功能编辑器里改 */
+export const isSoundFeature = (f: { billing?: string }) => f.billing === "sound";
+/** 真实的开放状态；读不到配置（没权限或失败）时返回 null */
+export function soundFeatureState(c: SoundConfig | null, featureId: string): { text: string; tone: "neutral" | "info" | "success" | "warning" } | null {
+  if (!c) return null;
+  if (c.mode === "off") return { text: "已关闭", tone: "neutral" };
+  const open = featureId === "cut.sound.split" ? c.splitOpen && c.splitMicros != null : c.baseMicros != null && KINDS.some(({ id }) => c.kinds[id].open && c.kinds[id].micros != null);
+  if (!open) return { text: "没开放", tone: "warning" };
+  return c.mode === "live" ? { text: MODE_LABEL.live, tone: "success" } : { text: MODE_LABEL.test, tone: "info" };
+}
+
 /* ---------------- 价格 ---------------- */
 /** 每行 ceil(单价 × 时长)，和服务端相同，全程整数 */
 export const lineMicros = (rate: number, durationUs: number) => Number((BigInt(rate) * BigInt(durationUs) + 999_999n) / 1_000_000n);
