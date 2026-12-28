@@ -2,7 +2,7 @@ import "./CompactHome.css";
 import { ask } from "@/fx/confirm";
 import { MoreHorizontal, Pencil, Plug, Plus, Search, Trash2 } from "lucide-react";
 import { Button, CatFace, Dialog, Field, Input } from "@hh/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ContextMenu } from "@/editor/ContextMenu";
 import { AppBar } from "@/editor/TopBar";
 import { planPrice } from "@/editor/releasePrice";
@@ -10,6 +10,7 @@ import { priceText } from "@/editor/AIGen";
 import { CapIcon, ImportFolderIcon } from "@/fx/icons";
 import { agentPlans, skillName } from "@/lib/agentSkill";
 import { api, coverUrl } from "@/lib/api";
+import { missedKept } from "@/lib/keptSound";
 import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import { ago, shortDur } from "@/lib/util";
@@ -20,6 +21,7 @@ export function Home() {
   const [q, setQ] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => { void missedKept(); }, []);
 
   const list = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   // 导入文件夹：先选文件夹，再进向导（素材那一步已经填好）
@@ -92,7 +94,8 @@ export function Home() {
             const id = menu.id;
             const name = projects.find((x) => x.id === id)?.name || "";
             setMenu(null);
-            if (await ask({ title: `删除「${name}」？`, body: "草稿会移到回收目录，素材文件不会被删除", ok: "删除", danger: true })) deleteProject(id);
+            const left = await api.soundLeft(id).catch(() => ({ text: "" })); // 有声音正在生成：先说清楚还会扣多少、存到哪
+            if (await ask({ title: `删除「${name}」？`, body: (left.text ? left.text + "。" : "") + "草稿会移到回收目录，素材文件不会被删除", ok: "删除", danger: true })) deleteProject(id);
           }}>
             <Trash2 /> 删除
           </button>
