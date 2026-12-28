@@ -1,21 +1,29 @@
-.sfx-picker { font-size: 12px; margin-bottom: 12px; }
-.sfx-picker .music-list { max-height: 24vh; overflow: auto; }
-.sfx-picker .music-row .nm { text-align: left; padding: 0; background: transparent; border: 0; color: inherit; cursor: pointer; }
-.sfx-picker .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfx-picker .btn { font-size: 12px; padding: 0 8px; justify-content: center; }
-.sfx-edit { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--hh-surface-2); min-width: 0; grid-template-columns: minmax(0,1fr); }
-.sfx-line { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.sfx-line strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfx-line label { flex: 1; min-width: 54px; color: var(--text-3); font-size: 11px; }
-.sfx-line .btn { flex: auto; }
-.sfx-edit input { display: block; width: 100%; margin-top: 4px; border: 1px solid var(--line); background: var(--hh-bg-2); padding: 5px; border-radius: 5px; font: 12px var(--mono); color: inherit; }
-.sfx-edit summary { cursor: pointer; }
-.sfx-edit details[open] > * + * { margin-top: 6px; }
-.sfx-picker small { display: block; font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
-.sfx-picker [role=alert] { color: var(--hh-danger-text); }
-.sfx-wave { position: relative; height: 76px; border-radius: 6px; background: var(--hh-bg-2); overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
-.sfx-wave svg { width: 100%; height: 100%; color: var(--hh-track-sfx); pointer-events: none; }
-.sfx-region { position: absolute; inset-block: 0; background: color-mix(in srgb, var(--hh-accent) 17%, transparent); box-shadow: 0 0 0 100vw color-mix(in srgb, var(--hh-bg) 66%, transparent); pointer-events: none; }
-.sfx-wave i { position: absolute; inset-block: 0; width: 12px; transform: translateX(-50%); cursor: ew-resize; background: linear-gradient(to right, transparent 40%, var(--hh-accent) 40% 60%, transparent 60%); }
-.sfx-wave i[data-mode=sync] { bottom: 14px; background: linear-gradient(to right, transparent 40%, var(--hh-warning) 40% 60%, transparent 60%); }
-.sfx-wave i[data-mode=sync]::after { content: ""; display: block; border: 6px solid transparent; border-top: 9px solid var(--hh-warning); }
+/* 本机库的选取卡片：大波形、框选、对齐点。列表和按钮在 design/sound.css */
+.sfx-edit { background: var(--hh-surface-2); border-radius: 12px; padding: 11px; outline: 0; }
+.sfx-wave { position: relative; height: 74px; margin: 0 0 8px; border-radius: 8px; background: var(--hh-bg-2); color: color-mix(in srgb, var(--hh-text) 34%, transparent); touch-action: none; cursor: crosshair; user-select: none; }
+.sfx-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sfx-wave .cut { position: absolute; inset: 0; color: var(--c); pointer-events: none; }
+.sfx-region { position: absolute; inset-block: 0; box-sizing: border-box; border: 2px solid var(--hh-text); border-radius: 7px; pointer-events: none; }
+.sfx-wave i { position: absolute; inset-block: 0; width: 14px; transform: translateX(-50%); cursor: ew-resize; border-radius: 5px; }
+.sfx-wave i[data-mode="left"]::after, .sfx-wave i[data-mode="right"]::after { content: ""; position: absolute; top: 27px; bottom: 27px; left: 5px; width: 4px; border-radius: 3px; background: var(--hh-text); }
+.sfx-wave i[data-mode="sync"] { width: 10px; }
+.sfx-wave i[data-mode="sync"]::after { content: ""; position: absolute; inset-block: 0; left: 4px; width: 2px; background: var(--hh-playhead); }
+.sfx-wave i b { position: absolute; top: 3px; left: 9px; font: 500 11px/16px var(--hh-font-sans); color: color-mix(in srgb, var(--hh-playhead) 70%, var(--hh-text)); white-space: nowrap; text-shadow: 0 0 3px var(--hh-bg-2), 0 0 3px var(--hh-bg-2); }
+.sfx-wave i b.flip { left: auto; right: 9px; }
+.sfx-wave .ph { position: absolute; inset-block: 0; width: 1px; background: var(--hh-text); pointer-events: none; }
+.sfx-wave .ph[hidden] { display: none; }
+.sfx-more { margin-top: 8px; font-size: 12px; }
+.sfx-more summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--hh-text-2); list-style: none; }
+.sfx-more summary:hover { color: var(--hh-text); }
+.sfx-more[open] summary svg { transform: rotate(180deg); }
+.sfx-more > * + * { margin-top: 8px; }
+.sfx-line { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sfx-more label { display: block; font-size: 11px; color: var(--hh-text-3); }
+.sndp :is(.sfx-more, .sfx-long) input { box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--hh-border); border-radius: 7px; background: var(--hh-field); color: var(--hh-text); font: 12px var(--hh-font-mono); }
+.sndp .sfx-more input { display: block; width: 100%; margin-top: 3px; }
+.sfx-edit .brief { display: none; }
+/* 窗口矮（1280×720）：列表和选取卡片挤在一屏里，不用滚 */
+@container snd (max-height: 460px) {
+  .snd-body.sfx-picker { gap: 7px; } .snd-body.sfx-picker > .sfx-list { flex-basis: 60px; min-height: 60px; } .sfx-edit { padding: 8px 10px; } .sfx-edit .snd-hd { margin-bottom: 4px; } .sfx-wave { height: 48px; margin-bottom: 6px; } .sfx-wave i[data-mode="left"]::after, .sfx-wave i[data-mode="right"]::after { top: 16px; bottom: 16px; } .sfx-edit .snd-row > .end { display: none; } .sfx-edit .snd-b { height: 26px; }
+  .sfx-edit .long { display: none; } .sfx-edit .brief { display: inline; }
+  .sfx-more { margin-top: -22px; pointer-events: none; } .sfx-more > * { pointer-events: auto; } .sfx-more summary { display: flex; width: max-content; margin-left: auto; height: 18px; } }

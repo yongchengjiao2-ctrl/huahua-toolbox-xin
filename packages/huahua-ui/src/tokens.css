@@ -157,6 +157,10 @@
   --hh-lane-effect: #8d6fb9;
   --hh-lane-filter: #71cef9;
   --hh-lane-transition: #a9a17e;
+  /* 声音设计：拟音、环境声、完整音轨。特殊音效、音乐、人声沿用上面的 sfx、music、voice */
+  --hh-lane-foley: #e5925f;
+  --hh-lane-ambience: #7fb8ea;
+  --hh-lane-full: #fafafa;
   --hh-lane-tint: 17%;
 
   --hh-shadow-1: none;
@@ -238,6 +242,9 @@
   --hh-lane-effect: #61397c;
   --hh-lane-filter: #2b8db9;
   --hh-lane-transition: #7b8073;
+  --hh-lane-foley: #c06c6c;
+  --hh-lane-ambience: #2c80c0;
+  --hh-lane-full: #2c2828;
   --hh-lane-tint: 14%;
 
   --hh-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05);

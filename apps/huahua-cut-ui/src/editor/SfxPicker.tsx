@@ -1,138 +1,116 @@
-import { Loader2, Pause, Play, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Ellipsis, FolderOpen, FolderX, ListMusic, Pause, Play, RefreshCw, Search, Tags, X } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Popover } from "@hh/ui";
 import { api, musicUrl } from "@/lib/api";
+import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
+import { MenuKeys } from "./ContextMenu";
+import { KIND_NAMES, kindColor, KINDS, type Kind } from "./design/kinds";
+import { forgetLists, kindOf, useListing, useMini } from "./design/library";
+import { dragging, SOUND_DRAG } from "./design/place";
+import { Bars } from "./design/Wave";
 import { SfxPickerEdit, initialRange, type Entry } from "./SfxPickerEdit";
-import { analyse, SECOND, type Sound, type RangeUs } from "./SfxPickerWave";
+import { analyse, SECOND, type RangeUs, type Sound } from "./SfxPickerWave";
 import { readWindow } from "./SfxPickerWindow";
+import { SfxStudio } from "./SfxStudio";
 import "./SfxPicker.css";
 
 type Loaded = { item: Entry; sound: Sound };
-const MAX_BYTES = 32 * 1024 * 1024;
+const MAX_BYTES = 32 * 1024 * 1024, ROW = 49;
+const mmss = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 
-export function SfxPicker() {
-  const [query, setQuery] = useState("");
-  const [items, setItems] = useState<Entry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [cachedOnly, setCachedOnly] = useState(false);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [offline, setOffline] = useState("");
-  const [selected, setSelected] = useState<Loaded>();
-  const [stream, setStream] = useState<Entry>();
-  const player = useRef<HTMLAudioElement>(null);
-  const [windowStart, setWindowStart] = useState(0);
-  const [reading, setReading] = useState("");
-  const [error, setError] = useState("");
-  const [playing, setPlaying] = useState(false);
-  const cache = useRef(new Map<string, Loaded>());
-  const sequence = useRef(0);
-  const request = useRef<AbortController | null>(null);
-  const audio = useRef<AudioContext | null>(null);
-  const active = useRef<AudioBufferSourceNode | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const timelinePlaying = useCut(s => s.playing);
+const Row = memo(function Row({ item, on, busy, playing, top, onPick, onDrag }: { item: Entry; on: boolean; busy: boolean; playing: boolean; top: number; onPick: (it: Entry) => void; onDrag: (it: Entry, seconds: number, e: React.DragEvent) => void }) {
+  const mini = useMini(item.id), kind = kindOf(item), long = item.durationSec || mini?.seconds || 0, where = item.category && item.category !== KIND_NAMES[kind] && item.category !== item.kind ? item.category : "";
+  return (
+    <button type="button" role="option" aria-selected={on} className={on ? "sfx-li on" : "sfx-li"} data-sound={item.id} style={{ top, "--c": kindColor(kind) } as React.CSSProperties} draggable
+      title={`${item.name}\n${[KIND_NAMES[kind], where, ...(item.tags || [])].filter(Boolean).join(" · ")}\n点一下试听，按住可以拖到轨道`} onClick={() => onPick(item)} onDragStart={(e) => onDrag(item, long, e)} onDragEnd={() => { dragging.now = undefined; }}>
+      <span className="p">{busy ? <i className="snd-spin" /> : playing ? <Pause /> : <Play />}</span>
+      <span className="nm"><b>{item.name}</b><small>{KIND_NAMES[kind]}{where && ` · ${where}`}</small></span>
+      <Bars peaks={mini?.peaks} n={60} className={mini === null ? "none" : ""} />
+      <time>{long ? mmss(long) : "–:––"}</time>
+    </button>
+  );
+});
+
+/** 本机音效库：搜索、类别、试听、框选、放到时间线 */
+export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
+  const [query, setQuery] = useState(""), [chip, setChip] = useState<Kind | "">("");
+  const [folder, setFolder] = useState<{ path: string; count: number }>(), [scanning, setScanning] = useState(false), [revision, refresh] = useState(0);
+  const [page, setPage] = useState<"" | "plan" | "tags" | "woosh">("");
+  const list = useListing(query, revision);
+  const [selected, setSelected] = useState<Loaded>(), [stream, setStream] = useState<Entry>();
+  const [reading, setReading] = useState(""), [error, setError] = useState(""), [playing, setPlaying] = useState(false), [windowStart, setWindowStart] = useState(0);
+  const cache = useRef(new Map<string, Loaded>()), request = useRef<AbortController | null>(null), audio = useRef<AudioContext | null>(null), active = useRef<AudioBufferSourceNode | null>(null);
+  const range = useRef<RangeUs>(undefined), wave = useRef<HTMLElement | null>(null), raf = useRef(0);
+  const timelinePlaying = useCut(s => s.playing), inside = useCut(s => s.inside.length > 0);
+
+  useEffect(() => {
+    let live = true;
+    api.soundFolder().then(f => live && setFolder(f), e => live && setError(e.message));
+    const reload = () => { forgetLists(); refresh(n => n + 1); };
+    window.addEventListener("cut-library-changed", reload);
+    return () => { live = false; window.removeEventListener("cut-library-changed", reload); };
+  }, []);
+  async function bind(path?: string) {
+    setScanning(true);
+    setError("");
+    try {
+      const next = path ?? await native.pickFolder(folder?.path || "", "选择音乐音效库（支持共享盘）");
+      if (path === undefined && !next) return;
+      setFolder(await api.soundFolder(next));
+      forgetLists();
+      setSelected(undefined);
+      refresh(n => n + 1);
+    } catch (e) { setError((e as Error).message); }
+    finally { setScanning(false); }
+  }
 
   function stop() {
-    player.current?.pause();
-    if (active.current) {
-      active.current.onended = null;
-      active.current.stop();
-      active.current.disconnect();
-      active.current = null;
-    }
+    cancelAnimationFrame(raf.current);
+    const line = wave.current?.querySelector<HTMLElement>(".ph");
+    if (line) line.hidden = true;
+    if (active.current) { active.current.onended = null; active.current.stop(); active.current.disconnect(); active.current = null; }
     setPlaying(false);
   }
-  function cancel() {
-    request.current?.abort();
-    stop();
-    setStream(undefined);
-    setReading("");
-    setError("");
-  }
-  useEffect(() => () => {
-    request.current?.abort();
-    active.current?.stop();
-    void audio.current?.close();
-    audio.current = null;
-  }, []);
+  function cancel() { request.current?.abort(); stop(); setStream(undefined); setReading(""); setError(""); }
+  useEffect(() => () => { request.current?.abort(); cancelAnimationFrame(raf.current); active.current?.stop(); active.current = null; void audio.current?.close(); audio.current = null; }, []);
   useEffect(() => { if (timelinePlaying) cancel(); }, [timelinePlaying]);
 
-  async function search(text: string, pg = 1) {
-    const seq = ++sequence.current;
-    setLoading(true);
-    try {
-      const result = await api.music(text.trim(), "音效", pg);
-      if (seq !== sequence.current) return;
-      if (result.meta?.error || result.meta?.loadedFrom === "" && !result.total) throw new Error("索引未就绪");
-      setItems(old => pg === 1 ? result.items || [] : old.concat(result.items || []));
-      setOffline("");
-      setCachedOnly(false);
-      setTotal(result.total);
-      setPage(pg);
-    } catch {
-      if (seq !== sequence.current) return;
-      setOffline("音效索引不可用，请检查工具箱连接。");
-      if (pg === 1) {
-        const local = [...cache.current.values()].map(v => v.item);
-        setCachedOnly(true);
-        setItems(local);
-        setTotal(local.length);
-      }
-    } finally {
-      if (seq === sequence.current) setLoading(false);
-    }
-  }
-  useEffect(() => {
-    const timer = window.setTimeout(() => search(query), query ? 250 : 0);
-    return () => { ++sequence.current; window.clearTimeout(timer); };
-  }, [query]);
-
-  function play(sound: Sound, range: RangeUs, volume = 1, fadeIn = 0, fadeOut = 0) {
+  function play(sound: Sound, r: RangeUs, volume = 1, fadeIn = 0, fadeOut = 0) {
     stop();
     const ctx = audio.current;
     if (!ctx) return;
     useCut.getState().setPlaying(false);
-    const source = ctx.createBufferSource();
+    const source = ctx.createBufferSource(), gain = ctx.createGain(), start = ctx.currentTime, long = (r.outUs - r.inUs) / SECOND;
     source.buffer = sound.buffer;
-    const gain = ctx.createGain();
     source.connect(gain).connect(ctx.destination);
-    const start = ctx.currentTime;
-    const duration = (range.outUs - range.inUs) / SECOND;
     gain.gain.setValueAtTime(fadeIn ? 0 : volume, start);
     if (fadeIn) gain.gain.linearRampToValueAtTime(volume, start + fadeIn / SECOND);
-    if (fadeOut) {
-      gain.gain.setValueAtTime(volume, start + duration - fadeOut / SECOND);
-      gain.gain.linearRampToValueAtTime(0, start + duration);
-    }
+    if (fadeOut) { gain.gain.setValueAtTime(volume, start + long - fadeOut / SECOND); gain.gain.linearRampToValueAtTime(0, start + long); }
     active.current = source;
-    source.onended = () => {
-      if (active.current === source) {
-        active.current = null;
-        setPlaying(false);
-      }
-    };
+    source.onended = () => { if (active.current === source) stop(); };
     setPlaying(true);
-    source.start(start, (range.inUs - sound.base) / SECOND, duration);
-    void ctx.resume().catch(() => {
-      if (active.current === source) { stop(); setError("音频设备不可用，请重新试听。"); }
-    });
+    source.start(start, (r.inUs - sound.base) / SECOND, long);
+    const follow = () => { // 波形上跟着走的细线
+      const line = wave.current?.querySelector<HTMLElement>(".ph");
+      if (line) { line.hidden = false; line.style.left = (100 * (r.inUs + (ctx.currentTime - start) * SECOND - sound.base)) / (sound.length - sound.base) + "%"; }
+      raf.current = requestAnimationFrame(follow);
+    };
+    follow();
+    void ctx.resume().catch(() => { if (active.current === source) { stop(); setError("音频设备不可用，请重新试听"); } });
   }
 
   async function choose(item: Entry, preview: boolean, second?: number) {
-    const same = item.id === selected?.item.id;
-    const pause = preview && ((same && playing) || reading === item.id);
+    const same = item.id === selected?.item.id, pause = preview && ((same && playing) || reading === item.id);
     cancel();
     if (pause) return;
-    if (!same || second != null) setSelected(undefined);
-    const controller = new AbortController();
+    if (same && second == null) return play(selected!.sound, range.current || initialRange(item, selected!.sound));
+    const controller = new AbortController(), { signal } = controller;
     request.current = controller;
-    const { signal } = controller;
     setReading(item.id);
     try {
       const ctx = audio.current ??= new AudioContext();
-      await ctx.resume();
-      if (signal.aborted) return;
+      void ctx.resume();
       let sound = second == null ? cache.current.get(item.id)?.sound : undefined;
       if (!sound) {
         const url = musicUrl(item.id);
@@ -140,102 +118,140 @@ export function SfxPicker() {
           const res = await fetch(url, { signal });
           if (!res.ok) throw new Error();
           if (Number(res.headers.get("Content-Length")) > MAX_BYTES) await res.body?.cancel();
-          else {
-            const data = await res.arrayBuffer();
-            if (signal.aborted) return;
-            if (data.byteLength <= MAX_BYTES) {
-              const buffer = await ctx.decodeAudioData(data);
-              if (signal.aborted) return;
-              sound = analyse(buffer);
-            }
-          }
+          else { const data = await res.arrayBuffer(); if (data.byteLength <= MAX_BYTES) sound = analyse(await ctx.decodeAudioData(data)); }
         }
+        if (signal.aborted) return;
         if (!sound) {
           const part = await readWindow(url, second ?? (item.syncUs || 0) / SECOND, signal, ctx);
-          if (signal.aborted) return;
           sound = analyse(part.buffer, part.start, part.total);
         }
+        if (signal.aborted) return;
         const bytes = (s: Sound) => s.buffer.length * s.buffer.numberOfChannels * 4;
         let used = bytes(sound);
-        for (const value of cache.current.values()) used += bytes(value.sound);
-        for (const [id, value] of cache.current) {
-          if (used <= 2 * MAX_BYTES && cache.current.size < 20) break;
-          used -= bytes(value.sound);
-          cache.current.delete(id);
-        }
+        for (const v of cache.current.values()) used += bytes(v.sound);
+        for (const [id, v] of cache.current) { if (used <= 2 * MAX_BYTES && cache.current.size < 20) break; used -= bytes(v.sound); cache.current.delete(id); }
       }
       setWindowStart(sound.base / SECOND);
       const loaded = { item, sound };
       cache.current.set(item.id, loaded);
+      range.current = initialRange(item, sound);
       setSelected(loaded);
-      if (preview) play(sound, initialRange(item, sound));
-      if (!preview) requestAnimationFrame(() => {
-        if (!signal.aborted) panel.current?.querySelector<HTMLElement>(".sfx-edit")?.focus();
-      });
+      if (preview) play(sound, range.current);
     } catch (e) {
       if (signal.aborted) return;
+      setSelected(undefined);
       if (e instanceof RangeError) setStream(item);
-      setError(e instanceof RangeError ? "长音频仅支持可分段读取的 PCM WAV 精剪，可使用下方播放器试听。" : "音频无法读取或解码，请检查共享盘连接和文件格式。");
-    } finally {
-      if (!signal.aborted) setReading("");
-    }
+      setError(e instanceof RangeError ? "这条太长，只能整条试听；转成 WAV 后可以分段框选" : "这条音频读不出来，请检查共享盘连接和文件格式");
+    } finally { if (!signal.aborted) setReading(""); }
   }
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  const pick = useRef((it: Entry) => void chooseRef.current(it, true)).current;
+  const selRef = useRef(selected);
+  selRef.current = selected;
+  const drag = useRef((item: Entry, long: number, e: React.DragEvent) => {
+    const mine = selRef.current?.item.id === item.id ? range.current : undefined;
+    dragging.now = { item, range: mine, durationUs: mine ? mine.outUs - mine.inUs : (long || 3) * SECOND };
+    e.dataTransfer.setData(SOUND_DRAG, item.id);
+    e.dataTransfer.effectAllowed = "copy";
+    const tag = document.createElement("div");
+    tag.className = "drag-badge";
+    tag.textContent = item.name;
+    document.body.appendChild(tag);
+    e.dataTransfer.setDragImage(tag, -10, -6);
+    setTimeout(() => tag.remove());
+  }).current;
 
   function update(item: Entry) {
-    const cached = cache.current.get(item.id);
-    if (cached) cache.current.set(item.id, { ...cached, item });
-    setSelected(old => old?.item.id === item.id ? { ...old, item } : old);
-    setItems(old => old.map(v => v.id === item.id ? item : v));
+    const c = cache.current.get(item.id);
+    if (c) cache.current.set(item.id, { ...c, item });
+    setSelected(o => (o?.item.id === item.id ? { ...o, item } : o));
+    list.patch(item);
   }
 
-  return <div ref={panel} className="sfx-picker">
-    <div className="srch music-search">
-      <Search size={13} />
-      <input placeholder="搜音效，如 木门 重关 /金属" aria-label="搜索音效" value={query}
-        onKeyDown={e => e.stopPropagation()} onChange={e => {
-          ++sequence.current;
-          cancel();
-          setSelected(undefined);
-          setItems([]);
-          setTotal(0);
-          setOffline("");
-          setLoading(true);
-          setQuery(e.target.value);
-        }} />
-      {loading && <Loader2 size={13} className="spin" />}
+  // 只画看得见的几行，几千条也不卡
+  const shown = chip ? list.items.filter(i => kindOf(i) === chip) : list.items;
+  const box = useRef<HTMLDivElement>(null), [view, setView] = useState({ top: 0, h: 300 });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView(v => ({ ...v, h: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [page, !!folder?.path]);
+  useEffect(() => { if (box.current) box.current.scrollTop = 0; }, [query, chip, revision]);
+  useEffect(() => { // 选取卡片出来以后列表变矮，选中的那一行还要看得见
+    const el = box.current, n = selected ? shown.findIndex(i => i.id === selected.item.id) : -1;
+    if (!el || n < 0) return;
+    if (n * ROW < el.scrollTop) el.scrollTop = n * ROW;
+    else if ((n + 1) * ROW > el.scrollTop + view.h) el.scrollTop = (n + 1) * ROW - view.h;
+  }, [selected?.item.id, view.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  const from = Math.max(0, Math.floor(view.top / ROW) - 4), to = Math.min(shown.length, Math.ceil((view.top + view.h) / ROW) + 4);
+  const keys = (e: React.KeyboardEvent) => {
+    const dir = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (e.key === " " || e.key === "Enter") return e.stopPropagation(); // 交给这一行自己，不触发播放时间线
+    if (!dir || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = shown.findIndex(i => i.id === (document.activeElement as HTMLElement | null)?.dataset.sound), n = Math.max(0, Math.min(shown.length - 1, at + dir)), el = box.current!;
+    if (n * ROW < el.scrollTop) el.scrollTop = n * ROW;
+    else if ((n + 1) * ROW > el.scrollTop + el.clientHeight) el.scrollTop = (n + 1) * ROW - el.clientHeight;
+    requestAnimationFrame(() => el.querySelector<HTMLElement>(`[data-sound="${CSS.escape(shown[n].id)}"]`)?.focus({ preventScroll: true }));
+  };
+
+  const [menu, setMenu] = useState(false), menuRef = useRef<HTMLButtonElement>(null), bound = !!folder?.path;
+  const go = (p: typeof page) => { cancel(); setPage(p); };
+  if (page) return (
+    <div className="snd-body sfx-sub">
+      <button type="button" className="sfx-back" onClick={() => go("")}><ArrowLeft />本机库</button>
+      <div className="music-tab sound-sources">{inside ? <small>处理的是整条时间线，返回主时间线再用。</small> : <SfxStudio local page={page} library={null} />}</div>
     </div>
-    {offline && <div role="status">{offline}{items.length > 0 && (cachedOnly ? "显示本次缓存。" : "保留已加载结果。")}
-      <button className="btn" onClick={() => search(query)}>重试</button></div>}
-    {!offline && !loading && !items.length && <p>{query ? "没有匹配的音效，试试减少关键词。" : "音效库为空，请在工具箱同步音效。"}</p>}
-    <div className="music-list" onKeyDown={e => e.stopPropagation()}>
-      {items.map(item => {
-        const on = selected?.item.id === item.id;
-        const pending = reading === item.id;
-        return <div className={`music-row ${on ? "on" : ""}`} key={item.id}>
-          <button className="btn ghost icon" title={(on && playing) || pending ? "停止" : "试听音效"} onClick={() => choose(item, true)}>
-            {pending ? <Loader2 className="spin" /> : on && playing ? <Pause /> : <Play />}
-          </button>
-          <button className="nm" title={item.name} onClick={() => choose(item, false)}>
-            <b>{item.name}</b>
-            <span>{["工具箱", item.category, item.durationSec > 0 ? item.durationSec.toFixed(2) + " 秒" : "时长未知", ...(item.tags || [])].filter(Boolean).join(" · ")}</span>
-          </button>
-          <button className="btn" onClick={() => choose(item, false)}>选段</button>
-        </div>;
-      })}
-      {items.length < total && <button className="btn" disabled={loading} onClick={() => search(query, page + 1)}>加载更多（{total - items.length}）</button>}
+  );
+  return (
+    <div className="snd-body sfx-picker">
+      <div className="sfx-top">
+        <label className="sfx-find"><Search /><input aria-label="搜索音效" placeholder="搜索音效，如 雨 / 脚步 / 撞击" value={query} onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") setQuery(""); }} onChange={e => setQuery(e.target.value)} />
+          {(list.loading && bound) ? <i className="snd-spin" /> : query && <button type="button" aria-label="清空搜索" onClick={() => setQuery("")}><X /></button>}</label>
+        <button type="button" ref={menuRef} className="snd-ib" title="音效库文件夹和更多" aria-label="音效库文件夹和更多" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{scanning ? <i className="snd-spin" /> : <Ellipsis />}</button>
+        <Popover open={menu} onClose={() => setMenu(false)} anchor={menuRef} placement="bottom-end" className="menu sfx-menu">
+          <MenuKeys label="音效库" onPick={() => setMenu(false)}>
+            {bound && <div className="where" title={folder!.path}><b>{folder!.count} 个文件</b><span>{folder!.path}</span></div>}
+            <button role="menuitem" disabled={scanning} onClick={() => void bind()}><FolderOpen /> {bound ? "更换文件夹" : "绑定文件夹"}</button>
+            {bound && <button role="menuitem" disabled={scanning} onClick={() => void bind(folder!.path)}><RefreshCw /> 重新扫描</button>}
+            {bound && <button role="menuitem" disabled={scanning} onClick={() => void bind("")}><FolderX /> 解绑</button>}
+            <hr />
+            <button role="menuitem" onClick={() => go("plan")}><ListMusic /> 分段配乐</button>
+            <button role="menuitem" onClick={() => go("tags")}><Tags /> 听音打标</button>
+            <Woosh onOpen={() => go("woosh")} />
+          </MenuKeys>
+        </Popover>
+      </div>
+      {folder && !bound ? (
+        <div className="snd-end"><FolderOpen /><b>绑定自己的音效库</b><span>选一个存着音效、音乐的文件夹，含子文件夹，也支持共享盘。只在本机读取，免费。</span>
+          <button type="button" className="snd-go" disabled={scanning} onClick={() => void bind()}>{scanning ? "正在扫描…" : "选择文件夹"}</button></div>
+      ) : <>
+        <div className="sfx-chips" role="group" aria-label="类别">
+          {(["", ...KINDS] as const).map(k => (k !== "voice" || list.items.some(i => kindOf(i) === "voice")) && <button key={k} type="button" aria-pressed={chip === k} onClick={() => setChip(k)}>{k ? KIND_NAMES[k] : "全部"}</button>)}
+        </div>
+        <div className="sfx-list" ref={box} role="listbox" aria-label="音效" onKeyDown={keys} onScroll={e => { const top = e.currentTarget.scrollTop; setView(v => ({ ...v, top })); }}>
+          <div style={{ height: shown.length * ROW }}>{shown.slice(from, to).map((it, i) => <Row key={it.id} item={it} top={(from + i) * ROW} on={selected?.item.id === it.id} busy={reading === it.id} playing={playing && selected?.item.id === it.id} onPick={pick} onDrag={drag} />)}</div>
+          {!shown.length && <p className="sfx-none">{list.loading ? (list.total ? `正在读取 ${list.items.length} / ${list.total}` : "正在读取音效库") : list.error || (query ? "没有匹配的音效，少写一两个词试试" : chip ? `没有认出${KIND_NAMES[chip]}，看看「全部」` : "这个文件夹里没有音效")}</p>}
+        </div>
+      </>}
+      {error && <p className="snd-warn" role="alert">{error}</p>}
+      {stream && <audio controls className="sfx-audio" src={musicUrl(stream.id)} onPlay={() => useCut.getState().setPlaying(false)} onError={() => setError("这条放不出来，请检查文件或共享盘连接")} />}
+      {!!selected?.sound.total && <div className="snd-row sfx-long" onKeyDown={e => e.stopPropagation()}>
+        <label>长音频，从第 <input type="number" min={0} max={Math.ceil(selected.sound.total) - 1} value={windowStart} onChange={e => setWindowStart(+e.target.value)} /> 秒起</label>
+        <button type="button" className="snd-b" onClick={() => void choose(selected.item, false, windowStart)}>读 30 秒</button><span className="snd-note end">共 {mmss(selected.sound.total)}</span>
+      </div>}
+      {selected && <SfxPickerEdit key={selected.item.id + selected.sound.base} {...selected} playing={playing} stop={stop} update={update} foot={foot}
+        bindWave={(el) => { wave.current = el; }} onRange={(r) => { range.current = r; }} play={(...args) => play(selected.sound, ...args)} />}
     </div>
-    {error && <small role="alert">{error}</small>}
-    {stream && <audio ref={player} controls style={{ width: "100%" }} src={musicUrl(stream.id)}
-      onPlay={() => useCut.getState().setPlaying(false)}
-      onError={() => setError("无法试听，请检查文件或共享盘连接。")} />}
-    {!!selected?.sound.total && <div className="sfx-line" onKeyDown={e => e.stopPropagation()}>
-      <label>从第几秒开始（共 {selected.sound.total.toFixed(1)} 秒）
-        <input type="number" min={0} max={Math.ceil(selected.sound.total) - 1} value={windowStart}
-          onChange={e => setWindowStart(+e.target.value)} />
-      </label>
-      <button className="btn" onClick={() => choose(selected.item, false, windowStart)}>读取 30 秒</button>
-    </div>}
-    {selected && <SfxPickerEdit key={selected.item.id} {...selected} playing={playing} stop={stop} update={update}
-      play={(...args) => play(selected.sound, ...args)} />}
-  </div>;
+  );
+}
+
+function Woosh({ onOpen }: { onOpen: () => void }) {
+  const [ok, setOk] = useState(false);
+  useEffect(() => { api.sound<{ available: boolean }>("/api/cut/sfx/woosh").then(r => setOk(r.available), () => undefined); }, []);
+  return ok ? <button role="menuitem" onClick={onOpen}><Play /> 本机 Woosh 生成</button> : null;
 }
