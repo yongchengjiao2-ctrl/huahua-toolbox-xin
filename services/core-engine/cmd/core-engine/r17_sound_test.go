@@ -30,7 +30,7 @@ func TestR17PublishedSound(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir, web := t.TempDir(), resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestR17PublishedSound(t *testing.T) {
 
 	video := publish(step("video", "sfx", "mock", "sfx", "sfx", "分钟"))
 	text := publish(step("text", "sfx", "mock", "sfx", "sfx", "分钟"))
-	e, err := cut.NewEngine(t.TempDir(), "6.9.17")
+	e, err := openCutEngine(t.TempDir(), "6.9.17", true)
 	if err != nil {
 		t.Fatal(err)
 	}
