@@ -39,6 +39,13 @@ const L = require('./sound-walk-lib.cjs'), only = process.env.ONLY?.split(',');
     await step('快捷键 I、O 照旧，入出点跟着变', async () => { await w.seek(9); await key('i'); await w.seek(15); await key('o'); await wait(); return near(await len(), 6, 0.2); });
   });
 
+  await part('往下', async () => {
+    await w.make('往下'); await w.open();
+    const more = c.getByRole('button', { name: '往下还有' }), over = () => c.locator('.sndp > .snd-body').evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop > 12);
+    const check = async (n) => { await wait(500); const a = await over(), m = await more.count(); await w.shot('往下-' + n); for (let i = 0; i < 8 && await more.count(); i++) { await more.click(); await wait(600); } return (m === +a && !await over() && !await more.count() && (w.VH > 800 || a)) || [a, m, await over(), await more.count()]; };
+    for (const tab of ['声音设计', '拆分声音']) await step(tab + '：下面还有内容就提示，点了滚到底，提示收起', async () => { await w.audio(tab); await w.clip(12); const r = await check(tab); return tab === '声音设计' || r === true || (w.VH < 800 && r[0] === false && r[1] === 0) || r; });
+    await step('生成中：同样有提示；滚动时标签和按钮不动', async () => { await w.audio(); await w.clip(12); await wait(1500); await w.go().click(); await c.locator('.snd-steps').waitFor(); const y = (await w.go().boundingBox()).y; const r = await check('生成中'); return (y === (await w.go().boundingBox()).y && (r === true || r[0] === false && r[1] === 0)) || r; });
+  });
   await part('价格', async () => {
     await fake({ config: { baseMicros: 500000 } }); await w.make(); await w.open(); await w.audio(); await w.clip(12); await quiet();
     await step('五类全选 20.92，6 条轨道，明细齐全', async () => (await w.total()) === '20.92' && (await c.locator('.snd-sum').innerText()).includes('6 条轨道') && (await c.locator('.snd-lines').innerText()).includes('基础 4.98'));

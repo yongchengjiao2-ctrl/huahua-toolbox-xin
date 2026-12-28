@@ -13,6 +13,7 @@ import { type Action, type Config, estimate, kindOpen, kindRate, pts, rate } fro
 import { check, lenOf, type Range, secs, stampOf } from "./range";
 import { RangeCard, SplitCard } from "./RangeCard";
 import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, runningOn, sameRequest, setRange, submit, useQuote, useSound } from "./state";
+import { More } from "./More";
 import { PayAgain, Press } from "./Press";
 import { Bars, usePeaks } from "./Wave";
 
@@ -142,6 +143,7 @@ export function EditPanel({ p }: { p: Project }) {
         </section>
       </> : <p className="snd-note">拆分只分开已有的声音，不会加新声音。原声保留，拆出的轨道默认静音。</p>}
     </div>
+    <More />
     <div className="snd-pay">
       {!usable ? <Closed config={config} error={s.configError} action={action} /> : <>
         {live ? <div className="snd-live"><span>这一段还在{verb}，做好会自动写入</span><button type="button" disabled={!input || busy || locked || short || !shown} title={short ? "余额不够再做一份" : undefined} onClick={() => setAsking(payable)}>另外再{verb}一份</button></div>
@@ -215,6 +217,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
       </ol>
       {job.note && <p className="snd-note">{job.note}</p>}
     </div>
+    <More />
     <div className="snd-pay">
       <div className="snd-sum"><b>{pts(job.payableMicros)}</b>{job.step === "read" ? "积分，提交时冻结" : "积分已冻结"}<span>成功才扣，失败自动退回</span></div>
       <Press id="fold" soft onPress={back}>收起到后台任务</Press>
@@ -237,6 +240,7 @@ function NeedsPlace({ p, job }: { p: Project; job: LocalJob }) {
       </div>
       <p className="snd-note">拖动播放头可以改位置。不想现在放，可以先收起，声音留在素材库里。</p>
     </div>
+    <More />
     <div className="snd-pay"><Receipt job={job} /><Press id="fold-place" soft onPress={() => useSound.setState({ view: "edit" })}>先收起</Press></div>
   </>;
 }
@@ -345,6 +349,7 @@ export function DonePanel({ p, design }: { p: Project; design: SoundDesignInfo }
         <button type="button" className="snd-b g end" onClick={() => useSound.setState({ view: "edit", again: "", scope: "clip", auto: false })}>选别的片段</button>
       </div>
     </div>
+    <More />
     {job && <div className="snd-pay"><Receipt job={job} /></div>}
   </>;
 }
