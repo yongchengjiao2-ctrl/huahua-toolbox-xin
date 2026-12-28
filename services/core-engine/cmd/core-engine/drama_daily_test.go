@@ -57,6 +57,9 @@ func TestDramaDailyStops(t *testing.T) {
 	if !exists(one) || exists(two) {
 		t.Fatal("写到了别的应用的目录")
 	}
+	if left, _ := filepath.Glob(file(one) + ".*"); len(left) != 0 {
+		t.Fatal("临时文件没有换名", left)
+	}
 	dramaDailyMu.Lock()
 	dramaDailyStat.LastRunDate = "昨天"
 	dramaDailyMu.Unlock()
