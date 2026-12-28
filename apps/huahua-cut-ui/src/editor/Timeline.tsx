@@ -1710,6 +1710,12 @@ function drawGroup(ctx: CanvasRenderingContext2D, p: Project, rows: Row[], plan:
     for (let n = 0; n < count; n++) fresh.push({ track: { ...home, id: "", main: false, hidden: false, muted: false, clips: [] }, y: top + n * gh, h: gh });
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, top, v.W, count * gh);
+    // 顶上没有地方画新轨道：下面那条目标轨让出一截，两层分开看得清
+    const low = top + count * gh;
+    if (mixed && !down && low > line) for (const [id, r] of at) if (r.y < low && r.y >= line) {
+      at.set(id, { ...r, y: low, h: Math.max(18, r.y + r.h - low) });
+      ctx.fillRect(0, low, v.W, Math.max(18, r.y + r.h - low));
+    }
   }
   for (const r of new Set([...plan.put.values()].map((x) => (x.trackId ? at.get(x.trackId)! : fresh[x.fresh!])))) {
     ctx.fillStyle = alpha(P.info, 0.14);
