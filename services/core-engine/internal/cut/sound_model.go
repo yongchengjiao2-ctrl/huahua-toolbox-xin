@@ -13,7 +13,7 @@ const soundFull = "full"
 
 var soundKinds = []string{"fx", "foley", "music", "voice", "ambience"}
 
-var soundNames = map[string]string{soundFull: "完整音轨", "fx": "特殊音效", "foley": "拟音", "music": "音乐", "voice": "人声", "ambience": "环境声"}
+var soundTitles = map[string]string{soundFull: "完整音轨", "fx": "特殊音效", "foley": "拟音", "music": "音乐", "voice": "人声", "ambience": "环境声"}
 
 // soundRole 轨道的 audioRole 沿用旧取值，旧版本和 MCP 照样认得。
 func soundRole(kind string) string {
