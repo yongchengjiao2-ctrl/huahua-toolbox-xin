@@ -1,7 +1,12 @@
 // 声音设计界面走查：真实鼠标键盘，后面是假服务。用法 VW=1600 VH=1000 ONLY=选段,价格 node sound-walk.cjs <cut-engine> <界面 dist> <素材目录> <截图目录>
 const L = require('./sound-walk-lib.cjs'), only = process.env.ONLY?.split(',');
 (async () => {
-  const w = await L(...process.argv.slice(2, 6)), { c, step, wait, fake } = w, part = async (k, f) => { if (only && !only.includes(k)) return; console.log(`【${k}】`); await f(); };
+  const w = await L(...process.argv.slice(2, 6)), { c, step, wait, fake } = w, plain = (await fake()).config, part = async (k, f) => {
+    if (only && !only.includes(k)) return; console.log(`【${k}】`);
+    // 每段都从同一个样子开始，不受上一段影响
+    await w.forget(); await fake({ loggedIn: true, online: true, balance: 1280e6, speed: 1, outcome: 'done', hold: null, raisePrice: false, refusePrice: false, config: plain });
+    await f();
+  };
   const near = (a, b, t = 0.05) => Math.abs(a - b) <= t || `${a} 不是 ${b}`, len = async () => +(await c.locator('.snd-n b').innerText()), code = () => c.locator('.snd-n code').innerText();
   const text = (t, exact = false) => c.locator('.sndp').getByText(t, { exact }).first(), seg = (t) => c.locator('.sndp').getByRole('radio', { name: t, exact: true }).click(), kind = (k) => c.locator(`[data-kind=${k}]`), h = (n) => c.getByRole('slider', { name: n, exact: true });
   const quiet = () => wait(700), posts = (p) => w.calls.filter((x) => x.m === 'POST' && x.p === p), key = (k) => c.keyboard.press(k).then(() => wait(120)), inView = async (l) => { const b = await l.boundingBox(); return !!b && b.y >= 0 && b.y + b.height <= w.VH + 1 && b.height > 10; };
