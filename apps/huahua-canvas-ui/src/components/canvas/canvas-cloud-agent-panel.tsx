@@ -1889,10 +1889,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             );
             if (!accountIsCurrent() || currentScope.current !== scope) return "skipped";
             if (fromPrompt) {
-                setPrompt("");
+                // 花花画布（HC-17b）：前面要等能力检查、画布保存和偏好读取，用户可能已经在输入下一句；只清掉发出去的那句。
+                setPrompt((current) => (current.trim() === prompt.trim() ? "" : current));
                 prefilledSubmissionRef.current = null;
                 // 失败时要判断用户是否已在等待期间输入新内容；下一次渲染前先按已清空处理。
-                cloudLiveState.current = { ...cloudLiveState.current, prompt: "" };
+                if (cloudLiveState.current.prompt.trim() === prompt.trim()) cloudLiveState.current = { ...cloudLiveState.current, prompt: "" };
                 // 附件的引用已经写进正文；发送失败回填正文时引用仍在，节点也还在画布上。
                 if (composerExtras) consumeDraftAttachments();
             }
