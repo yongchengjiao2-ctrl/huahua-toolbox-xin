@@ -18,7 +18,7 @@ func TestOfficialSDK(t *testing.T) {
 	key := stagePrefix + "1800000000-" + strings.Repeat("a", 32) + ".mp4"
 	policy, grant, version, deny := false, "CanonicalUser", "", 0
 	puts, deletes, pages := 0, 0, 0
-	s, err := newTOS(StorageConfig{"fixture-bucket", "synthetic-access", "synthetic-secret"}, wire(func(r *http.Request) (*http.Response, error) {
+	s, err := newTOS(storageConfig{"fixture-bucket", "synthetic-access", "synthetic-secret"}, wire(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "fixture-bucket."+tosHost || !strings.HasPrefix(r.Header.Get("Authorization"), "TOS4-HMAC-SHA256 ") {
 			t.Error("没有签名或地址不对")
 		}

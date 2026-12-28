@@ -412,7 +412,7 @@ func (j *jobs) closeOnce(id string) bool {
 	j.opt.hook(from + ":before")
 	switch from {
 	case pSettle:
-		charged, err := j.opt.Ledger.Settle(ctx, r.Order, r.Reservation, r.ReservedMicros, r.delivered())
+		charged, err := j.opt.Ledger.Settle(ctx, r.Order, r.Reservation, r.ReservedMicros, bill(r))
 		if err != nil {
 			return false
 		}
@@ -436,22 +436,14 @@ func (j *jobs) closeOnce(id string) bool {
 	return j.store.save(r, from) == nil
 }
 
-// delivered 是这次要收费的明细：没拆成只收基础价，全静音的类不收。
-func (r *record) delivered() (ids []string) {
+// bill 给出这次要收费的明细：没拆成只收基础价，全静音的类不收。
+func bill(r *record) (delivered []string) {
 	for _, l := range r.Lines {
-		if l.ID == lineBase {
-			ids = append(ids, l.ID)
+		if l.ID == lineBase || r.Outcome == Ready && !slices.Contains(r.Empty, Kind(l.ID)) {
+			delivered = append(delivered, l.ID)
 		}
 	}
-	if r.Outcome != Ready {
-		return ids
-	}
-	for _, k := range r.Kinds {
-		if !slices.Contains(r.Empty, k) {
-			ids = append(ids, string(k))
-		}
-	}
-	return ids
+	return delivered
 }
 
 func (j *jobs) expected(stage string, def time.Duration) int64 {
@@ -487,3 +479,22 @@ func (j *jobs) expire() {
 		log.Print("声音设计：清理多余文件失败，稍后再试")
 	}
 }
+
+// OpenPipeline 接好内置暂存、供应商和任务库，给 ServiceOptions.OpenJobs 用。
+func OpenPipeline(d PipelineDeps) (Jobs, error) {
+	stage := NewStage(d.Provider)
+	j, err := NewJobs(Options{Dir: d.Dir, Key: d.Key, Provider: NewProvider(d.Provider, stage), Ledger: d.Ledger, Cost: d.Cost})
+	if err != nil {
+		stage.Close()
+		return nil, err
+	}
+	return &pipeline{j, stage}, nil
+}
+
+type pipeline struct {
+	Jobs
+	stage *Stage
+}
+
+// Close 先停任务，再停暂存，最后用完的画面才来得及删。
+func (p *pipeline) Close() error { return errors.Join(p.Jobs.Close(), p.stage.Close()) }

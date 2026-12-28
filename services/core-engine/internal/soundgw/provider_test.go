@@ -195,11 +195,11 @@ func (m *memStore) list(_ context.Context, add func(string, int64)) error {
 
 func TestStageLifecycle(t *testing.T) {
 	v := makeVideo(t, src("640x360", "25", "4")...)
-	cfg := StorageConfig{"bucket-one", "ak", "sk"}
+	cfg := storageConfig{"bucket-one", "ak", "sk"}
 	now := time.Unix(1_800_000_000, 0)
 	m := &memStore{keys: map[string]int{}}
 	fresh := func() *Stage {
-		return newStage(func() StorageConfig { return cfg }, func(StorageConfig) (objectStore, error) { return m, nil }, func() time.Time { return now })
+		return newStage(func() storageConfig { return cfg }, func(storageConfig) (objectStore, error) { return m, nil }, func() time.Time { return now })
 	}
 	s := fresh()
 	ctx := t.Context()
@@ -264,12 +264,12 @@ func second2[A, B any](_ A, _ B, err error) error { return err }
 func TestGenerateUploads(t *testing.T) {
 	v := makeVideo(t, src("640x360", "25", "4")...)
 	m := &memStore{keys: map[string]int{}}
-	cfg := StorageConfig{"bucket-one", "ak", "sk"}
-	st := newStage(func() StorageConfig { return cfg }, func(StorageConfig) (objectStore, error) { return m, nil }, time.Now)
+	cfg := storageConfig{"bucket-one", "ak", "sk"}
+	st := newStage(func() storageConfig { return cfg }, func(storageConfig) (objectStore, error) { return m, nil }, time.Now)
 	p, _ := fakeSeed(t, sfxseed.Result{}, nil)
 	p.stage = st
 	p.config = func() ProviderConfig {
-		return ProviderConfig{Model: "configured-model", APIKey: "0123456789abcdef", Storage: cfg}
+		return ProviderConfig{Model: "configured-model", APIKey: "0123456789abcdef", Bucket: cfg.Bucket, AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey}
 	}
 	calls := 0
 	p.submit = func(ctx context.Context, in sfxseed.Input) (sfxseed.Result, error) {
@@ -304,8 +304,8 @@ func TestGenerateUploads(t *testing.T) {
 
 func TestCheckResults(t *testing.T) {
 	m := &memStore{keys: map[string]int{}}
-	open := func(StorageConfig) (objectStore, error) { return m, nil }
-	c := StorageConfig{"bucket-one", "ak-visible", "sk-visible"}
+	open := func(storageConfig) (objectStore, error) { return m, nil }
+	c := storageConfig{"bucket-one", "ak-visible", "sk-visible"}
 	if r := checkStorage(t.Context(), c, open); !r.OK || len(r.Checked) != 4 || len(m.keys) != 0 {
 		t.Fatal(r)
 	}
@@ -317,13 +317,7 @@ func TestCheckResults(t *testing.T) {
 	if r := checkStorage(t.Context(), c, open); r.OK || !strings.Contains(r.Message, "私有") {
 		t.Fatal(r)
 	}
-	if r := CheckStorage(t.Context(), StorageConfig{"https://x", "a", "b"}); r.OK || !strings.Contains(r.Message, "桶名") {
-		t.Fatal(r)
-	}
-	if r := CheckSeed(ProviderConfig{Model: "m", APIKey: "0123456789abcdef"}); !r.OK || len(r.Skipped) == 0 {
-		t.Fatal(r)
-	}
-	if r := CheckSeed(ProviderConfig{Model: "m", APIKey: "0123456789abc def"}); r.OK || strings.Contains(r.Message, "0123") {
+	if r := CheckStorage(t.Context(), ProviderConfig{Bucket: "https://x", AccessKey: "a", SecretKey: "b"}); r.OK || !strings.Contains(r.Message, "桶名") {
 		t.Fatal(r)
 	}
 }

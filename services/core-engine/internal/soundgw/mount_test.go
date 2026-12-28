@@ -105,6 +105,7 @@ func TestRealPipelineSettles(t *testing.T) {
 		if row["jobId"] != id || row["needsReview"] != tc.review || tc.status == Ready && num(row["costYuanE6"]) == 0 {
 			t.Fatalf("%s 后台订单: %v", tc.name, row)
 		}
+		t.Logf("| %s | %s | %d | %d | %d | %v |", tc.name, tc.status, num(j["reservedMicros"]), want, num(j["reservedMicros"])-want, tc.review)
 		if v := leaked(r.do("alice", "GET", UserPrefix+"jobs/"+id, "", nil).Body.String()); v != "" {
 			t.Fatalf("%s 用户看到了 %q", tc.name, v)
 		}
