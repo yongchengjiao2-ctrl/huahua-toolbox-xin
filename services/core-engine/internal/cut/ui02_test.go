@@ -51,6 +51,11 @@ func TestCaptionNotice(t *testing.T) {
 	if got := notice(batch); !strings.Contains(got, "有 3 条") {
 		t.Fatalf("批量：%q", got)
 	}
+	pasted := call("paste_clips", map[string]any{"clipIds": []string{en[1].ID}, "atUs": 20 * Second})
+	if got := notice(pasted); !strings.Contains(got, "有 4 条") {
+		t.Fatalf("复制粘贴已经偏的一句：%q", got)
+	}
+	call("undo", map[string]any{})
 	// 位置关键帧是有意让它动
 	if got := notice(call("add_keyframe", map[string]any{"clipId": en[3].ID, "property": "x", "atUs": 0, "value": 0.5})); got != "" {
 		t.Fatalf("关键帧：%q", got)
