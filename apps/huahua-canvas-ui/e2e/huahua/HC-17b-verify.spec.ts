@@ -3,7 +3,7 @@
 //   S   安全回归：普通用户 / 无令牌 / 伪造 hh_role、hh_uid、X-Huahua-* 请求头访问 /admin/*、/internal/*、站长后台通道 /yingce-canvas-admin/api/* 全部被拒。
 // 网址导入访问本机 / 内网见 HC-14 第 33 步；伪造 X-Huahua-Acting-User 的计费见 scripts/huahua-canvas-hc21-billing-e2e.cjs。
 import { expect, test, type Page } from "playwright/test";
-import { BASE, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, toolboxToken, USER } from "./helpers";
+import { BASE, canvasIdFromUrl, openCanvasContext, serverCanvas, shot, toolboxToken, USER, waitEditor } from "./helpers";
 
 const ADMIN = { username: process.env.ADMIN_USER || "zhanzhang", password: process.env.ADMIN_PASS || "Admin-pass-2026", displayName: "站长" };
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -131,4 +131,25 @@ test("S 安全回归：/admin、/internal 只认真实站长身份", async () =>
     // 对照：真站长能读 /admin，但 /internal 对站长也关闭
     expect(await raw("GET", "/admin/users", { Cookie: `huahua_canvas_token=${adminToken}` })).toBe(200);
     expect(await raw("GET", "/internal/huahua-status", { Cookie: `huahua_canvas_token=${adminToken}` })).toBe(403);
+});
+
+test("Agent 输入框：上一句还在提交时打的下一句不能被清掉", async ({ browser }) => {
+    const { context, page } = await openCanvasContext(browser, { username: `hh_type${Date.now().toString(36)}`, password: "E2e-pass-2026", displayName: "打字员" });
+    await page.getByRole("button", { name: /新建/ }).first().click();
+    await waitEditor(page);
+    await page.getByRole("button", { name: /^打开花花/ }).last().click();
+    const input = page.getByLabel("Agent 输入");
+    await input.waitFor();
+    await page.waitForTimeout(1500);
+    // 提交前要先查能力：故意拖 2.5 秒，在这期间打下一句
+    await page.route(/\/agent\/capabilities/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 2500)); await route.continue(); });
+    await input.fill("写长一点、很长的故事");
+    await input.press("Enter");
+    await page.waitForTimeout(500);
+    await input.fill("等待时打的下一句");
+    await expect(page.getByLabel("Agent 工作台")).toContainText("雨夜，城门缓缓合上", { timeout: 20_000 });
+    await expect(input).toHaveValue("等待时打的下一句");
+    await input.press("Enter");
+    await expect(page.getByLabel("Agent 工作台")).toContainText("排队 1 条");
+    await context.close();
 });

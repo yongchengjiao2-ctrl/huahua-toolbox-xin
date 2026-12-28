@@ -14,7 +14,7 @@
 ✅ 图片节点显示生成结果
 📸 05-wallet-after-image
 ✅ 花花积分弹窗里有这次「生成消耗 -6」
-✅ 站长添加不可达的演练上游（ych_c49d76c55ffb）
+✅ 站长添加不可达的演练上游（ych_60dbb66ad644）
 📸 06-image-failed-refunded
 ✅ 上游失败：冻结 6 后全额退回，余额仍为 94
 📸 07-wallet-refund
