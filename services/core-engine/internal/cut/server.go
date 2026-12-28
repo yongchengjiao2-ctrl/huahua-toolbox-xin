@@ -227,7 +227,12 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"project": p, "history": s.E.HistoryInfo(p.ID)})
 	})
 	api("DELETE /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, s.E.DeleteProject(r.PathValue("id")))
+		id := r.PathValue("id")
+		err := s.E.DeleteProject(id)
+		reply(w, s.E.Sound.Left(id, false).reply(), err) // 外接工具删草稿也会看到「仍会扣多少」
+	})
+	api("GET /api/cut/projects/{id}/sound-left", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.E.Sound.Left(r.PathValue("id"), true))
 	})
 	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
 		s.E.uiOpened()

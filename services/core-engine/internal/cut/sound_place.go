@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -52,15 +53,24 @@ func (p *Project) soundPieces(design string) []soundPiece {
 	return out
 }
 
-// soundBaseUs 这个设计现在从哪里开始（按没有裁剪过的开头算）。
+// soundBaseUs 这个设计现在从哪里开始（按没有裁剪过的开头算）。几条被挪到不同位置时，以完整音轨为准，没有就看多数。
 func soundBaseUs(d *SoundDesign, pieces []soundPiece) int64 {
-	base, found := d.StartUs, false
+	votes := map[int64]int{}
+	best, lead := d.StartUs, false
 	for _, x := range pieces {
-		if at := x.c.StartUs - x.c.InUs; x.top && (!found || at < base) {
-			base, found = at, true
+		if !x.top {
+			continue
+		}
+		at := x.c.StartUs - int64(math.Round(float64(x.c.InUs)/constSpeed(x.c)))
+		if x.c.SoundDesign.Kind == soundFull && !lead {
+			best, lead = at, true
+		}
+		votes[at]++
+		if !lead && (votes[at] > votes[best] || votes[at] == votes[best] && at < best) {
+			best = at
 		}
 	}
-	return base
+	return best
 }
 
 // sameSoundSpot 新选区是不是就是这个设计的选区。
@@ -160,7 +170,8 @@ func duckUnderVoices(p *Project, clips []*Clip, start, end int64) {
 }
 
 // writeSound 写入一版。工程里已有这个设计的上一版时，换掉同一批轨道上的内容。
-func writeSound(p *Project, d *SoundDesign, v *SoundVersion, start int64, original string) (*OpResult, string, error) {
+// replace 为真时声音留在它现在的位置，start 只记作这一版看的是哪段画面。
+func writeSound(p *Project, d *SoundDesign, v *SoundVersion, start int64, original string, replace bool) (*OpResult, string, error) {
 	have := p.soundDesign(d.ID)
 	if have == nil {
 		p.SoundDesigns = append(p.SoundDesigns, d)
@@ -171,8 +182,10 @@ func writeSound(p *Project, d *SoundDesign, v *SoundVersion, start int64, origin
 	}
 	pieces := p.soundPieces(have.ID)
 	base := soundBaseUs(have, pieces)
-	moved := int64(0)
-	if len(pieces) > 0 && max(base, have.StartUs)-min(base, have.StartUs) <= 50_000 {
+	moved, at, note := int64(0), start, ""
+	if replace {
+		at = base
+	} else if len(pieces) > 0 && max(base, have.StartUs)-min(base, have.StartUs) <= 50_000 {
 		moved = start - base // 用户没有单独挪过，画面挪了就跟着
 	}
 	have.Versions = append(have.Versions, v)
@@ -180,8 +193,20 @@ func writeSound(p *Project, d *SoundDesign, v *SoundVersion, start int64, origin
 	var res *OpResult
 	var err error
 	if len(pieces) > 0 {
-		if res, err = switchSound(p, have, v.Version, moved); err != nil {
+		var dropped []string
+		for _, t := range v.Tracks { // 这一版要了，但那一条之前被用户删掉了
+			had := slices.ContainsFunc(have.Versions, func(o *SoundVersion) bool {
+				return o != v && o.Version == have.Current && slices.ContainsFunc(o.Tracks, func(x SoundTake) bool { return x.Kind == t.Kind })
+			})
+			if had && !slices.ContainsFunc(pieces, func(x soundPiece) bool { return x.c.SoundDesign.Kind == t.Kind }) {
+				dropped = append(dropped, t.Kind)
+			}
+		}
+		if res, note, err = switchSound(p, have, v.Version, moved); err != nil {
 			return nil, "", err
+		}
+		if len(dropped) > 0 {
+			note = joinNotes(note, kindTitles(dropped)+"之前从时间线上删掉了，这次没有放回去，在素材库的「声音设计」里")
 		}
 	} else {
 		var clips []*Clip
@@ -196,33 +221,38 @@ func writeSound(p *Project, d *SoundDesign, v *SoundVersion, start int64, origin
 		}
 		res = placeSound(p, have, v, clips)
 	}
-	if moved != 0 || len(pieces) == 0 {
+	if moved != 0 || len(pieces) == 0 || replace {
 		have.StartUs = start
 	}
 	have.DurationUs, have.Current = d.DurationUs, v.Version
-	note := ""
-	if original != "" && have.Original != original {
+	if original != "" && (have.Original != original || replace) { // 声音挪过：原声也改成在它现在的位置调
 		restoreOriginals(p, have)
 		var locked int
 		have.Original = original
-		have.Originals, locked = lowerOriginals(p, start, start+d.DurationUs, original)
+		have.Originals, locked = lowerOriginals(p, at, at+d.DurationUs, original)
 		if locked > 0 {
-			note = fmt.Sprintf("%d 段原声在锁定的轨道上，没有调整", locked)
+			note = joinNotes(note, fmt.Sprintf("%d 段原声在锁定的轨道上，没有调整", locked))
 		}
 	}
 	return res, note, nil
 }
 
+func joinNotes(list ...string) string {
+	return strings.Join(slices.DeleteFunc(list, func(s string) bool { return s == "" }), "；")
+}
+
+var errSoundLocked = soundErr("locked", "声音所在的轨道已锁定，请先解锁")
+
 // switchSound 把时间线上的内容换成第 n 版。位置、裁剪、淡入淡出不动，用户调过的音量按比例带过去；
 // 用户删掉的分轨不会又冒出来。shift 是整体挪动多少。
-func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, error) {
+func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, string, error) {
 	v := d.version(n)
 	if v == nil {
-		return nil, soundErr("no_version", "没有这一版")
+		return nil, "", soundErr("no_version", "没有这一版")
 	}
 	pieces := p.soundPieces(d.ID)
 	if len(pieces) == 0 {
-		return nil, soundErr("not_placed", "时间线上已经没有这组声音了")
+		return nil, "", soundErr("not_placed", "时间线上已经没有这组声音了")
 	}
 	base := soundBaseUs(d, pieces) + shift
 	used, onTrack, touched := map[int]bool{}, map[string]int{}, map[*Track]bool{}
@@ -242,11 +272,13 @@ func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, err
 		return i
 	}
 	res := &OpResult{}
+	var note, gone, short []string
+	tight, remixed := false, false
 	var again []*Clip
 	seen := map[int]bool{}
 	for _, x := range pieces {
 		if x.t.Locked {
-			return nil, soundErr("locked", "声音所在的轨道已锁定，请先解锁")
+			return nil, "", errSoundLocked
 		}
 		mark := x.c.SoundDesign
 		if old := d.version(mark.Version); old != nil && !seen[mark.Version] {
@@ -267,14 +299,16 @@ func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, err
 			x.t.Clips = slices.DeleteFunc(x.t.Clips, func(o *Clip) bool { return o == c })
 			touched[x.t] = true
 			if i < 0 {
+				gone = append(gone, mark.Kind)
 				continue
 			}
+			remixed = remixed || wasFull != v.hasFull()
 			c.StartUs = max(0, c.StartUs+shift)
 			again = append(again, c)
 		}
 		take := v.Tracks[i]
-		k := 1.0
-		if old := oldTake(d, mark, c.MediaID); old != nil && old.Volume > 0 {
+		k, old := 1.0, oldTake(d, mark, c.MediaID)
+		if old != nil && old.Volume > 0 {
 			k = take.Volume / old.Volume
 		}
 		c.Volume = clampProp("volume", c.Volume*k)
@@ -284,9 +318,21 @@ func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, err
 			}
 		}
 		c.MediaID = take.MediaID
-		if c.InUs+sourceSpan(c) > take.DurationUs { // 新一版短一点点
-			if room := take.DurationUs - c.InUs; room > 0 {
-				c.DurationUs = max(1, int64(float64(room)/constSpeed(c)))
+		if room := take.DurationUs - c.InUs; room < sourceSpan(c) {
+			if c.DurationUs = int64(float64(room) / constSpeed(c)); c.DurationUs < 1000 { // 新一版比这段的开头还短
+				short = append(short, mark.Kind)
+				x.t.Clips = slices.DeleteFunc(x.t.Clips, func(o *Clip) bool { return o == c })
+				again = slices.DeleteFunc(again, func(o *Clip) bool { return o == c })
+				touched[x.t] = true
+				continue
+			}
+			c.FadeOutUs = min(c.FadeOutUs, c.DurationUs-min(c.FadeInUs, c.DurationUs))
+		} else if old != nil && take.DurationUs > old.DurationUs+1000 && c.InUs+sourceSpan(c) >= old.DurationUs-1000 && c.Ramp == nil && !c.Reversed {
+			full := int64(float64(room) / constSpeed(c)) // 结尾没裁过：新一版更长就跟着放长
+			if slices.Contains(x.t.Clips, c) && overlaps(x.t, c.StartUs, full, c.ID) {
+				tight = true
+			} else {
+				c.DurationUs = full
 			}
 		}
 		c.SoundDesign = &SoundMark{d.ID, v.Version, take.Kind}
@@ -315,7 +361,19 @@ func switchSound(p *Project, d *SoundDesign, n int, shift int64) (*OpResult, err
 	}
 	dropEmptySound(p, touched)
 	d.Current = n
-	return res, nil
+	if len(gone) > 0 {
+		note = append(note, "这一版没有"+kindTitles(gone)+"，已从时间线上拿掉")
+	}
+	if len(short) > 0 {
+		note = append(note, kindTitles(short)+"留下的那一小段在新一版里没有内容，已拿掉")
+	}
+	if tight {
+		note = append(note, "新一版更长，后面有别的声音挡着，结尾没有放全")
+	}
+	if remixed {
+		note = append(note, "这一版的轨道组成变了，静音和所在轨道按默认重新放")
+	}
+	return res, joinNotes(note...), nil
 }
 
 func soundTakeIndex(v *SoundVersion, t SoundTake) int { return slices.Index(v.Tracks, t) }
