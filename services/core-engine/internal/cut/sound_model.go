@@ -1,7 +1,6 @@
 package cut
 
 import (
-	"encoding/json"
 	"slices"
 	"time"
 )
@@ -129,28 +128,13 @@ type SoundLine struct {
 	Micros int64  `json:"micros"`
 }
 
-// soundCount 轨道条数。服务端给条数或类别列表都认，给界面的总是条数。
-type soundCount int
-
-func (n *soundCount) UnmarshalJSON(b []byte) error {
-	var list []string
-	if json.Unmarshal(b, &list) == nil {
-		*n = soundCount(len(list))
-		return nil
-	}
-	var v int
-	err := json.Unmarshal(b, &v)
-	*n = soundCount(v)
-	return err
-}
-
 type SoundQuote struct {
 	QuoteID       string      `json:"quoteId"`
 	Lines         []SoundLine `json:"lines"`
 	TotalMicros   int64       `json:"totalMicros"`
 	PayableMicros int64       `json:"payableMicros"`
 	BalanceMicros int64       `json:"balanceMicros"`
-	Tracks        soundCount  `json:"tracks"`
+	Tracks        int         `json:"tracks"`
 	ExpiresAt     any         `json:"expiresAt"`
 	ConfigVersion string      `json:"configVersion"`
 	StartUs       int64       `json:"startUs"`

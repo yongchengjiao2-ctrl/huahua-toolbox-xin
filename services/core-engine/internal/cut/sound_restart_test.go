@@ -455,6 +455,30 @@ func TestSoundRealMock(t *testing.T) {
 	j = order(t, e, p, "split", clip, "b-"+user, "keep", "music", "voice")
 	j = waitSound(t, e, j.JobID, isStep(soundDone))
 	t.Logf("%s", mustJSON(j))
+	// 没有人声：不建轨道，不收费，占位去掉
+	silent := func(kinds ...string) {
+		resp, err := http.Post(base+"/mock", "application/json", strings.NewReader(string(mustJSON(map[string]any{"silent": append([]string{}, kinds...)}))))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatal(err, resp)
+		}
+		resp.Body.Close()
+	}
+	silent("voice")
+	defer silent()
+	for i, action := range []string{"design", "split"} {
+		p, clip = soundProject(t, e)
+		j = order(t, e, p, action, clip, fmt.Sprintf("c%d-%s", i, user), "keep", "music", "voice")
+		j = waitSound(t, e, j.JobID, isStep(soundDone))
+		t.Logf("%s", mustJSON(j))
+		for _, x := range soundLayout(project(t, e, p.ID)) {
+			if strings.HasPrefix(x, "voice") {
+				t.Error("给空的人声建了轨道")
+			}
+		}
+		if !slices.Equal(j.Empty, []string{"voice"}) || slices.ContainsFunc(j.Tracks, func(x LocalTrack) bool { return x.Kind == "voice" }) || j.ChargedMicros >= j.PayableMicros {
+			t.Errorf("%s：空的人声处理不对", action)
+		}
+	}
 }
 
 // 混音：太轻的提、太响的降，峰值不过线；几条分轨叠起来也不过线；拆分保持原来的响度。
