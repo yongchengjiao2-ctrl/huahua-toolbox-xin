@@ -93,6 +93,9 @@ func opTool(name, title, desc string, props map[string]any, required ...string) 
 		}}
 }
 
+// offCentreAsk：字幕挪到侧边的唯一放行办法。
+const offCentreAsk = "仅当用户亲口要求把字幕放到侧边时才传 true。不传时字幕保持水平居中，左右位置不生效；标题、花字、贴纸不受影响"
+
 var styleSchema = anyObj("文字样式 {size(相对画布高, 0.055 常规), color, stroke, strokeWidth, background, bold, align, animation(pop|typewriter|fade|bounce|karaoke), highlight}")
 
 func mcpTools() []mcpTool {
@@ -282,7 +285,7 @@ func mcpTools() []mcpTool {
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
-			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：不要改字幕的 x；返回里的 notice 会说明有几条不在中间）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
+			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：对字幕改 x、align 或打 x 关键帧都不生效，返回里会说明，上下和大小照改）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
 			"shadows|midtones|highlights 三段明暗 -1..1，shadowWheel|midtoneWheel|highlightWheel 三段偏色 {x,y}（圆内位置，x 向右 y 向下，红 0° 绿 120° 蓝 240°，null = 归零）}、"+
 			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
 			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
@@ -295,12 +298,12 @@ func mcpTools() []mcpTool {
 			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
 			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+
 			"keyframes 整体替换关键帧列表；逐个增删请用 add_keyframe / delete_keyframes。",
-			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段")}, "clipId", "patch"),
+			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段"), "keepOffCenter": boo(offCentreAsk)}, "clipId", "patch"),
 		opTool("add_keyframe", "关键帧", "在片段内某时刻添加关键帧（同属性同时刻则覆盖）。property: x|y|scale|rotation|opacity|volume，有蒙版时还可以用 maskX|maskY|maskW|maskH|maskRotation|maskFeather（取值同 mask 的 x、y、w、h、rotation、feather），"+
 			"x/y 为画面中心偏移（-1..1 = 半个画布，y 向上），scale 1=适配，rotation 角度，opacity 0..1，volume 1=原声。"+
 			"有关键帧的属性按关键帧插值、忽略静态值；ease 作用于本帧到下一帧：linear|in|out|inout|hold。不给 value 则记录当前值。预览与导出一致。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("x | y | scale | rotation | opacity | volume | maskX | maskY | maskW | maskH | maskRotation | maskFeather"), "atUs": us("相对片段起点的时间（0..片段时长）"),
-				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
+				"value": num("值"), "ease": str("linear | in | out | inout | hold"), "keepOffCenter": boo(offCentreAsk)}, "clipId", "property", "atUs"),
 		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
 		opTool("replace_clip", "换素材", "给片段换一段素材：位置、时长、变速、调色、动画等全部保留，只换画面来源和入点（换镜头用它，不要删了再加）。",
@@ -566,7 +569,7 @@ func mcpTools() []mcpTool {
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				skill, mode, pending := e.mcpMethod()
-				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，不要逐条改 transform.x 或给字幕打 x 关键帧去避让画面；返回里出现 notice「有 N 条字幕不在中间」时，把它们的 transform.x 改回 0"}, nil
+				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，对字幕改 transform.x、align 或打 x 关键帧都不生效，返回里会说明，要避让画面就上下挪；只有用户亲口要求字幕放到侧边时，才在 args 里带 keepOffCenter=true"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),

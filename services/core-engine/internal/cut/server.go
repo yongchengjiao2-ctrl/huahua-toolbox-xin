@@ -239,6 +239,9 @@ func (s *Server) Handler() http.Handler {
 		if !readJSON(w, r, &a) {
 			return
 		}
+		for i := range a.Ops {
+			a.Ops[i].hand = true // 界面上的都是用户自己改的
+		}
 		p, res, err := s.E.DoExpected(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops, a.ExpectedRev)
 		var conflict *RevisionConflict
 		if errors.As(err, &conflict) {

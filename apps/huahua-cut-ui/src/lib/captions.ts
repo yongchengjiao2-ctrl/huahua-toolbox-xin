@@ -7,11 +7,13 @@ const NAMED = /字幕|caption|subtitle|英文|中文|english|chinese|^(en|eng|zh
 const keyed = (c: Clip, prop: string) => !!c.keyframes?.some((k) => k.property === prop);
 const sticker = (c: Clip) => c.name === "贴纸";
 
-/** 一条轨道上的字幕。外接工具一句句加的文字按轨道名认；混在字幕轨里的标题、贴纸不算 */
+/** 一条轨道上的字幕。外接工具一句句加的文字也算：轨道名看得出是字幕，或一条轨道上有好些句、多数排在下方。混在字幕轨里的标题、贴纸不算 */
 export function captionsOf(t: Track): Clip[] {
   if (t.kind !== "text") return [];
   const own = t.clips.filter((c) => c.kind === "caption");
-  return own.length ? own : NAMED.test(t.name.trim()) ? t.clips.filter((c) => c.kind === "text" && !sticker(c)) : [];
+  if (own.length) return own;
+  const words = t.clips.filter((c) => c.kind === "text" && !sticker(c)), low = words.filter((c) => c.transform.y < -0.3).length;
+  return NAMED.test(t.name.trim()) || (words.length >= 8 && low * 5 >= words.length * 4) ? words : [];
 }
 const lopsided = (c: Clip) => !!c.text?.includes("\n") && (c.style?.align === "left" || c.style?.align === "right");
 /** 偏左或偏右了。打了位置关键帧的是有意让它动，不算 */
@@ -35,17 +37,17 @@ export function centreOps(p: Project): { ops: Op[]; /** 因为锁定没动的轨
   return { ops, locked };
 }
 
-/** 这条轨道上的其他字幕跟 main 走：位置、缩放、字号。at 是播放头，main 打了关键帧时取这一刻的值 */
-export function unifyOps(t: Track, main: Clip, valueOf: (prop: "x" | "y" | "scale") => number): { ops: Op[]; /** 自己打了位置关键帧、没有动的 */ skipped: number } {
-  const list = captionsOf(t).some((c) => c.id === main.id) ? captionsOf(t) : t.clips.filter((c) => c.kind === main.kind && !sticker(c));
-  const ops: Op[] = [];
+type Read = (c: Clip, prop: "x" | "y" | "scale") => number;
+/** 一条轨道上的其他字幕跟 main 走：位置、缩放、字号 */
+function follow(t: Track, main: Clip, read: Read) {
+  const list = captionsOf(t), ops: Op[] = [], size = main.style?.size ?? 0.055;
   let skipped = 0;
   for (const c of list) {
     if (c.id === main.id) continue;
-    const transform: Record<string, number> = {}, size = main.style?.size ?? 0.055;
+    const transform: Record<string, number> = {};
     let held = false;
     for (const k of ["x", "y", "scale"] as const) {
-      const v = valueOf(k);
+      const v = read(main, k);
       if (keyed(c, k)) held = true;
       else if (Math.abs(c.transform[k] - v) > 1e-6) transform[k] = v;
     }
@@ -54,4 +56,30 @@ export function unifyOps(t: Track, main: Clip, valueOf: (prop: "x" | "y" | "scal
     if (Object.keys(transform).length || style) ops.push({ type: "set_clip", args: { clipId: c.id, patch: { ...(Object.keys(transform).length && { transform }), ...(style && { style }) } } });
   }
   return { ops, skipped };
+}
+
+/** 双语：别的字幕轨上和这一句同时出现的那句（时间重叠至少占短的一半），每条轨最多一句 */
+export function pairsOf(p: Project, main: Clip): { track: Track; clip: Clip }[] {
+  const over = (c: Clip) => (Math.min(c.startUs + c.durationUs, main.startUs + main.durationUs) - Math.max(c.startUs, main.startUs)) / Math.max(1, Math.min(c.durationUs, main.durationUs));
+  return p.tracks.flatMap((track) => {
+    const list = captionsOf(track);
+    if (list.some((c) => c.id === main.id)) return [];
+    const clip = list.reduce<Clip | undefined>((a, c) => (over(c) >= 0.5 && (!a || over(c) > over(a)) ? c : a), undefined);
+    return clip ? [{ track, clip }] : [];
+  });
+}
+
+export interface Unify { /** 会动的轨道，各跟各的哪一句 */ tracks: { track: Track; clip: Clip; count: number }[]; /** 有配对句、但锁着的 */ locked: Track[]; ops: Op[]; /** 自己打了位置关键帧、没有动的 */ skipped: number }
+/** 全部字幕统一位置：以这一句和它的配对句为准，每条轨道跟自己的那句走，所以行距不变 */
+export function unifyOps(p: Project, main: Clip, read: Read): Unify {
+  const out: Unify = { tracks: [], locked: [], ops: [], skipped: 0 }, own = p.tracks.find((t) => captionsOf(t).some((c) => c.id === main.id));
+  if (!own) return out;
+  for (const { track, clip } of [{ track: own, clip: main }, ...pairsOf(p, main)]) {
+    if (track.locked) { out.locked.push(track); continue; }
+    const r = follow(track, clip, read);
+    out.tracks.push({ track, clip, count: captionsOf(track).length });
+    out.ops.push(...r.ops);
+    out.skipped += r.skipped;
+  }
+  return out;
 }

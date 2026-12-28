@@ -27,7 +27,7 @@ import { COMPOUND_PATH, drawIcon, LANE_NAMES, LANE_PATHS, laneOf, laneOfTrack, t
 import { LaneIcon } from "./LaneIcon";
 import { Crumbs } from "./Crumbs";
 import { leftSource } from "./media/source";
-import { CaptionMenu, isCaptionClip } from "./props/CaptionPlace";
+import { CaptionMenu, CaptionNotice, isCaptionClip } from "./props/CaptionPlace";
 import { dropPreset, savePresetFrom } from "./presets";
 import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
@@ -1569,6 +1569,7 @@ export function Timeline() {
           </div>
         )}
         <EchoNotice />
+        <CaptionNotice />
         <SoloNotice project={project} />
         <div className="tl-zoom" role="group" aria-label="缩放">
           <button type="button" title={keys.tip("缩小", "zoom.out")} aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>

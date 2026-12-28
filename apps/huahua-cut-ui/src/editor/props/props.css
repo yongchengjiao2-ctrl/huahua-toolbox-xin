@@ -77,3 +77,6 @@
 .insp .cap-off .btn { flex: none; }
 .cap-place { display: flex; flex-wrap: wrap; gap: 6px; }
 .insp .cap-place .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+/* 时间线下方几条提示一起出现时往上叠 */
+.tl-echo ~ .tl-echo { bottom: 52px; }
+.tl-echo ~ .tl-echo ~ .tl-echo { bottom: 92px; }

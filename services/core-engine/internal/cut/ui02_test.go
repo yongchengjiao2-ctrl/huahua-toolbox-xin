@@ -3,6 +3,7 @@ package cut
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +12,10 @@ import (
 	"time"
 )
 
-// 外接工具只挪了部分字幕：照做，返回里说明有几条不在中间；改回来就不再提醒。
-func TestCaptionNotice(t *testing.T) {
+// 除了用户自己在界面上改，字幕的左右位置都不生效；上下和大小照改；返回里说明。
+func TestCaptionsStayCentred(t *testing.T) {
 	e := testEngine(t)
-	p := withMedia(t, e, 30)
+	p := withMedia(t, e, 60)
 	h := NewServer(e, "tok", "").Handler()
 	_, sid := rpc(t, h, "tok", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"Codex"}}}`, "")
 	call := func(tool string, args map[string]any) map[string]any {
@@ -28,66 +29,98 @@ func TestCaptionNotice(t *testing.T) {
 		}
 		return r["structuredContent"].(map[string]any)
 	}
-	notice := func(v map[string]any) string { s, _ := v["notice"].(string); return s }
+	clip := func(id string) *Clip { now, _ := e.GetProject(p.ID); _, _, c := now.FindClip(id); return c }
+	told := func(v map[string]any) bool { b, _ := json.Marshal(v); return strings.Contains(string(b), keptText) }
 	var cues []map[string]any
 	for i := range 4 {
 		cues = append(cues, map[string]any{"startUs": int64(i) * 2 * Second, "durationUs": Second, "en": fmt.Sprintf("Line %d", i), "zh": fmt.Sprintf("第 %d 句", i)})
 	}
-	if got := notice(call("batch_edit", map[string]any{"ops": []any{map[string]any{"type": "set_bilingual_captions", "args": map[string]any{"cues": cues, "exact": true}}}})); got != "" {
-		t.Fatalf("刚写入的字幕都在中间，不该提醒：%s", got)
+	if told(call("batch_edit", map[string]any{"ops": []any{map[string]any{"type": "set_bilingual_captions", "args": map[string]any{"cues": cues, "exact": true}}}})) {
+		t.Fatal("本来就写在中间，不用说明")
 	}
 	now, _ := e.GetProject(p.ID)
 	en, zh := now.Tracks[0].Clips, now.Tracks[1].Clips
-	move := func(id string, x float64) map[string]any {
-		return map[string]any{"clipId": id, "patch": map[string]any{"transform": map[string]any{"x": x}}}
+	if now.Tracks[0].Name != trackEnglish || en[0].Transform.Y <= zh[0].Transform.Y {
+		t.Fatal("英文要在中文上面")
 	}
-	if got := notice(call("set_clip", move(en[1].ID, 0.4))); !strings.Contains(got, "有 1 条字幕不在中间") {
-		t.Fatalf("单步：%q", got)
+	side := map[string]any{"transform": map[string]any{"x": 0.4, "y": -0.5, "scale": 1.2}, "style": map[string]any{"align": "right"}, "keyframes": []any{map[string]any{"atUs": 0, "property": "x", "value": 0.3}, map[string]any{"atUs": 0, "property": "opacity", "value": 0.5}}}
+	ok := func(id, how string) {
+		t.Helper()
+		c := clip(id)
+		if c.Transform.X != 0 || sideways(c.Style.Align) || hasKeys(c, "x") {
+			t.Fatalf("%s：%+v %q %v", how, c.Transform, c.Style.Align, c.Keyframes)
+		}
 	}
-	if got := notice(call("set_clip", map[string]any{"clipId": en[0].ID, "patch": map[string]any{"text": "Hi"}})); got != "" {
-		t.Fatalf("改的是中间那句的文字，不用提醒：%q", got)
+	if v := call("set_clip", map[string]any{"clipId": en[1].ID, "patch": side}); !told(v) {
+		t.Fatalf("单步没有说明：%v", v)
 	}
-	batch := call("batch_edit", map[string]any{"ops": []any{map[string]any{"type": "set_clip", "args": move(zh[1].ID, 0.4)}, map[string]any{"type": "set_clip", "args": move(zh[2].ID, -0.2)}}})
-	if got := notice(batch); !strings.Contains(got, "有 3 条") {
-		t.Fatalf("批量：%q", got)
+	ok(en[1].ID, "单步")
+	if c := clip(en[1].ID); c.Transform.Y != -0.5 || c.Transform.Scale != 1.2 || !hasKeys(c, "opacity") {
+		t.Fatalf("上下、大小和别的关键帧要照改：%+v %v", c.Transform, c.Keyframes)
 	}
-	pasted := call("paste_clips", map[string]any{"clipIds": []string{en[1].ID}, "atUs": 20 * Second})
-	if got := notice(pasted); !strings.Contains(got, "有 4 条") {
-		t.Fatalf("复制粘贴已经偏的一句：%q", got)
+	if !told(call("add_keyframe", map[string]any{"clipId": en[2].ID, "property": "x", "atUs": 0, "value": 0.5})) {
+		t.Fatal("关键帧没有说明")
 	}
-	call("undo", map[string]any{})
-	// 位置关键帧是有意让它动
-	if got := notice(call("add_keyframe", map[string]any{"clipId": en[3].ID, "property": "x", "atUs": 0, "value": 0.5})); got != "" {
-		t.Fatalf("关键帧：%q", got)
+	ok(en[2].ID, "关键帧")
+	if v := call("batch_edit", map[string]any{"ops": []any{map[string]any{"type": "set_clip", "args": map[string]any{"clipId": zh[2].ID, "patch": side}}}}); !told(v) || v["notice"] == nil {
+		t.Fatalf("批量：%v", v)
 	}
-	// 计划：做完后在进度里看得到
-	e.UpdateSettings(Settings{Cursors: 1, Pace: 4})
-	plan := call("submit_edit_plan", map[string]any{"title": "挪", "steps": []any{map[string]any{"label": "挪", "op": map[string]any{"type": "set_clip", "args": move(en[2].ID, 0.3)}}}})
+	ok(zh[2].ID, "批量")
+	plan := call("submit_edit_plan", map[string]any{"title": "挪", "steps": []any{map[string]any{"label": "挪", "op": map[string]any{"type": "set_clip", "args": map[string]any{"clipId": zh[3].ID, "patch": side}}}}})
 	id := plan["planId"].(string)
 	if plan["status"] == "pending" {
 		if err := e.ApprovePlan(id, 1, 4); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if st := call("get_edit_plan_status", map[string]any{"planId": id, "waitMs": 20000}); st["status"] == "done" && !strings.Contains(notice(st), "有 4 条") {
-		t.Fatalf("计划：%v %q", st["status"], notice(st))
-	} else if st["status"] != "done" {
-		if st = call("get_edit_plan_status", map[string]any{"planId": id, "waitMs": 20000}); st["status"] != "done" || !strings.Contains(notice(st), "有 4 条") {
-			t.Fatalf("计划：%v %q", st["status"], notice(st))
+	var st map[string]any
+	for range 5 {
+		if st = call("get_edit_plan_status", map[string]any{"planId": id, "waitMs": 5000}); st["status"] == "done" {
+			break
 		}
 	}
-	var fix []any
-	for _, c := range []*Clip{en[1], en[2], zh[1], zh[2]} {
-		fix = append(fix, map[string]any{"type": "set_clip", "args": move(c.ID, 0)})
+	if st["status"] != "done" || st["notice"] == nil {
+		t.Fatalf("计划：%v %v", st["status"], st["notice"])
 	}
-	if got := notice(call("batch_edit", map[string]any{"ops": fix})); got != "" {
-		t.Fatalf("都改回中间了：%q", got)
+	ok(zh[3].ID, "计划")
+	// 用 add_text 写进字幕轨的，对齐也按居中
+	track := call("add_track", map[string]any{"kind": "text", "name": "英文字幕"})["result"].(map[string]any)["trackId"]
+	text := call("add_text", map[string]any{"text": "a\nbcd", "trackId": track, "startUs": 30 * Second, "style": map[string]any{"size": 0.05, "color": "#fff", "align": "left"}})["result"].(map[string]any)["clipIds"].([]any)[0].(string)
+	ok(text, "add_text")
+	// 用户亲口要求时放行；放行以后别的改动不会把它拉回来，复制出来的和它一样，往中间改可以
+	if told(call("set_clip", map[string]any{"clipId": en[3].ID, "keepOffCenter": true, "patch": map[string]any{"transform": map[string]any{"x": 0.4}}})) || clip(en[3].ID).Transform.X != 0.4 {
+		t.Fatal("keepOffCenter 要放行")
+	}
+	call("set_clip", map[string]any{"clipId": en[3].ID, "patch": map[string]any{"text": "Hi"}})
+	copyID := call("paste_clips", map[string]any{"clipIds": []string{en[3].ID}, "atUs": 40 * Second})["result"].(map[string]any)["clipIds"].([]any)[0].(string)
+	if clip(en[3].ID).Transform.X != 0.4 || clip(copyID).Transform.X != 0.4 {
+		t.Fatal("改文字、复制都不动左右位置")
+	}
+	if told(call("set_clip", map[string]any{"clipId": copyID, "patch": map[string]any{"transform": map[string]any{"x": 0}}})) || clip(copyID).Transform.X != 0 {
+		t.Fatal("往中间改可以")
+	}
+	// 标题、花字不受影响
+	title := call("add_text", map[string]any{"text": "片名", "trackId": call("add_track", map[string]any{"kind": "text", "name": "标题"})["result"].(map[string]any)["trackId"]})["result"].(map[string]any)["clipIds"].([]any)[0].(string)
+	if told(call("set_clip", map[string]any{"clipId": title, "patch": side})) || clip(title).Transform.X != 0.4 {
+		t.Fatal("标题照改")
+	}
+	// 用户自己在界面上挪
+	req := httptest.NewRequest("POST", "/api/cut/projects/"+p.ID+"/ops", strings.NewReader(`{"label":"移动位置","ops":[{"type":"set_clip","args":{"clipId":"`+en[0].ID+`","patch":{"transform":{"x":0.3}}}}]}`))
+	req.Header.Set("X-Cut-Token", "tok")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 || clip(en[0].ID).Transform.X != 0.3 {
+		t.Fatalf("界面上的照改：%d %s", w.Code, w.Body)
 	}
 }
 
 func TestSubtitlesIn(t *testing.T) {
 	c := func(kind string, x float64) *Clip {
-		return &Clip{ID: newID("c"), Kind: kind, Transform: Transform{X: x}}
+		return &Clip{ID: newID("c"), Kind: kind, Transform: Transform{X: x, Y: -0.45}}
+	}
+	var many []*Clip
+	for range 9 {
+		many = append(many, c("text", 0))
 	}
 	for _, v := range []struct {
 		t    Track
@@ -96,15 +129,12 @@ func TestSubtitlesIn(t *testing.T) {
 		{Track{Kind: TrackText, Name: "文本", Clips: []*Clip{c("text", 0.5)}}, 0},                    // 花字
 		{Track{Kind: TrackText, Name: "字幕", Clips: []*Clip{c("caption", 0.5), c("text", 0.5)}}, 1}, // 字幕轨里混着标题
 		{Track{Kind: TrackText, Name: "英文字幕", Clips: []*Clip{c("text", 0.5), c("text", 0)}}, 2},    // 用 add_text 写的字幕
+		{Track{Kind: TrackText, Name: "文本 2", Clips: many}, 9},                                     // 名字看不出，但一句接一句排在下方
 		{Track{Kind: TrackSticker, Name: "字幕", Clips: []*Clip{c("text", 0.5)}}, 0},                 // 贴纸
 	} {
 		if got := len(subtitlesIn(&v.t)); got != v.want {
 			t.Errorf("%s：%d 条，应为 %d", v.t.Name, got, v.want)
 		}
-	}
-	all := &Project{Tracks: []*Track{{Kind: TrackText, Name: "字幕", Clips: []*Clip{c("caption", 0.4), c("caption", 0.4)}}}}
-	if got := captionNotice(all, []string{all.Tracks[0].Clips[0].ID}); got != "" {
-		t.Errorf("全部统一挪到一处是有意的：%s", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import type { Media } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { PaneGrip } from "../Panes";
 import { keyAction, useKeys } from "../Shortcuts";
+import { useMaster } from "../sound/solo";
 import { closeSource, leaveByTimeline, type Source, useSource } from "./source";
 import "./media.css";
 
@@ -57,6 +58,8 @@ function Stage({ open, m, pid }: { open: Source; m: Media; pid: string }) {
   };
   const toggle = () => { const el = film.current; if (!el || bad) return; if (el.paused) void el.play().catch(() => undefined); else el.pause(); };
   const fail = () => { film.current?.pause(); setBad("正在查原因…"); void reason(pid, m).then(setBad); };
+  const mute = useMaster((s) => s.off); // 声音总开关关着，素材也不出声
+  useEffect(() => { if (film.current) film.current.muted = mute; }, [mute]);
   const act = useRef({ go, toggle, fail });
   act.current = { go, toggle, fail };
 
