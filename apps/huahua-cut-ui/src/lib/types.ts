@@ -165,7 +165,14 @@ export interface ExportOptions {
   name?: string;
   dir?: string;
   resolution: "source" | "480" | "720" | "1080" | "1440" | "2160";
+  /** 0 = 跟随工程 */
   fps: number;
+  /** 画面比例，不填 = 跟随工程；只影响这次导出 */
+  ratio?: string;
+  /** 比例和工程不同时：裁切填满 / 完整显示 */
+  fit?: "crop" | "contain";
+  /** 完整显示时的空白处 */
+  fill?: "black" | "blur";
   quality: "low" | "standard" | "high" | "max";
   format: "mp4" | "mov" | "mp3" | "wav" | "jianying";
   codec: "h264" | "hevc";
@@ -188,6 +195,8 @@ export interface ExportJob {
   width: number;
   height: number;
   fps: number;
+  /** 实际的画面比例，声音没有 */
+  ratio?: string;
   durationUs: number;
   status: "queued" | "running" | "done" | "failed" | "canceled";
   stage?: string;
@@ -203,6 +212,9 @@ export interface ExportJob {
   startedAt?: string;
   finishedAt?: string;
 }
+
+/** 导出页预览：换比例以后的成片大小，和按新画幅摆好文字的轨道 */
+export interface ExportFrame { width: number; height: number; tracks: Track[]; notes?: string[]; /** 折行、缩小后仍放不下的文字有几条 */ longText?: number; /** 会被裁到的画中画有几段 */ cutPictures?: number }
 
 export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean; jianyingDir?: string; jianyingApp?: boolean }
 

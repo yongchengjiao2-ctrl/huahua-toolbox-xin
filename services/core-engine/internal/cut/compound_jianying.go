@@ -45,6 +45,10 @@ func (w *jyWriter) openCompounds() error {
 			if w.to > 0 && (c.StartUs >= w.to || c.EndUs() <= w.from) {
 				continue
 			}
+			if r := w.shape.frame; r != nil && r.crop && bakedText(&Project{Width: p.Width, Height: p.Height, Tracks: []*Track{{Kind: t.Kind, Hidden: t.Hidden, Clips: []*Clip{c}}}}) {
+				w.note(bakedTextNote)
+			}
+			f.w, f.h = w.bakeSize(p, c)
 			m, n, err := f.bake(p, t, c)
 			if err != nil {
 				return err
@@ -62,6 +66,22 @@ func (w *jyWriter) openCompounds() error {
 	}
 	w.p = p
 	return nil
+}
+
+// bakeSize：裁切填满时画面会放大，合成得大一点才不糊；本来就缩小摆着的不用。
+func (w *jyWriter) bakeSize(p *Project, c *Clip) (int, int) {
+	r := w.shape.frame
+	if r == nil || !r.crop {
+		return p.Width, p.Height
+	}
+	k := float64(r.SW) / float64(p.Width)
+	if !hasKeys(withAnim(c), "scale") {
+		k *= math.Min(1, c.Transform.Scale)
+	}
+	if k <= 1 {
+		return p.Width, p.Height
+	}
+	return even(float64(p.Width) * k), even(float64(p.Height) * k)
 }
 
 func (w *jyWriter) splitCompound(p *Project) bool {
