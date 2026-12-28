@@ -219,28 +219,6 @@ func (s *Service) saveConfig(w http.ResponseWriter, r *http.Request, a Account) 
 	return s.adminView(next), nil
 }
 
-// CheckResult 如实写明检查了什么、没检查什么，都是中文短句，不含密钥和地址。
-type CheckResult struct {
-	OK      bool     `json:"ok"`
-	Checked []string `json:"checked"`
-	Skipped []string `json:"skipped"`
-	Message string   `json:"message"`
-}
-
-// checkSeed 只看有没有填：格式在保存时已查过，供应商没有免费的验证方法。
-func checkSeed(c ProviderConfig) CheckResult {
-	r := CheckResult{Checked: []string{}, Skipped: []string{"密钥是否有效", "模型是否已开通", "余额是否够用"}}
-	switch {
-	case c.APIKey == "":
-		r.Message = "还没填 API 密钥"
-	case c.Model == "":
-		r.Message = "还没填模型名"
-	default:
-		r.OK, r.Checked, r.Message = true, []string{"密钥格式", "模型名格式"}, "只检查了格式；密钥是否有效要到第一次生成才知道"
-	}
-	return r
-}
-
 func (s *Service) check(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Target string `json:"target"`
@@ -251,10 +229,10 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) (any, error) {
 	c := s.ProviderConfig()
 	switch in.Target {
 	case "seed":
-		return checkSeed(c), nil
+		return CheckSeed(c), nil
 	case "storage":
 		if s.opt.CheckStorage != nil {
-			return s.opt.CheckStorage(r.Context(), c), nil
+			return s.opt.CheckStorage(r.Context(), c.Storage), nil
 		}
 		return CheckResult{Message: "存储服务还没有接入，没有检查", Checked: []string{}, Skipped: []string{"能否连接、上传和删除"}}, nil
 	}

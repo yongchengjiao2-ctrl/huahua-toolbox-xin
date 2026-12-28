@@ -70,11 +70,11 @@ type tosStore struct {
 	bucket string
 }
 
-func openTOS(c storageConfig) (objectStore, error) {
+func openTOS(c StorageConfig) (objectStore, error) {
 	return newTOS(c, &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: 30 * time.Second, MaxConnsPerHost: 8})
 }
 
-func newTOS(c storageConfig, transport http.RoundTripper) (objectStore, error) {
+func newTOS(c StorageConfig, transport http.RoundTripper) (objectStore, error) {
 	if !bucketName.MatchString(c.Bucket) {
 		return nil, storageError("桶名格式不对，只填桶名，不要填地址")
 	}

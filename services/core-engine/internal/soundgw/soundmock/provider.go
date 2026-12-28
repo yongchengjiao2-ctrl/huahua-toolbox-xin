@@ -1,4 +1,4 @@
-// Package soundmock 是声音设计的模拟供应商、模拟积分和最小 HTTP 层。
+// Package soundmock 用模拟供应商跑正式的声音设计服务。
 //
 // 只给测试代码和 cmd/sound-mock 用。正式程序不引用它，也没有开关能打开它；
 // soundgw 的 TestFormalBinariesHaveNoMock 会检查这一点。

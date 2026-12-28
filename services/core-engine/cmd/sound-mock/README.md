@@ -1,6 +1,6 @@
 # 声音设计联调服务
 
-真实的任务库和流程，模拟的供应商和积分。只监听 127.0.0.1，不连外网，不打进安装包。
+接口、报价、会员积分、任务库都是正式的代码，只有供应商、存储桶和登录是模拟的。只监听 127.0.0.1，不连外网，不打进安装包。
 
 ```sh
 cd services/core-engine
@@ -18,16 +18,17 @@ go run ./cmd/sound-mock -data /tmp/sd-mock   # 指定目录：重启后任务和
 | `-split-result` | ok | `reject-once` 重试后成功；`reject`、`uncertain` 只交付完整音轨、只扣基础价 |
 | `-silent` | 空 | 拆出来全静音的类，例如 `voice`：不交付、不收费，放进 `empty` |
 | `-balance` | 1280 | 每个账号的初始积分 |
-| `-discount-ppm` | 1000000 | 850000 是八五折 |
+| `-member` | 关 | 新账号是会员，九折 |
 | `-closed` | 空 | 没开放的类，例如 `music,voice` |
 
 不用重启，随时能改（没写的保持原样），下一次调用生效：
 
 ```sh
-curl localhost:8799/mock      # 当前设置、调用次数、账本
+curl localhost:8799/mock      # 当前设置、调用次数、demo 的账本；别的账号加 ?user=
 curl localhost:8799/mock -d '{"split":"reject","generateMs":3000}'
 curl localhost:8799/mock -d '{"silent":["voice"]}'          # 恢复用 []
 curl localhost:8799/mock -d '{"user":"demo","balanceMicros":0}'
+curl localhost:8799/mock -d '{"user":"demo","member":true}'  # 变成会员，九折
 curl localhost:8799/mock -d '{"closedKinds":["music"],"mode":"live"}'
 ```
 
@@ -45,6 +46,8 @@ curl -s $U/jobs/<jobId>/tracks/full -H "$A" -o full.wav
 ```
 
 注意：
+- 单价：基础 0.6，特殊音效、拟音、人声各 0.3，音乐 0.4，环境声 0.2，拆分每条 0.2（积分/秒）。可以在后台页面改，用 `-data` 时重启后保留。
+- 登录过期和没登录都返回 401，错误码相同，和正式一致。
 - 画面和真实上传一样检查：无声、H.264、不分片的 MP4，4–60 秒，和报价相差不超过 0.1 秒，≤22 MiB，12–60 帧；每边 300–6000，总像素 172800–2086876，长宽比不超过 2.5。不符合返回 400，不冻结。
 - 拆分上传 PCM16 WAV，全静音的会拒绝。模拟的「拆分」只是按频段切开，几条加起来约等于原声。
 - 生成的完整音轨等于各分轨逐采样相加，可以用来核对对齐。

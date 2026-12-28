@@ -57,15 +57,11 @@ type secrets struct {
 	SecretKey string `json:"secretKey"`
 }
 
-// ProviderConfig 交给生成服务使用，每次用时现取，换密钥立即生效。不能写进日志、报错或任何接口。
-type ProviderConfig struct {
-	Model, APIKey                string
-	Bucket, AccessKey, SecretKey string
-}
-
 // String 防止被整个打印出来。
 func (ProviderConfig) String() string   { return "ProviderConfig(已隐藏)" }
 func (ProviderConfig) GoString() string { return "ProviderConfig(已隐藏)" }
+func (StorageConfig) String() string    { return "StorageConfig(已隐藏)" }
+func (StorageConfig) GoString() string  { return "StorageConfig(已隐藏)" }
 
 // snapshot 是某一版完整配置，发布后不再改动。
 type snapshot struct {
@@ -231,7 +227,6 @@ func (s *store) saveSettings(old, next *snapshot) error {
 }
 
 var (
-	apiKey     = regexp.MustCompile(`^[!-~]{16,512}$`)
 	safeBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 	safeSecret = regexp.MustCompile(`^[!-~]{8,512}$`)
 )
@@ -343,7 +338,7 @@ func (s *Service) admit(c *snapshot, uid string) (reason string) {
 // ProviderConfig 返回当前配置。关闭后仍可取到，让已经接下的单跑完。
 func (s *Service) ProviderConfig() ProviderConfig {
 	c := s.conf.Load()
-	return ProviderConfig{Model: c.Model, APIKey: c.APIKey, Bucket: c.Bucket, AccessKey: c.AccessKey, SecretKey: c.SecretKey}
+	return ProviderConfig{Model: c.Model, APIKey: c.APIKey, Storage: StorageConfig{Bucket: c.Bucket, AccessKey: c.AccessKey, SecretKey: c.SecretKey}}
 }
 
 // cost 换算成生成服务用的整数单位。

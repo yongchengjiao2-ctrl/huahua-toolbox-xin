@@ -55,7 +55,7 @@ type ServiceOptions struct {
 	// OpenJobs 建立任务库。为 nil 表示生成服务还没接入，此时不能开放。
 	OpenJobs func(PipelineDeps) (Jobs, error)
 	// CheckStorage 给后台检测用，返回的文字会直接显示，不能带密钥、地址或供应商原文。
-	CheckStorage func(context.Context, ProviderConfig) CheckResult
+	CheckStorage func(context.Context, StorageConfig) CheckResult
 	// Warnings 是要在后台提醒站长的情况，中文短句。
 	Warnings func() []string
 	// StorageReady 表示服务器已用环境变量接好旧的暂存服务。
@@ -162,17 +162,26 @@ func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *mem
 func connectPipeline(opt *ServiceOptions) {
 	var stage *Stage
 	opt.CheckStorage = CheckStorage
-	opt.OpenJobs = func(d PipelineDeps) (Jobs, error) {
-		j, err := OpenPipeline(d)
-		if p, ok := j.(*pipeline); ok {
-			stage = p.stage
-		}
-		return j, err
-	}
 	opt.Warnings = func() []string {
 		if stage == nil || stage.Overdue() == 0 {
 			return nil
 		}
 		return []string{"有 " + strconv.Itoa(stage.Overdue()) + " 个临时画面到期还没删掉，正在重试，暂停接收新的画面"}
 	}
+	opt.OpenJobs = func(d PipelineDeps) (Jobs, error) {
+		stage = NewStage(func() StorageConfig { return d.Provider().Storage })
+		j, err := NewJobs(Options{Dir: d.Dir, Key: d.Key, Provider: NewProvider(d.Provider, stage), Ledger: d.Ledger, Cost: d.Cost})
+		if err != nil {
+			return nil, errors.Join(err, stage.Close())
+		}
+		return stagedJobs{j, stage}, nil
+	}
 }
+
+// stagedJobs 保证先停任务，再停临时存放的清理。
+type stagedJobs struct {
+	Jobs
+	stage *Stage
+}
+
+func (j stagedJobs) Close() error { return errors.Join(j.Jobs.Close(), j.stage.Close()) }
