@@ -38,4 +38,10 @@ export function notClick() {
 /** 点时间线退出预览的那一下：只是回到成片，点在空白处不挪播放头 */
 let leaving = false;
 export const leftSource = () => leaving;
-export const markLeft = (v: boolean) => { leaving = v; };
+export function leaveByTimeline() {
+  leaving = true;
+  const off = () => { window.removeEventListener("pointerup", off, true); window.removeEventListener("pointercancel", off, true); setTimeout(() => { leaving = false; }); }; // 时间线处理完这一下再清
+  window.addEventListener("pointerup", off, true);
+  window.addEventListener("pointercancel", off, true);
+  closeSource();
+}

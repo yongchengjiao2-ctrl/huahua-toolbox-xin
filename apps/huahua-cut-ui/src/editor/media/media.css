@@ -15,10 +15,11 @@
 .srcv__say { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; max-width: min(360px, 86%); padding: 14px 18px; border-radius: 12px; background: color-mix(in srgb, var(--hh-surface-2) 94%, transparent); border: 1px solid var(--hh-border-strong); color: var(--hh-text-2); font-size: var(--hh-fs-12); line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
 .srcv__say b { color: var(--hh-text); font-size: var(--hh-fs-13); }
 .srcv__say .btn { margin-top: 3px; }
-.srcv__seek { --fill: 0%; appearance: none; flex: none; width: calc(100% - 20px); height: 16px; margin: 4px 10px 0; background: transparent; cursor: pointer; }
+.srcv .srcv__seek { --fill: 0%; appearance: none; flex: none; width: calc(100% - 20px); height: 16px; margin: 4px 10px 0; background: transparent; cursor: pointer; }
 .srcv__seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--hh-accent) var(--fill), var(--hh-surface-3) var(--fill)); }
 .srcv__seek::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%; background: var(--hh-text); box-shadow: 0 0 0 2px var(--hh-bg); }
 .srcv__seek:disabled { opacity: 0.4; cursor: default; }
+.srcv .playbtn:disabled { opacity: 0.4; cursor: default; }
 .srcv__kind { color: var(--hh-text-3); font-size: var(--hh-fs-12); padding-right: 6px; }
 
 /* 视图、排序 */
@@ -30,6 +31,7 @@
 .menu-pop.ord-pop { min-width: 136px; }
 .ord-pop button { gap: 7px; padding-left: 7px; }
 .ord-pop button.on { color: var(--hh-accent-text, var(--hh-accent)); }
+.menu-pop.ord-pop hr { height: 1px; margin: 5px 6px; border: 0; background: var(--hh-border); }
 .ord-tick { display: grid; place-items: center; width: 15px; flex: none; }
 .menu-pop .ord-tick svg { width: 14px; height: 14px; color: inherit; }
 
@@ -62,5 +64,5 @@
 .gd[data-view="list"] .mfolder .fic { position: static; width: 52px; flex: none; }
 .gd[data-view="list"] .mfolder .fname { flex: 1; min-width: 0; font-size: var(--hh-fs-12); }
 .gd[data-view="list"] .mfolder .fcount { position: static; font-size: 11px; }
-.gd[data-view="list"] .mfolder .facts { position: static; }
+.gd[data-view="list"] .mfolder .facts { left: auto; right: 34px; top: 10px; }
 @container (max-width: 210px) { .gd[data-view="list"] .as { grid-template-columns: 40px minmax(0, 1fr); } .gd[data-view="list"] .as__pic { width: 40px; } .as__meta { display: none; } }

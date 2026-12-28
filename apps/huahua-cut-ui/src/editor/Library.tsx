@@ -186,7 +186,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
           onClick={(e) => { e.stopPropagation(); const n = withMedia(m.id); void deletePicked(n.ids, n.folders); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
       </div>
       <p>{m.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</p>
-      {list && <span className="as__meta">{[m.kind === "image" ? "图片" : shortDur(m.durationUs), made && day(made.at).slice(5, 10)].filter(Boolean).join("  ")}</span>}
+      {list && <span className="as__meta">{[m.kind === "image" ? "图片" : shortDur(m.durationUs), made && day(made.at).slice(5, 10)].filter(Boolean).join(" · ")}</span>}
     </div>
   );
 }

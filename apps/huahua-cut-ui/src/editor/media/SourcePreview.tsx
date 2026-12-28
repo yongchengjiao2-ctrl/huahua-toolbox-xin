@@ -8,7 +8,7 @@ import type { Media } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { PaneGrip } from "../Panes";
 import { keyAction, useKeys } from "../Shortcuts";
-import { closeSource, markLeft, type Source, useSource } from "./source";
+import { closeSource, leaveByTimeline, type Source, useSource } from "./source";
 import "./media.css";
 
 /** 开着这些时，Esc 先归它们 */
@@ -83,11 +83,7 @@ function Stage({ open, m, pid }: { open: Source; m: Media; pid: string }) {
     if (n.playing || n.trial || n.view !== "editor" || n.leftTab !== "media" || n.project?.id !== pid || n.inside !== old.inside || (n.selection !== old.selection && n.selection.length)) closeSource();
   }), [pid]);
   useEffect(() => {
-    const down = (e: PointerEvent) => {
-      const on = !!(e.target as Element).closest?.(".timeline");
-      markLeft(on);
-      if (on) closeSource();
-    };
+    const down = (e: PointerEvent) => { if ((e.target as Element).closest?.(".timeline")) leaveByTimeline(); };
     // 预览开着时，播放、逐帧、跳转这些键管的是素材，不动时间线的播放头
     const key = (e: KeyboardEvent) => {
       const el = film.current, busy = document.querySelector(ABOVE), id = keyAction(e);
