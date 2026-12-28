@@ -176,6 +176,7 @@ type Service struct {
 	piikLANIP       string
 	piikPort        int
 	piikStartedAt   time.Time
+	nics            func() []rawNICCandidate // 测试用的固定网卡；空 = 读这台机器的
 	piikMu          sync.Mutex
 	piikRooms       map[string]*piikRoomState
 	data            persistentEcoState

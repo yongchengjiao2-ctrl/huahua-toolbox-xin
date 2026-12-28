@@ -15,7 +15,7 @@ import (
 )
 
 func TestSFXCloudRecovery(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	if !e.FFmpeg.Available {
 		t.Skip("ffmpeg")
 	}
@@ -119,7 +119,7 @@ func TestSFXCloudRecovery(t *testing.T) {
 		}
 	}
 	ready.Store(true)
-	re, err := NewEngine(e.DataDir, "test")
+	re, err := openEngineAt(e.DataDir, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestSFXCloudProxy(t *testing.T) {
 }
 
 func TestSFXCloudLostRequest(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	p, err := e.CreateProject("original", "16:9")
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestSFXCloudLostRequest(t *testing.T) {
 	check("POST", "quote", 200)
 	a.QuoteID, a.RequestID = "q", "lost"
 	check("POST", "jobs", 400)
-	e, err = NewEngine(e.DataDir, "test")
+	e, err = openEngineAt(e.DataDir, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

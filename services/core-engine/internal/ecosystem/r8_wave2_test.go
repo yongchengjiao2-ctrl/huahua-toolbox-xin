@@ -233,62 +233,105 @@ func TestR8PiikPrivateIPv4EnumerationRejectsLoopbackAndBuildsRealLANSpec(t *test
 	}
 
 	// 2. Verify synthetic filter prefers physical LAN NIC over Hyper-V/WSL/Loopback
-	filtered := filterPrivateLANInterfaces([]rawNICCandidate{
-		{Name: "Loopback Pseudo-Interface 1", Flags: net.FlagUp | net.FlagLoopback, IP: net.ParseIP("127.0.0.1")},
-		{Name: "vEthernet (WSL)", Flags: net.FlagUp, IP: net.ParseIP("172.24.16.1")},
-		{Name: "以太网", Flags: net.FlagUp, IP: net.ParseIP("192.168.110.42")},
-		{Name: "WLAN", Flags: net.FlagUp, IP: net.ParseIP("10.20.30.40")},
-		{Name: "断开网卡", Flags: 0, IP: net.ParseIP("192.168.50.5")},
-	})
+	fixed := func() []rawNICCandidate {
+		return []rawNICCandidate{
+			{Name: "Loopback Pseudo-Interface 1", Flags: net.FlagUp | net.FlagLoopback, IP: net.ParseIP("127.0.0.1")},
+			{Name: "vEthernet (WSL)", Flags: net.FlagUp, IP: net.ParseIP("172.24.16.1")},
+			{Name: "以太网", Flags: net.FlagUp, IP: net.ParseIP("192.168.110.42")},
+			{Name: "WLAN", Flags: net.FlagUp, IP: net.ParseIP("10.20.30.40")},
+			{Name: "断开网卡", Flags: 0, IP: net.ParseIP("192.168.50.5")},
+		}
+	}
+	filtered := listPrivateLANInterfaces(fixed)
 	if len(filtered) != 2 || filtered[0].IP != "192.168.110.42" || !filtered[0].Preferred || filtered[1].IP != "10.20.30.40" {
 		t.Fatalf("unexpected filtered LAN interfaces: %+v", filtered)
 	}
 
-	// 3. Verify REAL host private IPv4 enumeration (never 127.0.0.1!)
-	hostIfaces := ListPrivateLANInterfaces()
-	if len(hostIfaces) == 0 {
-		t.Fatalf("expected at least 1 real private IPv4 LAN interface on this machine")
+	// 3-5. 同一套检查走两遍：固定网卡每台机器都验证完整流程；这台机器有真实局域网网卡时，再用真的查一遍
+	check := func(t *testing.T, nics func() []rawNICCandidate, hostIfaces []LANInterfaceInfo) {
+		if len(hostIfaces) == 0 {
+			t.Fatalf("expected at least 1 private IPv4 LAN interface")
+		}
+		for _, nic := range hostIfaces {
+			if nic.IP == "127.0.0.1" || strings.HasPrefix(nic.IP, "127.") {
+				t.Fatalf("ListPrivateLANInterfaces MUST NOT return loopback address: %+v", nic)
+			}
+			if !IsPrivateRFC1918IPv4(net.ParseIP(nic.IP)) {
+				t.Fatalf("ListPrivateLANInterfaces returned non-RFC1918 IP: %+v", nic)
+			}
+		}
+
+		// 4. Verify scannable pure-Go QR code SVG generation
+		svg, err := RenderQRCodeSVG("http://" + hostIfaces[0].IP + ":18787")
+		if err != nil || !strings.HasPrefix(svg, "<svg ") || !strings.Contains(svg, "<path ") {
+			t.Fatalf("RenderQRCodeSVG failed: err=%v len=%d", err, len(svg))
+		}
+
+		// 5. Verify piik-app.exe discovery & launch spec rejects 127.0.0.1 and accepts the LAN IP
+		svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+		if err != nil {
+			t.Fatalf("NewService: %v", err)
+		}
+		svc.nics = nics
+		if !svc.GetPiikLANStatus().Detected { // 没有随附 Piik 时用占位程序，只查启动参数，不真的启动
+			exe := filepath.Join(t.TempDir(), "piik-app.exe")
+			if err := os.WriteFile(exe, []byte("fixture"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			svc.SetPiikExeOverride(exe)
+		}
+		st := svc.GetPiikLANStatus()
+		if !st.Detected || !strings.HasSuffix(strings.ToLower(st.ExePath), "piik-app.exe") {
+			t.Fatalf("expected piik-app.exe to be detected, got %+v", st)
+		}
+		want := hostIfaces[0].IP
+		if st.PreferredAddress != want || st.LANURL != "http://"+want+":18787" || len(st.Interfaces) != len(hostIfaces) {
+			t.Fatalf("status does not offer the preferred LAN address: %+v", st)
+		}
+		if _, err := svc.BuildPiikLANLaunchSpec("127.0.0.1", 18787); err == nil {
+			t.Fatalf("expected BuildPiikLANLaunchSpec('127.0.0.1') to be REJECTED")
+		}
+		spec, err := svc.BuildPiikLANLaunchSpec("", 18787)
+		if err != nil {
+			t.Fatalf("BuildPiikLANLaunchSpec auto-pick failed: %v", err)
+		}
+		if spec.LANAddress != want || !IsPrivateRFC1918IPv4(net.ParseIP(spec.LANAddress)) {
+			t.Fatalf("expected preferred RFC1918 LANAddress %s, got %+v", want, spec)
+		}
+		wantArgs := "--local --lan-address " + spec.LANAddress + " --port 18787"
+		if strings.Join(spec.Args, " ") != wantArgs {
+			t.Fatalf("unexpected piik args: got %q want %q", strings.Join(spec.Args, " "), wantArgs)
+		}
 	}
-	for _, nic := range hostIfaces {
-		if nic.IP == "127.0.0.1" || strings.HasPrefix(nic.IP, "127.") {
-			t.Fatalf("ListPrivateLANInterfaces MUST NOT return loopback address: %+v", nic)
-		}
-		if !IsPrivateRFC1918IPv4(net.ParseIP(nic.IP)) {
-			t.Fatalf("ListPrivateLANInterfaces returned non-RFC1918 IP: %+v", nic)
-		}
+	check(t, fixed, filtered)
+
+	host := ListPrivateLANInterfaces()
+	expected := false // 不经过产品的筛选，独立看一眼有没有可用的局域网地址
+	for _, n := range hostNICs() {
+		expected = expected || n.Flags&net.FlagUp != 0 && n.Flags&net.FlagLoopback == 0 && IsPrivateRFC1918IPv4(n.IP)
+	}
+	if expected != (len(host) > 0) {
+		t.Fatalf("这台机器有局域网地址=%v，列出 %+v", expected, host)
+	}
+	if len(host) > 0 {
+		check(t, nil, host)
+	} else {
+		t.Log("这台机器没有局域网网卡，只用固定数据验证")
 	}
 
-	// 4. Verify scannable pure-Go QR code SVG generation
-	svg, err := RenderQRCodeSVG("http://" + hostIfaces[0].IP + ":18787")
-	if err != nil || !strings.HasPrefix(svg, "<svg ") || !strings.Contains(svg, "<path ") {
-		t.Fatalf("RenderQRCodeSVG failed: err=%v len=%d", err, len(svg))
-	}
-
-	// 5. Verify real piik-app.exe discovery & launch spec rejects 127.0.0.1 and accepts real LAN IP
-	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	// 一块可用的都没有：说清原因，不能退回 127.0.0.1
+	none, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
 	if err != nil {
-		t.Fatalf("NewService: %v", err)
+		t.Fatal(err)
 	}
-	st := svc.GetPiikLANStatus()
-	if !st.Detected {
-		t.Skip("local tools/piik/piik-app.exe binary not present in this checkout; LAN & QR logic verified")
+	none.nics = func() []rawNICCandidate { return fixed()[:1] }
+	exe := filepath.Join(t.TempDir(), "piik-app.exe")
+	if err := os.WriteFile(exe, []byte("fixture"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasSuffix(strings.ToLower(st.ExePath), "piik-app.exe") {
-		t.Fatalf("expected local 105MB tools\\piik\\piik-app.exe to be detected, got %+v", st)
-	}
-	if _, err := svc.BuildPiikLANLaunchSpec("127.0.0.1", 18787); err == nil {
-		t.Fatalf("expected BuildPiikLANLaunchSpec('127.0.0.1') to be REJECTED")
-	}
-	spec, err := svc.BuildPiikLANLaunchSpec("", 18787)
-	if err != nil {
-		t.Fatalf("BuildPiikLANLaunchSpec auto-pick failed: %v", err)
-	}
-	if spec.LANAddress == "127.0.0.1" || !IsPrivateRFC1918IPv4(net.ParseIP(spec.LANAddress)) {
-		t.Fatalf("expected real RFC1918 LANAddress, got %+v", spec)
-	}
-	wantArgs := "--local --lan-address " + spec.LANAddress + " --port 18787"
-	if strings.Join(spec.Args, " ") != wantArgs {
-		t.Fatalf("unexpected piik args: got %q want %q", strings.Join(spec.Args, " "), wantArgs)
+	none.SetPiikExeOverride(exe)
+	if spec, err := none.BuildPiikLANLaunchSpec("", 18787); err == nil || none.GetPiikLANStatus().LANURL != "" {
+		t.Fatalf("没有局域网网卡时不能给出启动参数：%+v", spec)
 	}
 }
 

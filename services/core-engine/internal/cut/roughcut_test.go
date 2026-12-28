@@ -87,7 +87,7 @@ func TestSplitScriptAndCaptions(t *testing.T) {
 
 // 本机分析（真 ffmpeg）：三段纯色视频切出 3 个镜头；点击音轨测出 120 BPM；暂停 / 继续。
 func TestAnalysisLocal(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	dir := t.TempDir()
 	vid := filepath.Join(dir, "三段.mp4")
 	synth(t, e, vid, "-f", "lavfi", "-i", "color=c=red:s=160x284:r=25:d=2", "-f", "lavfi", "-i", "color=c=green:s=160x284:r=25:d=2",
@@ -128,7 +128,7 @@ func TestAnalysisLocal(t *testing.T) {
 	}
 
 	// 持久化：新引擎读回来
-	e2, err := NewEngine(e.DataDir, "test")
+	e2, err := openEngineAt(e.DataDir, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

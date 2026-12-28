@@ -51,7 +51,7 @@ func TestAgentSkillsLifecycle(t *testing.T) {
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

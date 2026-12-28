@@ -15,7 +15,7 @@ import (
 // Use the real desktop client, real gateway and a disposable membership ledger.
 // Only the provider is simulated. Never reads operator keys.
 func TestSFXGatewayToTimeline(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	if !e.FFmpeg.Available {
 		t.Skip("FFmpeg required")
 	}

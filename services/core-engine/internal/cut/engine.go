@@ -64,6 +64,7 @@ func (h *history) pushUndo(before []byte, label, planID string) {
 
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
 type Engine struct {
+	cloudFixture     bool       // 见 cloudLocked：正式构建里恒为 false
 	settingsFile     sync.Mutex // 保存 settings.json 时排队
 	DataDir          string
 	Version          string
@@ -126,11 +127,16 @@ type Settings struct {
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {
+	return newEngine(dataDir, version, false)
+}
+
+func newEngine(dataDir, version string, cloudFixture bool) (*Engine, error) {
 	if err := os.MkdirAll(filepath.Join(dataDir, "projects"), 0o755); err != nil {
 		return nil, err
 	}
 	e := &Engine{
-		DataDir: dataDir, Version: version,
+		cloudFixture: cloudFixture,
+		DataDir:      dataDir, Version: version,
 		FFmpeg:   editing.DiscoverFFmpeg(dataDir),
 		Hub:      NewHub(),
 		projects: map[string]*Project{},
@@ -556,7 +562,7 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 	batch := newID("batch")
 	var control *EditPlan
 	if visible {
-		control = &EditPlan{ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
+		control = &EditPlan{hurry: newHurry(), ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
 		if control.Title == "" {
 			control.Title = "批量剪辑"
 		}
@@ -625,6 +631,8 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-control.hurry.ch: // 用户点了「立即完成」：不再演示
+			return e.awaitBatch(ctx, control)
 		case <-time.After(delay):
 			return e.awaitBatch(ctx, control)
 		}

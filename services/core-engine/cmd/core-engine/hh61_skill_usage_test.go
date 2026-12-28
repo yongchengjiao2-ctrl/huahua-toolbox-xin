@@ -22,7 +22,7 @@ func TestHH61SkillUsage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir(), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir(), PublicURL: "https://test.invalid"}, false, false)
 	check(err)
 	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
@@ -59,7 +59,7 @@ func TestHH61SkillUsage(t *testing.T) {
 	call(user, "GET", path, "", 403)
 	call("", "GET", path, "", 401)
 	call(ai, "POST", path, "{}", 403)
-	if got := call(root, "GET", path, "", 200); got != `{"items":[]}` {
+	if got := call(root, "GET", path, "", 200); got != `{"items":[],"readOnly":false}` {
 		t.Fatal(got)
 	}
 	now := time.Now().UTC()
@@ -94,7 +94,7 @@ func TestHH61SkillUsage(t *testing.T) {
 	seed(v, "f", "applied", "https://mock.invalid", refs)
 	seed(v, "g", "", "", refs)
 	seed(v, "h", "applied", "", "null")
-	const expected = `{"items":[{"featureId":"cut.copywrite","skillId":"story","users":2,"calls":3},{"featureId":"cut.copywrite","skillId":"dep","users":1,"calls":2},{"featureId":"cut.vision","skillId":"story","users":1,"calls":1}]}`
+	const expected = `{"items":[{"featureId":"cut.copywrite","skillId":"story","users":2,"calls":3},{"featureId":"cut.copywrite","skillId":"dep","users":1,"calls":2},{"featureId":"cut.vision","skillId":"story","users":1,"calls":1}],"readOnly":false}`
 	for _, token := range []string{root, ai, ai} {
 		if got := call(token, "GET", path, "", 200); got != expected {
 			t.Fatal(got)

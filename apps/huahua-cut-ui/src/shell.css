@@ -675,15 +675,32 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .wz-summary span { background: var(--hh-surface-3); color: var(--hh-text-2); }
 .ex-title-ic { display: none; }
 .hh-layer--dialog > .export-dialog { max-height: calc(100dvh - 56px); }
-.export-dialog .ex-body { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 20px; }
-.export-dialog .ex-cover img, .export-dialog .ex-cover .ph { border-radius: 12px; background: var(--hh-field); border: 0; }
-.export-dialog .ex-meta { font: 12px var(--hh-font-mono); color: var(--hh-text-2); }
+/* 左边是导出后的画面，右边一行一项：标签一列、控件一列，提示在控件下面 */
+.export-dialog .ex-body { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 28px; align-items: start; }
+.export-dialog .ex-cover { position: sticky; top: 0; gap: 12px; }
+.export-dialog .ex-stage { height: 296px; display: grid; place-items: center; border-radius: 12px; background: var(--hh-field); overflow: hidden; color: var(--hh-text-3); }
+.hh-light .export-dialog :is(.ex-stage, .ex-dir > span) { background: var(--hh-seg-bg); }
+.export-dialog .ex-stage--sound svg.lucide { width: 36px; height: 36px; }
+.export-dialog .ex-stage canvas { display: block; background: #000; }
+.export-dialog .ex-meta { gap: 5px; font: 12px/1.4 var(--hh-font-mono); color: var(--hh-text-2); }
 .export-dialog .ex-meta b { color: var(--hh-text); }
-.export-dialog .ex-form { display: flex; flex-direction: column; gap: 14px; }
-.export-dialog .ex-form .hh-seg { flex-wrap: wrap; }
-.export-dialog .ex-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.export-dialog .ex-notices { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.export-dialog .ex-notices li { display: flex; gap: 7px; padding: 8px 10px; border-radius: 8px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); line-height: 1.5; }
+.export-dialog .ex-notices svg.lucide { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.export-dialog .ex-notices button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--hh-fw-semibold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.export-dialog .ex-form { display: flex; flex-direction: column; gap: 8px; }
+.export-dialog .ex-form .hh-field { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 14px; row-gap: 5px; margin: 0; }
+.export-dialog .ex-form .hh-field > :not(.hh-field__top) { grid-column: 2; }
+.export-dialog .ex-form .hh-field__top { grid-row: 1; height: 34px; align-items: center; }
+.export-dialog .ex-form .hh-field__label { font-weight: var(--hh-fw-medium); color: var(--hh-text-2); white-space: nowrap; }
+.export-dialog .ex-form .hh-field__control { min-height: 34px; display: grid; align-items: center; justify-items: start; }
+.export-dialog .ex-form .hh-field__control > :is(.ex-dir, .hh-input, .hh-input-wrap) { width: 100%; }
+.export-dialog .ex-form .hh-field__hint { line-height: 1.5; }
+.export-dialog .ex-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.export-dialog .ex-pair { display: inline-flex; align-items: center; gap: 10px; font-size: var(--hh-fs-12); color: var(--hh-text-2); }
+.export-dialog .ex-dims { font: 12px var(--hh-font-mono); color: var(--hh-text-3); }
 .export-dialog .ex-hw { display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 0; border: 0; background: none; color: var(--hh-text-2); cursor: default; }
-.export-dialog .ex-note { font-size: var(--hh-fs-12); color: var(--hh-text-3); line-height: 1.6; padding: 0; background: none; }
+.export-dialog .ex-note { margin-left: 74px; font-size: var(--hh-fs-12); color: var(--hh-text-3); line-height: 1.6; padding: 0; border: 0; background: none; }
 
 /* ---------- 窄窗口 ---------- */
 @media (max-width: 1100px) {
@@ -726,7 +743,9 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
   .wz-side li em { display: none; }
   .ratio-cards, .tpl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .export-dialog .ex-body { grid-template-columns: minmax(0, 1fr); }
-  .export-dialog .ex-cover { display: none; }
+  /* 窄窗口不放画面，提醒仍要看得到 */
+  .export-dialog .ex-cover { display: flex; position: static; }
+  .export-dialog :is(.ex-stage, .ex-meta) { display: none; }
 }
 
 /* 本机语音识别：安装提示和进度 */

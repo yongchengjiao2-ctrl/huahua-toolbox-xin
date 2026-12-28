@@ -38,7 +38,7 @@ func gatewayCode(err error) string {
 
 // agentPost 调用多轮接口。owner 是任务所属账号：换了账号就不能再代它提交。
 func (h *AIHub) agentPost(ctx context.Context, owner, path string, in, out any, push func(cutjob.AgentDelta)) error {
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		return errMCPOnly
 	}
 	h.mu.Lock()
