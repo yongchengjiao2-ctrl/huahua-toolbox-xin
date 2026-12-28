@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -76,10 +77,7 @@ func (j *jobs) reserve(ctx context.Context, r *record) error {
 	case errors.Is(err, ErrRequote):
 		return j.deny(r, codeRequote)
 	}
-	if id != "" { // 冻结了但不能用：退回
-		return j.deny(r, codeBilling)
-	}
-	return err
+	return err // 不管有没有带回冻结号，都再问一次：同一订单幂等
 }
 
 func (j *jobs) deny(r *record, code string) error {
@@ -248,7 +246,7 @@ func (j *jobs) generate(r *record) error {
 		r.CostE6 -= cost
 		return j.fail(r, codeRejected, pGenerating)
 	}
-	if err != nil || len(a.Data) == 0 {
+	if p, bad := parseWAV(a.Data); err != nil || bad != nil || p.silent() {
 		j.uncertain(r)
 		return j.commit(r, pGenerating)
 	}
@@ -302,17 +300,20 @@ func (j *jobs) separate(r *record) error {
 			}
 			return j.splitFailed(r, codeRejected, from)
 		}
-		if err == nil && !matches(tracks, r.Kinds) {
-			err = ErrUncertain
+		var heard []Audio
+		var empty []Kind
+		if err == nil {
+			heard, empty, err = hear(tracks, r.Kinds)
 		}
 		if err != nil {
 			j.uncertain(r)
 			return j.commit(r, from)
 		}
 		j.store.addTiming("split", j.nowMs()-r.StartedMs)
-		if err = j.keep(r, tracks); err != nil {
+		if err = j.keep(r, heard); err != nil {
 			return j.splitFailed(r, codeInternal, from)
 		}
+		r.Empty = empty
 		j.opt.hook("split:saved")
 		r.Phase, r.Outcome = pSettle, Ready
 		if err = j.commit(r, from); err == nil {
@@ -322,16 +323,26 @@ func (j *jobs) separate(r *record) error {
 	}
 }
 
-func matches(tracks []Audio, kinds []Kind) bool {
+// hear 核对条数和顺序，把全静音的分出来：那几条不交付、不收费。全部静音当作没有结果。
+func hear(tracks []Audio, kinds []Kind) (heard []Audio, empty []Kind, err error) {
 	if len(tracks) != len(kinds) {
-		return false
+		return nil, nil, ErrUncertain
 	}
 	for i, t := range tracks {
-		if t.Kind != kinds[i] || len(t.Data) == 0 {
-			return false
+		p, err := parseWAV(t.Data)
+		if err != nil || t.Kind != kinds[i] {
+			return nil, nil, ErrUncertain
+		}
+		if p.silent() {
+			empty = append(empty, t.Kind)
+		} else {
+			heard = append(heard, t)
 		}
 	}
-	return true
+	if len(heard) == 0 {
+		return nil, nil, ErrUncertain
+	}
+	return heard, empty, nil
 }
 
 // keep 把声音落盘并记到任务里。失败时不留下只写了一半的记录。
@@ -401,13 +412,8 @@ func (j *jobs) closeOnce(id string) bool {
 	j.opt.hook(from + ":before")
 	switch from {
 	case pSettle:
-		var delivered []string
-		for _, l := range r.Lines {
-			if r.Outcome == Ready || l.ID == "base" {
-				delivered = append(delivered, l.ID)
-			}
-		}
-		charged, err := j.opt.Ledger.Settle(ctx, r.Order, r.Reservation, r.ReservedMicros, delivered)
+		o, delivered := bill(r)
+		charged, err := j.opt.Ledger.Settle(ctx, o, r.Reservation, r.ReservedMicros, delivered)
 		if err != nil {
 			return false
 		}
@@ -429,6 +435,25 @@ func (j *jobs) closeOnce(id string) bool {
 	j.opt.hook(from + ":after")
 	r.Phase, r.FinishedMs, r.ExpectedMs = pDone, j.nowMs(), 0
 	return j.store.save(r, from) == nil
+}
+
+// bill 给出这次要收费的明细：没拆成只收基础价，全静音的类不收。
+func bill(r *record) (Order, []string) {
+	o := r.Order
+	var delivered []string
+	if r.Action == Split && len(r.Empty) > 0 {
+		// 拆分声音只有一行总价，按条数分成「有声音」和「静音」两行，合计不变。
+		n := int64(len(r.Kinds))
+		part := ceilRatio(o.TotalMicros, n-int64(len(r.Empty)), n)
+		o.Lines = []Line{{ID: lineSplit, Micros: part}, {ID: "empty", Micros: o.TotalMicros - part}}
+		return o, []string{lineSplit}
+	}
+	for _, l := range r.Lines {
+		if l.ID == lineBase || r.Outcome == Ready && !slices.Contains(r.Empty, Kind(l.ID)) {
+			delivered = append(delivered, l.ID)
+		}
+	}
+	return o, delivered
 }
 
 func (j *jobs) expected(stage string, def time.Duration) int64 {
@@ -464,3 +489,22 @@ func (j *jobs) expire() {
 		log.Print("声音设计：清理多余文件失败，稍后再试")
 	}
 }
+
+// OpenPipeline 接好内置暂存、供应商和任务库，给 ServiceOptions.OpenJobs 用。
+func OpenPipeline(d PipelineDeps) (Jobs, error) {
+	stage := NewStage(d.Provider)
+	j, err := NewJobs(Options{Dir: d.Dir, Key: d.Key, Provider: NewProvider(d.Provider, stage), Ledger: d.Ledger, Cost: d.Cost})
+	if err != nil {
+		stage.Close()
+		return nil, err
+	}
+	return &pipeline{j, stage}, nil
+}
+
+type pipeline struct {
+	Jobs
+	stage *Stage
+}
+
+// Close 先停任务，再停暂存，最后用完的画面才来得及删。
+func (p *pipeline) Close() error { return errors.Join(p.Jobs.Close(), p.stage.Close()) }

@@ -15,10 +15,13 @@ type pcm struct {
 	data           []byte // 交错的 16 位采样
 }
 
-// silent：每个采样都不超过 ±1，和本机导入时的判断一致。
+// quietPeak 约 −72 dBFS，正常播放时听不见；很轻的环境声远高于它。
+const quietPeak = 8
+
+// silent：没有任何一个采样超过 quietPeak。
 func (p pcm) silent() bool {
 	for i := 0; i+1 < len(p.data); i += 2 {
-		if v := int16(binary.LittleEndian.Uint16(p.data[i:])); v > 1 || v < -1 {
+		if v := int16(binary.LittleEndian.Uint16(p.data[i:])); v > quietPeak || v < -quietPeak {
 			return false
 		}
 	}

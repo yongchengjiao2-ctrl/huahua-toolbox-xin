@@ -474,6 +474,7 @@ func TestReserveRefusals(t *testing.T) {
 		review bool
 	}{
 		{&stubLedger{err: ErrRequote}, ErrRequote, "price_changed", false},
+		{&stubLedger{id: "held", err: errDown}, nil, "billing", true},
 		{&stubLedger{id: "held", err: ErrRequote}, nil, "price_changed", false},
 		{&stubLedger{err: errDown}, nil, "billing", true},
 	} {
@@ -662,4 +663,49 @@ func TestFormalBinariesHaveNoMock(t *testing.T) {
 	if strings.Contains(string(out), "soundmock") {
 		t.Fatal("正式程序引用了模拟供应商")
 	}
+}
+
+// 拆出来全静音的类：不交付、不收费；全部静音当作没拆成。
+func TestEmptyTracks(t *testing.T) {
+	v := video(t)
+	r := openRig(t, t.TempDir(), ok(), nil)
+	total := order("x", "u", "x", Design, five...).TotalMicros
+	all := up(total, 85, 100)
+	run := func(id string, action Action, media []byte, kinds []Kind, silent ...Kind) Job {
+		t.Helper()
+		f := ok()
+		f.Silent = silent
+		if err := r.provider.Set(f); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Create(t.Context(), order(id, "u", id, action, kinds...), "", media); err != nil {
+			t.Fatal(err)
+		}
+		return r.wait(t, "u", id)
+	}
+	j := run("a", Design, v, five, Voice, FX)
+	if j.Status != Ready || kindsOf(j) != "full,foley,music,ambience" || fmt.Sprint(j.Empty) != "[fx voice]" || j.ChargedMicros != up(all, total-2*perKind, total) {
+		t.Fatal(j)
+	}
+	if err := second(r.Track(t.Context(), "u", "a", Voice)); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if j = run("b", Design, v, five, five...); j.Status != Partial || len(j.Empty) != 0 || j.ChargedMicros != up(all, base, total) {
+		t.Fatal(j)
+	}
+	full, err := r.Track(t.Context(), "u", "a", Full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	split := up(3*perKind, 85, 100)
+	if j = run("c", Split, full.Data, []Kind{FX, Music, Voice}, Voice); j.Status != Ready || kindsOf(j) != "fx,music" || j.ChargedMicros != up(split, up(3*perKind, 2, 3), 3*perKind) {
+		t.Fatal(j)
+	}
+	if len(j.Lines) != 1 || j.Lines[0].Micros != 3*perKind {
+		t.Fatal("报价明细被改了", j.Lines)
+	}
+	if j = run("d", Split, full.Data, []Kind{FX, Music}, FX, Music); j.Status != Failed || j.ChargedMicros != 0 {
+		t.Fatal(j)
+	}
+	r.reconcile(t, "u")
 }

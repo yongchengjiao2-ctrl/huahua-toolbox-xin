@@ -446,6 +446,14 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, user string) {
 	s.job(w)(s.jobs.Create(r.Context(), o, meta.Prompt, media))
 }
 
+func clone(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 func (s *Server) adminConfig() map[string]any {
 	c := s.cfg
 	testers := []map[string]string{}
@@ -476,10 +484,13 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, path string) {
 	case "PUT /config":
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// 解码会写进指针和切片指向的内存，先全部复制，被拒绝时原配置才不会变。
 		next := s.cfg
+		next.TesterIDs = slices.Clone(next.TesterIDs)
+		next.BaseMicros, next.SplitMicros = clone(next.BaseMicros), clone(next.SplitMicros)
 		next.Kinds = map[soundgw.Kind]kindPrice{}
 		for k, v := range s.cfg.Kinds {
-			next.Kinds[k] = v
+			next.Kinds[k] = kindPrice{Open: v.Open, Micros: clone(v.Micros)}
 		}
 		in := struct {
 			*config

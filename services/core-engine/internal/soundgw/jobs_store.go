@@ -50,7 +50,7 @@ type record struct {
 
 func (r *record) view() Job {
 	j := r.Job
-	j.Tracks, j.Error = []JobTrack{}, nil
+	j.Tracks, j.Empty, j.Error = []JobTrack{}, nil, nil
 	switch r.Phase {
 	case pReserve, pFrozen:
 		j.Status = Queued
@@ -63,7 +63,7 @@ func (r *record) view() Job {
 	default:
 		j.Status, j.Error = r.Outcome, r.Fail
 		if r.Outcome != Failed {
-			j.Tracks = r.Tracks
+			j.Tracks, j.Empty = r.Tracks, r.Empty
 		}
 	}
 	return j
