@@ -202,7 +202,7 @@ test("11 生成设置：比例、画质、张数", async () => {
     const settings = page.getByRole("button", { name: /^生成设置：/ });
     await settings.click();
     await shot(page, "11-generation-settings");
-    await page.getByText("16:9", { exact: true }).first().click();
+    await page.locator(".ant-popover").getByText("16:9", { exact: true }).first().click(); // 灵感卡片上也有 16:9 标签，只在弹窗里找
     await page.keyboard.press("Escape");
     await expect(settings).toHaveAccessibleName(/16:9/);
 });
