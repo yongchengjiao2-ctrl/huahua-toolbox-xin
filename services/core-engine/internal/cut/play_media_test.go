@@ -18,24 +18,25 @@ func TestPlayWhy(t *testing.T) {
 	with := func(f func(*playProbe)) *playProbe { p := good; f(&p); return &p }
 	for _, x := range []struct {
 		name, path, mode string
-		broken           bool
+		broken, slow     bool
 		p                *playProbe
 		want             string
 	}{
-		{"本地 1080P", "/a.mp4", "", false, &good, ""},
-		{"4K", "/a.mp4", "", false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), "big"},
-		{"竖屏 4K", "/a.mp4", "", false, with(func(p *playProbe) { p.w, p.h = 2160, 3840 }), "big"},
-		{"H.265", "/a.mp4", "", false, with(func(p *playProbe) { p.codec = "hevc" }), "codec"},
-		{"10 位 H.264", "/a.mp4", "", false, with(func(p *playProbe) { p.pix = "yuv420p10le" }), "codec"},
-		{"装在 avi 里", "/a.avi", "", false, with(func(p *playProbe) { p.wrap = "avi" }), "codec"},
-		{"mkv", "/a.mkv", "", false, with(func(p *playProbe) { p.wrap = "matroska,webm" }), "codec"},
-		{"码率很高", "/a.mp4", "", false, with(func(p *playProbe) { p.bitRate = 90e6 }), "rate"},
-		{"网络共享", `\\192.168.1.2\片\a.mp4`, "", false, &good, "network"},
-		{"全部都做", "/a.mp4", "all", false, &good, "all"},
-		{"关掉", `\\192.168.1.2\片\a.mp4`, "off", false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), ""},
-		{"关掉，但播放器放不了", "/a.mp4", "off", true, &good, "broken"},
+		{"本地 1080P", "/a.mp4", "", false, false, &good, ""},
+		{"4K", "/a.mp4", "", false, false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), "big"},
+		{"竖屏 4K", "/a.mp4", "", false, false, with(func(p *playProbe) { p.w, p.h = 2160, 3840 }), "big"},
+		{"H.265", "/a.mp4", "", false, false, with(func(p *playProbe) { p.codec = "hevc" }), "codec"},
+		{"10 位 H.264", "/a.mp4", "", false, false, with(func(p *playProbe) { p.pix = "yuv420p10le" }), "codec"},
+		{"装在 avi 里", "/a.avi", "", false, false, with(func(p *playProbe) { p.wrap = "avi" }), "codec"},
+		{"mkv", "/a.mkv", "", false, false, with(func(p *playProbe) { p.wrap = "matroska,webm" }), "codec"},
+		{"码率很高", "/a.mp4", "", false, false, with(func(p *playProbe) { p.bitRate = 90e6 }), "rate"},
+		{"网络共享", `\\192.168.1.2\片\a.mp4`, "", false, false, &good, "network"},
+		{"全部都做", "/a.mp4", "all", false, false, &good, "all"},
+		{"播起来卡", "/a.mp4", "", false, true, &good, "slow"},
+		{"关掉", `\\192.168.1.2\片\a.mp4`, "off", false, false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), ""},
+		{"关掉，但播放器放不了", "/a.mp4", "off", true, false, &good, "broken"},
 	} {
-		if got := playWhy(&Media{Path: x.path}, x.p, x.broken, x.mode); got != x.want {
+		if got := playWhy(&Media{Path: x.path}, x.p, x.broken, x.slow, x.mode); got != x.want {
 			t.Errorf("%s：%q，应为 %q", x.name, got, x.want)
 		}
 	}
@@ -75,7 +76,7 @@ func TestPlayMedia(t *testing.T) {
 	wait := func(why string, ok func(map[string]*PlayMedia) bool) map[string]*PlayMedia {
 		t.Helper()
 		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-			m, err := e.PlayMedia(p.ID, nil)
+			m, err := e.PlayMedia(p.ID, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

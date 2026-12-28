@@ -14,7 +14,7 @@ import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, hasKeys, speedAt, srcAt } from "./anim";
 import { withAnim } from "./clipanim";
 import { mixGain } from "./mix";
-import { clockWait, followClock } from "./sound/follow";
+import { clockWait, followClock, rollTo } from "./sound/follow";
 import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
 import { levelAt, setLoud } from "./sound/level";
 import { useMaster } from "./sound/solo";
@@ -47,8 +47,8 @@ function syncTail(s: Slot, c: Clip, t: number, playing: boolean, rate = 1) {
   sync(s, c, t, playing, true, 0, rate);
 }
 
-/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；early：还没轮到，先悄悄播着 */
-function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, early = false) {
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍 */
+function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1) {
   const el = s.el, want = Math.max(0, seconds(s, c, t)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
   el.muted = muted || useMaster.getState().off;
@@ -56,11 +56,11 @@ function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
-    followClock(el, want, speedAt(c, t - c.startUs) * k, early); // 曲线变速逐帧调速
+    followClock(el, want, speedAt(c, t - c.startUs) * k); // 曲线变速逐帧调速
     if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
-    if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = want;
+    if (Math.abs(el.currentTime - want) > 0.02) { s.sought = performance.now(); el.currentTime = want; }
   }
 }
 
@@ -159,7 +159,11 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
   for (const n of needs) if (!seen.live.has(n.clip.id)) {
     if (playing && n.lead > 0 && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
       const s = pool.get(n.p, n.clip, n.kind, n.back, false);
-      if (!s.bad) { sync(s, n.clip, n.t, true, true, 0, n.rate, true); continue; }
+      if (!s.bad) {
+        s.el.muted = true;
+        rollTo(s.el, Math.max(0, seconds(s, n.clip, n.from)), n.lead, speedAt(n.clip, 0) * n.rate);
+        continue;
+      }
     }
     pool.prime(n);
   }
@@ -315,7 +319,7 @@ export function Player() {
     let buffering = false;
     let waitingAt = 0;
     let stuckAt = 0;
-    let was = false;
+    let was = false, playedAt = 0;
     let calmAt = 0, seenT = -1;
     let drawnAt = -Infinity, drawnT = -1, drawnP: Project | undefined, owed = true;
     const loop = (now: number) => {
@@ -339,8 +343,9 @@ export function Player() {
         }
         let t = useCut.getState().playheadUs;
         if (st.playing) {
-          const wait = clockWait() * US, step = Math.min(now - last, 100) * 1000;
-          if (!buffering) t += Math.max(step * 0.2, step - wait);
+          if (!was) playedAt = now;
+          const first = now - playedAt < 600, wait = clockWait(first) * US, step = Math.min(now - last, 100) * 1000;
+          if (!buffering) t += Math.max(first ? 0 : step * 0.2, step - wait);
           const e = timelineEnd(p);
           if (!was && useCut.getState().playheadUs >= e) t = 0; // 停在结尾时再按播放，从头来
           if (t >= e) {
@@ -377,6 +382,7 @@ export function Player() {
           st.toast("这一段一直读不出来，请检查素材位置或磁盘连接", "err");
           waitingAt = 0;
         }
+        if (buffering && now - waitingAt > 250) pool.slow(p, pending); // 真的读不动：改用预览文件
         if (buffering && now - waitingAt > 80) pool.pauseAll(); // 等得很短就不停声音，停了再起反而更卡
         sayPlaying(!!pending && now - stuckAt > 300, bad);
         owed = draw ? !!pending || hold : owed || !!pending || hold;

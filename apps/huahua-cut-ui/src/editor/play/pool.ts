@@ -5,13 +5,13 @@ import { US } from "@/lib/util";
 import { srcAt } from "../anim";
 import { quiet } from "../sound/level";
 import { carries, type Need } from "./plan";
-import { reportBroken, type Source, sourceOf } from "./source";
+import { reportBroken, reportSlow, type Source, sourceOf } from "./source";
 
 export type El = HTMLVideoElement | HTMLAudioElement;
 /** 提前这么多秒先悄悄播起来，轮到它时已经在走了 */
 export const ROLL = 0.4;
 
-export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
+export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
 
 /** 解出新的一帧就记一下。浏览器没有这个通知时一直当作有新的 */
 function watch(s: Slot) {
@@ -66,6 +66,11 @@ export class Pool {
       slot.bad = { at: performance.now(), code: 4 };
       if (source.own) reportBroken(p, slot.mid);
     });
+    el.addEventListener("seeked", () => {
+      const took = slot.sought ? performance.now() - slot.sought : 0;
+      slot.sought = undefined;
+      if (took > 600 && kind === "video" && source.own) reportSlow(p, slot.mid, 1);
+    });
     el.src = source.src;
     return slot;
   }
@@ -109,8 +114,13 @@ export class Pool {
     if (el.readyState < 1 || el.seeking) return;
     const v = n.clip, ahead = !n.exact && !n.back && v.kind !== "freeze" ? ROLL : 0;
     const first = Math.max(0, seconds(s, v, n.from) - ahead * (v.speed || 1));
-    if (Math.abs(el.currentTime - first) > 0.02 && el.paused) el.currentTime = first;
+    if (Math.abs(el.currentTime - first) > 0.02 && el.paused) { s.sought = performance.now(); el.currentTime = first; }
     if (!el.paused) el.pause();
+  }
+
+  /** 播到这里等了很久：原片读不动 */
+  slow(p: Project, mid: string) {
+    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.source.own && s.kind === "video") return reportSlow(p, mid, 2);
   }
 
   ready(p: Project, mid: string, at: number) {

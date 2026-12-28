@@ -163,7 +163,7 @@ export const api = {
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
   /** 播放器该读原片还是预览文件，见 editor/play/source.ts */
-  playMedia: (id: string, broken: string[]) => req<{ media: Record<string, import("@/editor/play/source").PlayMedia> }>("GET", `/api/cut/projects/${id}/play${broken.length ? `?broken=${broken.map(encodeURIComponent).join(",")}` : ""}`),
+  playMedia: (id: string, broken: string[], slow: string[]) => req<{ media: Record<string, import("@/editor/play/source").PlayMedia> }>("GET", `/api/cut/projects/${id}/play?broken=${broken.map(encodeURIComponent).join(",")}&slow=${slow.map(encodeURIComponent).join(",")}`),
   reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
   echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),

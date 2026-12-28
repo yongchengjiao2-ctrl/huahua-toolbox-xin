@@ -8,6 +8,10 @@ const [, , W, PORT, MEDIA, KIND, NET, WHAT, OUT] = process.argv, US = 1e6;
   const memo = `${W}/project-${KIND}.json`; let made = fs.existsSync(memo) && JSON.parse(fs.readFileSync(memo));
   if (!made) { made = await build(api, MEDIA, KIND); fs.writeFileSync(memo, JSON.stringify(made)); }
   const project = (await api('GET', '/api/cut/projects/' + made.id)).project; await api('POST', `/api/cut/projects/${made.id}/open`, {});
+  if (NEW) { // PREVIEW：预览文件 auto | all | off。WARM：先等后台做完，最多等这么多秒
+    await api('PUT', '/api/cut/settings', { ...(await api('GET', '/api/cut/info')).settings, previewFiles: { all: 'all', off: 'off' }[process.env.PREVIEW] || '' });
+    for (let t0 = Date.now(), ok = 0; process.env.WARM && Date.now() - t0 < +process.env.WARM * 1000 && ok < 3;) { const { media } = await api('GET', `/api/cut/projects/${made.id}/play`); ok = Object.values(media).some((v) => [...(v.picture || []), ...(v.sound || [])].some((f) => f.status === 'working')) ? 0 : ok + 1; await new Promise((r) => setTimeout(r, 700)); }
+  }
   const via = await net(+PORT, NET), b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), ctx = await b.newContext({ viewport: { width: 1600, height: 1000 } }), c = await ctx.newPage();
   const errs = []; c.on('pageerror', (e) => errs.push(e.message));
   await c.addInitScript(() => {
@@ -28,7 +32,7 @@ const [, , W, PORT, MEDIA, KIND, NET, WHAT, OUT] = process.argv, US = 1e6;
     requestAnimationFrame(tick); window.__els = els;
   });
   await c.goto(`http://127.0.0.1:${via.port}/?token=${token}`); await c.waitForTimeout(1000); if (!(await c.locator('.timeline').count())) await c.locator('.draft').first().click();
-  await c.locator('.tl-zoom').waitFor(); if (process.env.WARM) await c.waitForFunction(() => !document.querySelector('.pv-work'), null, { timeout: +process.env.WARM * 1000, polling: 500 }).catch(() => console.log('预览文件没等到'));
+  await c.locator('.tl-zoom').waitFor();
   await c.waitForTimeout(3000);
   if (process.env.PROFILE) { const cdp = await ctx.newCDPSession(c); await cdp.send('Profiler.enable'); await cdp.send('Performance.enable'); const m = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); await c.locator('.playbtn').click(); await c.waitForTimeout(500); const a = await m(); await cdp.send('Profiler.start'); await c.waitForTimeout(12000); const { profile } = await cdp.send('Profiler.stop'), z = await m(); const self = {}, dt = profile.timeDeltas, by = new Map(profile.nodes.map((n) => [n.id, n])); profile.samples.forEach((id, i) => { const f = by.get(id).callFrame, k = f.functionName + ' ' + f.url.split('/').pop() + ':' + f.lineNumber + ':' + f.columnNumber; self[k] = (self[k] || 0) + dt[i] / 1000; }); const up = {}; for (const n of profile.nodes) for (const k of n.children || []) up[k] = n; profile.samples.forEach((id, i) => { const n = by.get(id); if (!/drawImage|getImageData/.test(n.callFrame.functionName)) return; let q = up[id], path = n.callFrame.functionName; for (let k = 0; k < 4 && q; k++, q = up[q.id]) path += ' < ' + q.callFrame.functionName; self[path] = (self[path] || 0) + dt[i] / 1000; }); console.log(Object.entries(self).sort((x, y) => y[1] - x[1]).slice(0, 22).map(([k, v]) => Math.round(v) + ' ' + k).join('\n')); for (const k of ['TaskDuration', 'ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration']) console.log(k, (z[k] - a[k]).toFixed(2)); await b.close(); process.exit(0); }
   if (process.env.DEBUG) { const dump = () => c.evaluate(() => [document.querySelector('.tc').innerText.replace(/\n/g, ''), document.querySelector('.pv-say')?.innerText, ...[...window.__els].filter((e) => e.getAttribute('src')).map((e) => `${e.tagName[0]} ${e.src.replace(/token.*/, '').slice(17, 22)}..${e.src.replace(/\?.*/, '').slice(-24)} r${e.readyState}n${e.networkState}${e.seeking ? 's' : ''}${e.paused ? 'p' : ''} ${e.currentTime.toFixed(2)} x${e.playbackRate.toFixed(2)} ${e.error ? 'E' + e.error.code : ''}`)].join('\n   ')); console.log(await dump()); await c.locator('.playbtn').click(); for (let i = 0; i < +process.env.DEBUG; i++) { await c.waitForTimeout(700); console.log(await dump()); } await b.close(); process.exit(0); }
@@ -66,9 +70,14 @@ function study(rows, p, whole) {
     const dt = i ? r.now - play[i - 1].now : 16; if (i) gaps.push(dt);
     const T = at(r);
     if ((r.luma < 8 || r.dark > 0.97) && !fades.some((f) => clock(r) > f - 0.15 && clock(r) < f + 0.5)) { dark.push([Math.round(r.now - t0), r.tc]); black++; blackMs += dt; }
-    if (r.h !== lastH) { if (lastH !== undefined) { if (first === undefined) first = r.now - t0; else if (r.now - lastAt > 100) stalls.push([Math.round(lastAt - t0), Math.round(r.now - lastAt)]); } lastH = r.h; lastAt = r.now; }
+    if (r.h !== lastH) { if (lastH !== undefined) { if (first === undefined || (r.now - lastAt > 60 && lastAt - t0 < 150)) first = r.now - t0; /* 按下播放到真的走起来，算起播，不算停顿 */ else if (r.now - lastAt > 100) stalls.push([Math.round(lastAt - t0), Math.round(r.now - lastAt)]); } lastH = r.h; lastAt = r.now; }
     if (r.code) shown.add(r.code.join()); if (T === undefined) return;
-    for (const [src, cur0] of r.snd) { const own = /media\/([^/?]+)/.exec(src)?.[1], [m, off] = own ? [own, 0] : fileOf[/play\/([^/?]+)/.exec(src)?.[1]] || [], c = m && near(voice.filter((x) => x.mediaId === m), cur0 + off), cur = cur0 + (off || 0); if (c && Math.abs(c.startUs / 1e6 + cur - c.inUs / 1e6 - T) < 2) sync.push(Math.abs((c.startUs / 1e6 + cur - c.inUs / 1e6 - T) * 1000)); }
+    for (const [src, cur0] of r.snd) { const own = /media\/([^/?]+)/.exec(src)?.[1], [m, off] = own ? [own, 0] : fileOf[/play\/([^/?]+)/.exec(src)?.[1]] || [], c = m && near(voice.filter((x) => x.mediaId === m), cur0 + off), cur = cur0 + (off || 0); if (!c) continue;
+      // 一帧要显示 1/帧率 秒，声音落在这段时间里就是对上了，差值从最近的一头算
+      const a = c.startUs / 1e6 + cur - c.inUs / 1e6, half = 0.5 / fpsOf(r.code[0]), e = Math.max(0, Math.abs(a - T) - half) * 1000;
+      if (process.env.SYNC && e > 40) console.log(Math.round(a > T ? e : -e), 'ms 片段开始后', (T - c.startUs / 1e6).toFixed(2), '在', T.toFixed(2), '钟', clock(r).toFixed(2));
+      if (Math.abs(a - T) < 2) sync.push(e);
+    }
   });
   const tail = play.at(-1).now - lastAt; if (!whole && tail > 100) stalls.push([Math.round(lastAt - t0), Math.round(tail)]);
   const q = (a, k) => (a.length ? Math.round([...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * k)]) : null), secs = (play.at(-1).now - t0) / 1000, vis = Math.max(...p.tracks.flatMap((t) => t.clips.map((x) => x.startUs + x.durationUs))) / 1e6;

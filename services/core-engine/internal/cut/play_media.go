@@ -44,7 +44,7 @@ type PlayFile struct {
 
 // PlayMedia 一份素材播放时该读什么。没有 Picture 就直接读原片。
 type PlayMedia struct {
-	// Why：为什么不直接读原片 network | big | codec | rate | broken | all
+	// Why：为什么不直接读原片 network | big | codec | rate | slow | broken | all
 	Why string `json:"why,omitempty"`
 	// Bad：原片读不到 missing 文件不在 | offline 网络盘连不上 | damaged 打不开
 	Bad     string     `json:"bad,omitempty"`
@@ -74,6 +74,7 @@ type playJobs struct {
 	probes map[string]*playProbe // 素材内容 → 看到的格式
 	jobs   map[string]*playJob   // 输出文件 → 进度
 	broken map[string]bool       // 播放器说放不了的
+	slow   map[string]bool       // 播放器说读不动的
 	stop   map[string]context.CancelFunc
 	ctx    map[string]context.Context
 	turn   [2]sync.Mutex // 画面、声音各一次只做一个，不和播放抢
@@ -119,7 +120,7 @@ func (e *Engine) StopPlayJobs(keep string) {
 }
 
 // PlayMedia 草稿里用到的每份素材该怎么播。没准备好的马上开始在后台准备，好了发 play 事件。
-func (e *Engine) PlayMedia(projectID string, broken []string) (map[string]*PlayMedia, error) {
+func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]*PlayMedia, error) {
 	p, err := e.GetProject(projectID)
 	if err != nil {
 		return nil, err
@@ -151,11 +152,17 @@ func (e *Engine) PlayMedia(projectID string, broken []string) (map[string]*PlayM
 	defer e.play.mu.Unlock()
 	if e.play.jobs == nil {
 		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
+		e.play.slow = map[string]bool{}
 		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
 	}
 	for _, id := range broken {
 		if m := p.FindMedia(id); m != nil {
 			e.play.broken[playKey(m, false)] = true
+		}
+	}
+	for _, id := range slow {
+		if m := p.FindMedia(id); m != nil {
+			e.play.slow[playKey(m, false)] = true
 		}
 	}
 	ctx := e.play.ctx[projectID]
@@ -187,7 +194,7 @@ func (e *Engine) PlayMedia(projectID string, broken []string) (map[string]*PlayM
 		}
 		v.Bad, v.Codec = pr.bad, pr.codec
 		if m.Kind == "video" {
-			v.Why = playWhy(m, pr, e.play.broken[key], mode)
+			v.Why = playWhy(m, pr, e.play.broken[key], e.play.slow[key], mode)
 		} else if networkPath(m.Path) && mode != "off" {
 			v.Why = "network"
 		}
@@ -204,7 +211,7 @@ func (e *Engine) PlayMedia(projectID string, broken []string) (map[string]*PlayM
 type playRange struct{ from, to int64 }
 
 // playWhy 要不要做预览文件。播放器放不了的，关掉预览文件也做，否则只能看着不动的画面。
-func playWhy(m *Media, p *playProbe, broken bool, mode string) string {
+func playWhy(m *Media, p *playProbe, broken, slow bool, mode string) string {
 	if broken {
 		return "broken"
 	}
@@ -223,6 +230,8 @@ func playWhy(m *Media, p *playProbe, broken bool, mode string) string {
 		return "rate"
 	case networkPath(m.Path):
 		return "network"
+	case slow:
+		return "slow"
 	case mode == "all":
 		return "all"
 	}
@@ -468,14 +477,13 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 	defer os.Remove(tmp)
 	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, append(args, "-f", "mp4", tmp)...)
 	hideWindow(cmd)
-	quietProcess(cmd)
 	var log strings.Builder
 	cmd.Stderr = &log
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startQuiet(cmd); err != nil {
 		return err
 	}
 	last := time.Now()
@@ -494,11 +502,10 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 }
 
 func (s *Server) playMedia(w http.ResponseWriter, r *http.Request) {
-	var broken []string
-	if v := r.URL.Query().Get("broken"); v != "" {
-		broken = strings.Split(v, ",")
+	ids := func(k string) []string {
+		return strings.FieldsFunc(r.URL.Query().Get(k), func(c rune) bool { return c == ',' })
 	}
-	list, err := s.E.PlayMedia(r.PathValue("id"), broken)
+	list, err := s.E.PlayMedia(r.PathValue("id"), ids("broken"), ids("slow"))
 	if err != nil {
 		fail(w, 404, err)
 		return

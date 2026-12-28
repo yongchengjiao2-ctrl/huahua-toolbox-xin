@@ -12,7 +12,7 @@ export interface PlayMedia { why?: string; bad?: "missing" | "offline" | "damage
 export const useSources = create<{ id: string; media: Record<string, PlayMedia> }>(() => ({ id: "", media: {} }));
 
 /** 播放器放不了的素材，告诉引擎去做预览文件 */
-const broken = new Set<string>();
+const broken = new Set<string>(), slow = new Set<string>(), strikes = new Map<string, number>();
 let asking = false, again: string | undefined, timer = 0, retry = 0;
 export function askSources(id: string, wait = 0) {
   window.clearTimeout(timer);
@@ -22,7 +22,7 @@ async function ask(id: string) {
   if (asking) { again = id; return; }
   asking = true;
   try {
-    const { media } = await api.playMedia(id, [...broken]);
+    const { media } = await api.playMedia(id, [...broken], [...slow]);
     useSources.setState({ id, media });
     window.clearTimeout(retry);
     if (Object.values(media).some((m) => m.bad)) retry = window.setTimeout(() => void ask(id), 4000); // 等文件回来、网络盘连上
@@ -40,6 +40,14 @@ export function stopSources() {
 export function reportBroken(p: Project, mid: string) {
   if (broken.has(mid)) return;
   broken.add(mid);
+  askSources(p.id);
+}
+/** 原片读不动：停下来等过一次，或两次跳转都很慢，就请引擎做预览文件 */
+export function reportSlow(p: Project, mid: string, weight: number) {
+  const n = (strikes.get(mid) || 0) + weight;
+  strikes.set(mid, n);
+  if (n < 2 || slow.has(mid)) return;
+  slow.add(mid);
   askSources(p.id);
 }
 export const playInfo = (p: Project, mid?: string): PlayMedia | undefined => {

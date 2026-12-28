@@ -25,22 +25,31 @@ export function steerBy(drift: number, quiet = false): number {
 export const jumps: { say?: (row: Record<string, unknown>) => void } = {};
 
 /** 这一帧里正在播的元素各落后时钟多少秒 */
-let lags: number[] = [];
-/** 大家都落后时（刚起播、读盘慢），让时钟等一等，不用每一路都加速去追。返回要等的秒数 */
-export function clockWait(): number {
-  const wait = lags.length ? Math.min(...lags) : 0;
+let lags: { late: number; quiet: boolean }[] = [];
+/** 大家都落后时（读盘慢），让时钟等一等，不用每一路都加速去追。刚按下播放（first）时等到听得见的都走起来，声音画面从一开始就是齐的。返回要等的秒数 */
+export function clockWait(first = false): number {
+  const heard = first ? lags.filter((x) => !x.quiet) : [];
+  const wait = heard.length ? Math.max(...heard.map((x) => x.late)) : lags.length ? Math.min(...lags.map((x) => x.late)) : 0;
   lags = [];
   return wait > 0.01 ? Math.min(wait, 0.25) : 0;
 }
 
-/** 播放中每帧调用：want 是这一刻该播到的素材秒数，rate 是片段速度；early 是还没轮到的，不用时钟等它 */
-export function followClock(el: El, want: number, rate: number, early = false, now = performance.now()) {
+/** 还没轮到的先静音走起来：left 秒以后正好走到 to。按下播放到真的动起来快慢不一，用速度补齐；从素材开头起播、前面没有余量的就慢慢挪 */
+export function rollTo(el: El, to: number, left: number, rate: number) {
+  if (el.seeking || el.readyState === 0) return;
+  const k = (to - el.currentTime) / Math.max(0.03, left), v = Math.min(rate * 3, Math.max(0.0625, k)), near = Math.abs(v - rate) < rate * 0.04 ? rate : v < 0.25 ? 0.0625 : Math.round(v * 20) / 20;
+  if (Math.abs(el.playbackRate - near) > 0.001) el.playbackRate = near;
+  if (el.paused) el.play().catch(() => undefined);
+}
+
+/** 播放中每帧调用：want 是这一刻该播到的素材秒数，rate 是片段速度 */
+export function followClock(el: El, want: number, rate: number, now = performance.now()) {
   let s = states.get(el);
   if (!s) states.set(el, (s = { jumped: -Infinity, check: false, lead: 0.05, steer: false, began: now, from: el.currentTime }));
   if (el.paused) { s.began = now; s.from = el.currentTime; }
   const quiet = el.muted || el.volume === 0, starting = now - s.began < START && Math.abs(el.currentTime - s.from) < 0.02;
   const drift = (el.currentTime - want) / rate; // 换成听的人感觉到的时间
-  if (!el.paused && !el.seeking && !early) lags.push(-drift);
+  if (!el.paused && !el.seeking) lags.push({ late: -drift, quiet });
   if (s.check && !el.paused && now - s.jumped > 60) {
     s.check = false;
     s.lead = Math.min(0.3, Math.max(0, s.lead - drift * 0.7));
