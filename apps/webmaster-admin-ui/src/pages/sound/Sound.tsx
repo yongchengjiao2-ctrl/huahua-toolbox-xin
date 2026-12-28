@@ -7,7 +7,7 @@ import { useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, useConfirm } from "@/components/kit";
 import {
-  applyDraft, changesOf, costOf, credits, creditsShort, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, previewOf, rateOf, RATES, soundApi,
+  applyDraft, changesOf, costOf, credits, creditsShort, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, previewOf, rateOf, RATES, soundApi, storageReady,
   type Action, type Draft, type Kind, type Mode, type RateId, type SoundCheck, type SoundConfig, type SoundSecrets, type Tester,
 } from "@/lib/sound";
 import { useApp } from "@/store/app";
@@ -221,6 +221,13 @@ function Settings() {
         </div>
       )}
 
+      {base.warnings.map((w) => (
+        <div key={w} className="snd-alert is-warning" role="status">
+          <AlertTriangle />
+          <span>{w}</span>
+        </div>
+      ))}
+
       {needs.length > 0 && (
         <div className={"snd-alert" + (draft.mode === "off" ? "" : " is-warning")} role="status">
           <CircleHelp />
@@ -228,7 +235,9 @@ function Settings() {
             <b>{draft.mode === "off" ? "开放前还要做这几件事" : `还差 ${needs.length} 项，不能切到${MODE_LABEL[draft.mode]}`}</b>
           </span>
           <span className="snd-needs">
-            {needs.map((n) => (
+            {needs.map((n) => !n.target ? (
+              <em key={n.key}>{n.label}</em>
+            ) : (
               <button key={n.key} type="button" onClick={() => jump(n.target)}>
                 {n.label}
                 <ArrowRight />
@@ -259,9 +268,9 @@ function Settings() {
         </Card>
         <Card title="视频临时存放">
           <Row label="私有存储桶">
-            <CheckState r={checks.storage} ready={!!base.storage.bucket && base.storage.hasKey} busy={checking === "storage"} good="可用" />
+            <CheckState r={checks.storage} ready={storageReady(base)} busy={checking === "storage"} good="可用" />
           </Row>
-          <Row label="桶名">{base.storage.bucket ? <span className="snd-clip" title={base.storage.bucket}>{base.storage.bucket}</span> : <em>还没填</em>}</Row>
+          <Row label="桶名">{base.storage.bucket ? <span className="snd-clip" title={base.storage.bucket}>{base.storage.bucket}</span> : base.storage.external ? "用服务器自带的暂存" : <em>还没填</em>}</Row>
           <Row label="保留时间">15 分钟后删除</Row>
           <div className="snd-btns">
             <Button icon={<RefreshCw />} loading={checking === "storage"} disabled={!base.storage.bucket || !base.storage.hasKey} onClick={() => runCheck("storage")}>
@@ -480,7 +489,7 @@ function Rates({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void 
             const cost = id === "base" ? gen : sep;
             const hint =
               rate === undefined
-                ? ["is-bad", "填 0 或正数，最多 6 位小数"]
+                ? ["is-bad", "填 0–10000，最多 6 位小数"]
                 : rate === null
                   ? ["is-warn", id === "base" ? "没填价格，不能开放" : "没填价格，不开放"]
                   : rate === 0

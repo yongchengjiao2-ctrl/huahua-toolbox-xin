@@ -287,6 +287,7 @@ export function UsageCard({ cost, title = "用量", links }: { cost?: boolean; t
         <p className="snd-note">正在读取…</p>
       ) : (
         <dl>
+          {u.truncated && <p className="snd-note snd-usage__cut">订单太多，只统计了最近一部分</p>}
           {items.map(([k, v, c]) => (
             <div key={k} className={c}>
               <dt>{k}</dt>

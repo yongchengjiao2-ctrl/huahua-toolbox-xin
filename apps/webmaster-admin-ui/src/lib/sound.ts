@@ -36,7 +36,12 @@ export interface SoundConfig {
   testers: Tester[];
   model: string;
   hasKey: boolean;
-  storage: { bucket: string; hasKey: boolean };
+  /** external：服务器另外接了暂存服务，不填桶也能用 */
+  storage: { bucket: string; hasKey: boolean; external: boolean };
+  /** 服务器给站长的提醒，如没有开启积分计费 */
+  warnings: string[];
+  /** 服务端认为还缺的条件；能在页面上补的由 needsOf 按编辑中的内容算 */
+  missing: { code: string; message: string }[];
   /** 微积分/秒；null = 没填，0 = 免费 */
   baseMicros: number | null;
   splitMicros: number | null;
@@ -85,6 +90,8 @@ export interface SoundUsage {
   chargedMicros: number;
   refundedMicros: number;
   costYuanE6: number;
+  /** 单太多，只统计了最近一部分 */
+  truncated?: boolean;
 }
 
 const BASE = "/api/v1/cut/admin/sound";
@@ -99,7 +106,9 @@ function normalize(c: SoundConfig): SoundConfig {
     testers: c.testers || [],
     model: c.model || "",
     hasKey: !!c.hasKey,
-    storage: { bucket: c.storage?.bucket || "", hasKey: !!c.storage?.hasKey },
+    storage: { bucket: c.storage?.bucket || "", hasKey: !!c.storage?.hasKey, external: !!c.storage?.external },
+    warnings: c.warnings || [],
+    missing: c.missing || [],
     baseMicros: micros(c.baseMicros),
     splitMicros: micros(c.splitMicros),
     splitOpen: !!c.splitOpen,
@@ -114,12 +123,19 @@ export const soundApi = {
   config: () => request<SoundConfig>(BASE + "/config").then(normalize),
   /** 密钥留空 = 保留原来的；version 对不上时服务端返回 409，不会覆盖别人的修改 */
   save: (c: SoundConfig, secrets: SoundSecrets = {}, confirmLive = false) => {
-    const { hasKey: _k, storage, testers, ...rest } = c;
+    const { storage } = c;
     return request<SoundConfig>(BASE + "/config", {
       method: "PUT",
       json: {
-        ...rest,
-        testerIds: testers.map((t) => t.id),
+        version: c.version,
+        mode: c.mode,
+        model: c.model,
+        baseMicros: c.baseMicros,
+        splitMicros: c.splitMicros,
+        splitOpen: c.splitOpen,
+        kinds: c.kinds,
+        cost: c.cost,
+        testerIds: c.testers.map((t) => t.id),
         storage: { bucket: storage.bucket, ...(secrets.accessKey ? { accessKey: secrets.accessKey } : {}), ...(secrets.secretKey ? { secretKey: secrets.secretKey } : {}) },
         ...(secrets.apiKey ? { apiKey: secrets.apiKey } : {}),
         ...(confirmLive ? { confirmLive: true } : {}),
@@ -170,10 +186,13 @@ export function draftOf(c: SoundConfig): Draft {
   };
 }
 
+/** 服务端上限：10000 积分/秒 */
+const MAX_RATE = 10_000_000_000;
 /** null = 没填，undefined = 格式不对 */
 export function rateOf(text: string): number | null | undefined {
   if (!text.trim()) return null;
-  return parseMicros(text) ?? undefined;
+  const v = parseMicros(text);
+  return v == null || v > MAX_RATE ? undefined : v;
 }
 export function costOf(text: string): number | undefined {
   return /^\d{1,5}(\.\d{1,4})?$/.test(text.trim()) ? Number(text) : undefined;
@@ -220,15 +239,17 @@ export function changesOf(c: SoundConfig, d: Draft): string[] {
 export interface Need {
   key: string;
   label: string;
-  /** 跳到页面里的哪个元素 */
+  /** 跳到页面里的哪个元素；空 = 不是站长能在这里补的 */
   target: string;
 }
+export const storageReady = (c: SoundConfig) => c.storage.external || (!!c.storage.bucket && c.storage.hasKey);
+
 /** 切到测试或正式前还缺什么 */
 export function needsOf(c: SoundConfig, d: Draft): Need[] {
-  const out: Need[] = [];
+  const out: Need[] = c.missing.filter((m) => m.code === "service").map((m) => ({ key: m.code, label: m.message, target: "" }));
   if (!c.hasKey) out.push({ key: "key", label: "填 API 密钥", target: "snd-key" });
   if (!c.model) out.push({ key: "model", label: "填模型编号", target: "snd-key" });
-  if (!c.storage.bucket || !c.storage.hasKey) out.push({ key: "storage", label: "配置临时存放", target: "snd-storage" });
+  if (!storageReady(c)) out.push({ key: "storage", label: "配置临时存放", target: "snd-storage" });
   if (rateOf(d.price.base) == null) out.push({ key: "base", label: "填基础价", target: "snd-rate-base" });
   if (!KINDS.some(({ id }) => isOpen(d, id))) {
     const priced = KINDS.find(({ id }) => rateOf(d.price[id]) != null);

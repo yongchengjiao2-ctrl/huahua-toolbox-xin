@@ -96,6 +96,11 @@
   font: var(--hh-fw-semibold) var(--hh-fs-12) / 1 var(--hh-font-sans);
   cursor: pointer;
 }
+.snd-needs em {
+  align-self: center;
+  color: var(--hh-text-2);
+  font-style: normal;
+}
 .snd-needs button:hover {
   background: var(--hh-surface-hover);
 }
@@ -590,4 +595,7 @@
   .snd-bar .hh-btn {
     flex: 1;
   }
+}
+.snd-usage__cut {
+  grid-column: 1 / -1;
 }
