@@ -76,7 +76,7 @@ timelineUs = c.startUs + (t*1e6 - c.inUs) / c.speed      仅当 c.inUs ≤ t*1e6
 1. `extract_audio {mediaId?, startUs?, endUs?}` 拿 16k 单声道 WAV（不传 mediaId = 整条时间线混音，字幕时间直接对齐时间线）。
 2. 识别：`python modules/captions/scripts/transcribe.py --input <wav> --out words.json --language zh`（需要 `pip install faster-whisper`，首次下载模型）。环境装不了时，可以用你自己具备的语音识别能力，输出同样的 `{"words":[{"word","start","end"}]}`。
 3. 断句成字幕：`python huahua/words_to_cues.py --words words.json --offset-us <extract_audio 返回的 startUs> --out cues.json`。中文按语义和停顿断，单行不超过约 16 个汉字；人名、术语不确定的地方挑出来问用户。
-4. 落地：`batch_edit` 里一个 `set_captions {cues, replace:true}`（`cues` 为 `[{startUs, durationUs, text}]`，样式可加 `style`）。不要用 `burn.mjs` 烧进画面，字幕留在草稿里可编辑，导出时会按预览样式渲染。
+4. 落地：`batch_edit` 里一个 `set_captions {cues, replace:true}`（`cues` 为 `[{startUs, durationUs, text}]`，样式可加 `style`）。不要用 `burn.mjs` 烧进画面，字幕留在草稿里可编辑，导出时会按预览样式渲染。写好就是水平居中的：字幕保持水平居中，除非用户明确要求换位置，不要用 `transform.x` 逐条避让画面。返回里有 `notice` 说「有 N 条字幕不在中间」时，把它们的 `transform.x` 改回 0。
 5. 检查第一条、最后一条和最密的几条字幕与人声是否对齐。
 
 ## 模块二·补充：文稿匹配

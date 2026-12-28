@@ -65,6 +65,10 @@ type Media struct {
 	Stamp string `json:"stamp,omitempty"`
 	// Edition：文件内容换过几次。缩略图、波形的缓存跟着它换
 	Edition int `json:"edition,omitempty"`
+	// AddedAt：什么时候导进这份草稿（毫秒），老素材没有。MadeAt：文件的创建时间；MadeByMod 表示取不到创建时间，记的是修改时间
+	AddedAt   int64 `json:"addedAt,omitempty"`
+	MadeAt    int64 `json:"madeAt,omitempty"`
+	MadeByMod bool  `json:"madeByMod,omitempty"`
 	// known、renewed 只在一次导入里用：本来就在草稿里、内容换过
 	known, renewed bool
 	// packed：渲染复合片段的中间视频，上半是颜色，下半是透明度

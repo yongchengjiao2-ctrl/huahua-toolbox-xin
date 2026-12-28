@@ -51,6 +51,8 @@
 | `set_project` | `{name?, ratio?, fps?}` |
 | `add_marker` / `delete_markers` | `{atUs, label?, color?}` / `{markerIds}` |
 
+字幕保持水平居中，除非用户明确要求换位置；中英两行同一中线。
+
 字幕样式 `style`：`{size（相对画布高，0.05 常规）, color, stroke, strokeWidth, background, bold, align, animation: pop|typewriter|fade|bounce|karaoke, highlight}`。
 
 曲线变速 `ramp`：`{preset}`，preset 取 `montage`（蒙太奇）、`hero`（英雄时刻）、`bullet`（子弹时间）、`jump`（跳接）、`flash_in`（闪进）、`flash_out`（闪出）；或自定义 `{points:[{t, speed}]}`，`t` 为片段内 0..1 位置，`speed` 0.1–10，点之间线性变化。设置后 `speed` 变成曲线平均速度，片段时长 = 素材长度 ÷ 平均速度。`ramp: null` 或只改 `speed` 即取消曲线。只对视频 / 音频片段有效。

@@ -229,9 +229,9 @@ func mcpTools() []mcpTool {
 
 		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",
 			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音。同一段视频已在时间线上时，视频自带的原声会自动静音，不会响两遍")}, "mediaId"),
-		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。",
+		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字，水平居中；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。写字幕用 set_captions，不要用它一句句加。",
 			map[string]any{"sticker": boo("贴纸：放进贴纸轨"), "text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
-		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。比开口晚的会按人声波形自动提前到开口处，返回里会说明几条；要完全照给的时间写就传 exact=true。",
+		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。比开口晚的会按人声波形自动提前到开口处，返回里会说明几条；要完全照给的时间写就传 exact=true。写好就是水平居中的，字幕保持水平居中，除非用户明确要求换位置。中英双语在 batch_edit 或 submit_edit_plan 里用 set_bilingual_captions。",
 			map[string]any{"cues": arr(obj(map[string]any{"startUs": us("起点"), "durationUs": us("时长"), "text": str("字幕")}, "startUs", "durationUs", "text"), "字幕条"), "style": styleSchema, "replace": boo("先清空原字幕"), "exact": boo("时间照给的写，不自动对齐开口")}, "cues"),
 		opTool("shift_captions", "字幕整体提前 / 延后", "把字幕整体移动一点：传 clipIds 移这几条，传 trackId 移整条字幕轨。间隔不变。", map[string]any{"clipIds": arr(str("字幕片段 ID"), "只移这几条"), "trackId": str("字幕轨 ID"), "deltaUs": us("负数提前，正数延后")}, "deltaUs"),
 		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
@@ -282,7 +282,7 @@ func mcpTools() []mcpTool {
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
-			"transform{x,y,scale,rotation,opacity,flipX,flipY}、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
+			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：不要改字幕的 x；返回里的 notice 会说明有几条不在中间）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
 			"shadows|midtones|highlights 三段明暗 -1..1，shadowWheel|midtoneWheel|highlightWheel 三段偏色 {x,y}（圆内位置，x 向右 y 向下，红 0° 绿 120° 蓝 240°，null = 归零）}、"+
 			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
 			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
@@ -566,7 +566,7 @@ func mcpTools() []mcpTool {
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				skill, mode, pending := e.mcpMethod()
-				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
+				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，不要逐条改 transform.x 或给字幕打 x 关键帧去避让画面；返回里出现 notice「有 N 条字幕不在中间」时，把它们的 transform.x 改回 0"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),
@@ -675,7 +675,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑用 submit_edit_plan 边想边提交：按镜头、字幕、声音分小批，每批 4～12 步，想好一批就提交，不等上一批做完，也不要攒到最后一次提交，用户要看到剪辑过程。pending 时请用户到计划卡点「执行」，后面的批次可以继续提交，不要改用单步或批处理绕过审批。全部提交后用 get_edit_plan_status 核对完成状态。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑用 submit_edit_plan 边想边提交：按镜头、字幕、声音分小批，每批 4～12 步，想好一批就提交，不等上一批做完，也不要攒到最后一次提交，用户要看到剪辑过程。pending 时请用户到计划卡点「执行」，后面的批次可以继续提交，不要改用单步或批处理绕过审批。全部提交后用 get_edit_plan_status 核对完成状态。字幕保持水平居中，除非用户明确要求换位置。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil

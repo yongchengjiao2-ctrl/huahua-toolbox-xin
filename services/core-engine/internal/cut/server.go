@@ -318,6 +318,10 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		http.ServeFile(w, r, m.Path)
 	})
+	api("GET /api/cut/projects/{id}/media-times", func(w http.ResponseWriter, r *http.Request) {
+		times, pending, err := s.E.MediaTimes(r.PathValue("id"))
+		reply(w, map[string]any{"times": times, "pending": pending}, err)
+	})
 	api("GET /api/cut/projects/{id}/media/{mid}/info", func(w http.ResponseWriter, r *http.Request) {
 		d, err := s.E.MediaDetail(r.Context(), r.PathValue("id"), r.PathValue("mid"))
 		if err != nil {
