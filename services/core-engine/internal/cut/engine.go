@@ -559,7 +559,7 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 	batch := newID("batch")
 	var control *EditPlan
 	if visible {
-		control = &EditPlan{ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
+		control = &EditPlan{hurry: newHurry(), ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
 		if control.Title == "" {
 			control.Title = "批量剪辑"
 		}
@@ -628,6 +628,8 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-control.hurry.ch: // 用户点了「立即完成」：不再演示
+			return e.awaitBatch(ctx, control)
 		case <-time.After(delay):
 			return e.awaitBatch(ctx, control)
 		}
