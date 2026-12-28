@@ -3,7 +3,6 @@ package cut
 import (
 	"encoding/json"
 	"os"
-	"reflect"
 	"slices"
 	"testing"
 )
@@ -176,19 +175,21 @@ func TestGroupLaneAudio(t *testing.T) {
 	}
 }
 
-// 声音设计的分轨只能落到同类别的轨道。Track 有了 SoundKind 以后，laneUse、laneLike 要跟着改，漏了这里会报错。
+// 声音设计的分轨只能落到同类别的轨道；拖到新轨道后类别、名字、静音都在，不会一挪就响。
 func TestGroupLaneSoundKind(t *testing.T) {
-	a, b := &Track{Kind: TrackAudio, AudioRole: "sfx"}, &Track{Kind: TrackAudio, AudioRole: "sfx"}
-	f := reflect.ValueOf(a).Elem().FieldByName("SoundKind")
-	if !f.IsValid() {
-		t.Skip("还没有声音设计的分轨")
+	clip := func(id string, at int64) *Clip {
+		return &Clip{ID: id, Kind: "audio", StartUs: at * Second, DurationUs: Second, Volume: 1}
 	}
-	f.SetString("foley")
-	if laneUse(a) == laneUse(b) {
-		t.Fatal("laneUse 要把 SoundKind 算进来：拟音和普通音效不能混放")
+	p := &Project{Tracks: []*Track{
+		{ID: "main", Kind: TrackVideo, Main: true},
+		{ID: "foley", Kind: TrackAudio, AudioRole: "sfx", SoundKind: "foley", Muted: true, Name: "拟音", Clips: []*Clip{clip("a", 0), clip("b", 1), clip("c", 2)}},
+		{ID: "fx", Kind: TrackAudio, AudioRole: "sfx", SoundKind: "fx", Muted: true},
+	}}
+	r, err := Apply(p, op("move_clips", map[string]any{"clipIds": []string{"b", "c"}, "deltaUs": 0, "trackId": "fx"}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	laneLike(b, a)
-	if laneUse(a) != laneUse(b) {
-		t.Fatal("laneLike 要带上 SoundKind：拖到新轨道后类别不能丢")
+	if n := p.FindTrack(r.TrackID); n.ID == "fx" || n.SoundKind != "foley" || !n.Muted || n.Name != "拟音" || len(n.Clips) != 2 {
+		t.Fatalf("%+v", n)
 	}
 }

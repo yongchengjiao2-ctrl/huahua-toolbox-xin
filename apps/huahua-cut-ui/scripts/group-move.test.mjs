@@ -36,7 +36,7 @@ if (process.argv[2] === "--write") {
       return { id: `t${kind[0]}${n}_${rnd(1e6)}`, kind, name: "", clips, ...(rnd(12) ? {} : { locked: true }), ...more };
     };
     const tracks = [...Array(rnd(5))].map(() => track(pick(["video", "video", "text", "text", "sticker", "effect"])));
-    tracks.push(track("video", { main: true, ...(rnd(2) ? { free: true } : {}) }), ...[...Array(rnd(6))].map(() => track("audio", rnd(2) ? { audioRole: pick(["music", "sfx"]) } : {})));
+    tracks.push(track("video", { main: true, ...(rnd(2) ? { free: true } : {}) }), ...[...Array(rnd(6))].map(() => track("audio", rnd(2) ? pick([{ audioRole: "music" }, { audioRole: "sfx" }, { audioRole: "sfx", soundKind: "foley" }, { audioRole: "sfx", soundKind: "foley", muted: true }]) : {})));
     const clips = tracks.flatMap((t) => t.clips), kind = pick(tracks).kind;
     const ids = clips.filter(() => !rnd(3)).map((c) => c.id), near = tracks.filter((t) => t.kind === kind).flatMap((t) => t.clips).map((c) => c.id).filter((i) => ids.includes(i));
     if (ids.length < 2 || !near.length) continue;

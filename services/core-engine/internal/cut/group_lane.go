@@ -60,12 +60,18 @@ type laneRole struct {
 	takes []laneTake
 }
 
-// laneUse 声音轨的用途，相同的才能互相放。加了声音设计的类别以后，类别也要算进来。
-func laneUse(t *Track) string { return t.AudioRole }
+// laneUse 声音轨的用途，相同的才能互相放。声音设计的分轨还要同一类，静音的和没静音的也不混放（和 placeOnTrack 一致）。
+func laneUse(t *Track) string {
+	if t.SoundKind != "" {
+		return fmt.Sprintf("%s/%s/%v", t.AudioRole, t.SoundKind, t.Muted)
+	}
+	return t.AudioRole
+}
 
 // laneLike 片段从 src 搬到新建的轨道 t 时，照抄会影响画面和声音的设置。
 func laneLike(t, src *Track) {
 	t.AudioRole, t.Muted, t.Solo, t.Hidden, t.VolumeDB = src.AudioRole, src.Muted, src.Solo, src.Hidden, src.VolumeDB
+	keepSoundTrack(t, src)
 }
 
 func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error) {
