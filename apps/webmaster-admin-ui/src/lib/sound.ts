@@ -71,6 +71,8 @@ export interface SoundOrder {
   durationUs: number;
   status: OrderStatus;
   tracks: { kind: Kind | "full"; durationUs: number; bytes: number }[];
+  /** 拆出来全静音的类：不交付、不收费，不算失败 */
+  empty: Kind[];
   lines: { id: string; micros: number }[];
   reservedMicros: number;
   chargedMicros: number;
@@ -117,7 +119,7 @@ function normalize(c: SoundConfig): SoundConfig {
   };
 }
 
-const normalizeOrder = (o: SoundOrder): SoundOrder => ({ ...o, kinds: o.kinds || [], tracks: o.tracks || [], lines: o.lines || [] });
+const normalizeOrder = (o: SoundOrder): SoundOrder => ({ ...o, kinds: o.kinds || [], tracks: o.tracks || [], empty: o.empty || [], lines: o.lines || [] });
 
 export const soundApi = {
   config: () => request<SoundConfig>(BASE + "/config").then(normalize),

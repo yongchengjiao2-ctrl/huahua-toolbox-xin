@@ -221,7 +221,12 @@ function OrderDetail({ o, onClose }: { o: SoundOrder | null; onClose: () => void
           ]}
         />
         <h3 className="adm-subtitle">交付</h3>
-        <KV rows={o.tracks.length ? o.tracks.map((t): [ReactNode, ReactNode] => [kindName(t.kind), seconds(t.durationUs)]) : [["声音", isFinished(o) ? "没有交付" : "还没完成"]]} />
+        <KV
+          rows={[
+            ...(o.tracks.length ? o.tracks.map((t): [ReactNode, ReactNode] => [kindName(t.kind), seconds(t.durationUs)]) : [["声音", isFinished(o) ? "没有交付" : "还没完成"] as [ReactNode, ReactNode]]),
+            ...o.empty.map((k): [ReactNode, ReactNode] => [kindName(k), <span className="hh-muted">没有声音，未收费</span>]),
+          ]}
+        />
         <h3 className="adm-subtitle">接口</h3>
         <KV rows={[["估算成本", yuanE6(o.costYuanE6)], ["请求编号", <span className="hh-mono">{o.requestId}</span>]]} />
       </div>

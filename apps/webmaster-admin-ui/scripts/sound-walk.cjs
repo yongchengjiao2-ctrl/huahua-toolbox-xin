@@ -136,6 +136,12 @@ const ok = (c, m) => (c || bad++, console.log((c ? "✓ " : "✗ ") + m));
     ok((await count()) === n, `下一页 ${n} 单`);
   }
   ok(await p.getByRole("button", { name: "下一页" }).isDisabled(), "到底不能再翻");
+  for (let i = 0; i < 2; i++) await p.getByRole("button", { name: "上一页" }).click();
+  await p.locator(".snd-orders tbody .is-clickable").first().click();
+  const first = await p.locator(".hh-drawer").innerText();
+  ok(/人声\s*没有声音，未收费/.test(first) && first.includes("成功") && !first.includes("失败") && first.includes("16.932"), "全静音的类写「没有声音，未收费」，整单仍算成功");
+  await shot(p, "有空类的明细");
+  await p.keyboard.press("Escape");
   await p.locator(".snd-orders .hh-seg").getByText("待核对").click();
   await p.waitForTimeout(300);
   ok((await count()) === 3 && p.url().endsWith("/review"), "筛待核对");

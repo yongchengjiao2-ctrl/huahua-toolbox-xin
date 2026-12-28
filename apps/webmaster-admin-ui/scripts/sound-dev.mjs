@@ -39,6 +39,8 @@ const view = () => {
   return { version: "v" + rev, ...rest, testers: testerIds.map((id) => users.find((u) => u.id === id)).filter(Boolean), hasKey: !!secrets.apiKey, storage: { bucket, hasKey: !!secrets.accessKey }, missing: [] };
 };
 const line = (id, sec) => ({ id, micros: Math.round((id === "base" ? 0.5 : id === "split" ? 0.2 : price[id]) * sec * 1e6) });
+// 第一单的人声是空的：不交付、不收费
+const silent = (o) => ({ ...o, empty: ["voice"], tracks: o.tracks.filter((t) => t.kind !== "voice"), chargedMicros: o.chargedMicros - line("voice", o.durationUs / 1e6).micros });
 const orders = empty
   ? []
   : Array.from({ length: 47 }, (_, i) => {
@@ -60,7 +62,7 @@ const orders = empty
         error: status === "failed" ? { code: "failed", message: review ? "生成结果不确定，积分已全部退回" : "这段画面没有生成成功，积分已全部退回" } : undefined,
         createdMs: Date.now() - i * 5.3e6 - 6e5, userId: u.id, username: u.username, costYuanE6: status === "failed" && !review ? 0 : Math.round((sec / 60) * (action === "split" ? 0 : 6) * 1e6 + (sec / 60) * 0.35 * 1e6 * (kinds.length > 1 ? kinds.length : 0)), needsReview: review,
       };
-    });
+    }).map((o, i) => (i === 0 ? silent(o) : o));
 
 const send = (res, code, body) => (res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }), res.end(JSON.stringify(body)));
 const fail = (res, code, id, message) => send(res, code, { error: { code: id, message } });
