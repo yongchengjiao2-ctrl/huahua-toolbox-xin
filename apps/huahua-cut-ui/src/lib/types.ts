@@ -214,7 +214,7 @@ export interface ExportJob {
 }
 
 /** 导出页预览：换比例以后的成片大小，和按新画幅摆好文字的轨道 */
-export interface ExportFrame { width: number; height: number; tracks: Track[]; notes?: string[] }
+export interface ExportFrame { width: number; height: number; tracks: Track[]; notes?: string[]; /** 折行、缩小后仍放不下的文字有几条 */ longText?: number; /** 会被裁到的画中画有几段 */ cutPictures?: number }
 
 export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean; jianyingDir?: string; jianyingApp?: boolean }
 

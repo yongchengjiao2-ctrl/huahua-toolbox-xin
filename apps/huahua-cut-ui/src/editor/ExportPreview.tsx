@@ -9,7 +9,7 @@ import { shownAt } from "./stage/geometry";
 const BOX_W = 232, BOX_H = 296;
 
 /** 导出页左侧的画面：播放头这一帧按所选比例导出后的样子 */
-export function ExportPreview({ ratio, fit, fill, onNotes }: Pick<ExportOptions, "ratio" | "fit" | "fill"> & { onNotes: (n: string[]) => void }) {
+export function ExportPreview({ ratio, fit, fill, onFrame }: Pick<ExportOptions, "ratio" | "fit" | "fill"> & { onFrame: (f?: ExportFrame) => void }) {
   const p = useCut((s) => s.project)!;
   const t = useCut((s) => s.playheadUs);
   const ref = useRef<HTMLCanvasElement>(null);
@@ -19,9 +19,9 @@ export function ExportPreview({ ratio, fit, fill, onNotes }: Pick<ExportOptions,
   // 只有换了比例才要请引擎重新摆文字
   const key = reshape ? `${p.id}@${p.rev}@${ratio}@${fit}` : "";
   useEffect(() => {
-    if (!key) return onNotes([]);
+    if (!key) return onFrame(undefined);
     let on = true;
-    api.exportFrame(p.id, { ratio, fit, fill }).then((f) => { if (on) { setGot({ key, f }); onNotes(f.notes || []); } }).catch(() => undefined);
+    api.exportFrame(p.id, { ratio, fit, fill }).then((f) => { if (on) { setGot({ key, f }); onFrame(f); } }).catch(() => undefined);
     return () => { on = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 

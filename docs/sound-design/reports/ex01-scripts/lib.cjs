@@ -27,7 +27,7 @@ exports.make = async (api, W, ratio = '16:9', name = '走查横屏') => {
   const tr = (await ops(['add_track', { kind: 'video', name: '画中画' }])).results[0].trackId;
   const pip = (await ops(['add_clip', { mediaId: mid('小窗'), trackId: tr, startUs: 1 * US, durationUs: 5 * US }])).results[0].clipIds[0];
   await ops(['set_clip', { clipId: pip, patch: { transform: { x: 0.35, y: 0.35, scale: 0.35, rotation: 0, opacity: 1 }, mask: { shape: 'circle', x: 0, y: 0, w: 0.8, h: 0.8, feather: 0.05 } } }]);
-  await ops(['add_text', { text: '这是一条横屏字幕，看它会不会被裁掉', startUs: 0.2 * US, durationUs: 6.5 * US, y: -0.8, style: { size: 0.055, color: '#ffffff', stroke: '#000000', strokeWidth: 0.12 } }],
+  await ops(['add_text', { text: '我以为你再也不会回到这里来了，没想到今天又见面了', startUs: 0.2 * US, durationUs: 6.5 * US, y: -0.8, style: { size: 0.055, color: '#ffffff', stroke: '#000000', strokeWidth: 0.12 } }],
     ['add_text', { text: '左上角标题', startUs: 0.2 * US, durationUs: 6.5 * US, y: 0.8, style: { size: 0.07, color: '#FFD27A', background: 'rgba(0,0,0,.6)', bold: true } }]);
   const st = (await ops(['add_track', { kind: 'sticker', name: '贴纸' }])).results[0].trackId;
   await ops(['add_text', { text: '⭐', trackId: st, startUs: 0.2 * US, durationUs: 6.5 * US, y: 0.7, style: { size: 0.14, color: '#ffffff' } }]);

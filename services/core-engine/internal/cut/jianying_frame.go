@@ -74,7 +74,10 @@ func regrid(p *Project, fps int) *Project {
 // reframe 把草稿换到新画布上。画面片段之间的相对位置不变，文字重新摆放。
 func (w *jyWriter) reframe(infos func(string) (*srcInfo, error)) error {
 	f, old := w.shape.frame, w.p
-	p := reframeText(old, f.W, f.H)
+	p, long := reframeText(old, f.W, f.H)
+	if long > 0 {
+		w.note(longTextNote(long))
+	}
 	p.Width, p.Height = f.W, f.H
 	w.solids = map[string][2]int{}
 	pw, ph := float64(old.Width), float64(old.Height)

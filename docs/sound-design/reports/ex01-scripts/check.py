@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 out, sheet = sys.argv[1:3]
 D = {'16:9': (16, 9), '9:16': (9, 16), '1:1': (1, 1), '4:3': (4, 3), '3:4': (3, 4), '21:9': (64, 27)}
-parts = [json.load(open(f'{out}/jobs-{k}.json')) for k in ('mp4', 'jy')]; data = {'at': next(p['at'] for p in parts if p.get('at'))}; jobs = [j for p in parts for j in p['jobs']]; bad = 0
+parts = [json.load(open(f'{out}/jobs-{k}.json')) for k in ('mp4', 'jy') if os.path.exists(f'{out}/jobs-{k}.json')]; data = {'at': next(p['at'] for p in parts if p.get('at'))}; jobs = [j for p in parts for j in p['jobs']]; bad = 0
 def run(*a): return sp.run(a, capture_output=True).stdout
 def size(r, short): a, b = D[r]; k = short / min(a, b); return round(a * k / 2) * 2, round(b * k / 2) * 2
 def video(j):

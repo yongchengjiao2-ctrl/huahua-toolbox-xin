@@ -59,7 +59,10 @@ func TestReframeTextStaysInside(t *testing.T) {
 		before := string(snapshot(p))
 		for _, to := range frameRatios {
 			dim := ratioDims[to]
-			q := reframeText(p, dim[0], dim[1])
+			q, long := reframeText(p, dim[0], dim[1])
+			if long > 0 {
+				t.Errorf("%s→%s 不该有放不下的", from, to)
+			}
 			asp := float64(dim[0]) / float64(dim[1])
 			for i, k := range q.Tracks[0].Clips {
 				w, h := textBox(k)
@@ -75,6 +78,68 @@ func TestReframeTextStaysInside(t *testing.T) {
 		if string(snapshot(p)) != before {
 			t.Fatal("工程被改动了")
 		}
+	}
+}
+
+// 横屏字幕换到竖屏：先折行，断在标点或词之间，最多两行；还放不下才缩，不小于 80%；双语两条轨不相压、上下顺序不变。
+func TestReframeTextWraps(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"我们一直都在这里，等你回来告诉我答案", "我们一直都在这里，\n等你回来告诉我答案"},
+		{"今天我们一起来看看这个视频是怎么剪辑出来的", ""},
+		{"I have been waiting here for a very long time", ""},
+		{"短句", "短句"},
+		{"我以为你再也不会回到这栋老房子里来", "我以为你再也不会回到\n这栋老房子里来"},
+	} {
+		got := wrapText(c.in, 12.5, 0)
+		if c.want != "" && got != c.want {
+			t.Errorf("%q 折成 %q", c.in, got)
+		}
+		if n := strings.Count(got, "\n"); n > 1 || strings.ReplaceAll(strings.ReplaceAll(got, "\n", ""), " ", "") != strings.ReplaceAll(c.in, " ", "") {
+			t.Errorf("%q 折坏了：%q", c.in, got)
+		}
+		t.Logf("%q", got)
+	}
+	if got := wrapText("Where have you been all this time\n这么长时间你到底去了哪里", 11, 0); len(strings.Split(got, "\n")) != 4 || !strings.HasPrefix(got, "Where") {
+		t.Errorf("双语折成 %q", got)
+	}
+
+	p := NewProject("x", "16:9")
+	line := func(s string, y, size float64) *Clip {
+		return &Clip{ID: newID("c"), Kind: "text", Text: s, DurationUs: 2 * Second, Transform: Transform{Y: y, Scale: 1, Opacity: 1}, Style: &TextStyle{Size: size, Color: "#fff"}}
+	}
+	en, zh := line("I thought you would never come back to this old house again", -0.62, 46.0/1080), line("我以为你再也不会回到这栋老房子里来了，没想到今天又见面了", -0.75, 60.0/1080)
+	p.Tracks = append([]*Track{{ID: "en", Kind: TrackText, Clips: []*Clip{en}}, {ID: "zh", Kind: TrackText, Clips: []*Clip{zh}}}, p.Tracks...)
+	q, long := reframeText(p, 1080, 1920)
+	e2, z2 := q.Tracks[0].Clips[0], q.Tracks[1].Clips[0]
+	_, eh := textBox(e2)
+	_, zh2 := textBox(z2)
+	if strings.Count(e2.Text, "\n") != 1 || strings.Count(z2.Text, "\n") != 1 || long != 0 {
+		t.Errorf("没有折成两行：%q %q，放不下 %d", e2.Text, z2.Text, long)
+	}
+	if e2.Transform.Y-z2.Transform.Y < eh+zh2-1e-6 {
+		t.Errorf("英文和中文叠在一起：%.3f %.3f，半高 %.3f %.3f", e2.Transform.Y, z2.Transform.Y, eh, zh2)
+	}
+	for _, k := range [][2]*Clip{{en, e2}, {zh, z2}} {
+		if px := k[1].Style.Size * 1920 / (k[0].Style.Size * 1080); px < textShrink-1e-9 || px > 1+1e-9 {
+			t.Errorf("字号变成原来的 %.2f", px)
+		}
+	}
+	zh.Text = strings.Repeat("这一句特别特别长", 8)
+	if _, long = reframeText(p, 1080, 1920); long != 1 {
+		t.Errorf("放不下的应有 1 条，得到 %d", long)
+	}
+}
+
+func TestCutPictures(t *testing.T) {
+	p := NewProject("x", "16:9")
+	p.Media = []*Media{{ID: "m", Kind: "video", Width: 1000, Height: 1000}}
+	pip := func(x float64) *Clip {
+		return &Clip{ID: newID("c"), Kind: "video", MediaID: "m", DurationUs: Second, Transform: Transform{X: x, Scale: 0.3, Opacity: 1}}
+	}
+	p.Tracks = []*Track{{ID: "a", Kind: TrackVideo, Clips: []*Clip{pip(0), pip(0.6)}}, {ID: "m", Kind: TrackVideo, Main: true, Clips: []*Clip{{ID: "s", Kind: "solid", DurationUs: Second, Transform: defaultTransform()}}}}
+	o := ExportOptions{Ratio: "9:16", Fit: "crop"}
+	if n := cutPictures(p, newReframe(p, o, 1080, 1920)); n != 1 {
+		t.Errorf("应有 1 段被裁到，得到 %d", n)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -198,35 +197,12 @@ func (s *stage) finish(cur string) string {
 
 // ---------- 文字和贴纸重新摆放 ----------
 
-// runeWidth：一个字大约占多宽（相对字号）。宁可估宽一点，估窄了会被裁掉。
-func runeWidth(r rune) float64 {
-	switch {
-	case r >= 0x1F000:
-		return 1.4 // 表情
-	case r >= 0x2000:
-		return 1
-	case r == ' ':
-		return 0.32
-	case strings.ContainsRune("iIjl.,:;'|!", r):
-		return 0.36
-	case strings.ContainsRune("mwMW@%", r):
-		return 1
-	case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		return 0.74
-	}
-	return 0.62
-}
-
 // textBox：文字不算缩放时的宽高，单位是画布高。
 func textBox(c *Clip) (w, h float64) {
 	st := textStyleOf(c)
 	lines := strings.Split(c.Text, "\n")
 	for _, ln := range lines {
-		v := 0.0
-		for _, r := range ln {
-			v += runeWidth(r) + st.Spacing
-		}
-		w = math.Max(w, v)
+		w = math.Max(w, lineEm(ln, st.Spacing))
 	}
 	lh := st.LineHeight
 	if lh <= 0 {
@@ -250,102 +226,6 @@ func textStyleOf(c *Clip) TextStyle {
 		st.Size = 0.055
 	}
 	return st
-}
-
-// textPose 是文字在某一刻的位置和占地（相对画布半宽、半高）。
-type textPose struct{ x, y, hw, hh float64 }
-
-// textPoses 取文字完整待在画面里的那些时刻；从画面外飞进来的途中不算。一直都有一部分在外面的，取中间一刻。
-func textPoses(c *Clip, aspect float64) []textPose {
-	at := []int64{c.DurationUs / 2}
-	if hasKeys(c, "x", "y", "scale", "rotation") {
-		for _, prop := range []string{"x", "y", "scale", "rotation"} {
-			for _, b := range keyBreakpointsOf(c, prop) {
-				at = append(at, min(max(0, b), c.DurationUs))
-			}
-		}
-		for i := int64(0); i <= 16; i++ {
-			at = append(at, c.DurationUs*i/16)
-		}
-	}
-	w, h := textBox(c)
-	var all []textPose
-	for _, t := range at {
-		s, a := AnimValue(c, "scale", t), AnimValue(c, "rotation", t)*math.Pi/180
-		cs, sn := math.Abs(math.Cos(a)), math.Abs(math.Sin(a))
-		all = append(all, textPose{AnimValue(c, "x", t), AnimValue(c, "y", t), (w*cs + h*sn) * s / aspect, (w*sn + h*cs) * s})
-	}
-	in := slices.DeleteFunc(slices.Clone(all), func(q textPose) bool {
-		return math.Abs(q.x)+q.hw > 1.15 || math.Abs(q.y)+q.hh > 1.15
-	})
-	if len(in) == 0 && math.Abs(all[0].x) <= 1 && math.Abs(all[0].y) <= 1 {
-		in = all[:1]
-	}
-	return in
-}
-
-// reframeText 按 w×h 的画幅重新摆放最外层的文字、字幕和贴纸，返回副本，其余内容和原来共用。
-//   - 字的大小相对短边不变；会让上下几行挤在一起时改为相对画面高不变；
-//   - 位置按比例照搬，放不下的往中间收，太宽的整体缩小，不折行、不变形；
-//   - 同一条轨道上同样大小、同样高度的字幕一起缩，前后句不会忽大忽小。
-func reframeText(p *Project, w, h int) *Project {
-	oldA, newA := float64(p.Width)/float64(p.Height), float64(w)/float64(h)
-	short := func(a float64) float64 { return math.Min(a, 1) } // 短边相对画布高
-	g := math.Min(1, short(newA)/short(oldA))
-	out := *p
-	out.Tracks = slices.Clone(p.Tracks)
-	for ti, t := range out.Tracks {
-		if !textLike(t.Kind) {
-			continue
-		}
-		n := *t
-		n.Clips = slices.Clone(t.Clips)
-		type look struct{ size, y, scale float64 }
-		shared := map[look]float64{}
-		poses, need := make([][]textPose, len(n.Clips)), make([]float64, len(n.Clips))
-		keyOf := func(c *Clip) look { return look{textStyleOf(c).Size, c.Transform.Y, c.Transform.Scale} }
-		for i, c := range n.Clips {
-			if need[i] = 1; c.Kind != "text" && c.Kind != "caption" {
-				continue
-			}
-			k := *withAnim(c) // 入场、出场先展开成关键帧，再一起换算
-			k.Anim = nil
-			n.Clips[i] = &k
-			poses[i] = textPoses(&k, oldA)
-			for _, q := range poses[i] {
-				need[i] = min(need[i], textSafe/(q.hw*oldA/newA*g), textSafe/(q.hh*g))
-			}
-			if v, ok := shared[keyOf(c)]; !ok || need[i] < v {
-				shared[keyOf(c)] = need[i]
-			}
-		}
-		for i, c := range n.Clips {
-			if c.Kind != "text" && c.Kind != "caption" {
-				continue
-			}
-			k := g * math.Min(need[i], math.Max(0.7, shared[keyOf(c)])) // 个别特别长的单独缩，不拖累整条
-			var x, y warp
-			for _, q := range poses[i] {
-				x.add(q.x, q.hw, q.hw*oldA/newA*k)
-				y.add(q.y, q.hh, q.hh*k)
-			}
-			st := textStyleOf(c)
-			st.Size *= k
-			c.Style = &st
-			c.Transform.X, c.Transform.Y = x.at(c.Transform.X), y.at(c.Transform.Y)
-			c.Keyframes = slices.Clone(c.Keyframes)
-			for j := range c.Keyframes {
-				switch kf := &c.Keyframes[j]; kf.Property {
-				case "x":
-					kf.Value = x.at(kf.Value)
-				case "y":
-					kf.Value = y.at(kf.Value)
-				}
-			}
-		}
-		out.Tracks[ti] = &n
-	}
-	return &out
 }
 
 // warp 换算一个方向上的位置：画面里的按同一个倍数往中间收，画面外的仍然在画面外。
@@ -400,7 +280,7 @@ func bakedText(p *Project) bool {
 	return found
 }
 
-const bakedTextNote = "复合片段里的文字和里面的画面是一体的，会跟着画面一起裁切，请核对有没有被裁到"
+const bakedTextNote = "复合片段里的文字会跟着画面一起裁，可能被裁到"
 
 // ---------- 给导出页看的 ----------
 
@@ -410,6 +290,9 @@ type ExportFrame struct {
 	Height int      `json:"height"`
 	Tracks []*Track `json:"tracks"`
 	Notes  []string `json:"notes,omitempty"`
+	// LongText：折成两行、缩到最小仍然放不下的文字有几条；CutPictures：会被裁到的画中画有几段
+	LongText    int `json:"longText,omitempty"`
+	CutPictures int `json:"cutPictures,omitempty"`
 }
 
 func (e *Engine) ExportFrame(projectID string, o ExportOptions) (*ExportFrame, error) {
@@ -435,7 +318,11 @@ func (e *Engine) ExportFrame(projectID string, o ExportOptions) (*ExportFrame, e
 		for expandPlain(p) {
 		}
 	}
-	out.Tracks = reframeText(p, w, h).Tracks
+	q, long := reframeText(p, w, h)
+	out.Tracks, out.LongText = q.Tracks, long
+	if f.crop {
+		out.CutPictures = cutPictures(p, f)
+	}
 	return out, nil
 }
 

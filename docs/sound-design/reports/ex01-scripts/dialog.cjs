@@ -10,7 +10,7 @@ const { start, make, US } = require('./lib.cjs'); const [, , W, PORT, OUT, ...si
       const pick = async (g, v) => { await d.getByRole('radiogroup', { name: g, exact: true }).getByRole('radio', { name: v, exact: true }).click(); await c.waitForTimeout(700); };
       const shot = async (n) => {
         await d.screenshot({ path: `${OUT}/${s}-${theme}-${n}.png` });
-        const m = await d.evaluate((e) => { const b = e.querySelector('.hh-dialog__body'), f = e.querySelector('.hh-dialog__foot').getBoundingClientRect(); return { over: b.scrollHeight - b.clientHeight, foot: f.bottom <= innerHeight && f.top > 0, wide: [...e.querySelectorAll('.hh-seg,.ex-row,.ex-dir')].filter((x) => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > b.getBoundingClientRect().right).length, h: e.offsetHeight }; });
+        const m = await d.evaluate((e) => { const b = e.querySelector('.hh-dialog__body'), f = e.querySelector('.hh-dialog__foot').getBoundingClientRect(); return { over: b.scrollHeight - b.clientHeight, foot: f.bottom <= innerHeight && f.top > 0, wide: [...e.querySelectorAll('.hh-seg,.ex-row,.ex-dir,.ex-notices li')].filter((x) => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > b.getBoundingClientRect().right).length, h: e.offsetHeight }; });
         if (!m.foot || m.wide) bad++; console.log(s, theme, n, JSON.stringify(m));
       };
       await pick('格式', 'MP4'); await pick('画面比例', /^跟随工程/); await pick('帧率', /^跟随工程/); await shot('1跟随工程');

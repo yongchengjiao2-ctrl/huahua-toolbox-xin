@@ -558,8 +558,12 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		p = spec.Project
 	}
 	if spec.Frame != nil {
-		p = reframeText(p, j.Width, j.Height)
+		var long int
+		p, long = reframeText(p, j.Width, j.Height)
 		spec.Project = p
+		if long > 0 {
+			x.update(j, true, func(j *ExportJob) { j.Warnings = append(j.Warnings, longTextNote(long)) })
+		}
 	}
 
 	// 阶段权重：准备 4%，字幕 6%，画面 78%，声音 8%，封装 4%

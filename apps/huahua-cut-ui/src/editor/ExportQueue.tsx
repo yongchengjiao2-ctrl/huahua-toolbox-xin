@@ -21,9 +21,13 @@ function eta(s?: number) {
 function spec(j: ExportJob) {
   const o = j.options;
   if (o.format === "mp3" || o.format === "wav") return `${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
-  const how = !o.ratio || !o.fit ? "" : o.fit === "crop" ? "裁切填满" : o.fill === "blur" ? "完整显示，模糊背景" : "完整显示，黑边";
-  const shape = j.ratio ? `${ratioLabel(j.ratio)}${how && ` ${how}`}` : "";
-  return [o.format === "jianying" ? "剪映草稿" : o.format.toUpperCase(), shape, `${j.width}×${j.height}`, `${j.fps} 帧`, shortDur(j.durationUs)].filter(Boolean).join(" · ");
+  return [o.format === "jianying" ? "剪映草稿" : o.format.toUpperCase(), j.ratio && ratioLabel(j.ratio), `${j.width}×${j.height}`, `${j.fps} 帧`, shortDur(j.durationUs)].filter(Boolean).join(" · ");
+}
+
+/** 比例和工程不同时画面怎么处理的 */
+function reshaped({ options: o }: ExportJob) {
+  if (!o.ratio || !o.fit) return "";
+  return o.fit === "crop" ? "画面裁切填满" : `画面完整显示，空白处${o.fill === "blur" ? "模糊背景" : "黑色"}`;
 }
 
 function Row({ j }: { j: ExportJob }) {
@@ -41,6 +45,7 @@ function Row({ j }: { j: ExportJob }) {
           {spec(j)}
           {j.by && j.by !== "ui" && <span className="xq-by">{j.by}</span>}
         </div>
+        {reshaped(j) && <div className="xq-sub">{reshaped(j)}</div>}
         {!!j.options.endUs && <div className="xq-sub">选定区域 {stamp(j.options.startUs || 0)}–{stamp(j.options.endUs)}</div>}
         {live && (
           <>

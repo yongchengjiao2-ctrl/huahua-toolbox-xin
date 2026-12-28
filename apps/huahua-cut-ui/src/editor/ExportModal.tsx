@@ -1,5 +1,5 @@
 import { ExportIcon } from "@/fx/icons";
-import { Clapperboard, Film, FolderOpen, Music2 } from "lucide-react";
+import { CircleAlert, Clapperboard, Film, FolderOpen, Music2 } from "lucide-react";
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useKeys } from "./Shortcuts";
@@ -7,7 +7,7 @@ import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { timelineEnd, useCut } from "@/lib/store";
-import type { ExportOptions } from "@/lib/types";
+import type { ExportFrame, ExportOptions } from "@/lib/types";
 import { shortDur, US } from "@/lib/util";
 import { ratioLabel } from "@/home/NewWizard";
 import { ExportPreview } from "./ExportPreview";
@@ -40,6 +40,23 @@ export function fmtBytes(b: number) {
 
 export const OPEN_EXPORT = "cut:open-export";
 export const openExport = () => window.dispatchEvent(new Event(OPEN_EXPORT));
+
+/** 导出前要让用户知道的事，统一显示在左侧画面下面。要加新的提醒，在 ExportModal 的 notices 里添一条 */
+export interface ExportNotice { key: string; text: string; action?: { label: string; run: () => void } }
+
+function Notices({ list }: { list: ExportNotice[] }) {
+  if (!list.length) return null;
+  return (
+    <ul className="ex-notices" aria-live="polite">
+      {list.map((n) => (
+        <li key={n.key}>
+          <CircleAlert />
+          <span>{n.text}{n.action && <button type="button" onClick={n.action.run}>{n.action.label}</button>}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const p = useCut((s) => s.project)!;
@@ -78,7 +95,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   // 比例不记：每次打开都跟随工程，免得上次的选择误导出
   const [ratio, setRatio] = useState(FOLLOW);
   const [srcFps, setSrcFps] = useState(0);
-  const [notes, setNotes] = useState<string[]>([]);
+  const [frame, setFrame] = useState<ExportFrame>();
 
   useEffect(() => {
     useCut.getState().setPlaying(false); // 预览停在播放头这一帧
@@ -102,6 +119,14 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   const [w, h] = exportDims(p, draft ? "source" : o.resolution, reshape ? shape : undefined);
   const trim = reshape ? trimOf(p, shape!, o.fit !== "contain") : undefined;
   const fpsHint = o.fps && srcFps && o.fps > srcFps + 0.5 ? `素材最高 ${Math.round(srcFps * 100) / 100} 帧，选 ${o.fps} 不会更流畅，${draft ? "只会让剪映导出的文件变大" : "只会变大"}` : undefined;
+  const notices: ExportNotice[] = [];
+  if (reshape && frame) {
+    const whole = { label: "改成完整显示", run: () => set({ fit: "contain" }) };
+    const text = frame.notes?.length ? `${frame.notes.join("。")}。` : "";
+    if (o.fit !== "contain" && frame.cutPictures) notices.push({ key: "cut", text: `有 ${frame.cutPictures} 段画中画会被裁到${text ? "，里面的字也可能被裁" : ""}。`, action: whole });
+    else if (o.fit !== "contain" && text) notices.push({ key: "cut", text, action: whole });
+    if (frame.longText) notices.push({ key: "long", text: `有 ${frame.longText} 条文字偏长，折成两行仍放不下，建议拆短。` });
+  }
   const est = useMemo(() => {
     const sec = dur / US;
     if (o.format === "wav") return sec * 48000 * 4;
@@ -139,13 +164,14 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     >
       <div className="ex-body">
         <div className="ex-cover">
-          {audioOnly ? <div className="ex-stage ex-stage--sound"><Music2 size={34} /></div> : <ExportPreview ratio={shape} fit={o.fit} fill={o.fill} onNotes={setNotes} />}
+          {audioOnly ? <div className="ex-stage ex-stage--sound"><Music2 size={34} /></div> : <ExportPreview ratio={shape} fit={o.fit} fill={o.fill} onFrame={setFrame} />}
           <div className="ex-meta">
             <b>{picked ? stamp(dur) : shortDur(dur)}</b>
             <span>{audioOnly ? o.format.toUpperCase() : `${w}×${h} · ${fps} 帧`}</span>
             <span>{draft ? "剪映草稿" : `约 ${fmtBytes(est)}`}</span>
             {trim && <span>{o.fit === "contain" ? `${trim.horizontal ? "左右" : "上下"}各留${o.fill === "blur" ? "模糊背景" : "黑边"} ${pct(trim.part)}` : `${trim.horizontal ? "左右" : "上下"}各裁掉 ${pct(trim.part)}`}</span>}
           </div>
+          <Notices list={notices} />
         </div>
         <div className="ex-form">
           <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -183,7 +209,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
           </Field>
           {!audioOnly && (
             <>
-              <Field label="画面比例" hint={shape && !reshape ? "和工程的比例一样，画面不用处理" : reshape ? ["只影响这次导出，不改工程", ...notes].join("。") : undefined}>
+              <Field label="画面比例" hint={shape && !reshape ? "和工程的比例一样，画面不用处理" : reshape ? "只影响这次导出，不改工程" : undefined}>
                 <Seg aria-label="画面比例" value={ratio} onChange={setRatio}
                   options={[{ value: FOLLOW, label: `跟随工程（${ratioLabel(p.ratio)}）` }, ...Object.keys(RATIO_DIMS).map((r) => ({ value: r, label: r }))]} />
               </Field>

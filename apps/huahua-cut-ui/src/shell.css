@@ -684,6 +684,10 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .export-dialog .ex-stage canvas { display: block; background: #000; }
 .export-dialog .ex-meta { gap: 5px; font: 12px/1.4 var(--hh-font-mono); color: var(--hh-text-2); }
 .export-dialog .ex-meta b { color: var(--hh-text); }
+.export-dialog .ex-notices { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.export-dialog .ex-notices li { display: flex; gap: 7px; padding: 8px 10px; border-radius: 8px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); line-height: 1.5; }
+.export-dialog .ex-notices svg.lucide { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.export-dialog .ex-notices button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--hh-fw-semibold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
 .export-dialog .ex-form { display: flex; flex-direction: column; gap: 8px; }
 .export-dialog .ex-form .hh-field { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 14px; row-gap: 5px; margin: 0; }
 .export-dialog .ex-form .hh-field > :not(.hh-field__top) { grid-column: 2; }
@@ -739,7 +743,9 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
   .wz-side li em { display: none; }
   .ratio-cards, .tpl-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .export-dialog .ex-body { grid-template-columns: minmax(0, 1fr); }
-  .export-dialog .ex-cover { display: none; }
+  /* 窄窗口不放画面，提醒仍要看得到 */
+  .export-dialog .ex-cover { display: flex; position: static; }
+  .export-dialog :is(.ex-stage, .ex-meta) { display: none; }
 }
 
 /* 本机语音识别：安装提示和进度 */
