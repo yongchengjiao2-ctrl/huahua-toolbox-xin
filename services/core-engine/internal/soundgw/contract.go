@@ -174,7 +174,7 @@ type JobError struct {
 type AdminJob struct {
 	Job
 	UserID      string `json:"userId"`
-	Username    string `json:"username"` // 由 HTTP 层补上
+	Username    string `json:"username"`    // 由 HTTP 层补上
 	CostYuanE6  int64  `json:"costYuanE6"`  // 供应商成本估算，百万分之一元
 	NeedsReview bool   `json:"needsReview"` // 出现过 ErrUncertain，要和供应商账单核对
 }
