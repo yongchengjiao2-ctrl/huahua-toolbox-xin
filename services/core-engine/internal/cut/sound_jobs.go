@@ -48,6 +48,7 @@ type remoteJob struct {
 	Status         string        `json:"status"`
 	ExpectedMs     int64         `json:"expectedMs"`
 	Tracks         []remoteTrack `json:"tracks"`
+	Empty          []string      `json:"empty"`
 	ReservedMicros int64         `json:"reservedMicros"`
 	ChargedMicros  int64         `json:"chargedMicros"`
 	Error          *SoundError   `json:"error"`
@@ -55,22 +56,25 @@ type remoteJob struct {
 
 type soundJob struct {
 	LocalJob
-	Owner    string        `json:"owner"`
-	Pick     soundPick     `json:"pick"`
-	QuoteID  string        `json:"quoteId"`
-	Prompt   string        `json:"prompt,omitempty"` // 下单成功后就删
-	Original string        `json:"original"`
-	Phase    soundPhase    `json:"phase"`
-	RemoteID string        `json:"remoteId,omitempty"`
-	SentOnce bool          `json:"sentOnce,omitempty"` // 可能已经下过单：先查再发
-	SHA      string        `json:"sha,omitempty"`
-	Status   string        `json:"status,omitempty"` // 服务端上次的状态
-	StageAt  time.Time     `json:"stageAt"`          // 本机第一次看到这个状态的时间
-	Expected int64         `json:"expectedMs,omitempty"`
-	Remote   []remoteTrack `json:"remote,omitempty"`
-	Partial  bool          `json:"partial,omitempty"`
-	Acked    bool          `json:"acked,omitempty"`
-	At       *int64        `json:"at,omitempty"` // 用户选定的位置
+	Owner    string            `json:"owner"`
+	Pick     soundPick         `json:"pick"`
+	QuoteID  string            `json:"quoteId"`
+	Prompt   string            `json:"prompt,omitempty"` // 下单成功后就删
+	Original string            `json:"original"`
+	Phase    soundPhase        `json:"phase"`
+	RemoteID string            `json:"remoteId,omitempty"`
+	SentOnce bool              `json:"sentOnce,omitempty"` // 可能已经下过单：先查再发
+	SHA      string            `json:"sha,omitempty"`
+	Status   string            `json:"status,omitempty"` // 服务端上次的状态
+	StageAt  time.Time         `json:"stageAt"`          // 本机第一次看到这个状态的时间
+	Expected int64             `json:"expectedMs,omitempty"`
+	Remote   []remoteTrack     `json:"remote,omitempty"`
+	Partial  bool              `json:"partial,omitempty"`
+	Takes    []SoundTake       `json:"takes,omitempty"` // 已存进素材库的声音
+	Clips    map[string]string `json:"clips,omitempty"` // 类别 → 写入的片段
+	Loaded   map[string]int    `json:"-"`               // 下载进度
+	Acked    bool              `json:"acked,omitempty"`
+	At       *int64            `json:"at,omitempty"` // 用户选定的位置
 
 	wake    chan struct{}
 	running bool
@@ -141,6 +145,8 @@ func (s *SoundStudio) resume() {
 	for _, j := range s.jobs {
 		if j.Phase != phaseEnd || !j.Acked && j.RemoteID != "" && j.Step != soundFailed {
 			s.start(j)
+		} else {
+			s.clean(j) // 上次刚做完就被关掉时，大文件还没来得及删
 		}
 	}
 	s.mu.Unlock()
@@ -190,12 +196,36 @@ func (s *SoundStudio) save(j *soundJob, change func()) error {
 
 func (j *soundJob) view() *LocalJob {
 	v := j.LocalJob
-	v.Kinds, v.Tracks = slices.Clone(v.Kinds), append([]SoundTake{}, v.Tracks...)
+	v.Kinds, v.Empty, v.Tracks = slices.Clone(v.Kinds), append([]string{}, v.Empty...), []LocalTrack{}
+	for _, k := range j.delivers() {
+		t := LocalTrack{Kind: k, ClipID: j.Clips[k]}
+		if n, ok := j.Loaded[k]; ok {
+			t.Percent = &n
+		}
+		if i := slices.IndexFunc(j.Takes, func(x SoundTake) bool { return x.Kind == k }); i >= 0 {
+			t.MediaID = j.Takes[i].MediaID
+		}
+		v.Tracks = append(v.Tracks, t)
+	}
 	if v.Error != nil {
 		e := *v.Error
 		v.Error = &e
 	}
 	return &v
+}
+
+// delivers 会交付哪些轨道：服务端给出结果以前按选的来，之后按实际的来。
+func (j *soundJob) delivers() (out []string) {
+	for _, k := range append([]string{soundFull}, soundKinds...) {
+		want := k == soundFull && j.Action == "design" && len(j.Kinds) > 1 || slices.Contains(j.Kinds, k)
+		if len(j.Remote) > 0 {
+			want = slices.ContainsFunc(j.Remote, func(t remoteTrack) bool { return t.Kind == k })
+		}
+		if want {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func (s *SoundStudio) snap(j *soundJob) soundJob {
@@ -466,6 +496,9 @@ func (s *SoundStudio) stepSubmit(j *soundJob) error {
 		}})
 	if err != nil {
 		var he *soundHTTPError
+		if errors.As(err, &he) && he.Code == "media_damaged" { // 路上断了，没有接下，重发即可
+			return errSoundServer
+		}
 		if errors.As(err, &he) && now.SentOnce { // 上一次可能其实收到了，再确认一遍才算失败
 			if r, e2 := s.findRemote(j); e2 != nil {
 				return e2
@@ -526,6 +559,8 @@ func (s *SoundStudio) stepRemote(j *soundJob) error {
 			return soundErr("no_tracks", "服务端没有交付声音，请到积分明细核对")
 		}
 		return s.save(j, func() {
+			j.Empty = slices.DeleteFunc(slices.Clone(j.Kinds), func(k string) bool { return !slices.Contains(r.Empty, k) })
+			j.Loaded = map[string]int{}
 			j.Remote, j.ChargedMicros, j.Partial, j.Status, j.Phase, j.Estimated = list, r.ChargedMicros, r.Status == "partial", r.Status, phaseFetch, false
 		})
 	}
@@ -601,7 +636,21 @@ var errBadAudio = errors.New("下载的声音不完整")
 // fetchTrack 下载一条，断了从断点续传，摘要对上才算数。
 func (s *SoundStudio) fetchTrack(j *soundJob, t remoteTrack) error {
 	dst := s.downloadPath(j, t.Kind)
+	loaded := func(n int) {
+		s.mu.Lock()
+		if j.Loaded == nil {
+			j.Loaded = map[string]int{}
+		}
+		same := j.Loaded[t.Kind] == n
+		j.Loaded[t.Kind] = n
+		view := j.view()
+		s.mu.Unlock()
+		if !same {
+			s.e.Hub.Publish(Event{Type: "sound.job", ProjectID: view.ProjectID, Data: view})
+		}
+	}
 	if sum, err := fileSHA(dst); err == nil && strings.EqualFold(sum, t.SHA256) {
+		loaded(100)
 		return nil
 	}
 	part := dst + ".part"
@@ -638,7 +687,16 @@ func (s *SoundStudio) fetchTrack(j *soundJob, t remoteTrack) error {
 	if err != nil {
 		return err
 	}
-	body := &netReader{r: io.LimitReader(resp.Body, most+1)}
+	if flag&os.O_TRUNC != 0 {
+		have = 0
+	}
+	last := time.Time{}
+	body := &netReader{r: io.LimitReader(resp.Body, most+1), on: func(n int64) {
+		if time.Since(last) > 200*time.Millisecond {
+			last = time.Now()
+			loaded(int(min(99, (have+n)*100/max(1, t.Bytes))))
+		}
+	}}
 	_, err = io.Copy(f, body)
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		if body.failed && !diskFull(err) { // 网断在半路，留着接着下
@@ -655,17 +713,25 @@ func (s *SoundStudio) fetchTrack(j *soundJob, t remoteTrack) error {
 		_ = os.Remove(part)
 		return errBadAudio
 	}
-	return os.Rename(part, dst)
+	if err := os.Rename(part, dst); err != nil {
+		return err
+	}
+	loaded(100)
+	return nil
 }
 
 // netReader 区分是网断了还是本机写不进去。
 type netReader struct {
 	r      io.Reader
+	on     func(int64)
+	n      int64
 	failed bool
 }
 
 func (n *netReader) Read(b []byte) (int, error) {
 	k, err := n.r.Read(b)
+	n.n += int64(k)
+	n.on(n.n)
 	n.failed = n.failed || err != nil && err != io.EOF
 	return k, err
 }
@@ -718,7 +784,7 @@ func (s *SoundStudio) stepMix(j *soundJob) error {
 	for i := range takes {
 		takes[i].MediaID = media[i].ID
 	}
-	return s.save(j, func() { j.Tracks, j.Phase = takes, phaseWrite })
+	return s.save(j, func() { j.Takes, j.Phase, j.Loaded = takes, phaseWrite, nil })
 }
 
 func (s *SoundStudio) addMedia(project string, items []*Media) error {
@@ -744,11 +810,11 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 	s.progress(j, soundWrite, 93, false)
 	s.ack(j)
 	lost, note := false, ""
-	_, err := s.e.editSound(j.ProjectID, map[string]string{"design": "声音设计", "split": "拆分声音"}[j.Action], nil, func(p *Project) (*OpResult, error) {
+	after, err := s.e.editSound(j.ProjectID, map[string]string{"design": "声音设计", "split": "拆分声音"}[j.Action], nil, func(p *Project) (*OpResult, error) {
 		if d := p.soundDesign(j.DesignID); d != nil && d.version(j.Version) != nil {
 			return nil, nil // 写完还没来得及记就退出了
 		}
-		for _, t := range now.Tracks {
+		for _, t := range now.Takes {
 			if p.FindMedia(t.MediaID) == nil {
 				return nil, errSoundMedia
 			}
@@ -768,7 +834,7 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 		}
 		var res *OpResult
 		var err error
-		res, note, err = writeSound(p, d, newSoundVersion(j.Version, j.Kinds, now.Partial, now.Tracks), start, original)
+		res, note, err = writeSound(p, d, newSoundVersion(j.Version, j.Kinds, now.Partial, now.Takes), start, original)
 		if now.At != nil && now.Original != "keep" {
 			note = "画面变了，原声没有调整"
 		}
@@ -785,7 +851,14 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 			j.Step, j.Phase, j.Paused, j.Percent, j.Error = soundNeeds, phasePlace, false, 95, &SoundError{"needs_place", "选中的画面被裁过或删掉了，声音已存进素材库，请选放在哪里"}
 		})
 	}
+	clips := map[string]string{}
+	for _, x := range after.soundPieces(j.DesignID) {
+		if m := x.c.SoundDesign; m.Version == j.Version && clips[m.Kind] == "" {
+			clips[m.Kind] = x.c.ID
+		}
+	}
 	err = s.save(j, func() {
+		j.Clips = clips
 		j.Step, j.Phase, j.Percent, j.Paused, j.Error, j.Note = soundDone, phaseEnd, 100, false, nil, note
 		if now.At != nil {
 			j.StartUs = *now.At
@@ -979,8 +1052,8 @@ func (s *SoundStudio) Create(a soundJobArgs) (*LocalJob, error) {
 		return nil, soundErr("bad_request", "请求号无效")
 	}
 	a.Prompt = strings.TrimSpace(a.Prompt)
-	if len([]rune(a.Prompt)) > 1000 {
-		return nil, soundErr("prompt_long", "额外要求最多 1000 字")
+	if len([]rune(a.Prompt)) > 2000 {
+		return nil, soundErr("prompt_long", "额外要求最多 2000 字")
 	}
 	if a.Original == "" {
 		a.Original = "keep"
@@ -1117,7 +1190,7 @@ func (s *SoundStudio) Place(id, where string, startUs int64) (*LocalJob, error) 
 	}
 	d := p.soundDesign(now.DesignID)
 	written := d != nil && d.version(now.Version) != nil
-	if now.Phase != phasePlace && !(now.Phase == phaseEnd && len(now.Tracks) > 0 && !written) {
+	if now.Phase != phasePlace && !(now.Phase == phaseEnd && len(now.Takes) > 0 && !written) {
 		return nil, soundErr("not_waiting", "这个任务不需要选位置")
 	}
 	at := now.Pick.StartUs

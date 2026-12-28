@@ -104,7 +104,9 @@ func pickSound(p *Project, in soundPick) (soundPick, error) {
 		if c == nil {
 			return out, soundErr("no_clip", "请先选中一个片段")
 		}
-		out.StartUs, out.EndUs = c.StartUs, c.EndUs()
+		if in.Action != "split" || in.EndUs <= in.StartUs { // 拆分给了起止就只拆这一截
+			out.StartUs, out.EndUs = c.StartUs, c.EndUs()
+		}
 	case "range":
 		out.StartUs, out.EndUs = max(0, in.StartUs), min(total, in.EndUs)
 	case "all":
@@ -132,6 +134,9 @@ func pickSound(p *Project, in soundPick) (soundPick, error) {
 	} else {
 		if in.Scope == "clip" && !visualClip(host, c) {
 			return out, soundErr("no_picture", "请选中一段画面，声音设计要看着画面配")
+		}
+		if w, h := p.Width, p.Height; w <= 0 || h <= 0 || w*2 > h*5 || h*2 > w*5 {
+			return out, soundErr("bad_ratio", "画面太长或太扁，长宽比要在 2.5 以内")
 		}
 		fps := p.FPS
 		if !validFPS(fps) {
@@ -195,12 +200,15 @@ func cleanKinds(in []string) ([]string, error) {
 
 // renderSoundVideo 按预览的最终效果渲染选区，出一段无声 MP4。和导出走同一套流程，字幕、特效、复合片段、变速都算。
 func (e *Engine) renderSoundVideo(ctx context.Context, p *Project, from, to int64, out string, progress func(float64)) error {
-	k := math.Min(1, soundMaxSide/float64(max(p.Width, p.Height)))
+	w, h := float64(p.Width), float64(p.Height)
+	k := math.Min(1, soundMaxSide/math.Max(w, h))
+	// 服务端要求每边至少 300、总共至少 172800 像素；太小的画布放大一点
+	k = math.Max(k, math.Max(302/math.Min(w, h), math.Sqrt(176000/(w*h))))
 	fps := p.FPS
 	if !validFPS(fps) {
 		fps = 25
 	}
-	j := &ExportJob{ID: newID("x"), ProjectID: p.ID, Width: even(float64(p.Width) * k), Height: even(float64(p.Height) * k), FPS: fps, DurationUs: to - from,
+	j := &ExportJob{ID: newID("x"), ProjectID: p.ID, Width: even(w * k), Height: even(h * k), FPS: fps, DurationUs: to - from,
 		Options: ExportOptions{Format: "mp4", Codec: "h264", Quality: "high", FPS: fps, StartUs: from, EndUs: to}, Output: out + ".full.mp4",
 		silent: true, quiet: func(f float64) { progress(f * 0.8) }}
 	dir := e.Export.jobDir(j.ID)

@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 )
@@ -128,13 +129,28 @@ type SoundLine struct {
 	Micros int64  `json:"micros"`
 }
 
+// soundCount 轨道条数。服务端给条数或类别列表都认，给界面的总是条数。
+type soundCount int
+
+func (n *soundCount) UnmarshalJSON(b []byte) error {
+	var list []string
+	if json.Unmarshal(b, &list) == nil {
+		*n = soundCount(len(list))
+		return nil
+	}
+	var v int
+	err := json.Unmarshal(b, &v)
+	*n = soundCount(v)
+	return err
+}
+
 type SoundQuote struct {
 	QuoteID       string      `json:"quoteId"`
 	Lines         []SoundLine `json:"lines"`
 	TotalMicros   int64       `json:"totalMicros"`
 	PayableMicros int64       `json:"payableMicros"`
 	BalanceMicros int64       `json:"balanceMicros"`
-	Tracks        int         `json:"tracks"`
+	Tracks        soundCount  `json:"tracks"`
 	ExpiresAt     any         `json:"expiresAt"`
 	ConfigVersion string      `json:"configVersion"`
 	StartUs       int64       `json:"startUs"`
@@ -156,26 +172,35 @@ const (
 
 // LocalJob 是界面看到的任务。Error 有值而步骤还没结束时是暂停的原因（离线、要登录、磁盘满），会自动继续。
 type LocalJob struct {
-	JobID         string      `json:"jobId"` // 本机编号
-	RequestID     string      `json:"requestId"`
-	ProjectID     string      `json:"projectId"`
-	DesignID      string      `json:"designId"`
-	Version       int         `json:"version"`
-	Action        string      `json:"action"`
-	Kinds         []string    `json:"kinds"`
-	StartUs       int64       `json:"startUs"`
-	DurationUs    int64       `json:"durationUs"`
-	Step          string      `json:"step"`
-	Percent       int         `json:"percent"`
-	Estimated     bool        `json:"estimated"`
-	Paused        bool        `json:"paused"`
-	Tracks        []SoundTake `json:"tracks"` // 已存到本机的声音，全部存好以前为空
-	PayableMicros int64       `json:"payableMicros"`
-	ChargedMicros int64       `json:"chargedMicros"`
-	BalanceMicros int64       `json:"balanceMicros"`
-	Note          string      `json:"note,omitempty"` // 顺便告诉用户的一句话，不是错误
-	Error         *SoundError `json:"error"`
-	CreatedAt     time.Time   `json:"createdAt"`
+	JobID         string       `json:"jobId"` // 本机编号
+	RequestID     string       `json:"requestId"`
+	ProjectID     string       `json:"projectId"`
+	DesignID      string       `json:"designId"`
+	Version       int          `json:"version"`
+	Action        string       `json:"action"`
+	Kinds         []string     `json:"kinds"`
+	StartUs       int64        `json:"startUs"`
+	DurationUs    int64        `json:"durationUs"`
+	Step          string       `json:"step"`
+	Percent       int          `json:"percent"`
+	Estimated     bool         `json:"estimated"`
+	Paused        bool         `json:"paused"`
+	Tracks        []LocalTrack `json:"tracks"` // 会交付的全部轨道，从一开始就按顺序列出
+	Empty         []string     `json:"empty"`  // 拆出来全静音的类：不写入、不收费
+	PayableMicros int64        `json:"payableMicros"`
+	ChargedMicros int64        `json:"chargedMicros"`
+	BalanceMicros int64        `json:"balanceMicros"`
+	Note          string       `json:"note,omitempty"` // 顺便告诉用户的一句话，不是错误
+	Error         *SoundError  `json:"error"`
+	CreatedAt     time.Time    `json:"createdAt"`
+}
+
+// LocalTrack 的 Percent 只在下载时有，是真实进度；写进时间线以后有 ClipID。
+type LocalTrack struct {
+	Kind    string `json:"kind"`
+	Percent *int   `json:"percent,omitempty"`
+	ClipID  string `json:"clipId,omitempty"`
+	MediaID string `json:"mediaId,omitempty"`
 }
 
 // SoundError.Message 直接给用户看。

@@ -31,8 +31,9 @@ type fakeSound struct {
 	metas      []map[string]string
 	fail       func(w http.ResponseWriter, r *http.Request) bool // 返回真表示已经应答
 	hold       bool                                              // 停在 generating
-	outcome    string                                            // ready | partial | failed
-	stretch    float64                                           // 交付的时长比要求多几秒
+	empty      []string
+	outcome    string  // ready | partial | failed
+	stretch    float64 // 交付的时长比要求多几秒
 	quoteKinds []string
 	quoteDur   int64
 	quoteAct   string
@@ -126,7 +127,11 @@ func (f *fakeSound) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			out["chargedMicros"] = 8000
 			var list []any
+			out["empty"] = f.empty
 			for _, k := range j.delivered(f.outcome) {
+				if slices.Contains(f.empty, k) {
+					continue
+				}
 				b := f.wav(k, float64(j.dur)/1e6+f.stretch)
 				list = append(list, map[string]any{"kind": k, "durationUs": j.dur, "bytes": len(b), "sha256": fmt.Sprintf("%x", sha256.Sum256(b))})
 			}
@@ -755,5 +760,37 @@ func TestSoundLinkOnly(t *testing.T) {
 		if got := soundBase(in); got != want {
 			t.Error(in, got)
 		}
+	}
+}
+
+func TestSoundTwoProjectsBusyEmpty(t *testing.T) {
+	f := newFakeSound(t)
+	f.hold, f.empty = true, []string{"voice"}
+	e := soundEngine(t, t.TempDir())
+	a, ca := soundProject(t, e)
+	b, cb := soundProject(t, e)
+	f.login(e, "u1")
+	ja := order(t, e, a, "design", ca, "ra", "keep", "fx", "voice")
+	jb := order(t, e, b, "design", cb, "rb", "mute", "fx", "music")
+	if len(ja.Tracks) != 3 || ja.Tracks[0].Kind != soundFull || ja.Tracks[2].Kind != "voice" {
+		t.Fatalf("一开始就要列出全部轨道 %s", mustJSON(ja))
+	}
+	waitSound(t, e, ja.JobID, func(j *LocalJob) bool { return j.Estimated })
+	e.mu.Lock()
+	e.planBusy[a.ID] = "x"
+	e.mu.Unlock()
+	f.set(func() { f.hold = false })
+	waitSound(t, e, jb.JobID, isStep(soundDone))
+	waitSound(t, e, ja.JobID, func(j *LocalJob) bool { return j.Paused && j.Error.Code == "busy" })
+	e.mu.Lock()
+	delete(e.planBusy, a.ID)
+	e.mu.Unlock()
+	ja = waitSound(t, e, ja.JobID, isStep(soundDone))
+	if !slices.Equal(ja.Empty, []string{"voice"}) || len(ja.Tracks) != 2 || ja.Tracks[1].ClipID == "" {
+		t.Fatalf("%s", mustJSON(ja))
+	}
+	la, lb := fmt.Sprint(soundLayout(project(t, e, a.ID))), fmt.Sprint(soundLayout(project(t, e, b.ID)))
+	if la != "[full:false:1 fx:true:1]" || lb != "[full:false:1 fx:true:1 music:true:1]" || len(e.Sound.Jobs(a.ID)) != 1 {
+		t.Fatal(la, lb)
 	}
 }
