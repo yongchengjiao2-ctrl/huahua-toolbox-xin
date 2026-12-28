@@ -794,3 +794,84 @@ func TestSoundTwoProjectsBusyEmpty(t *testing.T) {
 		t.Fatal(la, lb)
 	}
 }
+
+// MCP 令牌单独下单被拒；界面能下；引擎重启后旧口令失效，重新取一次页面就有新的。
+func TestSoundUIKey(t *testing.T) {
+	f := newFakeSound(t)
+	dir := t.TempDir()
+	ui := t.TempDir()
+	_ = os.WriteFile(filepath.Join(ui, "index.html"), []byte("<html><head><title>x</title></head><body></body></html>"), 0o644)
+	e := soundEngine(t, dir)
+	p, clip := soundProject(t, e)
+	f.login(e, "u1")
+	s := NewServer(e, "mcp-token-fixture", ui)
+	get := func(s *Server, host, path string) string {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	keyOf := func(page string) string {
+		_, rest, _ := strings.Cut(page, `name="cut-ui-key" content="`)
+		k, _, _ := strings.Cut(rest, `"`)
+		return k
+	}
+	send := func(s *Server, key, body string) (int, string) {
+		r := httptest.NewRequest("POST", "/api/cut/sound/jobs", strings.NewReader(body))
+		r.Header.Set("X-Cut-Token", "mcp-token-fixture")
+		if key != "" {
+			r.Header.Set(uiKeyHeader, key)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	q, err := e.Sound.Quote(soundQuoteArgs{ProjectID: p.ID, Rev: p.Rev, Action: "design", Scope: "clip", ClipID: clip, Kinds: []string{"fx"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(mustJSON(soundJobArgs{ProjectID: p.ID, Rev: p.Rev, QuoteID: q.QuoteID, RequestID: "r1"}))
+	old := keyOf(get(s, "127.0.0.1:18688", "/"))
+	if len(old) != 48 || keyOf(get(s, "evil.example", "/")) != "" || keyOf(get(s, "localhost:1", "/any/page")) != old {
+		t.Fatal("页面里的口令不对")
+	}
+	for _, bad := range []string{"", "mcp-token-fixture", strings.Repeat("0", 48)} {
+		if code, out := send(s, bad, body); code != 403 || !strings.Contains(out, "请在花花剪辑里点生成") {
+			t.Fatal(code, out)
+		}
+	}
+	if len(e.Sound.Jobs("")) != 0 || f.made() != 0 {
+		t.Fatal("被拒了还下了单")
+	}
+	again := NewServer(e, "mcp-token-fixture", ui) // 重启后的引擎
+	if code, _ := send(again, old, body); code != 403 {
+		t.Fatal("旧口令还能用")
+	}
+	fresh := keyOf(get(again, "127.0.0.1:18688", "/"))
+	code, out := send(again, fresh, body)
+	if fresh == old || code != 200 {
+		t.Fatal(code, out)
+	}
+	sub, cancel := e.Hub.Subscribe()
+	defer cancel()
+	j := e.Sound.Jobs("")[0]
+	waitSound(t, e, j.JobID, isStep(soundDone))
+	seen := out
+	for _, x := range []string{"info", "settings", "sound/config", "sound/jobs", "projects/" + p.ID} {
+		seen += get(again, "127.0.0.1", "/api/cut/"+x+"?token=mcp-token-fixture")
+	}
+	for len(sub) > 0 {
+		seen += string(<-sub)
+	}
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := os.ReadFile(path)
+			seen += string(b)
+		}
+		return nil
+	})
+	if strings.Contains(seen, fresh) {
+		t.Fatal("口令出现在接口、事件或文件里")
+	}
+}

@@ -1,10 +1,11 @@
-/* 导航：方案第 4 节，5 组 15 项。
+/* 导航：方案第 4 节，5 组 16 项。
  * legacy：旧后台对应页面的 hash（旧版 switchTab 读 location.hash，别名见 app.js TAB_ALIAS）。
  * owner：负责迁移的任务；UI-04 只实现「总览」「用户与会员」，其余显示占位卡并直达旧版。
  */
 import type { LucideIcon } from "lucide-react";
 import { MIGRATED, hashOf, mapLegacy } from "@/access";
 import {
+  AudioLines,
   Bot,
   ChartLine,
   Coins,
@@ -35,6 +36,7 @@ export type PageKey =
   | "runtime"
   | "features"
   | "agents"
+  | "sound"
   | "channels"
   | "website"
   | "system";
@@ -44,7 +46,7 @@ export interface NavPage {
   label: string;
   subtitle: string;
   icon: LucideIcon;
-  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02";
+  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02" | "SD-03";
   /** 旧版页面：/admin/#<hash> */
   legacy: { hash: string; label: string }[];
   keywords?: string[];
@@ -134,6 +136,7 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
         legacy: [{ hash: "models", label: "功能管理 · 对话改片" }],
         keywords: ["agentskill", "duihua", "jineng", "fabu"],
       },
+      { key: "sound", label: "声音设计", subtitle: "接口、每秒单价和订单", icon: AudioLines, owner: "SD-03", legacy: [], keywords: ["sysj", "shengyinsheji", "seedaudio", "peisheng"] },
       {
         key: "channels",
         label: "渠道、模型与成本",

@@ -9,6 +9,7 @@ import (
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/membership"
 	"huahua-toolbox/core-engine/internal/siteadmin"
+	"huahua-toolbox/core-engine/internal/soundgw"
 	"huahua-toolbox/core-engine/internal/yingce"
 )
 
@@ -86,6 +87,10 @@ func registerAdminEvents(mux *http.ServeMux, requireAdmin func(http.ResponseWrit
 	})
 }
 func adminAuthError(w http.ResponseWriter, r *http.Request, status int, legacy string) {
+	if strings.HasPrefix(r.URL.Path, soundgw.UserPrefix) || strings.HasPrefix(r.URL.Path, soundgw.AdminPrefix) {
+		eventError(w, status, map[int]string{401: "unauthorized", 403: "forbidden"}[status], legacy)
+		return
+	}
 	if r.URL.Path != adminEventsPath && r.URL.Path != workspacePath {
 		writeErr(w, status, legacy)
 		return

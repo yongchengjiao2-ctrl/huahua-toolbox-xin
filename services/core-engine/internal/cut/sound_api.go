@@ -1,9 +1,17 @@
 package cut
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // 请求号、任务号要拼进路径，只收这些字符。
@@ -37,6 +45,46 @@ func soundFail(w http.ResponseWriter, err error) {
 	}
 }
 
+// 界面口令：本机令牌是界面和 MCP 共用的，编程工具拿着它也能调本机接口。会扣积分的接口再要一个
+// 只写进界面页面的口令，免得工具误下单。它防误用，不防本机恶意程序：页面本身谁都能读。
+const uiKeyHeader = "X-Cut-UI-Key"
+
+func newUIKey() string {
+	var b [24]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// page 把口令写进 <head> 再给出界面。只对本机地址给，别的域名解析到本机时拿不到。
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	b, err := os.ReadFile(filepath.Join(s.UIDir, "index.html"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); host == "localhost" || ip != nil && ip.IsLoopback() {
+		b = bytes.Replace(b, []byte("</head>"), []byte(`<meta name="cut-ui-key" content="`+s.uiKey+`"></head>`), 1)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b)
+}
+
+// fromUI 没带对口令就拒绝，不读请求内容，也不会报价或下单。
+func (s *Server) fromUI(w http.ResponseWriter, r *http.Request) bool {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get(uiKeyHeader)), []byte(s.uiKey)) == 1 {
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": "请在花花剪辑里点生成", "code": "ui_only"})
+	return false
+}
+
 func (s *Server) registerSound(api func(string, http.HandlerFunc)) {
 	studio := s.E.Sound
 	send := func(w http.ResponseWriter, v any, err error) {
@@ -57,7 +105,7 @@ func (s *Server) registerSound(api func(string, http.HandlerFunc)) {
 	})
 	api("POST /api/cut/sound/jobs", func(w http.ResponseWriter, r *http.Request) {
 		var a soundJobArgs
-		if readJSON(w, r, &a) {
+		if s.fromUI(w, r) && readJSON(w, r, &a) {
 			j, err := studio.Create(a)
 			send(w, j, err)
 		}

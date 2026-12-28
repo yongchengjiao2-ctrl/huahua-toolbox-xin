@@ -3,6 +3,7 @@ import { api } from "@/api/endpoints";
 import { session } from "@/api/client";
 import type { BoardUser, DashboardResponse, RuntimeMode } from "@/api/types";
 import { loadLaunch, type LaunchResult } from "@/lib/launch";
+import { soundApi, type Mode as SoundMode } from "@/lib/sound";
 import { PAGES, type PageKey } from "@/nav";
 import { hashOf, routeFromLocation } from "@/access";
 
@@ -48,6 +49,8 @@ interface AppState {
   dashboard: DashboardResponse["dashboard"] | null;
   pendingReviews: number | null;
   runtime: RuntimeMode | null;
+  /** 声音设计的运行模式；服务器没有这个功能时为 null */
+  sound: SoundMode | null;
   loadBadges: () => Promise<void>;
 
   /** 用户列表（用户页、Ctrl K、订单表共用；5 秒内复用） */
@@ -115,14 +118,16 @@ export const useApp = create<AppState>((set, get) => ({
   dashboard: null,
   pendingReviews: null,
   runtime: null,
+  sound: null,
   async loadBadges() {
-    // UI-06：这三个接口只对站长开放；岗位账号调用会被拒并在审计里记一条 permission_denied，所以不调
+    // UI-06：这几个接口只对站长开放；岗位账号调用会被拒并在审计里记一条 permission_denied，所以不调
     if (session.role && session.role !== "super") return;
-    const [d, r, m] = await Promise.allSettled([api.dashboard(), api.reviewCount(), api.runtimeMode()]);
+    const [d, r, m, s] = await Promise.allSettled([api.dashboard(), api.reviewCount(), api.runtimeMode(), soundApi.config()]);
     set({
       dashboard: d.status === "fulfilled" ? d.value.dashboard : get().dashboard,
       pendingReviews: r.status === "fulfilled" ? r.value.pending : get().pendingReviews,
       runtime: m.status === "fulfilled" ? m.value : get().runtime,
+      sound: s.status === "fulfilled" ? s.value.mode : get().sound,
     });
   },
 
