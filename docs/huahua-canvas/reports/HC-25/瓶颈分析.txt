@@ -1,0 +1,140 @@
+
+huahua 500 节点 25% 缩放
+  RasterTask              1745 ms  4018 次
+  Layerize                1121 ms  192 次
+  FunctionCall             913 ms  2919 次
+  UpdateLayoutTree         665 ms  228 次
+  Commit                   612 ms  192 次
+  RunMicrotasks            354 ms  621 次
+  TimerFire                219 ms  39 次
+  Paint                    167 ms  3422 次
+  Layout                    94 ms  82 次
+  HitTest                   88 ms  137 次
+  MinorGC                   74 ms  9 次
+  EventDispatch             67 ms  605 次
+  FireAnimationFrame        62 ms  507 次
+  PrePaint                  53 ms  326 次
+  ImageDecodeTask           13 ms  678 次
+  Decode Image               3 ms  6 次
+
+huahua 500 节点 全选后拖动
+  Layerize                2315 ms  148 次
+  RasterTask               835 ms  1213 次
+  Commit                   626 ms  148 次
+  FunctionCall             347 ms  1245 次
+  Paint                    229 ms  11677 次
+  FireAnimationFrame       200 ms  307 次
+  UpdateLayoutTree         129 ms  39 次
+  EventDispatch             61 ms  121 次
+  PrePaint                  61 ms  188 次
+  HitTest                   54 ms  46 次
+  RunMicrotasks             46 ms  142 次
+  TimerFire                 44 ms  53 次
+  MinorGC                   22 ms  2 次
+  MajorGC                   18 ms  1 次
+  ImageDecodeTask            9 ms  989 次
+
+upstream 500 节点 25% 缩放
+  RasterTask              2219 ms  5293 次
+  Layerize                1301 ms  199 次
+  Commit                   923 ms  199 次
+  FunctionCall             914 ms  3497 次
+  UpdateLayoutTree         725 ms  240 次
+  RunMicrotasks            390 ms  710 次
+  TimerFire                248 ms  46 次
+  Paint                    174 ms  3800 次
+  Layout                   113 ms  83 次
+  HitTest                   89 ms  141 次
+  EventDispatch             73 ms  713 次
+  FireAnimationFrame        67 ms  532 次
+  PrePaint                  60 ms  336 次
+  MinorGC                   55 ms  7 次
+  ImageDecodeTask           12 ms  637 次
+  Decode Image               2 ms  5 次
+
+upstream 500 节点 全选后拖动
+  Layerize                2219 ms  143 次
+  RasterTask               786 ms  1203 次
+  Commit                   575 ms  143 次
+  FunctionCall             246 ms  1215 次
+  Paint                    217 ms  11691 次
+  FireAnimationFrame       179 ms  300 次
+  UpdateLayoutTree         122 ms  39 次
+  EventDispatch             57 ms  121 次
+  PrePaint                  53 ms  183 次
+  HitTest                   47 ms  45 次
+  MinorGC                   20 ms  2 次
+  MajorGC                   16 ms  1 次
+  ImageDecodeTask            9 ms  989 次
+  RunMicrotasks              6 ms  133 次
+  TimerFire                  3 ms  46 次
+
+huahua 1000 节点 25% 缩放
+  RasterTask              2139 ms  4157 次
+  UpdateLayoutTree        1889 ms  227 次
+  FunctionCall            1509 ms  3928 次
+  Layerize                1158 ms  194 次
+  Commit                   697 ms  194 次
+  RunMicrotasks            657 ms  820 次
+  TimerFire                477 ms  51 次
+  Paint                    298 ms  7012 次
+  Layout                   191 ms  87 次
+  HitTest                  182 ms  147 次
+  MinorGC                  128 ms  15 次
+  PrePaint                  92 ms  334 次
+  EventDispatch             87 ms  815 次
+  FireAnimationFrame        79 ms  491 次
+  ImageDecodeTask           23 ms  757 次
+  Decode Image               3 ms  6 次
+
+huahua 1000 节点 全选后拖动
+  Layerize               11890 ms  111 次
+  RasterTask               733 ms  1048 次
+  FunctionCall             645 ms  1251 次
+  Commit                   569 ms  111 次
+  Paint                    537 ms  25886 次
+  UpdateLayoutTree         254 ms  39 次
+  FireAnimationFrame       218 ms  272 次
+  TimerFire                175 ms  68 次
+  HitTest                  172 ms  55 次
+  RunMicrotasks            160 ms  159 次
+  PrePaint                 116 ms  151 次
+  EventDispatch             61 ms  121 次
+  MinorGC                   59 ms  5 次
+  MajorGC                   14 ms  1 次
+  ImageDecodeTask            8 ms  578 次
+
+upstream 1000 节点 25% 缩放
+  RasterTask              2081 ms  4239 次
+  UpdateLayoutTree        1839 ms  227 次
+  FunctionCall            1652 ms  3966 次
+  Layerize                1087 ms  196 次
+  RunMicrotasks            841 ms  857 次
+  Commit                   744 ms  196 次
+  TimerFire                594 ms  55 次
+  Paint                    304 ms  6836 次
+  Layout                   191 ms  86 次
+  HitTest                  166 ms  143 次
+  MinorGC                  143 ms  16 次
+  PrePaint                  92 ms  332 次
+  EventDispatch             89 ms  826 次
+  FireAnimationFrame        69 ms  504 次
+  ImageDecodeTask           16 ms  687 次
+  Decode Image               3 ms  5 次
+
+upstream 1000 节点 全选后拖动
+  Layerize               11939 ms  113 次
+  RasterTask               714 ms  1048 次
+  FunctionCall             643 ms  1249 次
+  Commit                   596 ms  113 次
+  Paint                    565 ms  25886 次
+  UpdateLayoutTree         255 ms  39 次
+  FireAnimationFrame       240 ms  274 次
+  TimerFire                205 ms  70 次
+  HitTest                  179 ms  55 次
+  RunMicrotasks            157 ms  161 次
+  PrePaint                 119 ms  153 次
+  EventDispatch             67 ms  121 次
+  MajorGC                   48 ms  2 次
+  MinorGC                   36 ms  3 次
+  ImageDecodeTask           10 ms  578 次
