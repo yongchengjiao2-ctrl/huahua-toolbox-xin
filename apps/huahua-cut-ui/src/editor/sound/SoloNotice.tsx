@@ -19,6 +19,8 @@ export function SoloNotice({ project }: { project: Project }) {
     const quiet = hushed(project);
     if (!soloTracks(project).length) return setSay(undefined);
     if (was?.id !== project.id) {
+      const on = soloTracks(project);
+      if (on.every((t) => t.muted)) return setSay({ id: project.id, text: `正在只听 ${soundNames(project, on)}，但它自己静音着，所以全都没有声音` });
       const full = project.tracks.filter((t) => !t.solo && !t.muted && t.clips.some((c) => hasSound(project, c)));
       return setSay(full.length ? { id: project.id, text: `正在只听 ${soundNames(project, soloTracks(project))}，${soundNames(project, full)} 没有声音` } : undefined);
     }

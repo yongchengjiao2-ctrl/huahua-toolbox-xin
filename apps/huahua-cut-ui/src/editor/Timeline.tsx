@@ -44,7 +44,7 @@ import { drawHandles, drawSay, dragLabel, dragOps, dragSound, resetOps, type Sou
 import { levelAt } from "./sound/level";
 import { commitLive, liveClip, setLive, useLive } from "./stage/live";
 import { EchoNotice } from "./sound/EchoNotice";
-import { hushedBy, soloOps, soloTracks } from "./sound/solo";
+import { hearOnly, hushedBy, soloTracks } from "./sound/solo";
 import { SoloNotice } from "./sound/SoloNotice";
 import { SoundCorner } from "./sound/SoundCorner";
 import { clipSilent, hasSound, muteOps, mutesAny } from "./sound/clips";
@@ -1748,7 +1748,7 @@ function TrackHead({ row, hush: by, media, sounding, top, label, lifted, onLift,
       <Btn on={!!t.locked} label={t.locked ? "解锁" : "锁定"} act={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</Btn>
       {t.kind === "video" && <Btn mute rare={!sounding} on={!!t.muted} label={t.muted ? "取消静音" : "静音（视频自带的声音）"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
       {audio && <TrackVolume db={t.volumeDb || 0} name={t.name} locked={!!t.locked} save={(v) => set("volumeDb", v, "整轨音量")} />}
-      {audio && <Btn rare on={!!t.solo} solo label={t.solo ? (soloTracks(useCut.getState().project).length > 1 ? "正在一起听的一条。再点：改成只听这一条（按住 Ctrl 点：只去掉这一条）" : "正在只听这一条，再点取消") : "只听这一条（按住 Ctrl 点可以同时听几条）"} act={(e) => { const p = useCut.getState().project; if (p) void apply(soloOps(p, t, e.ctrlKey || e.metaKey), "只听轨道"); }}><Headphones /></Btn>}
+      {audio && <Btn rare on={!!t.solo} solo label={t.solo ? (soloTracks(useCut.getState().project).length > 1 ? "正在一起听的一条。再点：改成只听这一条（按住 Ctrl 点：只去掉这一条）" : "正在只听这一条，再点取消") : "只听这一条（按住 Ctrl 点可以同时听几条）"} act={(e) => void hearOnly(t, e.ctrlKey || e.metaKey)}><Headphones /></Btn>}
       {hush && <span className="hush-why">没声，只听 {hush}</span>}
       {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={() => void removeTrack(t)}><Trash2 /></button>}
     </div>
