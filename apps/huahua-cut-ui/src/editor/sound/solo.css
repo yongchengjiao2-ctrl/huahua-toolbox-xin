@@ -1,0 +1,32 @@
+/* 轨道头上方的角落：声音总开关 */
+.tl-sound { position: absolute; left: 0; top: 0; z-index: 3; width: 148px; height: 27px; padding: 0 3px 0 5px; display: flex; align-items: center; gap: 2px; background: var(--hh-bg-2); }
+.tl-sound button { height: 21px; padding: 0 6px; border: 0; border-radius: 6px; display: flex; align-items: center; gap: 4px; background: none; color: var(--hh-text-2); font-size: 11px; white-space: nowrap; cursor: pointer; }
+.tl-sound button:hover { background: var(--hh-hover); color: var(--hh-text); }
+.tl-sound svg { width: 13px; height: 13px; flex: none; }
+.tl-sound .tl-master { flex: none; padding: 0 4px; }
+.tl-sound.off .tl-master { background: var(--hh-danger); color: #fff; font-weight: 600; }
+.tl-sound .tl-solo { flex: 1; min-width: 0; padding: 0 3px 0 4px; gap: 3px; letter-spacing: -0.2px; background: var(--hh-info-soft); color: var(--hh-info-text); }
+.tl-sound .tl-solo:hover { color: var(--hh-info-text); background: color-mix(in srgb, var(--hh-info) 26%, transparent); }
+.tl-sound .tl-solo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.tl-sound .tl-solo b { font-weight: 600; }
+.tl-sound .tl-solo svg { width: 11px; height: 11px; }
+
+/* 耳机点亮：蓝底，和静音的橙色分开 */
+.tl-head button.solo.on { color: var(--hh-info-text); background: color-mix(in srgb, var(--hh-info) 24%, transparent); }
+.tl-head.soloed { background: color-mix(in srgb, var(--hh-info) 9%, transparent); }
+/* 被别的轨道的「只听」压住 */
+.tl-head.hush { box-shadow: inset 3px 0 0 var(--hh-wave); }
+.tl-head.hush b, .tl-head.hush button:not(.on):not(:hover), .tl-head.hush .tl-db { color: var(--hh-text-faint); }
+.tl-head.hush .lane-ic { color: var(--hh-wave) !important; }
+.tl-head .hush-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--hh-text-3); }
+.tl-head.snd.hush b { grid-row: 1; }
+.tl-head.snd .hush-why { grid-area: 2 / 1 / 3 / 4; align-self: center; }
+.tl-head.snd.hush .tl-db { grid-area: 2 / 4 / 3 / 6; }
+.tl-head:not(.snd) .hush-why { position: absolute; left: 11px; right: 6px; bottom: 3px; }
+
+.tl-solo-say > svg { width: 14px; height: 14px; color: var(--hh-info-text); }
+.tl-echo + .tl-solo-say { bottom: 52px; }
+.ex-solo { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 9px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); }
+.ex-solo svg { width: 15px; height: 15px; flex: none; }
+.ex-solo span { flex: 1; }
+.ex-solo .btn { flex: none; height: 26px; padding: 0 10px; }
