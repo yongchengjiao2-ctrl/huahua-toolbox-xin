@@ -13,14 +13,16 @@ import (
 	"testing"
 )
 
-func soundFixture(t *testing.T) *Engine {
+func soundFixture(t *testing.T) *Engine { t.Helper(); return soundFixtureOn(t, testEngine) }
+
+func soundFixtureOn(t *testing.T, open func(*testing.T) *Engine) *Engine {
 	t.Helper()
 	t.Setenv("HUAHUA_AUDIO_INDEX_PATH", "")
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9")
 	t.Setenv("HUAHUA_CUT_PREVIEW", "")
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
-	e := testEngine(t)
+	e := open(t)
 	if !e.FFmpeg.Available {
 		t.Skip("FFmpeg required")
 	}
@@ -152,7 +154,7 @@ func TestHH51LXStaleIndex(t *testing.T) {
 }
 
 func TestHH53VisionLocalPlacement(t *testing.T) {
-	e := soundFixture(t)
+	e := soundFixtureOn(t, openTestEngine)
 	dir := t.TempDir()
 	sound := filepath.Join(dir, "风声.wav")
 	synth(t, e, sound, "-f", "lavfi", "-i", "sine=frequency=800:duration=3")

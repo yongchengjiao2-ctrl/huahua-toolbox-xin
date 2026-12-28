@@ -102,7 +102,7 @@ func normCloudURL(raw string) (string, error) {
 
 // CloudLogin 用花花账号登录云端。
 func (h *AIHub) CloudLogin(ctx context.Context, rawURL, username, password string) (*CloudState, error) {
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		return nil, errMCPOnly
 	}
 	base := h.cloudBase()
@@ -145,7 +145,7 @@ func (h *AIHub) CloudLogin(ctx context.Context, rawURL, username, password strin
 
 // CloudUseToken：宿主（花花工具箱）把已登录的令牌直接交给花花剪辑。
 func (h *AIHub) CloudUseToken(ctx context.Context, rawURL, token string) (*CloudState, error) {
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		return nil, errMCPOnly
 	}
 	base := h.cloudBase()
@@ -295,7 +295,7 @@ func (h *AIHub) cloudCall(ctx context.Context, method, path, ctype string, body 
 }
 
 func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body []byte, headers map[string]string) (*cloudResult, error) {
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		return nil, errMCPOnly
 	}
 	h.mu.Lock()

@@ -15,7 +15,7 @@ import (
 
 // Follow independent requests beyond the quote, with no local library or video.
 func TestR1707IndependentAudio(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	dir := t.TempDir()
 	mem, err := membership.NewEngine(filepath.Join(dir, "ledger"))
 	if err != nil {

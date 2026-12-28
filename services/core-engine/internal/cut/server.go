@@ -70,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 				writeJSON(w, 401, map[string]string{"error": "未授权"})
 				return
 			}
-			if mcpOnlyRelease && s.localReleaseRoute(pattern, w) {
+			if s.E.cloudLocked() && s.localReleaseRoute(pattern, w) {
 				return
 			}
 			h(w, r)
@@ -583,7 +583,7 @@ func (s *Server) Handler() http.Handler {
 		if !readJSON(w, r, &a) {
 			return
 		}
-		if mcpOnlyRelease && !localSceneRequest(a.Capability, a.ServiceID, a.Input) {
+		if s.E.cloudLocked() && !localSceneRequest(a.Capability, a.ServiceID, a.Input) {
 			denyCutRequest(w)
 			return
 		}

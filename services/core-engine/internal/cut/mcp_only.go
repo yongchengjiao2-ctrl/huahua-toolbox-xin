@@ -11,6 +11,10 @@ import (
 // A release policy, never an environment, cached catalog or account setting.
 const mcpOnlyRelease = true
 
+// cloudLocked 是所有云端入口的唯一判断。cloudFixture 只有 _test.go 会置真，
+// 正式代码里没有赋值的地方，由 TestCloudLockCannotBeOpened 把守。
+func (e *Engine) cloudLocked() bool { return mcpOnlyRelease && (e == nil || !e.cloudFixture) }
+
 var errMCPOnly = errors.New("此版本仅开放本机 MCP 剪辑，不支持云端 AI 和扣费")
 
 type disabledCutTransport struct{}
