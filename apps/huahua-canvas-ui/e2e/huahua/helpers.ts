@@ -8,6 +8,14 @@ export const BASE = process.env.BASE || "http://127.0.0.1:18790";
 export const USER = { username: "huahua_e2e", password: "E2e-pass-2026", displayName: "花花测试员" };
 export const USER2 = { username: "huahua_e2e2", password: "E2e-pass-2026", displayName: "花花测试员二" };
 
+/** 云端模式：由站长（ADMIN_USER / ADMIN_PASS）建账号。 */
+async function createByAdmin(account: typeof USER) {
+    const headers = { "content-type": "application/json" };
+    const res = await fetch(`${BASE}/api/v1/auth/login`, { method: "POST", headers, body: JSON.stringify({ username: process.env.ADMIN_USER, password: process.env.ADMIN_PASS }) });
+    const { token } = (await res.json()) as { token?: string };
+    await fetch(`${BASE}/api/v1/admin/users/create`, { method: "POST", headers: { ...headers, Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...account, role: "member" }) });
+}
+
 /** 工具箱账号登录，拿到交给画布的 hh_token；账号不存在就先注册。 */
 export async function toolboxToken(account = USER): Promise<string> {
     const login = async () => {
@@ -18,7 +26,8 @@ export async function toolboxToken(account = USER): Promise<string> {
     };
     let token = await login();
     if (!token) {
-        await fetch(`${BASE}/api/v1/auth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(account) });
+        const created = await fetch(`${BASE}/api/v1/auth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(account) });
+        if (created.status === 410) await createByAdmin(account); // --mode server 的自助注册要邮箱验证
         token = await login();
     }
     if (!token) throw new Error(`无法登录工具箱账号 ${account.username}`);

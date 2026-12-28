@@ -1528,7 +1528,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const liveFocusSnapshot = (extras?: ComposerExtras) => {
         const liveCanvas = useGlobalAgentStore.getState().canvas;
         const selectedNodeIds = canvasId && liveCanvas?.canvasId === canvasId && !extras?.excludeSelection ? liveCanvas.selectedNodeIds : EMPTY_IDS;
-        return mergeAgentFocusNodeIds(extras?.attachmentNodeIds ?? EMPTY_IDS, selectedNodeIds, AGENT_FOCUS_NODE_LIMIT);
+        const existing = liveCanvas?.canvasNodes ? new Set(liveCanvas.canvasNodes.map((node) => node.id)) : null;
+        const liveSelection = existing ? selectedNodeIds.filter((id) => existing.has(id)) : selectedNodeIds;
+        return mergeAgentFocusNodeIds(extras?.attachmentNodeIds ?? EMPTY_IDS, liveSelection, AGENT_FOCUS_NODE_LIMIT);
     };
     // 排队时的选区快照：出队时去掉已经不在画布上的节点。
     const outboxFocus = (item: AgentOutboxItem) => {
