@@ -1441,6 +1441,9 @@
   $('#featureLibrary').onclick = () => switchTab('channels');
 
   let cutFeatures = [];
+  // 声音设计、拆分声音：开关、单价、模型都在新版后台自己的页面，这里只列出来
+  const isSound = f => f.billing === 'sound';
+  const soundNote = '在新版后台的声音设计页管理';
   let featureUsage = new Map(), skillTerms = new Map(), usageMessage = '';
   let modelOptions = new Map(), modelStatus = '';
   const unavailableModels = new Map(), routeProblems = new Map(), savedRoutes = new Map();
@@ -1716,6 +1719,13 @@
       const check = readiness.get(f.featureId);
       const readinessText = check?.reason || (check?.compiled ? '配置就绪' : check?.bindings?.length ? '已选模型' :
         f.category==='ai' ? '待核验' : f.featureId==='cut.music.plan' ? '仅本机' : '—');
+      if (isSound(f)) {
+        rows.push(`<tr data-feature-id="${esc(f.featureId)}">
+        <td>${esc(title)}<details><summary>位置 · ${links.length}</summary>${esc(kinds[f.category])} · <code>${esc(f.featureId)}</code>${links.join('')}</details></td>
+        <td>${canManageAI() ? soundNote : ''}</td><td>${soundNote}</td>
+        <td data-label="收费（草稿）">${soundNote}</td><td data-label="发布状态">${soundNote}</td><td></td></tr>`);
+        continue;
+      }
       rows.push(`<tr data-feature-id="${esc(f.featureId)}">
         <td><button type="button" class="feature-name" data-open-feature="${esc(f.featureId)}" title="${action} · ${esc(title)}">${esc(title)}</button>${f.hidden ? '<small>草稿已停用</small>' : ''}
           <details><summary>位置 · ${links.length}</summary>${esc(kinds[f.category])} ·
@@ -1749,7 +1759,8 @@
   });
   function editFeature(id, detail = {}) {
     const item = cutFeatures.find(f => f.featureId === id);
-    if (item) {
+    if (item && isSound(item)) toast('「'+item.name+'」'+soundNote);
+    else if (item) {
       const dialog = $('#featureDialog');
       dialog.dataset.routeId = detail.routeId || '';
       dialog.dataset.channelId = detail.channelId || '';
