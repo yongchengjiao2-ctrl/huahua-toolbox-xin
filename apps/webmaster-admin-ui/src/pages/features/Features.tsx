@@ -88,7 +88,7 @@ export function FeaturesPage() {
     <div className="adm-page">
       <PageHeader title="功能与剪辑方案" subtitle="功能目录、模型与 Skill、提示词、应用登记" actions={<SubTabs label="功能分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
       {t.allowed && t.current === "apps" ? (
-        <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭。剪辑功能的配置只能查看，应用登记可以照常修改。</CutLockBanner>
+        <CutLockBanner>其他云端 AI 已关闭，剪辑功能的配置只能查看；应用登记照常修改。</CutLockBanner>
       ) : (
         t.allowed && t.current !== "lab" && <CutLockBanner />
       )}
