@@ -1635,8 +1635,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                         <div className={s.cardFooter}>
                           <div className={s.primaryActionRow}>
-                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} disabled title="花花画布即将开放">
-                              入画布（即将开放）
+                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
+                              入画布（暂不支持）
                             </Button>
                             <Button
                               size="sm"
@@ -1813,10 +1813,10 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             block
                             icon={<Zap size={13} />}
                             disabled
-                            title="导入花花画布即将开放"
+                            title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用"
                             onClick={() => handleImportSkillCanvas(item)}
                           >
-                            入花花画布（即将开放）
+                            入花花画布（暂不支持）
                           </Button>
                         </div>
 
@@ -1918,8 +1918,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           </div>
                         </div>
                         <div className="hh-row-wrap hh-gap-1">
-                          <Button size="sm" variant="soft" icon={<Zap size={12} />} disabled title="花花画布即将开放">
-                            入画布（即将开放）
+                          <Button size="sm" variant="soft" icon={<Zap size={12} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
+                            入画布（暂不支持）
                           </Button>
                           <Button
                             size="sm"
@@ -1964,7 +1964,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           variant="soft"
                           icon={<Zap size={12} />}
                           disabled
-                          title="导入花花画布即将开放"
+                          title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用"
                           onClick={() => handleImportSkillCanvas(item)}
                         >
                           入画布
@@ -2009,8 +2009,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 {lightboxAsset.width}×{lightboxAsset.height}
               </Badge>
             )}
-            <Button size="sm" variant="soft" icon={<Zap size={13} />} disabled title="花花画布即将开放">
-              入画布（即将开放）
+            <Button size="sm" variant="soft" icon={<Zap size={13} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
+              入画布（暂不支持）
             </Button>
             <Button
               size="sm"
