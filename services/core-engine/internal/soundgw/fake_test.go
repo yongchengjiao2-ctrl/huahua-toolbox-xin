@@ -146,7 +146,7 @@ func newRig(t *testing.T) *rig {
 		Dir: t.TempDir(), Members: m,
 		User: func(q *http.Request) (Account, bool) {
 			id := q.Header.Get("X-Test-User")
-			return Account{ID: id, Admin: id == "root" || id == "staff", Super: id == "root"}, id != ""
+			return Account{ID: id, Super: id == "root"}, id != ""
 		},
 		FindUser:  func(id string) (User, bool) { u, ok := users[id]; return u, ok },
 		ListUsers: func() []User { return []User{users["alice"], users["bob"], users["root"]} },

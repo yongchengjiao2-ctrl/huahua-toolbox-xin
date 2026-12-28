@@ -51,7 +51,7 @@ func reply(w http.ResponseWriter, status int, v any) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Content-Type-ServiceOptions", "nosniff")
+	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -512,7 +512,7 @@ func (s *Service) track(w http.ResponseWriter, r *http.Request, uid, job string,
 	h := w.Header()
 	h.Set("Content-Type", "audio/wav")
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Content-Type-ServiceOptions", "nosniff")
+	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Content-SHA256", hex.EncodeToString(sum[:]))
 	h.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(a.Data))

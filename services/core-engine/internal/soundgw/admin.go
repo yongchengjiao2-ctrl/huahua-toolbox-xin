@@ -19,8 +19,8 @@ func (s *Service) serveAdmin(w http.ResponseWriter, r *http.Request) {
 		replyError(w, errLogin)
 		return
 	}
-	if !a.Admin {
-		replyError(w, fail(403, "forbidden", "需要管理员权限"))
+	if !a.Super {
+		replyError(w, fail(403, "forbidden", "声音设计后台只有站长能用"))
 		return
 	}
 	var v any
@@ -31,13 +31,13 @@ func (s *Service) serveAdmin(w http.ResponseWriter, r *http.Request) {
 	case "PUT config":
 		v, err = s.saveConfig(w, r, a)
 	case "POST check":
-		v, err = s.check(w, r, a)
+		v, err = s.check(w, r)
 	case "GET orders":
 		v, err = s.orders(r)
 	case "GET usage":
 		v, err = s.usage(r)
 	case "GET users":
-		v, err = s.users(r, a)
+		v, err = s.users(r)
 	default:
 		err = errNoRoute
 	}
@@ -103,8 +103,8 @@ func (s *Service) adminView(c *snapshot) adminConfig {
 	if c.damaged {
 		out.Warnings = append(out.Warnings, "服务器主密钥变了，保存过的密钥解不开，请重新填写")
 	}
-	if s.opt.Members.PricingAccount("", timeNow()).NoPoints {
-		out.Warnings = append(out.Warnings, "服务器现在没有开启积分计费：用户用个人积分时不会扣分，但接口成本照常产生")
+	if s.pointsOff() {
+		out.Warnings = append(out.Warnings, "现在不会扣积分：服务器没有开启积分扣费，但接口成本照常产生。小组积分仍会扣")
 	}
 	if s.opt.Warnings != nil {
 		out.Warnings = append(out.Warnings, s.opt.Warnings()...)
@@ -156,9 +156,6 @@ func clonePrice(p *int64) *int64 {
 }
 
 func (s *Service) saveConfig(w http.ResponseWriter, r *http.Request, a Account) (any, error) {
-	if !a.Super {
-		return nil, fail(403, "forbidden", "只有超级管理员能改")
-	}
 	s.gate.Lock()
 	defer s.gate.Unlock()
 	old := s.conf.Load()
@@ -222,10 +219,7 @@ func (s *Service) saveConfig(w http.ResponseWriter, r *http.Request, a Account) 
 	return s.adminView(next), nil
 }
 
-func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any, error) {
-	if !a.Super {
-		return nil, fail(403, "forbidden", "只有超级管理员能检测")
-	}
+func (s *Service) check(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Target string `json:"target"`
 	}
@@ -357,10 +351,7 @@ func (s *Service) usage(r *http.Request) (any, error) {
 }
 
 // users 给「选测试账号」用，只列启用的账号，完全匹配的排最前。
-func (s *Service) users(r *http.Request, a Account) (any, error) {
-	if !a.Super {
-		return nil, fail(403, "forbidden", "只有超级管理员能选测试账号")
-	}
+func (s *Service) users(r *http.Request) (any, error) {
 	items := []User{}
 	if s.opt.ListUsers != nil {
 		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))

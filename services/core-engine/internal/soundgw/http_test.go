@@ -140,7 +140,7 @@ func TestOwnership(t *testing.T) {
 	r.grant("alice", 100)
 	q := r.quote("alice", Split, []Kind{FX}, 2_000_000)
 	id := r.submit("alice", q["quoteId"].(string), "mine", wavFixture(2_000_000), 200)["jobId"].(string)
-	r.jobs.finish(t, id, []string{"split"})
+	r.jobs.finish(t, id, []string{"fx"})
 	paths := []string{"jobs/" + id, "requests/mine", "jobs/" + id + "/tracks/fx"}
 	for _, p := range paths {
 		if w := r.do("alice", "GET", UserPrefix+p, "", nil); w.Code != 200 {
@@ -161,17 +161,16 @@ func TestOwnership(t *testing.T) {
 		r.call("", "GET", AdminPrefix+p, nil, 401)
 	}
 	r.call("alice", "PUT", AdminPrefix+"config", obj{}, 403)
-	r.call("staff", "PUT", AdminPrefix+"config", obj{}, 403)
-	r.call("staff", "POST", AdminPrefix+"check", obj{"target": "seed"}, 403)
-	r.call("staff", "GET", AdminPrefix+"users", nil, 403)
-	r.call("staff", "GET", AdminPrefix+"config", nil, 200)
+	if w := r.do("alice", "GET", UserPrefix+"jobs/"+id, "", nil); w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatal(w.Header())
+	}
 
 	q2 := httptest.NewRequest("GET", UserPrefix+"jobs/"+id+"/tracks/fx", nil)
 	q2.Header.Set("X-Test-User", "alice")
 	q2.Header.Set("Range", "bytes=0-3")
 	w := httptest.NewRecorder()
 	r.mux.ServeHTTP(w, q2)
-	if w.Code != 206 || w.Body.String() != "RIFF" || len(w.Header().Get("X-Content-SHA256")) != 64 || w.Header().Get("Content-Type") != "audio/wav" {
+	if w.Code != 206 || w.Body.String() != "RIFF" || len(w.Header().Get("X-Content-SHA256")) != 64 || w.Header().Get("Content-Type") != "audio/wav" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal(w.Code, w.Header())
 	}
 }

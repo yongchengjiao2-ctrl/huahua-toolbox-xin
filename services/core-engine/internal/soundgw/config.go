@@ -286,7 +286,7 @@ func (s secrets) validate() error {
 	return nil
 }
 
-// Missing 是还缺的一个条件；Code 是 key、model、storage、base、testers 或 service，后台点了能跳过去。
+// Missing 是还缺的一个条件；Code 是 key、model、storage、base、testers、billing 或 service，后台点了能跳过去。
 type Missing struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -307,10 +307,19 @@ func (s *Service) missing(c *snapshot, mode Mode) []Missing {
 		need(c.Bucket != "" && c.AccessKey != "" && c.SecretKey != "", "storage", "视频临时存放没有配好")
 	}
 	need(c.BaseMicros != nil, "base", "没有填基础价")
+	if mode != ModeTest {
+		// 没开积分扣费时用户不付积分，接口成本却照出。已经正式运营的也会因此停止接新单。
+		need(!s.pointsOff(), "billing", "服务器没有开启积分扣费（只影响正式运营）")
+	}
 	if mode != ModeLive {
 		need(len(c.TesterIDs) > 0, "testers", "没有选测试账号（只影响管理员测试）")
 	}
 	return out
+}
+
+// pointsOff：会员系统处于「首月免费」，个人不扣积分。
+func (s *Service) pointsOff() bool {
+	return s.opt.Members.PricingAccount("", timeNow()).NoPoints
 }
 
 // admit 说明这个账号现在能不能下新单；不能时 reason 是给用户看的一句话。
