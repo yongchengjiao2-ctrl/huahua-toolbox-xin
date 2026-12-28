@@ -366,7 +366,9 @@ func (s *Server) quote(w http.ResponseWriter, r *http.Request, user string) {
 			refuse(w, 403, "closed", "拆分声音暂未开放")
 			return
 		}
-		lines = append(lines, line("split", *s.cfg.SplitMicros*int64(len(kinds))))
+		for _, k := range kinds {
+			lines = append(lines, line(string(k), *s.cfg.SplitMicros))
+		}
 	}
 	var total int64
 	for _, l := range lines {

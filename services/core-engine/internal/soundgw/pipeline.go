@@ -412,8 +412,7 @@ func (j *jobs) closeOnce(id string) bool {
 	j.opt.hook(from + ":before")
 	switch from {
 	case pSettle:
-		o, delivered := bill(r)
-		charged, err := j.opt.Ledger.Settle(ctx, o, r.Reservation, r.ReservedMicros, delivered)
+		charged, err := j.opt.Ledger.Settle(ctx, r.Order, r.Reservation, r.ReservedMicros, bill(r))
 		if err != nil {
 			return false
 		}
@@ -438,22 +437,13 @@ func (j *jobs) closeOnce(id string) bool {
 }
 
 // bill 给出这次要收费的明细：没拆成只收基础价，全静音的类不收。
-func bill(r *record) (Order, []string) {
-	o := r.Order
-	var delivered []string
-	if r.Action == Split && len(r.Empty) > 0 {
-		// 拆分声音只有一行总价，按条数分成「有声音」和「静音」两行，合计不变。
-		n := int64(len(r.Kinds))
-		part := ceilRatio(o.TotalMicros, n-int64(len(r.Empty)), n)
-		o.Lines = []Line{{ID: lineSplit, Micros: part}, {ID: "empty", Micros: o.TotalMicros - part}}
-		return o, []string{lineSplit}
-	}
+func bill(r *record) (delivered []string) {
 	for _, l := range r.Lines {
 		if l.ID == lineBase || r.Outcome == Ready && !slices.Contains(r.Empty, Kind(l.ID)) {
 			delivered = append(delivered, l.ID)
 		}
 	}
-	return o, delivered
+	return delivered
 }
 
 func (j *jobs) expected(stage string, def time.Duration) int64 {

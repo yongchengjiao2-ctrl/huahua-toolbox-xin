@@ -3,12 +3,16 @@ package soundgw
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
 
 // scripted 按剧本回应的供应商，只在测试里存在。
-type scripted struct{ generate, separate error }
+type scripted struct {
+	generate, separate error
+	silent             []Kind
+}
 
 func (p *scripted) Generate(_ context.Context, in GenerateInput) (Audio, error) {
 	return Audio{Kind: Full, Data: wavFixture(in.DurationUs), DurationUs: in.DurationUs}, p.generate
@@ -20,12 +24,24 @@ func (p *scripted) Separate(_ context.Context, in SeparateInput) (out []Audio, _
 	for i, k := range in.Kinds {
 		b := wavFixture(in.DurationUs)
 		b[44] = byte(i) // 各条不能完全相同
+		if slices.Contains(p.silent, k) {
+			clear(b[44:])
+		}
 		out = append(out, Audio{Kind: k, Data: b, DurationUs: in.DurationUs})
 	}
 	return out, nil
 }
 
-// 接上真的任务库和真的会员账本：五种结局的实扣、退回和余额都按约定第 5 条。
+func lineOf(q obj, id string) int64 {
+	for _, l := range q["lines"].([]any) {
+		if l := l.(obj); l["id"] == id {
+			return num(l["micros"])
+		}
+	}
+	return 0
+}
+
+// 接上真的任务库和真的会员账本：各种结局的实扣、退回和余额都按约定第 5 条。
 func TestRealPipelineSettles(t *testing.T) {
 	r := newRig(t)
 	p := &scripted{}
@@ -48,16 +64,20 @@ func TestRealPipelineSettles(t *testing.T) {
 		status             Status
 		share              func(q obj) int64
 		review             bool
+		silent             []Kind
 	}{
-		{"全部成功", Design, two, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false},
-		{"没拆开", Design, two, nil, ErrRejected, Partial, func(q obj) int64 { return num(q["lines"].([]any)[0].(obj)["micros"]) }, false},
-		{"拆分不确定", Design, two, nil, ErrUncertain, Partial, func(q obj) int64 { return num(q["lines"].([]any)[0].(obj)["micros"]) }, true},
-		{"生成不确定", Design, two, ErrUncertain, nil, Failed, func(obj) int64 { return 0 }, true},
-		{"只选一类", Design, two[:1], nil, errors.New("不该拆"), Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false},
-		{"拆分声音", Split, two, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false},
-		{"拆分声音被拒", Split, two, nil, ErrRejected, Failed, func(obj) int64 { return 0 }, false},
+		{"全部成功", Design, two, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false, nil},
+		{"没拆开", Design, two, nil, ErrRejected, Partial, func(q obj) int64 { return num(q["lines"].([]any)[0].(obj)["micros"]) }, false, nil},
+		{"拆分不确定", Design, two, nil, ErrUncertain, Partial, func(q obj) int64 { return num(q["lines"].([]any)[0].(obj)["micros"]) }, true, nil},
+		{"生成不确定", Design, two, ErrUncertain, nil, Failed, func(obj) int64 { return 0 }, true, nil},
+		{"只选一类", Design, two[:1], nil, errors.New("不该拆"), Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false, nil},
+		{"拆分声音", Split, two, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) }, false, nil},
+		{"设计一类静音", Design, two, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) - lineOf(q, "music") }, false, []Kind{Music}},
+		{"拆分三类一类静音", Split, []Kind{FX, Music, Voice}, nil, nil, Ready, func(q obj) int64 { return num(q["payableMicros"]) - lineOf(q, "music") }, false, []Kind{Music}},
+		{"拆分全静音", Split, two, nil, nil, Failed, func(obj) int64 { return 0 }, true, two},
+		{"拆分声音被拒", Split, two, nil, ErrRejected, Failed, func(obj) int64 { return 0 }, false, nil},
 	} {
-		p.generate, p.separate = tc.generate, tc.separate
+		p.generate, p.separate, p.silent = tc.generate, tc.separate, tc.silent
 		before := r.balance("alice")
 		q := r.quote("alice", tc.action, tc.kinds, us)
 		id := r.submit("alice", q["quoteId"].(string), string(rune('a'+i)), mediaFor(tc.action, us), 200)["jobId"].(string)
@@ -74,8 +94,11 @@ func TestRealPipelineSettles(t *testing.T) {
 		}
 		if tc.status != Failed {
 			n := len(j["tracks"].([]any))
-			if tc.status == Ready && n != int(num(q["tracks"])) || tc.status == Partial && n != 1 {
+			if tc.status == Ready && n != int(num(q["tracks"]))-len(tc.silent) || tc.status == Partial && n != 1 {
 				t.Fatalf("%s: 交付 %d 条", tc.name, n)
+			}
+			if empty, _ := j["empty"].([]any); len(empty) != len(tc.silent) {
+				t.Fatalf("%s: empty 是 %v", tc.name, empty)
 			}
 		}
 		row := r.call("root", "GET", AdminPrefix+"orders?limit=1", nil, 200)["items"].([]any)[0].(obj)
