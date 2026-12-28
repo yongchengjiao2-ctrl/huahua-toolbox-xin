@@ -91,7 +91,7 @@ var (
 	ErrUncertain = errors.New("供应商结果不确定")
 )
 
-// Line 是报价明细的一行。ID 为 "base"、"split" 或一个 Kind。
+// Line 是报价明细的一行。ID 为 "base" 或一个 Kind；拆分也按类各一行，这样静音的类能单独不收。
 type Line struct {
 	ID     string `json:"id"`
 	Micros int64  `json:"micros"`
