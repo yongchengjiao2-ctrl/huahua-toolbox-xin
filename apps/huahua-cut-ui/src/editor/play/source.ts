@@ -2,6 +2,7 @@
 // 导出始终读原片，这里只管预览。
 import { create } from "zustand";
 import { api, laneUrl, mediaUrl, playUrl } from "@/lib/api";
+import { useCut } from "@/lib/store";
 import type { Clip, Project } from "@/lib/types";
 import { US } from "@/lib/util";
 import { sourceSpan, srcAt } from "../anim";
@@ -25,7 +26,7 @@ async function ask(id: string) {
   if (asking) { again = id; return; }
   asking = true;
   try {
-    const old = useSources.getState(), { media } = await api.playMedia(id, [...broken], [...slow]);
+    const old = useSources.getState(), { media } = await api.playMedia(id, useCut.getState().playheadUs, [...broken], [...slow]);
     for (const [mid, m] of Object.entries(media)) {
       if (m.bad) broken.delete(mid); // 是文件读不到，不是格式放不了
       else if (old.id === id && old.media[mid]?.bad) back.set(mid, performance.now());
@@ -99,10 +100,8 @@ export function badSay(p: Project, mid: string): string {
   if (info?.picture?.some((f) => f.status === "failed")) return `${name}${why}，预览没有做好。导出不受影响，也可以先转成 H.264 再导入`;
   return `${name}暂时读不出来，正在重试`;
 }
-/** 后台还在做的预览文件一共做到多少了，0..1；没有在做的返回 undefined */
-export function preparing(s: { media: Record<string, PlayMedia> }): number | undefined {
+/** 后台还在做预览文件：好了几份、一共几份；没有在做的返回 undefined */
+export function preparing(s: { media: Record<string, PlayMedia> }): { done: number; total: number; part: number } | undefined {
   const all = Object.values(s.media).flatMap((m) => m.picture || []), on = all.filter((f) => f.status === "working");
-  if (!on.length) return undefined;
-  const len = (f: PlayFile) => f.toUs - f.fromUs, done = all.reduce((n, f) => n + (f.status === "working" ? f.progress : 1) * len(f), 0);
-  return done / Math.max(1, all.reduce((n, f) => n + len(f), 0));
+  return on.length ? { done: all.length - on.length, total: all.length, part: Math.max(...on.map((f) => f.progress)) } : undefined;
 }

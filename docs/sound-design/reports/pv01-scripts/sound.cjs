@@ -40,6 +40,7 @@ const [, , W, PORT, OUT] = process.argv, US = 1e6, C = 'http://127.0.0.1:' + POR
     await head(4).hover(); await ear(4).click(); await wait(); let q = await A(); ok('只听自己静音着的 A5：顺手打开喇叭，说明一句，听得见', q[4].solo && !q[4].muted && (await c.evaluate(() => document.body.innerText)).includes('已打开这条轨道的声音') && (await play(loud)) === 1);
     await c.locator('.tl-tools [aria-label="撤销"]').click(); await wait(); q = await A(); ok('一步撤销：只听和喇叭一起还原', !q[4].solo && q[4].muted);
     await head(4).hover(); await ear(4).click(); await wait(300); await head(4).hover(); await ear(4).click(); await wait(); q = await A(); ok('取消只听不自动改回静音', !q[4].solo && !q[4].muted); await ops([['set_track', { trackId: a[4].id, muted: true }]]); await wait();
+    await c.locator('.tl-scroll').evaluate((e) => { e.scrollTop = 0; }); await wait(200);
     await head(0).hover(); await ear(0).click(); await wait(); ok('普通点：只听 A1', (await solo()) === '10000'); await shot('3-只听一条');
     ok('只有 A1 在响', (await play(loud)) === 1);
     ok('被压住的写明原因', /正在只听 A1，这条没有声音/.test(await head(1).getAttribute('title')) && (await head(1).locator('.hush-why').innerText()).includes('只听 A1'));

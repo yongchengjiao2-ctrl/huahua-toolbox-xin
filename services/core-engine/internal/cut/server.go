@@ -337,6 +337,15 @@ func (s *Server) Handler() http.Handler {
 	// 播放器该读原片还是预览文件
 	api("GET /api/cut/projects/{id}/play", s.playMedia)
 	api("GET /api/cut/projects/{id}/play/{name}", s.playFile)
+	api("POST /api/cut/playing", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			On bool `json:"on"`
+		}
+		if readJSON(w, r, &a) {
+			s.E.SetPlaying(a.On)
+			writeJSON(w, 200, map[string]bool{"ok": true})
+		}
+	})
 	// 视频自带的声音和声音轨上的同一段原声同时响
 	api("GET /api/cut/projects/{id}/echoes", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))

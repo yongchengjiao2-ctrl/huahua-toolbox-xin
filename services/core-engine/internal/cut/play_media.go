@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/editing"
@@ -31,6 +32,7 @@ const (
 	soundWhole = 30 * 60 * Second // 抽声音快得多
 	playMargin = 5 * Second       // 只做用到的一段时，两头多做一点
 	playRetry  = 3 * time.Second  // 找不到文件的，隔这么久再看一眼
+	playKeyGap = 2.5              // 关键帧隔得比这久（秒）的，原片直接播会一顿一顿
 )
 
 // PlayFile 一份预览文件：第 0 秒是素材的 FromUs。
@@ -44,7 +46,7 @@ type PlayFile struct {
 
 // PlayMedia 一份素材播放时该读什么。没有 Picture 就直接读原片。
 type PlayMedia struct {
-	// Why：为什么不直接读原片 network | big | codec | rate | slow | broken | all
+	// Why：为什么不直接读原片 network | big | codec | rate | keys | slow | broken | all
 	Why string `json:"why,omitempty"`
 	// Bad：原片读不到 missing 文件不在 | offline 网络盘连不上 | damaged 打不开
 	Bad     string     `json:"bad,omitempty"`
@@ -59,6 +61,7 @@ type playProbe struct {
 	bad, codec, pix, wrap  string
 	w, h                   int
 	fps, bitRate           float64
+	keyGap                 float64 // 两个关键帧最长隔几秒
 	hasVideo, hasAudio, ok bool
 }
 
@@ -67,6 +70,9 @@ type playJob struct {
 	project, path string
 	media         Media
 	sound         bool
+	ctx           context.Context
+	rank          int64 // 离播放头多远，近的先做
+	started       bool
 }
 
 type playJobs struct {
@@ -77,8 +83,10 @@ type playJobs struct {
 	slow   map[string]bool       // 播放器说读不动的
 	stop   map[string]context.CancelFunc
 	ctx    map[string]context.Context
-	turn   [2]sync.Mutex // 画面、声音各一次只做一个，不和播放抢
-	busy   int           // 还在做的有几个
+	active [2]bool // 画面、声音各一次只做一个，不和播放抢
+	busy   int     // 还在做的有几个
+	// playing：界面正在播放，编码要让出 CPU
+	playing atomic.Bool
 }
 
 func playKey(m *Media, sound bool) string {
@@ -120,7 +128,7 @@ func (e *Engine) StopPlayJobs(keep string) {
 }
 
 // PlayMedia 草稿里用到的每份素材该怎么播。没准备好的马上开始在后台准备，好了发 play 事件。
-func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]*PlayMedia, error) {
+func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) (map[string]*PlayMedia, error) {
 	p, err := e.GetProject(projectID)
 	if err != nil {
 		return nil, err
@@ -128,6 +136,7 @@ func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]
 	mode := e.GetSettings().PreviewFiles
 	out := map[string]*PlayMedia{}
 	picture, sound := map[string][]playRange{}, map[string][]playRange{}
+	rank := map[string]int64{} // 每份素材离播放头多远：马上要播到的最先，播过的排后面
 	var order []*Media
 	for _, l := range leaves(p) {
 		c, m := l.clip, p.FindMedia(l.clip.MediaID)
@@ -137,6 +146,13 @@ func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]
 		if out[m.ID] == nil {
 			out[m.ID] = &PlayMedia{}
 			order = append(order, m)
+		}
+		d := l.a - atUs
+		if l.b <= atUs {
+			d = atUs - l.b + 3600*Second
+		}
+		if old, ok := rank[m.ID]; !ok || d < old {
+			rank[m.ID] = d
 		}
 		s := playRange{max(0, c.InUs), min(m.DurationUs, c.InUs+sourceSpan(c))}
 		if s.to <= s.from {
@@ -209,8 +225,38 @@ func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]
 			v.Sound = e.playFilesLocked(ctx, projectID, dir, have, m, sound[m.ID], true, pr.ok)
 		}
 	}
+	for _, j := range e.play.jobs {
+		if d, ok := rank[j.media.ID]; ok && j.project == projectID {
+			j.rank = d
+		}
+	}
+	e.pumpPlayLocked()
 	return out, nil
 }
+
+// pumpPlayLocked 空着就挑离播放头最近的一份开始做。
+func (e *Engine) pumpPlayLocked() {
+	for lane, sound := range []bool{false, true} {
+		if e.play.active[lane] {
+			continue
+		}
+		var next *playJob
+		for _, j := range e.play.jobs {
+			if j.sound == sound && !j.started && j.ctx.Err() == nil && (next == nil || j.rank < next.rank) {
+				next = j
+			}
+		}
+		if next != nil {
+			next.started = true
+			e.play.active[lane] = true
+			e.play.busy++
+			go e.makePlayFile(next.ctx, next, lane)
+		}
+	}
+}
+
+// SetPlaying 界面开始或停下播放。
+func (e *Engine) SetPlaying(on bool) { e.play.playing.Store(on) }
 
 type playRange struct{ from, to int64 }
 
@@ -234,6 +280,8 @@ func playWhy(m *Media, p *playProbe, broken, slow bool, mode string) string {
 		return "rate"
 	case networkPath(m.Path):
 		return "network"
+	case p.keyGap > playKeyGap: // 跳到一处、接上下一段都要从关键帧解起，隔太久就要等
+		return "keys"
 	case slow:
 		return "slow"
 	case mode == "all":
@@ -292,12 +340,10 @@ func (e *Engine) playFilesLocked(ctx context.Context, projectID, dir string, hav
 		return out
 	}
 	for _, n := range miss {
-		j := &playJob{PlayFile: PlayFile{Status: "working", FromUs: n.from, ToUs: n.to}, project: projectID, media: *m, sound: sound,
+		j := &playJob{PlayFile: PlayFile{Status: "working", FromUs: n.from, ToUs: n.to}, project: projectID, media: *m, sound: sound, ctx: ctx,
 			path: filepath.Join(dir, fmt.Sprintf("%s%d_%d%s", prefix, n.from, n.to, ext))}
 		e.play.jobs[j.path] = j
 		add(j.PlayFile)
-		e.play.busy++
-		go e.makePlayFile(ctx, j)
 	}
 	return out
 }
@@ -408,23 +454,50 @@ func (e *Engine) probeFormat(ctx context.Context, path string, v *playProbe) err
 			}
 		}
 	}
+	if v.hasVideo && !networkPath(path) { // 网络盘上的本来就要做，不多读一遍
+		v.keyGap = e.keyGap(ctx, path)
+	}
 	if !v.hasVideo && !v.hasAudio {
 		return errors.New("没有画面和声音")
 	}
 	return nil
 }
 
-func (e *Engine) makePlayFile(ctx context.Context, j *playJob) {
-	defer e.playDone()
-	turn := &e.play.turn[0]
-	if j.sound {
-		turn = &e.play.turn[1]
+// keyGap 看开头 12 秒，关键帧最久隔几秒才有一个。只读包头，不解码；看不出来返回 0。
+func (e *Engine) keyGap(ctx context.Context, path string) float64 {
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFprobePath, "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+12", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
+	hideWindow(cmd)
+	b, err := cmd.Output()
+	if err != nil {
+		return 0
 	}
-	turn.Lock()
-	defer turn.Unlock()
-	if ctx.Err() != nil {
-		return
+	var gap, key, last float64
+	seen := false
+	for _, line := range strings.Split(string(b), "\n") {
+		at, flags, _ := strings.Cut(strings.TrimSpace(line), ",")
+		t, err := strconv.ParseFloat(at, 64)
+		if err != nil {
+			continue
+		}
+		last = max(last, t)
+		if strings.HasPrefix(flags, "K") {
+			if seen {
+				gap = max(gap, t-key)
+			}
+			key, seen = t, true
+		}
 	}
+	return max(gap, last-key)
+}
+
+func (e *Engine) makePlayFile(ctx context.Context, j *playJob, lane int) {
+	defer func() {
+		e.play.mu.Lock()
+		e.play.busy--
+		e.play.active[lane] = false
+		e.pumpPlayLocked()
+		e.play.mu.Unlock()
+	}()
 	set := func(f func()) {
 		e.play.mu.Lock()
 		f()
@@ -439,7 +512,9 @@ func (e *Engine) makePlayFile(ctx context.Context, j *playJob) {
 			j.Status = "failed"
 			return
 		}
-		delete(e.play.jobs, j.path)
+		if e.play.jobs[j.path] == j {
+			delete(e.play.jobs, j.path)
+		}
 	})
 }
 
@@ -452,7 +527,7 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanTime(20*time.Minute, 8*(j.ToUs-j.FromUs)))
 	defer cancel()
-	threads := strconv.Itoa(max(1, runtime.NumCPU()/2)) // 留一半给播放
+	threads := strconv.Itoa(max(1, runtime.NumCPU()-1))
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-threads", threads}
 	if j.FromUs > 0 {
 		args = append(args, "-ss", ff(float64(j.FromUs)/1e6))
@@ -500,6 +575,9 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 	if err := startQuiet(cmd); err != nil {
 		return err
 	}
+	done := make(chan struct{})
+	defer close(done)
+	go e.yieldToPlayer(cmd.Process, done)
 	last := time.Now()
 	for sc := bufio.NewScanner(pipe); sc.Scan(); {
 		if v, ok := strings.CutPrefix(sc.Text(), "out_time_us="); ok && time.Since(last) > 700*time.Millisecond {
@@ -568,11 +646,40 @@ func (e *Engine) ClearPlayFiles() (freed int64) {
 	return freed
 }
 
+// yieldToPlayer 界面在播放时，编码走 60 毫秒歇 140 毫秒，把 CPU 让出来；停下来就全速。
+func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}) {
+	wait := func(d time.Duration) bool {
+		select {
+		case <-done:
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	for {
+		if !e.play.playing.Load() {
+			if !wait(100 * time.Millisecond) {
+				return
+			}
+			continue
+		}
+		if holdProcess(p, true) != nil {
+			return // 系统不让暂停：靠低优先级
+		}
+		ok := wait(140 * time.Millisecond)
+		_ = holdProcess(p, false)
+		if !ok || !wait(60*time.Millisecond) {
+			return
+		}
+	}
+}
+
 func (s *Server) playMedia(w http.ResponseWriter, r *http.Request) {
 	ids := func(k string) []string {
 		return strings.FieldsFunc(r.URL.Query().Get(k), func(c rune) bool { return c == ',' })
 	}
-	list, err := s.E.PlayMedia(r.PathValue("id"), ids("broken"), ids("slow"))
+	at, _ := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	list, err := s.E.PlayMedia(r.PathValue("id"), at, ids("broken"), ids("slow"))
 	if err != nil {
 		fail(w, 404, err)
 		return

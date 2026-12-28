@@ -32,6 +32,7 @@ func TestPlayWhy(t *testing.T) {
 		{"码率很高", "/a.mp4", "", false, false, with(func(p *playProbe) { p.bitRate = 90e6 }), "rate"},
 		{"网络共享", `\\192.168.1.2\片\a.mp4`, "", false, false, &good, "network"},
 		{"全部都做", "/a.mp4", "all", false, false, &good, "all"},
+		{"关键帧隔 10 秒", "/a.mp4", "", false, false, with(func(p *playProbe) { p.keyGap = 10 }), "keys"},
 		{"播起来卡", "/a.mp4", "", false, true, &good, "slow"},
 		{"关掉", `\\192.168.1.2\片\a.mp4`, "off", false, false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), ""},
 		{"关掉，但播放器放不了", "/a.mp4", "off", true, false, &good, "broken"},
@@ -39,6 +40,56 @@ func TestPlayWhy(t *testing.T) {
 		if got := playWhy(&Media{Path: x.path}, x.p, x.broken, x.slow, x.mode); got != x.want {
 			t.Errorf("%s：%q，应为 %q", x.name, got, x.want)
 		}
+	}
+}
+
+// 播放时编码让出 CPU 也做得完，只是慢；关键帧间隔量得准；离播放头近的先做。
+func TestPlayYield(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	dir := t.TempDir()
+	var paths []string
+	for i, gop := range []string{"24", "250", "250"} {
+		f := filepath.Join(dir, string(rune('a'+i))+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=8:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-sc_threshold", "0", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		paths = append(paths, f)
+	}
+	if a, b := e.keyGap(context.Background(), paths[0]), e.keyGap(context.Background(), paths[1]); a < 0.9 || a > 1.1 || b < 7 {
+		t.Fatalf("关键帧间隔量成 %.2f、%.2f 秒，应为 1 和约 8", a, b)
+	}
+	p, _ := e.CreateProject("让路", "16:9")
+	_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": m.ID})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.SetPlaying(true)
+	defer e.SetPlaying(false)
+	first := ""
+	for end := time.Now().Add(60 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 17*Second, nil, nil) // 播放头在第三段里
+		if err != nil || time.Now().After(end) {
+			t.Fatal("没做完", err)
+		}
+		b, c := m[ms[1].ID], m[ms[2].ID]
+		done := func(v *PlayMedia) bool { return len(v.Picture) == 1 && v.Picture[0].Status == "ready" }
+		if first == "" && done(c) != done(b) {
+			first = map[bool]string{true: "第三段", false: "第二段"}[done(c)]
+		}
+		if done(b) && done(c) {
+			break
+		}
+	}
+	if first == "第二段" {
+		t.Error("播放头在第三段，应该先做第三段的")
 	}
 }
 
@@ -53,7 +104,7 @@ func TestPlayMedia(t *testing.T) {
 	for path, size := range map[string]string{big: "3840x2160", small: "320x180"} {
 		// 声音是一秒一声的短响，用来核对时刻
 		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s="+size+":d=4:r=24", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,1),0.05)':d=4:s=48000",
-			"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", path).CombinedOutput(); err != nil {
+			"-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", path).CombinedOutput(); err != nil {
 			t.Fatal(string(b))
 		}
 	}
@@ -76,7 +127,7 @@ func TestPlayMedia(t *testing.T) {
 	wait := func(why string, ok func(map[string]*PlayMedia) bool) map[string]*PlayMedia {
 		t.Helper()
 		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-			m, err := e.PlayMedia(p.ID, nil, nil)
+			m, err := e.PlayMedia(p.ID, 0, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

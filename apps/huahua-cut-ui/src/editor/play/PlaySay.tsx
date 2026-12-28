@@ -22,5 +22,5 @@ export function PlaySay({ project, also }: { project: Project; also: string }) {
 export function Preparing() {
   const v = preparing(useSources());
   if (v === undefined) return null;
-  return <span className="pv-work" role="status" title="有的素材太大、格式特殊或在网络盘上，直接播会卡。正在后台做一份预览用的小文件，做好后自动换上，导出仍用原片">正在准备预览 {Math.round(v * 100)}%</span>;
+  return <span className="pv-work" role="status" title="有的素材太大、格式特殊或在网络盘上，直接播会卡。正在后台做一份预览用的小文件，先做播放头附近的，做好一份换上一份，导出仍用原片。播放时会让出电脑性能，停下来做得更快">正在准备流畅预览 {v.done}/{v.total}</span>;
 }

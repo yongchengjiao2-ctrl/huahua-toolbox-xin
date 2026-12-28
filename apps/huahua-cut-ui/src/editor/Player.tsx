@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { landIn, shownProject, timelineEnd, useCut } from "@/lib/store";
 import { ahead, follow } from "./crew/state";
 import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
+import { api } from "@/lib/api";
 import type { Clip, Compound, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { Popover } from "@hh/ui";
@@ -321,6 +322,7 @@ export function Player() {
   const reversing = reverseSay(project, useReverse());
   useEffect(() => askSources(project.id, 300), [project]);
   useEffect(() => stopSources, []);
+  useEffect(() => void api.setPlaying(playing).catch(() => undefined), [playing]); // 播放时后台编码让路
   /** 屏幕上现在这一帧：改大小时画布会被清空，马上用它补上 */
   const frontRef = useRef<HTMLCanvasElement | null>(null);
 
