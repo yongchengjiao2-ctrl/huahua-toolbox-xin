@@ -74,7 +74,8 @@ export interface Unify { /** 会动的轨道，各跟各的哪一句 */ tracks: 
 export function unifyOps(p: Project, main: Clip, read: Read): Unify {
   const out: Unify = { tracks: [], locked: [], ops: [], skipped: 0 }, own = p.tracks.find((t) => captionsOf(t).some((c) => c.id === main.id));
   if (!own) return out;
-  for (const { track, clip } of [{ track: own, clip: main }, ...pairsOf(p, main)]) {
+  const all = [{ track: own, clip: main }, ...pairsOf(p, main)].sort((a, b) => p.tracks.indexOf(a.track) - p.tracks.indexOf(b.track)); // 和时间线上的先后一致
+  for (const { track, clip } of all) {
     if (track.locked) { out.locked.push(track); continue; }
     const r = follow(track, clip, read);
     out.tracks.push({ track, clip, count: captionsOf(track).length });
