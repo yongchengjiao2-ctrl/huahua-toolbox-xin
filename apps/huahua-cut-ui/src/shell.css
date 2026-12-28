@@ -688,6 +688,12 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .export-dialog .ex-notices li { display: flex; gap: 7px; padding: 8px 10px; border-radius: 8px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); line-height: 1.5; }
 .export-dialog .ex-notices svg.lucide { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .export-dialog .ex-notices button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--hh-fw-semibold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+/* 「只听」提醒和上面的提醒长得一样 */
+.export-dialog .ex-cover .ex-solo { display: block; position: relative; margin: 0; padding: 8px 10px 8px 31px; border: 0; border-radius: 8px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); line-height: 1.5; }
+.export-dialog .ex-cover .ex-notices + .ex-solo { margin-top: -6px; }
+.export-dialog .ex-cover .ex-solo svg.lucide { position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; color: inherit; }
+.export-dialog .ex-cover .ex-solo span { color: inherit; font: inherit; }
+.export-dialog .ex-cover .ex-solo button { display: inline; height: auto; min-height: 0; margin: 0 0 0 6px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; font-weight: var(--hh-fw-semibold); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .export-dialog .ex-form { display: flex; flex-direction: column; gap: 8px; }
 .export-dialog .ex-form .hh-field { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 14px; row-gap: 5px; margin: 0; }
 .export-dialog .ex-form .hh-field > :not(.hh-field__top) { grid-column: 2; }
