@@ -60,6 +60,14 @@ type laneRole struct {
 	takes []laneTake
 }
 
+// laneUse 声音轨的用途，相同的才能互相放。加了声音设计的类别以后，类别也要算进来。
+func laneUse(t *Track) string { return t.AudioRole }
+
+// laneLike 片段从 src 搬到新建的轨道 t 时，照抄会影响画面和声音的设置。
+func laneLike(t, src *Track) {
+	t.AudioRole, t.Muted, t.Solo, t.Hidden, t.VolumeDB = src.AudioRole, src.Muted, src.Solo, src.Hidden, src.VolumeDB
+}
+
 func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error) {
 	if len(ids) != len(a.ClipIDs) {
 		return nil, errors.New("请选择多个不同片段")
@@ -81,9 +89,9 @@ func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error)
 			}
 			continue
 		}
-		at := slices.IndexFunc(roles, func(r *laneRole) bool { return r.role == t.AudioRole })
+		at := slices.IndexFunc(roles, func(r *laneRole) bool { return r.role == laneUse(t) })
 		if at < 0 {
-			at, roles = len(roles), append(roles, &laneRole{role: t.AudioRole})
+			at, roles = len(roles), append(roles, &laneRole{role: laneUse(t)})
 		}
 		r := roles[at]
 		if n > 0 {
@@ -129,13 +137,13 @@ func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error)
 			return nil, errors.New("目标轨道已锁定")
 		}
 		at = slices.Index(p.Tracks, dst)
-		if dst.AudioRole != home.AudioRole { // 用途不同：从同一方向上最近的同用途轨道找起
+		if laneUse(dst) != laneUse(home) { // 用途不同：从同一方向上最近的同用途轨道找起
 			want = 1
 			if at < slices.Index(p.Tracks, home) {
 				want = -1
 			}
 		} else {
-			r := roles[slices.IndexFunc(roles, func(r *laneRole) bool { return r.role == home.AudioRole })]
+			r := roles[slices.IndexFunc(roles, func(r *laneRole) bool { return r.role == laneUse(home) })]
 			i := slices.Index(r.lanes, home)
 			want = slices.Index(r.lanes, dst) - i
 			if home.Kind == TrackVideo { // 主轨下面没有画面轨
@@ -174,7 +182,7 @@ func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error)
 			switch {
 			case shift != 0 && j >= 0 && j < len(r.lanes):
 				into[r.lanes[j]], landed[k.src] = k.clips, r.lanes[j]
-			case shift == 0 && (a.NewTrack || r.role == home.AudioRole):
+			case shift == 0 && (a.NewTrack || r.role == laneUse(home)):
 				news = append(news, fresh{k, at})
 			case want < 0:
 				news = append(news, fresh{k, top})
@@ -210,7 +218,7 @@ func moveAcross(p *Project, a groupMove, ids map[string]bool) (*OpResult, error)
 			t := src
 			if !gone[src] {
 				t = addTrack(&Project{}, src.Kind, "")
-				t.AudioRole, t.Muted, t.Solo, t.Hidden, t.VolumeDB = src.AudioRole, src.Muted, src.Solo, src.Hidden, src.VolumeDB
+				laneLike(t, src)
 			}
 			t.Clips, landed[src] = news[0].clips, t
 			tracks = append(tracks, t)

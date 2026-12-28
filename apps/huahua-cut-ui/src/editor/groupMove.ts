@@ -24,7 +24,8 @@ export interface GroupPlan {
 const end = (c: Clip) => c.startUs + c.durationUs;
 const magnetic = (t: Track) => !!t.main && !t.free;
 const textLike = (k: string) => k === "text" || k === "sticker";
-const role = (t: Track) => t.audioRole || "";
+/** 声音的用途。声音设计的分轨还要同一类，静音的和没静音的也不混放（和引擎 laneUse、placeOnTrack 一致） */
+const role = (t: Track) => (t.soundKind ? `${t.audioRole}/${t.soundKind}/${!!t.muted}` : t.audioRole || "");
 
 /** 这条轨道上选中的最多能一起往左移多少 */
 function roomOf(t: Track, ids: Set<string>) {
@@ -184,7 +185,8 @@ export function groupMove(p: Project, ids: Set<string>, anchorId: string) {
 export type GroupMove = ReturnType<typeof groupMove>;
 
 /** 自己这一行上下多宽容几像素；别的行边上多少像素算「两条轨道之间」 */
-const KEEP = 4, BETWEEN = 10;
+export const KEEP = 4;
+const BETWEEN = 10;
 
 /**
  * 鼠标在内容里的 y 指着哪里；返回 undefined 表示这里不能放，沿用上一次的。

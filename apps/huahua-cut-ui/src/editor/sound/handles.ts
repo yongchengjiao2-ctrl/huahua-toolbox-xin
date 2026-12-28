@@ -34,7 +34,7 @@ export function soundHit(c: Clip, b: Box, x: number, y: number): Part | undefine
   return Math.abs(y - lineY(b, animClamped(c, "volume", at))) <= 4 ? "vol" : undefined;
 }
 
-export interface SoundDrag { part: Part; clip: Clip; /** 一起改的，含 clip */ all: Clip[]; x0: number; y0: number; /** 已经分清是在拖把手 */ on: boolean; patches: Patches; say: string }
+export interface SoundDrag { part: Part; clip: Clip; /** 一起改的，含 clip */ all: Clip[]; x0: number; y0: number; /** 已经分清是在拖把手 */ on: boolean; patches: Patches; say: string; /** 按下的地方离这一行上下边各多远；出了这一行就改成换轨道 */ room?: { up: number; down: number } }
 
 /** 能在时间线上直接调声音的：声音轨上的片段，以及带声音的复合片段 */
 export const tunable = (p: Project, t: Track, c: Clip) => (t.kind === "audio" && (c.kind === "audio" || isCompound(c))) || (t.kind === "video" && isCompound(c) && hasSound(p, c));
@@ -59,13 +59,22 @@ const sayDb = (g: number) => (g <= 0 ? "静音" : `${toDb(g) > 0.04 ? "+" : ""}$
 const many = (n: number) => (n > 1 ? ` · ${n} 段` : "");
 export const maxFade = (c: Clip) => Math.min(10 * US, Math.floor(c.durationUs / 2));
 
+/** 只能在这一行里拖：前十几像素照旧，越靠近行边走得越快，到边上正好是静音（往上是 +12 分贝） */
+function inRow(dy: number, from: number, room?: SoundDrag["room"]) {
+  if (!room) return dy;
+  const down = dy > 0, a = Math.abs(dy), end = (down ? room.down : room.up) - 2, need = down ? toPx(DB_MIN) - toPx(from) + 1 : toPx(from) - toPx(DB_MAX), free = Math.min(13, end * 0.7);
+  if (need <= end || a <= free) return dy;
+  const k = Math.min(1, (a - free) / (end - free));
+  return Math.sign(dy) * (a + (need - end) * k * k);
+}
+
 /** 拖到 (x, y)：算出临时改动。fine：按住 Shift，慢十倍 */
 export function dragSound(d: SoundDrag, x: number, y: number, pxPerUs: number, fine: boolean) {
   const slow = fine ? 0.1 : 1;
   d.patches = {};
   if (d.part === "vol") {
     const was = peakOf(d.clip), from = was > 0 ? Math.max(DB_MIN, toDb(was)) : DB_MIN;
-    let db = Math.min(DB_MAX, fromPx(toPx(from) + (y - d.y0) * slow));
+    let db = Math.min(DB_MAX, fromPx(toPx(from) + (fine ? (y - d.y0) * slow : inRow(y - d.y0, from, d.room))));
     if (!fine && Math.abs(db) < 0.8) db = 0; // 0 分贝附近吸住
     db = Math.round(db * 10) / 10;
     const to = db < DB_MIN ? 0 : toGain(db);

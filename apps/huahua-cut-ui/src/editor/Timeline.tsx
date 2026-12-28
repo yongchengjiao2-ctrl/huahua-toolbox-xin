@@ -31,7 +31,7 @@ import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
 import { flashing, flashOf, LAND_EVENT, layMedia } from "./land";
 import { PlayScroll } from "./playScroll";
-import { type GroupMove, groupMove, type GroupPlan, type LaneTarget, targetAt } from "./groupMove";
+import { type GroupMove, groupMove, type GroupPlan, KEEP, type LaneTarget, targetAt } from "./groupMove";
 import { keyOps, shotCuts, sideClips, snap, snapPoints } from "./ops";
 import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, hasMarks, markIn, markOut, regionFrom, regionOf, reverseOps, snapFrame, stamp } from "./region";
 import { openExport } from "./ExportModal";
@@ -875,7 +875,7 @@ export function Timeline() {
       const group = ids.size > 1 ? groupMove(s.project!, ids, h.clip.id) : undefined;
       if (!group && h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
       else dragRef.current = { kind: "move", group, clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
-      if (part) dragRef.current = { kind: "sound", x, y, move: dragRef.current, d: { part, clip: h.clip, all: soundsOf(s.project!, st().selection), x0: x, y0: y, on: false, patches: {}, say: "" } };
+      if (part) dragRef.current = { kind: "sound", x, y, move: dragRef.current, d: { part, clip: h.clip, all: soundsOf(s.project!, st().selection), room: { up: y + view.st - h.row.y, down: h.row.y + h.row.h - y - view.st }, x0: x, y0: y, on: false, patches: {}, say: "" } };
     } else {
       // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
       const add = e.ctrlKey || e.shiftKey || e.metaKey;
@@ -954,8 +954,8 @@ export function Timeline() {
     d.y = y;
     dirty.current = true;
     // 画面和特效单独拖一段时照旧；字幕、贴纸、声音单独一段换轨道，和几段一起拖用同一套规则
-    if (!d.group && !d.clip.host && ["text", "sticker", "audio"].includes(d.track.kind)) d.solo ??= groupMove(p, new Set([d.clip.id]), d.clip.id);
-    const lanes = d.group ?? d.solo;
+    if (!d.group && !d.clip.host) d.solo ??= groupMove(p, new Set([d.clip.id]), d.clip.id);
+    const same = !!d.solo && ["text", "sticker", "audio"].includes(d.track.kind), lanes = d.group ?? (same ? d.solo : undefined);
     if (lanes) d.to = targetAt(rows, (t) => ownerOf(p, t), d.track, yy) ?? d.to;
     const across = !!lanes && !!d.to && !("trackId" in d.to && d.to.trackId === d.track.id);
     let start = Math.max(0, usOf(x) - d.grabUs);
@@ -975,7 +975,7 @@ export function Timeline() {
     d.ghostUs = Math.max(0, start);
     d.plan = undefined;
     d.newTrack = undefined;
-    if (d.solo && !across) d.ghostTrack = d.track;
+    if (same && !across) d.ghostTrack = d.track;
     else if (lanes) {
       const want = Math.round(d.ghostUs - d.clip.startUs);
       d.plan = lanes.plan(want, d.to);
@@ -985,10 +985,18 @@ export function Timeline() {
       return;
     }
     canvasRef.current!.style.cursor = "grabbing";
-    if (d.solo) return;
+    if (same) return;
     const row = rows.find((r) => yy >= r.y && yy <= r.y + r.h);
     const fx = d.clip.kind === "effect", kind = fx ? "effect" : d.track.kind;
     const ok = (t: Track) => !t.locked && !isTrans(t) && t.kind === kind;
+    if (d.solo && row?.track.locked && row.track.kind === kind && row.track.id !== d.track.id) { // 指着锁定的轨道：不动，说明原因
+      d.plan = d.solo.plan(0, { trackId: row.track.id });
+      d.ghostUs = d.clip.startUs;
+      d.ghostTrack = d.track;
+      d.snapAt = d.onto = undefined;
+      canvasRef.current!.style.cursor = "not-allowed";
+      return;
+    }
     if (fx) d.onto = fxTarget(ownerOf(p, row?.track), usOf(x)); // 特效拖到画面片段上：松手加给那一段
     const mainRow = rows.find((r) => r.track.main);
     d.newTrack = undefined;
@@ -1021,7 +1029,11 @@ export function Timeline() {
         if (d.part === "vol" && Math.abs(dx) > Math.abs(dy)) dragRef.current = held.move; // 往左右拖：移动片段
         else d.on = true;
       }
-      if (d.on) {
+      const away = d.part === "vol" && d.on && (y < d.y0 - d.room!.up - KEEP || y > d.y0 + d.room!.down + KEEP);
+      if (away) { // 拖出了这一行：是想换轨道，音量恢复原样，后面都按移动算
+        setLive();
+        dragRef.current = held.move;
+      } else if (d.on) {
         dragSound(d, x, y, ppx, e.shiftKey);
         setLive(d.patches);
         dirty.current = true;
