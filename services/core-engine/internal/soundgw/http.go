@@ -139,7 +139,9 @@ func (s *Service) serveUser(w http.ResponseWriter, r *http.Request) {
 		case r.Method == "GET" && !nested:
 			v, err = view(s.jobs.Get(r.Context(), a.ID, job))
 		case r.Method == "POST" && tail == "ack":
-			err = s.jobs.Ack(r.Context(), a.ID, job)
+			if err = s.jobs.Ack(r.Context(), a.ID, job); errors.Is(err, ErrConflict) {
+				err = fail(409, "not_finished", "声音还没有全部做好")
+			}
 			v = map[string]bool{"ok": true}
 		case (r.Method == "GET" || r.Method == "HEAD") && isTrack && kindNames[Kind(kind)] != "":
 			if err = s.track(w, r, a.ID, job, Kind(kind)); err == nil {

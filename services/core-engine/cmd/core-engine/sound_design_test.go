@@ -169,7 +169,7 @@ func TestSoundDesignHasItsOwnSwitch(t *testing.T) {
 	locked("关闭时")
 
 	call(member, "GET", admin+"config", nil, 403)
-	call(root, "PUT", admin+"config", object{"version": "0", "mode": "live", "confirmLive": true, "model": "fixture-model", "apiKey": "fixture-key-1", "storage": object{"bucket": "fixture-bucket", "accessKey": "fixture-key-2", "secretKey": "fixture-key-3"}, "baseMicros": 0, "splitMicros": 200000, "splitOpen": true}, 200)
+	call(root, "PUT", admin+"config", object{"version": "0", "mode": "live", "confirmLive": true, "model": "fixture-model", "apiKey": "fixture-api-key-0001", "storage": object{"bucket": "fixture-bucket", "accessKey": "fixture-key-2", "secretKey": "fixture-key-3"}, "baseMicros": 0, "splitMicros": 200000, "splitOpen": true}, 200)
 	locked("正式运营时")
 
 	quote["configVersion"] = "1"
@@ -230,4 +230,34 @@ func TestSoundDesignHasItsOwnSwitch(t *testing.T) {
 		t.Fatal("关闭后还能下单", v)
 	}
 	locked("再次关闭后")
+}
+
+// 正式程序接的是真的生成服务：条件里不再缺它，但默认仍然关闭，没填密钥也开不了。
+func TestSoundDesignPipelineConnected(t *testing.T) {
+	t.Setenv("HUAHUA_MASTER_KEY", strings.Repeat("x", 32))
+	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Shutdown()
+	if _, err = app.Auth.EnsureBootstrapAdmin("sound_root", "Test#2026!"); err != nil {
+		t.Fatal(err)
+	}
+	_, root, _ := app.Auth.Login("sound_root", "Test#2026!")
+	call := func(method, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, soundgw.AdminPrefix+"config", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+root)
+		w := httptest.NewRecorder()
+		app.Handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if v := call("GET", "", 200); strings.Contains(v, `"code":"service"`) || !strings.Contains(v, `"code":"key"`) || !strings.Contains(v, `"mode":"off"`) {
+		t.Fatal(v)
+	}
+	call("PUT", `{"version":"0","mode":"live","confirmLive":true}`, 409)
 }

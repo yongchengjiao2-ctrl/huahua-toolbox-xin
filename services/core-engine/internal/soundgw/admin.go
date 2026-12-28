@@ -106,6 +106,9 @@ func (s *Service) adminView(c *snapshot) adminConfig {
 	if s.opt.Members.PricingAccount("", timeNow()).NoPoints {
 		out.Warnings = append(out.Warnings, "服务器现在没有开启积分计费：用户用个人积分时不会扣分，但接口成本照常产生")
 	}
+	if s.opt.Warnings != nil {
+		out.Warnings = append(out.Warnings, s.opt.Warnings()...)
+	}
 	return out
 }
 
@@ -219,14 +222,6 @@ func (s *Service) saveConfig(w http.ResponseWriter, r *http.Request, a Account) 
 	return s.adminView(next), nil
 }
 
-// CheckResult 如实写明检查了什么、没检查什么。
-type CheckResult struct {
-	OK      bool     `json:"ok"`
-	Message string   `json:"message"`
-	Checked []string `json:"checked"`
-	Skipped []string `json:"skipped"`
-}
-
 func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any, error) {
 	if !a.Super {
 		return nil, fail(403, "forbidden", "只有超级管理员能检测")
@@ -240,23 +235,12 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any,
 	c := s.ProviderConfig()
 	switch in.Target {
 	case "seed":
-		out := CheckResult{Checked: []string{"密钥已保存且格式正确", "模型名已填写"}, Skipped: []string{"密钥是否有效", "账号是否开通了这个模型", "余额是否够用"}}
-		switch {
-		case c.APIKey == "":
-			return CheckResult{Message: "还没有填 API 密钥", Checked: []string{}, Skipped: out.Skipped}, nil
-		case c.Model == "":
-			return CheckResult{Message: "还没有填模型名", Checked: out.Checked[:1], Skipped: out.Skipped}, nil
-		}
-		out.OK, out.Message = true, "只检查了密钥格式。供应商没有不收费的检测接口，要用测试账号生成一次才能确认"
-		return out, nil
+		return CheckSeed(c), nil
 	case "storage":
-		if c.Bucket == "" || c.AccessKey == "" || c.SecretKey == "" {
-			return CheckResult{Message: "存储桶或访问密钥还没有填", Checked: []string{}, Skipped: []string{"能否连接、上传和删除"}}, nil
+		if s.opt.CheckStorage != nil {
+			return s.opt.CheckStorage(r.Context(), c.Storage), nil
 		}
-		if s.opt.CheckStorage == nil {
-			return CheckResult{OK: true, Message: "只检查了格式，没有连接存储", Checked: []string{"存储桶名称和密钥格式"}, Skipped: []string{"能否连接、上传和删除"}}, nil
-		}
-		return s.opt.CheckStorage(r.Context(), c), nil
+		return CheckResult{Message: "存储服务还没有接入，没有检查", Checked: []string{}, Skipped: []string{"能否连接、上传和删除"}}, nil
 	}
 	return nil, errBadRequest
 }
