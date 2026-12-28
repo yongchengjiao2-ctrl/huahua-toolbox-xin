@@ -1,0 +1,12 @@
+local-HC-19 就绪 :18811 (2s)
+
+
+
+Running 3 tests using 1 worker
+
+  ✓  1 e2e/huahua/HC-19-resources.spec.ts:41:5 › 01 图片节点：打光预设 (9.9s)
+  ✓  2 e2e/huahua/HC-19-resources.spec.ts:66:5 › 02 图片节点：情绪编辑的人脸识别 (3.7s)
+  ✓  3 e2e/huahua/HC-19-resources.spec.ts:74:5 › 03 没有页面脚本错误 (7ms)
+
+  3 passed (17.6s)
+EXIT 0 用时 19s

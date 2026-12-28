@@ -1,0 +1,23 @@
+local-hc09b 就绪 :18813 (2s)
+
+
+✅ 工具箱素材库上传视频成功：ast_vid_8f635ee9 kind=video s
+✅ 左栏有「视频素材」
+视频卡片 [{"video":true,"ready":4,"w":640,"paused":true,"brokenImg":false}]
+✅ 视频卡片用 <video> 显示首帧封面，不是坏图
+✅ 卡片类型标为「视频」
+✅ 「视频素材」页只列视频（不混入 Skill、图片、声音）
+📸 hc09b-01-toolbox-video-card
+✅ 鼠标悬停在卡片上静音预览播放
+📸 hc09b-02-video-card-hover-preview
+全屏播放 {"w":640,"t":1.4179,"paused":false}
+✅ 全屏播放视频（带控制条，已在播放）
+📸 hc09b-03-video-lightbox
+详情页播放器 {"w":640,"ready":4}
+✅ 素材详情里是视频播放器
+✅ 详情里类型为「视频素材」
+📸 hc09b-04-video-detail
+✅ 画布素材选择器「我的 + 视频」找到「HC09b 片头 my7au1c3」
+✅ 画布里插入了视频节点
+FATAL TimeoutError: locator.click: Timeout 30000ms exceeded.
+EXIT 2 用时 92s
