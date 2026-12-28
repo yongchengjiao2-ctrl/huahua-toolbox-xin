@@ -15,6 +15,7 @@ import { comboOf, type EditorKeyId, keyDef } from "@/lib/keys";
 import { keyAction, keyFree, SHORTCUTS_EVENT, useKeys } from "./Shortcuts";
 import { AppBar } from "./TopBar";
 import { Player } from "./Player";
+import { SourcePreview } from "./media/SourcePreview";
 import { PREVIEW_BIG } from "./stage/StageLayer";
 import { Timeline } from "./Timeline";
 import { CrewLayer } from "./crew/CrewLayer";
@@ -37,7 +38,7 @@ function stacked(w: number, h: number, pane: "lib" | "insp"): Partial<Record<Pan
 }
 
 // 内容固定不变：拖分界线、移动版块时只有外框换坐标，里面不跟着重新渲染
-const LIBRARY = <Library />, PLAYER = <Player />, INSPECTOR = <><PaneGrip id="insp" /><Inspector /></>, TIMELINE = <Timeline />;
+const LIBRARY = <Library />, PLAYER = <><Player /><SourcePreview /></>, INSPECTOR = <><PaneGrip id="insp" /><Inspector /></>, TIMELINE = <Timeline />;
 
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染

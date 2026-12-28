@@ -70,3 +70,10 @@
   .ins .pic-align { grid-template-columns: 50px auto 1fr; gap: 6px; }
   .ins .scope__copy { height: auto; padding: 5px 8px; white-space: normal; text-wrap: balance; line-height: 1.4; }
 }
+
+/* 字幕位置 */
+.cap-off { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 7px 8px 7px 10px; border-radius: 9px; background: color-mix(in srgb, var(--hh-warning) 14%, transparent); font-size: var(--hh-fs-12); line-height: 1.45; }
+.cap-off small { color: var(--hh-text-2); font-size: inherit; }
+.insp .cap-off .btn { flex: none; }
+.cap-place { display: flex; flex-wrap: wrap; gap: 6px; }
+.insp .cap-place .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }

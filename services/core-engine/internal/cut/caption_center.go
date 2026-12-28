@@ -8,12 +8,12 @@ import (
 )
 
 // 字幕默认水平居中。外接工具或计划只挪了其中几句时照做，但在返回里提醒，好让它自己发现。
-// 哪些算字幕、怎样算不在中间，和界面 editor/stage/captions.ts 是同一套规则。
+// 哪些算字幕、怎样算不在中间，和界面 lib/captions.ts 是同一套规则。
 
 // captionOff：离中线超过这么多（相对半个画面宽）才算不在中间，取整误差不算。
 const captionOff = 0.003
 
-var captionTrackName = regexp.MustCompile(`(?i)字幕|caption|subtitle|^english$|^(英文|中文)$`)
+var captionTrackName = regexp.MustCompile(`(?i)字幕|caption|subtitle|英文|中文|english|chinese|^(en|eng|zh|cn|中|英)$`)
 
 // subtitlesIn 一条轨道上的字幕。外接工具用 add_text 一句句写成的字幕，按轨道名字认；混在字幕轨里的标题、贴纸不算。
 func subtitlesIn(t *Track) (out []*Clip) {

@@ -21,13 +21,17 @@ import { CloudCapCard, priceText, TaskList } from "./AIGen";
 import { Button, Popover, Progress } from "@hh/ui";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
-import { addMediaHere, chosen, joinTargets, landed, pictureTargets, place, say } from "./land";
+import { addMediaHere, chosen, joinTargets, landed, mainAt, pictureTargets, place, say, stripAt } from "./land";
 import { AddButton, LibCard } from "./LibCard";
 import { endTrial, tryEffect, tryGrade, tryStrip, tryText, tryTransition } from "./trial";
 import { MusicTab } from "./MusicTab";
 import { FX_DRAG, type FxCard } from "./fx/lane";
 import { clipFx } from "@/lib/fx";
 import { PresetTab } from "./presets";
+import { OrderBar } from "./media/OrderBar";
+import { useMadeTimes, useOrder } from "./media/order";
+import { clickSource, notClick, openSource } from "./media/source";
+import { madeOf, sortFolders, sortMedia } from "@/lib/mediaOrder";
 import { ADJUSTS, DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
 
 /** 左侧五个分页。贴纸、特效、转场、滤镜、调节收在「效果」里 */
@@ -105,13 +109,11 @@ function useTargetClip() {
   // 播放头只取到「在哪个片段上」这一级，避免每帧重渲染
   const playheadUs = useCut((s) => {
     if (!s.project || chosen(s).length) return 0;
-    const main = s.project.tracks.find((t) => t.main);
-    return main?.clips.find((c) => s.playheadUs >= c.startUs && s.playheadUs < c.startUs + c.durationUs)?.startUs ?? -1;
+    return mainAt(s.project, s.playheadUs)?.startUs ?? -1;
   });
   if (!project) return undefined;
   if (selection.length) { const c = findClip(project, selection[0])?.clip; return c?.kind === "transition" ? c.host : c; }
-  const main = project.tracks.find((t) => t.main);
-  return main?.clips.find((c) => playheadUs >= c.startUs && playheadUs < c.startUs + c.durationUs);
+  return mainAt(project, playheadUs);
 }
 
 interface Picked { ids: string[]; folders: string[] }
@@ -144,9 +146,13 @@ const appendPicked = (n: Picked) => {
   else say("选中的文件夹里没有素材");
 };
 
+const day = (ms: number) => { const d = new Date(ms), n = (v: number) => String(v).padStart(2, "0"); return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}:${n(d.getMinutes())}`; };
+
 function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; flash: boolean; onPick: (e: React.MouseEvent | React.KeyboardEvent) => void; onMenu: (e: React.MouseEvent) => void }) {
   const pid = useCut((s) => s.project!.id);
   const [hover, setHover] = useState(false);
+  const read = useOrder((s) => s.times[m.id]), made = madeOf(m, read ? { [m.id]: read } : {}), list = useOrder((s) => s.view === "list");
+  const when = [made && (made.byMod ? `修改时间 ${day(made.at)}（取不到创建时间，按它排）` : `创建时间 ${day(made.at)}`), m.addedAt && `导入时间 ${day(m.addedAt)}`].filter(Boolean).join("\n");
   return (
     <div
       className={`as${on ? " on" : ""}${flash ? " flash" : ""}`}
@@ -155,9 +161,10 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
       aria-selected={on}
       aria-label={m.name}
       tabIndex={0}
-      title={`${m.name}（点「＋」放到播放头处，双击接在片尾）`}
+      title={`${m.name}\n点一下播放，双击接在片尾，点「＋」放到播放头处${when ? `\n${when}` : ""}`}
       draggable
       onDragStart={(e) => {
+        notClick();
         e.dataTransfer.setData(MEDIA_DRAG, m.id);
         dragBadge(e, withMedia(m.id));
         e.dataTransfer.effectAllowed = "copy";
@@ -167,7 +174,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
       onClick={(e) => { e.stopPropagation(); onPick(e); }}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onPick(e); }}
       onContextMenu={onMenu}
-      onDoubleClick={() => addClips([m.id])}
+      onDoubleClick={() => { notClick(); void addClips([m.id]); }}
     >
       <div className="as__pic">
         {m.kind === "audio"
@@ -179,6 +186,7 @@ function MediaCard({ m, on, flash, onPick, onMenu }: { m: Media; on: boolean; fl
           onClick={(e) => { e.stopPropagation(); const n = withMedia(m.id); void deletePicked(n.ids, n.folders); }} onDoubleClick={(e) => e.stopPropagation()}><Trash2 /></button>
       </div>
       <p>{m.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|ts|jpe?g|png|webp|bmp|gif)$/i, "")}</p>
+      {list && <span className="as__meta">{[m.kind === "image" ? "图片" : shortDur(m.durationUs), made && day(made.at).slice(5, 10)].filter(Boolean).join("  ")}</span>}
     </div>
   );
 }
@@ -305,15 +313,21 @@ function MediaTab() {
   // 搜索时跨文件夹找
   const here = p.media.filter((m) => (find ? m.name.toLowerCase().includes(find) : (m.folder || "") === dir));
   const count = (k: string) => here.filter((m) => m.kind === k).length;
-  const list = here.filter((m) => sub === "all" || m.kind === sub);
-  const children = find ? [] : folders.filter((f) => f.startsWith(dir ? dir + "/" : "") && !f.slice(dir ? dir.length + 1 : 0).includes("/") && f !== dir);
+  const { view, sort, times } = useOrder();
+  useMadeTimes();
+  const list = useMemo(() => sortMedia(here.filter((m) => sub === "all" || m.kind === sub), sort, times), [p.media, find, dir, sub, sort, times]); // eslint-disable-line react-hooks/exhaustive-deps
+  const children = find ? [] : sortFolders(folders.filter((f) => f.startsWith(dir ? dir + "/" : "") && !f.slice(dir ? dir.length + 1 : 0).includes("/") && f !== dir), sort);
   const itemsIn = (f: string) => p.media.filter((m) => m.folder === f || m.folder?.startsWith(f + "/")).length; // 含所有子文件夹
   const pick = (id: string, e: React.MouseEvent | React.KeyboardEvent) => {
     const ids = list.map((m) => m.id), a = ids.indexOf(from.current), b = ids.indexOf(id);
     if (e.shiftKey && a >= 0) return selectMedia(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
     from.current = id;
     if (e.ctrlKey || e.metaKey) selectMedia(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id], dirs);
-    else selectMedia([id]);
+    else {
+      selectMedia([id]);
+      if (e.type === "keydown") openSource(id); // 回车
+      else if ((e as React.MouseEvent).detail <= 1) clickSource(id);
+    }
   };
   const pickFolder = (f: string) => selectMedia(picked, dirs.includes(f) ? dirs.filter((x) => x !== f) : [...dirs, f]);
 
@@ -327,7 +341,7 @@ function MediaTab() {
     let stop: (() => void) | undefined;
     const down = (e: PointerEvent) => {
       const el = e.target as HTMLElement;
-      if (e.button !== 0 || el.closest(".as, .mfolder, .srch, .mcrumbs, .media-empty, .msel, button, input, select")) return;
+      if (e.button !== 0 || el.closest(".as, .mfolder, .srch-row, .mcrumbs, .media-empty, .msel, button, input, select")) return;
       const rect = body.getBoundingClientRect();
       if (e.clientX >= rect.left + body.clientLeft + body.clientWidth) return; // 滚动条
       e.preventDefault(); // 不选中文字
@@ -456,12 +470,15 @@ function MediaTab() {
         takeDrop(e.dataTransfer);
       }}
     >
+      <div className="srch-row">
       <div className="srch">
         <Search />
         <input aria-label="搜索素材" placeholder="搜索" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="素材类型" value={sub} onChange={(e) => setSub(e.target.value as typeof sub)}>
           {(["all", "video", "image", "audio"] as const).map((k) => <option key={k} value={k}>{{ all: "全部", video: "视频", image: "图片", audio: "音频" }[k]}{k !== "all" && count(k) > 0 ? ` ${count(k)}` : ""}</option>)}
         </select>
+      </div>
+      <OrderBar />
       </div>
       {dir && !find && (
         <div className="mcrumbs">
@@ -485,7 +502,7 @@ function MediaTab() {
           <span title={FORMATS}>视频、图片、音频都可以</span>
         </div>
       ) : (
-        <div className="gd" role="listbox" aria-label="素材" aria-multiselectable>
+        <div className="gd" data-view={view} role="listbox" aria-label="素材" aria-multiselectable>
           {children.map((f) => (
             <FolderCard key={f} path={f} count={itemsIn(f)} on={dirs.includes(f)} renaming={renaming === f} onOpen={() => setDir(f)} onPick={() => pickFolder(f)} onMenu={(e) => menuFor(e, withFolder(f))} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
           ))}
@@ -555,7 +572,7 @@ const dragCard = (card: FxCard) => ({
   draggable: true,
   onDragStart: (e: React.DragEvent) => { endTrial(); e.dataTransfer.setData(FX_DRAG, JSON.stringify(card)); e.dataTransfer.effectAllowed = "copy"; },
 });
-const addStrip = (args: Record<string, unknown>, label: string) => place([{ type: "add_effect", args: { startUs: now(), durationUs: 2 * US, ...args } }], label);
+const addStrip = (args: Record<string, unknown>, label: string) => place([{ type: "add_effect", args: { ...stripAt(useCut.getState().project!), ...args } }], label);
 const canCarry = (c?: Clip) => !!c && ["video", "image", "freeze", "solid", "compound"].includes(c.kind);
 /** 卡片左上角的小按钮：另一种加法 */
 const Mini = ({ title, run, children }: { title: string; run: () => unknown; children: string }) => <button type="button" className="mini" title={title} onClick={(e) => { e.stopPropagation(); void run(); }}>{children}</button>;

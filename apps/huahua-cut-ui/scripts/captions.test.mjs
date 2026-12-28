@@ -1,0 +1,21 @@
+// 字幕位置：哪些算字幕、哪些不算偏、一次摆正。node apps/huahua-cut-ui/scripts/captions.test.mjs
+import assert from "node:assert/strict";
+import { captionPlace, captionsOf, centreOps, unifyOps } from "../src/lib/captions.ts";
+let n = 0;
+const c = (kind, x = 0, more = {}) => ({ id: `c${++n}`, kind, text: "字", transform: { x, y: -0.6, scale: 1, rotation: 0, opacity: 1 }, style: { size: 0.05, color: "#fff" }, ...more });
+const t = (name, clips, more = {}) => ({ id: name, kind: "text", name, clips, ...more });
+assert.equal(captionsOf(t("文本", [c("text", 0.5)])).length, 0, "花字不算");
+assert.equal(captionsOf(t("字幕", [c("caption"), c("text", 0.5)])).length, 1, "字幕轨里的标题不算");
+assert.equal(captionsOf(t("英文字幕", [c("text"), c("text", 0.5), c("text", 0.5, { name: "贴纸" })])).length, 2, "用文字写的字幕算，贴纸不算");
+assert.equal(captionsOf({ ...t("字幕", [c("text", 0.5)]), kind: "sticker" }).length, 0);
+const moved = c("caption", 0.4), moving = c("caption", 0.4, { keyframes: [{ atUs: 0, property: "x", value: 0.4 }] }), left = c("caption", 0, { text: "上\n下", style: { size: 0.05, align: "left" } });
+const en = t("English", [c("caption"), moved, moving, left]), zh = t("中文", [c("caption", -0.3), c("caption", 0.001)], { locked: true }), p = { tracks: [en, zh] };
+assert.deepEqual(captionPlace(p), { off: 3, locked: 1 });
+const { ops, locked } = centreOps(p);
+assert.deepEqual(ops.map((o) => [o.args.clipId, o.args.patch]), [[moved.id, { transform: { x: 0 } }], [left.id, { transform: { x: 0 }, style: { align: "center" } }]], "只改左右；关键帧的不动");
+assert.deepEqual(locked, [zh]);
+const main = c("caption", 0.2, { style: { size: 0.07 } }), same = c("caption", 0.2, { style: { size: 0.07 } }), one = c("caption", 0), title = c("text", 0.5);
+const u = unifyOps(t("字幕", [main, same, one, moving, title]), main, (k) => main.transform[k]);
+assert.deepEqual(u.ops.map((o) => [o.args.clipId, o.args.patch]), [[one.id, { transform: { x: 0.2 }, style: { size: 0.07 } }], [moving.id, { style: { size: 0.07 } }]]);
+assert.equal(u.skipped, 1);
+console.log("字幕位置规则通过");
