@@ -45,7 +45,7 @@ const isText = (t: Track) => t.kind === "text" || t.kind === "sticker";
 
 /** 把 t 这一刻的成片画到 out 上（out 的大小就是预览大小）。返回假表示视频还没解出来 */
 export function paintExport(out: HTMLCanvasElement, painter: ReturnType<typeof stillPainter>, p: Project, f: ExportFrame, t: number, o: Pick<ExportOptions, "fit" | "fill">, reshape: boolean): boolean {
-  const W = out.width, H = out.height;
+  const W = out.width * 2, H = out.height * 2; // 按两倍大小画再缩小，和成片缩小看一样；直接画小图，画面位置会差半个像素
   const film = surface(W, H); // 成片范围
   film.g.fillStyle = "#000";
   film.g.fillRect(0, 0, W, H);
@@ -91,6 +91,8 @@ export function paintExport(out: HTMLCanvasElement, painter: ReturnType<typeof s
     toFilm();
   }
   if (!painter.end()) return false;
-  out.getContext("2d")!.drawImage(film.cv, 0, 0);
+  const g = out.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(film.cv, 0, 0, out.width, out.height);
   return true;
 }

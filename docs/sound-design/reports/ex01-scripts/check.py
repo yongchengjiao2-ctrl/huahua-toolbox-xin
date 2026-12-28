@@ -3,7 +3,7 @@
 import json, subprocess as sp, sys, os
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 out, sheet = sys.argv[1:3]
 D = {'16:9': (16, 9), '9:16': (9, 16), '1:1': (1, 1), '4:3': (4, 3), '3:4': (3, 4), '21:9': (64, 27)}
 parts = [json.load(open(f'{out}/jobs-{k}.json')) for k in ('mp4', 'jy') if os.path.exists(f'{out}/jobs-{k}.json')]; data = {'at': next(p['at'] for p in parts if p.get('at'))}; jobs = [j for p in parts for j in p['jobs']]; bad = 0
@@ -29,9 +29,13 @@ def video(j):
     # 和预览比：4.2 秒，成片从第 3 秒开始
     pre = Image.open(f"{out}/{o['name']}-预览.png").convert('RGB'); T = data['t'] - 3
     raw = run('ffmpeg', '-v', 'error', '-ss', str(max(0, T - 0.4 / o['fps'])), '-i', f, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'); im = Image.frombytes('RGB', (w, h), raw)
-    diff = np.abs(np.asarray(im.resize(pre.size, Image.LANCZOS), float) - np.asarray(pre, float)); m = diff.mean(); far = (diff.max(2) > 60).mean()
-    if m > 6 or far > 0.03: err.append('和预览不像')
-    return err, f"{w}×{h} {o['fps']} 帧 {sync}，和预览平均差 {m:.1f}，差得多的像素 {far * 100:.1f}%", (o['name'], pre, im)
+    # 预览是小图直接画的，成片是大图缩小的，字的边缘天然不同；先轻微模糊再比，只看位置和颜色。
+    # 对照：把预览挪 4 个像素（约占边长的 1%）再比，必须明显更差，证明这个量法分得出错位
+    soft = lambda x: np.asarray(x.filter(ImageFilter.GaussianBlur(1.5)), float); u, v2 = soft(im.resize(pre.size, Image.LANCZOS)), soft(pre)
+    diff = np.abs(u - v2); m = diff.mean(); far = (diff.max(2) > 40).mean(); off4 = np.abs(u - np.roll(v2, 4, 1)).mean()
+    if m > 3.5 or far > 0.02: err.append('和预览不像')
+    if off4 < m * 1.5: err.append('对照分不出错位')
+    return err, f"{w}×{h} {o['fps']} 帧 {sync}，和预览平均差 {m:.1f}，差得多的像素 {far * 100:.1f}%，错位对照 {off4:.1f}", (o['name'], pre, im)
 def draft(j):
     o = j['options']; d = json.load(open(j['output'] + '/draft_content.json')); err = []; c = d['canvas_config']; fps = o['fps'] or 30
     if (c['width'], c['height']) != size(o['ratio'], 1080): err.append(f'画布 {c}')

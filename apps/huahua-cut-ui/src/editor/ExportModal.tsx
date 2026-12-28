@@ -1,7 +1,7 @@
 import { ExportIcon } from "@/fx/icons";
-import { CircleAlert, Clapperboard, Film, FolderOpen, Music2 } from "lucide-react";
+import { CircleAlert, Clapperboard, Film, FolderOpen, Headphones, Music2 } from "lucide-react";
 import { Button, Chip, Dialog, Field, Input, Seg, Switch } from "@hh/ui";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useKeys } from "./Shortcuts";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
@@ -13,7 +13,7 @@ import { ratioLabel } from "@/home/NewWizard";
 import { ExportPreview } from "./ExportPreview";
 import { exportDims, RATIO_DIMS, reshapes, trimOf } from "./exportFrame";
 import { regionOf, stamp } from "./region";
-import { SoloExportNote } from "./sound/SoloExportNote";
+import { openAll, soundNames, soloTracks } from "./sound/solo";
 
 const RES: { id: ExportOptions["resolution"]; name: string }[] = [
   { id: "720", name: "720P" },
@@ -43,15 +43,15 @@ export const OPEN_EXPORT = "cut:open-export";
 export const openExport = () => window.dispatchEvent(new Event(OPEN_EXPORT));
 
 /** 导出前要让用户知道的事，统一显示在左侧画面下面。要加新的提醒，在 ExportModal 的 notices 里添一条 */
-export interface ExportNotice { key: string; text: string; action?: { label: string; run: () => void } }
+export interface ExportNotice { key: string; text: string; icon?: ReactNode; action?: { label: string; run: () => void } }
 
 function Notices({ list }: { list: ExportNotice[] }) {
   if (!list.length) return null;
   return (
     <ul className="ex-notices" aria-live="polite">
       {list.map((n) => (
-        <li key={n.key}>
-          <CircleAlert />
+        <li key={n.key} className={`ex-${n.key}`}>
+          {n.icon || <CircleAlert />}
           <span>{n.text}{n.action && <button type="button" onClick={n.action.run}>{n.action.label}</button>}</span>
         </li>
       ))}
@@ -62,6 +62,7 @@ function Notices({ list }: { list: ExportNotice[] }) {
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const p = useCut((s) => s.project)!;
   const info = useCut((s) => s.exportInfo);
+  const outer = useCut((s) => s.whole);
   const keys = useKeys();
   const settings = useCut((s) => s.settings);
   const { startExport, loadExports, saveSettings } = useCut.getState();
@@ -121,6 +122,8 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   const trim = reshape ? trimOf(p, shape!, o.fit !== "contain") : undefined;
   const fpsHint = o.fps && srcFps && o.fps > srcFps + 0.5 ? `素材最高 ${Math.round(srcFps * 100) / 100} 帧，选 ${o.fps} 不会更流畅，${draft ? "只会让剪映导出的文件变大" : "只会变大"}` : undefined;
   const notices: ExportNotice[] = [];
+  const film = outer ?? p, solo = soloTracks(film); // 导出的是整条时间线，所以看最外层
+  if (solo.length) notices.push({ key: "solo", icon: <Headphones />, text: `现在只听 ${soundNames(film, solo)}，其他轨道不会导出声音。`, action: { label: "全部打开", run: () => { useCut.getState().leave(0); void openAll(); } } });
   if (reshape && frame) {
     const whole = { label: "改成完整显示", run: () => set({ fit: "contain" }) };
     const text = frame.notes?.length ? `${frame.notes.join("。")}。` : "";
@@ -173,7 +176,6 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
             {trim && <span>{o.fit === "contain" ? `${trim.horizontal ? "左右" : "上下"}各留${o.fill === "blur" ? "模糊背景" : "黑边"} ${pct(trim.part)}` : `${trim.horizontal ? "左右" : "上下"}各裁掉 ${pct(trim.part)}`}</span>}
           </div>
           <Notices list={notices} />
-          <SoloExportNote />
         </div>
         <div className="ex-form">
           <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
