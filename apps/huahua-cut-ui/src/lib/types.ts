@@ -147,6 +147,8 @@ export interface Settings {
   /** 默认转场时长 */
   transitionDurUs?: number;
   snapOff?: boolean;
+  /** 预览文件：不写 = 读不动的素材才做，all 全部视频，off 不做 */
+  previewFiles?: "" | "all" | "off";
   splashOff?: boolean;
   /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
   confirmCost?: number;
@@ -249,7 +251,7 @@ export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signed
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
-export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string; workspace?: import("./workspace").Workspace }
+export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string; /** 只读素材的端口 */ lanes?: string[]; workspace?: import("./workspace").Workspace }
 
 /* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
 export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }

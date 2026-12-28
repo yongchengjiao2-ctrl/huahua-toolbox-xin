@@ -1,0 +1,88 @@
+// 每份素材播放时读哪个文件：原片，还是引擎在后台准备好的预览文件（internal/cut/play_media.go）。
+// 导出始终读原片，这里只管预览。
+import { create } from "zustand";
+import { api, laneUrl, mediaUrl, playUrl } from "@/lib/api";
+import type { Clip, Project } from "@/lib/types";
+import { US } from "@/lib/util";
+import { sourceSpan, srcAt } from "../anim";
+import { reversedFile } from "../sound/reverse";
+
+export interface PlayFile { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number }
+export interface PlayMedia { why?: string; bad?: "missing" | "offline" | "damaged"; codec?: string; picture?: PlayFile[]; sound?: PlayFile[] }
+export const useSources = create<{ id: string; media: Record<string, PlayMedia> }>(() => ({ id: "", media: {} }));
+
+/** 播放器放不了的素材，告诉引擎去做预览文件 */
+const broken = new Set<string>();
+let asking = false, again: string | undefined, timer = 0, retry = 0;
+export function askSources(id: string, wait = 0) {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => void ask(id), wait);
+}
+async function ask(id: string) {
+  if (asking) { again = id; return; }
+  asking = true;
+  try {
+    const { media } = await api.playMedia(id, [...broken]);
+    useSources.setState({ id, media });
+    window.clearTimeout(retry);
+    if (Object.values(media).some((m) => m.bad)) retry = window.setTimeout(() => void ask(id), 4000); // 等文件回来、网络盘连上
+  } catch { /* 引擎没连上：重连或改动时再问 */ } finally {
+    asking = false;
+    const next = again;
+    again = undefined;
+    if (next) void ask(next);
+  }
+}
+export function stopSources() {
+  window.clearTimeout(timer);
+  window.clearTimeout(retry);
+}
+export function reportBroken(p: Project, mid: string) {
+  if (broken.has(mid)) return;
+  broken.add(mid);
+  askSources(p.id);
+}
+export const playInfo = (p: Project, mid?: string): PlayMedia | undefined => {
+  const s = useSources.getState();
+  return s.id === p.id && mid ? s.media[mid] : undefined;
+};
+
+/** 一个片段读的文件。at 不给就是原片：时刻和素材一样 */
+export interface Source { src: string; at?: (c: Clip, t: number) => number; covers?: (c: Clip) => boolean; own: boolean }
+
+/** 片段这一刻放到素材的第几微秒 */
+const point = (c: Clip, t: number) => (c.kind === "freeze" ? c.inUs : srcAt(c, t - c.startUs));
+
+export function sourceOf(p: Project, c: Clip, kind: "video" | "audio", back: boolean): Source {
+  const rev = back ? reversedFile(p, c) : undefined;
+  if (rev) return { src: rev.src, at: (x, t) => reversedFile(p, x)?.at(t) ?? rev.at(t), own: false };
+  const info = playInfo(p, c.mediaId), list = kind === "audio" ? info?.sound : info?.picture;
+  const a = c.inUs, b = c.kind === "freeze" ? a : a + sourceSpan(c);
+  const f = list?.find((x) => x.status === "ready" && x.file && x.fromUs <= a + 1000 && x.toUs >= b - 1000);
+  if (!f) return { src: laneUrl(c.mediaId!, mediaUrl(p.id, c.mediaId!)), own: true };
+  return {
+    src: laneUrl(c.mediaId!, playUrl(p.id, f.file!)), own: false,
+    at: (x, t) => (point(x, t) - f.fromUs) / US,
+    covers: (x) => f.fromUs <= x.inUs + 1000 && f.toUs >= x.inUs + (x.kind === "freeze" ? 0 : sourceSpan(x)) - 1000,
+  };
+}
+
+const CODEC: Record<string, string> = { hevc: "H.265", prores: "ProRes", mpeg4: "MPEG-4", mjpeg: "MJPEG", mpeg2video: "MPEG-2", vc1: "VC-1", dnxhd: "DNxHD" };
+/** 放不了的素材给用户的一句话：是哪个、为什么、怎么办 */
+export function badSay(p: Project, mid: string): string {
+  const name = `「${p.media.find((m) => m.id === mid)?.name || "素材"}」`, info = playInfo(p, mid);
+  if (info?.bad === "missing") return `找不到${name}，可能被移动、改名或删除了。放回原位置会自动继续`;
+  if (info?.bad === "offline") return `${name}所在的网络盘连不上，连上后会自动继续`;
+  if (info?.bad === "damaged") return `${name}打不开，文件可能损坏了。请换一份重新导入`;
+  const work = info?.picture?.find((f) => f.status === "working"), why = info?.codec && CODEC[info.codec] ? `是 ${CODEC[info.codec]} 格式，这台电脑不能直接播` : "这台电脑不能直接播";
+  if (work) return `${name}${why}，正在准备预览 ${Math.round(work.progress * 100)}%`;
+  if (info?.picture?.some((f) => f.status === "failed")) return `${name}${why}，预览没有做好。导出不受影响，也可以先转成 H.264 再导入`;
+  return `${name}暂时读不出来，正在重试`;
+}
+/** 后台还在做的预览文件一共做到多少了，0..1；没有在做的返回 undefined */
+export function preparing(s: { media: Record<string, PlayMedia> }): number | undefined {
+  const all = Object.values(s.media).flatMap((m) => m.picture || []), on = all.filter((f) => f.status === "working");
+  if (!on.length) return undefined;
+  const len = (f: PlayFile) => f.toUs - f.fromUs, done = all.reduce((n, f) => n + (f.status === "working" ? f.progress : 1) * len(f), 0);
+  return done / Math.max(1, all.reduce((n, f) => n + len(f), 0));
+}

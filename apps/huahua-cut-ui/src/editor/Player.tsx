@@ -1,8 +1,7 @@
 import { useKeys } from "./Shortcuts";
 import { ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { mediaUrl } from "@/lib/api";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { landIn, shownProject, timelineEnd, useCut } from "@/lib/store";
 import { ahead, follow } from "./crew/state";
 import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
@@ -27,105 +26,37 @@ import { drawnSize, shownAt } from "./stage/geometry";
 import { useLive, withLive } from "./stage/live";
 import { PREVIEW_BIG, stageBusy, StageLayer } from "./stage/StageLayer";
 import { drawMasked } from "./mask/draw";
+import { planNeeds } from "./play/plan";
+import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
+import { recorder } from "./play/record";
+import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
+import { askSources, stopSources } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
-type El = HTMLVideoElement | HTMLAudioElement;
-
-const drop = (el: El) => { el.pause(); el.removeAttribute("src"); el.load(); };
-
-/** 每个片段一个媒体元素，按时间线时钟同步 */
-class Pool {
-  els = new Map<string, El>();
-  imgs = new Map<string, HTMLImageElement>();
-  /** 复合片段里面画在这上面 */
-  sheets = new Map<string, HTMLCanvasElement>();
-  sheet(id: string, w: number, h: number) {
-    let cv = this.sheets.get(id);
-    if (!cv) this.sheets.set(id, (cv = document.createElement("canvas")));
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    return cv;
-  }
-  /** 提前读好、还没有主人的视频。浏览器对引擎最多同时开 6 条连接，留多了正要看的反而读不进来：最多 3 个，3 秒没用上就放掉 */
-  spare = new Map<string, { el: El; born: number }>();
-  ready(src: string, at: number) {
-    if (this.spare.has(src)) return;
-    const el = document.createElement("video");
-    el.preload = "auto";
-    el.muted = true;
-    el.playsInline = true;
-    el.src = src;
-    el.addEventListener("loadedmetadata", () => { if (Math.abs(el.currentTime - at) > 0.02) el.currentTime = at; }, { once: true });
-    this.spare.set(src, { el, born: performance.now() });
-    this.trim();
-  }
-  trim(keep = 3) {
-    for (const [k, old] of this.spare) if (this.spare.size > keep || performance.now() - old.born > 3000) { this.spare.delete(k); drop(old.el); }
-  }
-  get(pid: string, clip: Clip, kind: "video" | "audio", file?: string): El {
-    let el = this.els.get(clip.id);
-    const src = file || mediaUrl(pid, clip.mediaId!);
-    if (!el || el.getAttribute("src") !== src) {
-      el?.pause();
-      const kept = kind === "video" ? this.spare.get(src)?.el : undefined;
-      if (kept) this.spare.delete(src);
-      el = kept || document.createElement(kind);
-      el.preload = "auto";
-      if (!kept) el.src = src;
-      (el as HTMLVideoElement).playsInline = true;
-      this.els.set(clip.id, el);
-    }
-    return el;
-  }
-  img(pid: string, mediaId: string) {
-    let im = this.imgs.get(mediaId);
-    const src = mediaUrl(pid, mediaId);
-    if (!im || im.getAttribute("src") !== src) {
-      im = new Image();
-      im.src = src;
-      this.imgs.set(mediaId, im);
-    }
-    return im;
-  }
-  sweep(alive: Set<string>) {
-    for (const [id, el] of this.els) if (!alive.has(id)) { el.pause(); el.removeAttribute("src"); el.load(); this.els.delete(id); }
-    for (const id of this.sheets.keys()) if (!alive.has(id)) this.sheets.delete(id);
-  }
-  pauseExcept(active: Set<string>) {
-    for (const [id, el] of this.els) if (!active.has(id) && !el.paused) el.pause();
-  }
-}
-
-/** 时间线 t 对应的素材秒数（曲线变速、倒放与导出同一套映射） */
-type At = (t: number) => number;
-function srcTime(c: Clip, t: number, at?: At): number {
-  if (at) return at(t); // 倒放文件里的时刻
-  if (c.kind === "freeze") return c.inUs / US;
-  return srcAt(c, t - c.startUs) / US;
-}
-
 /** 出点之后接着播（转场垫底，不出声）；素材播完就停在最后一帧 */
-function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1, at?: At) {
+function syncTail(s: Slot, c: Clip, t: number, playing: boolean, rate = 1) {
+  const el = s.el;
   const last = Math.max(0, (Number.isFinite(el.duration) ? el.duration : Infinity) - 0.04);
-  if (el.readyState > 0 && (el.ended || srcTime(c, t, at) >= last)) {
+  if (el.readyState > 0 && (el.ended || seconds(s, c, t) >= last)) {
     el.muted = true;
     if (!el.paused) el.pause();
     if (!el.seeking && Math.abs(el.currentTime - last) > 0.1) el.currentTime = last;
     return;
   }
-  sync(el, c, t, playing, true, 0, rate, at);
+  sync(s, c, t, playing, true, 0, rate);
 }
 
-/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；at：正在播倒放文件 */
-function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, at?: At) {
-  const want = Math.max(0, srcTime(c, t, at)); // 垫在转场底下时会算到素材开头之前，停在第一帧
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；early：还没轮到，先悄悄播着 */
+function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, early = false) {
+  const el = s.el, want = Math.max(0, seconds(s, c, t)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
   el.muted = muted || useMaster.getState().off;
   setLoud(el, levelAt(c, t - c.startUs) * mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
   if (canPlay) {
-    followClock(el, want, speedAt(c, t - c.startUs) * k); // 曲线变速逐帧调速
+    followClock(el, want, speedAt(c, t - c.startUs) * k, early); // 曲线变速逐帧调速
     if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
@@ -215,33 +146,25 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
 /** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
 interface Outer { gain: number; rate: number; runs: boolean; muted: boolean; /** 里面的时间正在往回走 */ back: boolean }
 const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false, back: false };
-interface Seen { live: Set<string>; alive: Set<string>; pending: boolean }
+interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string }
 
-function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number, saved: Project) {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, W, H);
-  const seen: Seen = { live: new Set(), alive: new Set(), pending: false };
-  paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
-  pool.pauseExcept(seen.live);
-  return seen;
-}
-
-const keepAlive = (c: Clip, alive: Set<string>) => {
-  alive.add(c.id);
-  if (c.compound) for (const t of c.compound.tracks) for (const x of t.clips) keepAlive(x, alive);
-};
-
-/** 快播到的一段：先把画面跳到它的开头，接上时不停顿 */
-function warm(pool: Pool, p: Project, c: Clip, from: number, outerBack = false) {
-  const back = outerBack !== !!c.reversed;
-  if (isCompound(c)) {
-    const at = srcAt(c, from - c.startUs) - (back ? 1 : 0);
-    for (const t of c.compound.tracks) if (t.kind === "video" || t.kind === "audio") for (const x of t.clips) if (at >= x.startUs && at < x.startUs + x.durationUs) warm(pool, p, x, at, back);
-    return;
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, W: number, H: number, saved: Project) {
+  if (draw) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, W, H);
   }
-  if (!c.mediaId || (c.kind !== "video" && c.kind !== "audio")) return;
-  const file = back ? reversedFile(p, c) : undefined, el = pool.get(p.id, c, c.kind, file?.src), first = srcTime(c, from, file?.at);
-  if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - first) > 0.02) el.currentTime = Math.max(0, first);
+  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "" };
+  const needs = planNeeds(p, t, ahead, useCut.getState().playing);
+  paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
+  for (const n of needs) if (!seen.live.has(n.clip.id)) {
+    if (playing && n.lead > 0 && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
+      const s = pool.get(n.p, n.clip, n.kind, n.back, false);
+      if (!s.bad) { sync(s, n.clip, n.t, true, true, 0, n.rate, true); continue; }
+    }
+    pool.prime(n);
+  }
+  pool.sweep(new Set(needs.map((n) => n.clip.id)), playing, p);
+  return seen;
 }
 
 /** 画一条时间线在 t 时刻的样子，并对好声音。复合片段里面也走这里，画在一张透明的画布上 */
@@ -251,20 +174,14 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
-    for (const c of tr.clips) {
-      if (c.startUs + c.durationUs >= t - 500000 && c.startUs <= t + 1500000) keepAlive(c, seen.alive);
-    }
     if (tr.hidden && tr.kind !== "audio") continue;
-    if (playing && (tr.kind === "video" || tr.kind === "audio")) {
-      const next = outer.back ? tr.clips.findLast((c) => c.startUs + c.durationUs <= t && c.startUs + c.durationUs >= t - 1200000) : tr.clips.find((c) => c.startUs > t && c.startUs <= t + 1200000);
-      if (next) warm(pool, p, next, outer.back ? next.startUs + next.durationUs - 1 : next.startUs, outer.back);
-    }
     if (tr.kind === "effect") {
-      for (const c of tr.clips) if (c.effects?.length && fxOn(c, t, stage.fps)) applyFx(ctx.canvas, c, t, ctx.canvas.height, stage.full, clear);
+      if (seen.paint) for (const c of tr.clips) if (c.effects?.length && fxOn(c, t, stage.fps)) applyFx(ctx.canvas, c, t, ctx.canvas.height, stage.full, clear);
       continue;
     }
     // 背景填充 → 片段；有入场转场时合成过渡画面，紧挨着上一段时背景也跟着转场出现
     const paint = (src: CanvasImageSource | null, sw: number, sh: number, c: Clip, color?: string) => {
+      if (!seen.paint) return;
       if (src) drawnSize.set(c.id, [sw, sh]); // 选框按实际画出来的大小算
       const k = transitionAt(c, t), join = k !== null && !!before(tr, c);
       if (!join) drawBackdrop(ctx, src, sw, sh, c, W, H);
@@ -278,27 +195,39 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
     for (const c of visibleAt(tr, t)) {
       seen.live.add(c.id);
       const tail = t >= c.startUs + c.durationUs, back = outer.back !== !!c.reversed;
-      const file = back ? reversedFile(p, c) : undefined, runs = playing && outer.runs && (!back || !!file);
+      const runs = playing && outer.runs && (!back || !!reversedFile(p, c));
       if (isCompound(c) || (c.kind === "freeze" && c.compound)) {
         const cv = paintInside(ctx, pool, p, tr, c as Clip & { compound: Compound }, t, playing, tail, spans, seen, outer, W, H);
         if (cv) paint(cv, cv.width, cv.height, c);
       } else if (c.kind === "audio") {
-        const el = pool.get(p.id, c, "audio", file?.src);
-        sync(el, c, t, runs, !!tr.muted || outer.muted || (back && !file), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, file?.at);
+        const s = pool.get(p, c, "audio", back, true);
+        if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
-        const el = pool.get(p.id, c, "video", file?.src) as HTMLVideoElement;
+        const s = pool.get(p, c, "video", back, true), el = s.el as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
-        if (tail) syncTail(el, c, t, runs, outer.rate, file?.at);
-        else sync(el, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, file?.at);
-        if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) paint(el, el.videoWidth, el.videoHeight, c);
-        else if (!el.error) seen.pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
+        if (s.bad) { // 放不了：垫一张引擎抽的画面；连画面也抽不出来就留着上一帧
+          const im = pool.still(p, c, t);
+          seen.bad ||= c.mediaId!;
+          if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
+          else if (tr.main) seen.hold = true;
+          continue;
+        }
+        if (tail) syncTail(s, c, t, runs, outer.rate);
+        else sync(s, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        if (!el.seeking && el.readyState >= 2 && el.videoWidth > 0) {
+          paint(el, el.videoWidth, el.videoHeight, c);
+          if (seen.paint) drew(s);
+        }
+        else if (runs && performance.now() - s.drawn < 500) seen.hold = true; // 播着播着差一口气：画面停一下就接上，声音不停
+        else seen.pending ||= c.mediaId!; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
         if (im.complete && im.naturalWidth) paint(im, im.naturalWidth, im.naturalHeight, c);
       } else if (c.kind === "solid") {
         paint(null, 0, 0, c, c.color || "#000");
       } else if (c.kind === "text" || c.kind === "caption") {
-        if (useLive.getState().editing !== c.id) drawText(ctx, c, t, W, H);
+        if (seen.paint && useLive.getState().editing !== c.id) drawText(ctx, c, t, W, H);
       }
     }
   }
@@ -312,7 +241,7 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
   const cv = pool.sheet(c.id, Math.max(2, Math.round(w * scale)), Math.max(2, Math.round(h * scale)));
   const g = cv.getContext("2d")!;
   g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, cv.width, cv.height);
+  if (seen.paint) g.clearRect(0, 0, cv.width, cv.height);
   g.setTransform(cv.width / w, 0, 0, cv.height / h, 0, 0);
   paintTracks(g, pool, sub, at, playing, w, h, duckSpans(sub, c.id), seen, {
     gain: still || tail ? 0 : outer.gain * levelAt(c, local) * mixGain(p, tr, c, t, spans(c)),
@@ -354,6 +283,10 @@ export function Player() {
   const end = timelineEnd(project);
   useEffect(() => void askReverse(project), [project]);
   const reversing = reverseSay(project, useReverse());
+  useEffect(() => askSources(project.id, 300), [project]);
+  useEffect(() => stopSources, []);
+  /** 屏幕上现在这一帧：改大小时画布会被清空，马上用它补上 */
+  const frontRef = useRef<HTMLCanvasElement | null>(null);
 
   // 画布按画幅适配容器
   useEffect(() => {
@@ -368,6 +301,11 @@ export function Player() {
     return () => ro.disconnect();
   }, [project.width, project.height]);
 
+  useLayoutEffect(() => {
+    const cv = canvasRef.current, front = frontRef.current;
+    if (cv && front) cv.getContext("2d")!.drawImage(front, 0, 0, cv.width, cv.height);
+  }, [size]);
+
   // 渲染循环：播放时推进时钟
   useEffect(() => {
     let raf = 0;
@@ -377,6 +315,9 @@ export function Player() {
     let buffering = false;
     let waitingAt = 0;
     let stuckAt = 0;
+    let was = false;
+    let calmAt = 0, seenT = -1;
+    let drawnAt = -Infinity, drawnT = -1, drawnP: Project | undefined, owed = true;
     const loop = (now: number) => {
       const st = useCut.getState();
       const shown = shownProject(st), p = shown && withLive(shown); // 正在拖的改动先叠上去看
@@ -385,7 +326,7 @@ export function Player() {
         // 光标在路上：先读好它要放的那段，正好停在播放头会停的那一帧。第一步来得最早，素材可能还没到，到了再读
         if (ahead.want.length) ahead.want = ahead.want.filter((w) => {
           const m = p.media.find((x) => x.id === w.mediaId);
-          if (m?.kind === "video" && !st.settings.followOff) poolRef.current.ready(mediaUrl(p.id, m.id), (w.inUs + landIn(w.durationUs || m.durationUs || US)) / US);
+          if (m?.kind === "video" && !st.settings.followOff) poolRef.current.ready(p, m.id, (w.inUs + landIn(w.durationUs || m.durationUs || US)) / US);
           return !m && now - w.at < 2000;
         });
         // 跟随执行：跳到刚放上去的画面。上一帧还没解出来就先等等，最多等 1 秒
@@ -401,6 +342,7 @@ export function Player() {
           const wait = clockWait() * US, step = Math.min(now - last, 100) * 1000;
           if (!buffering) t += Math.max(step * 0.2, step - wait);
           const e = timelineEnd(p);
+          if (!was && useCut.getState().playheadUs >= e) t = 0; // 停在结尾时再按播放，从头来
           if (t >= e) {
             t = e;
             st.setPlaying(false);
@@ -419,25 +361,35 @@ export function Player() {
         const bctx = back.getContext("2d")!;
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const at = shownAt(p, t); // 停在结尾时画最后一帧，不是黑屏
-        const { alive, pending } = render(bctx, poolRef.current, p, at, st.playing && !buffering, W, H, st.project!);
+        if (t !== seenT) { seenT = t; calmAt = now; }
+        was = st.playing;
+        const pool = poolRef.current, early = st.playing || now - calmAt > 180; // 来回拖的时候只读眼前这一帧
+        // 有新画面才画：24 帧的片子没必要每秒画 60 遍。播放时跟着视频出帧走，没有视频在动就按工程帧率；停着时每秒看几次就够
+        const gone = now - drawnAt, step = 1000 / (p.fps || 30);
+        const draw = owed || p !== drawnP || (st.playing ? (gone > step * 0.3 && pool.fresh()) || gone > step * 1.25 : t !== drawnT || gone > 120);
+        const { pending, hold, bad } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, W, H, st.project!);
         stuckAt = pending ? stuckAt || now : 0;
-        if (!pending || !st.playing) waitingAt=0;
-        else if(!waitingAt) waitingAt=now;
-        buffering = pending && st.playing;
-        if(buffering && now-waitingAt>8000){
+        if (!pending || !st.playing) waitingAt = 0;
+        else if (!waitingAt) waitingAt = now;
+        buffering = !!pending && st.playing;
+        if (buffering && now - waitingAt > 15000) {
           st.setPlaying(false);
-          st.toast("视频读取超时，请检查素材位置或磁盘连接","err");
-          waitingAt=0;
+          st.toast("这一段一直读不出来，请检查素材位置或磁盘连接", "err");
+          waitingAt = 0;
         }
-        if(buffering) poolRef.current.pauseExcept(new Set());
-        if (!pending) {
+        if (buffering && now - waitingAt > 80) pool.pauseAll(); // 等得很短就不停声音，停了再起反而更卡
+        sayPlaying(!!pending && now - stuckAt > 300, bad);
+        owed = draw ? !!pending || hold : owed || !!pending || hold;
+        if (draw && !pending && !hold) {
+          [drawnAt, drawnT, drawnP] = [now, t, p];
           const ctx = cv.getContext("2d")!;
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(back, 0, 0);
+          [frontRef.current, back] = [back, frontRef.current];
         }
+        if (recorder.on) recorder.frame(now, p, at, st.playing, pool, pending, bad);
         if (now - sweepAt > 2000) {
-          poolRef.current.sweep(alive);
-          poolRef.current.trim();
+          pool.trim();
           sweepAt = now;
         }
       }
@@ -447,14 +399,9 @@ export function Player() {
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
-      poolRef.current.sweep(new Set());
-      poolRef.current.trim(0);
+      poolRef.current.close();
     };
   }, []);
-
-  useEffect(() => {
-    if (playing && playheadUs >= end && end > 0) seek(0);
-  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const frame = US / (project.fps || 30);
@@ -463,10 +410,10 @@ export function Player() {
       <div className="stagebox" ref={boxRef}>
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
         <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
-        {reversing && <div className="rev-say" role="status">{reversing}</div>}
+        <PlaySay project={project} also={reversing} />
       </div>
       <div className="pbar">
-        <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div></div>
+        <div className="left"><PaneGrip id="player" /><div className="tc">{tc(playheadUs, project.fps)}<small>/ {tc(end, project.fps)}</small></div><Preparing /></div>
         <div className="mid">
           <button className="ic" title={keys.tip("上一帧", "frame.prev")} aria-label="上一帧" onClick={() => seek(playheadUs - frame)}><StepBack /></button>
           <button className="playbtn" onClick={() => setPlaying(!playing)} title={keys.tip("播放 / 暂停", "play")} aria-label={playing ? "暂停" : "播放"}>{playing ? <Pause /> : <Play />}</button>

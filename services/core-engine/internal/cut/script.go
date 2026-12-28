@@ -211,8 +211,9 @@ func (e *Engine) StorageInfo() StorageInfo {
 	return st
 }
 
-// ClearCache 删除所有草稿的缩略图与波形缓存，返回释放的字节数。
+// ClearCache 删除所有草稿的缩略图、波形和预览文件，返回释放的字节数。
 func (e *Engine) ClearCache() (int64, error) {
+	e.StopPlayJobs("") // 正在写的预览文件先停下，不然删不掉
 	var freed int64
 	ents, _ := os.ReadDir(filepath.Join(e.DataDir, "projects"))
 	for _, ent := range ents {
