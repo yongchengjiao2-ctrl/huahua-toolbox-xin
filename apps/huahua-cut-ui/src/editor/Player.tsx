@@ -18,6 +18,7 @@ import { mixGain } from "./mix";
 import { clockWait, followClock } from "./sound/follow";
 import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
 import { levelAt, setLoud } from "./sound/level";
+import { useMaster } from "./sound/solo";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -119,7 +120,7 @@ function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1, at?: A
 function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, at?: At) {
   const want = Math.max(0, srcTime(c, t, at)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
-  el.muted = muted;
+  el.muted = muted || useMaster.getState().off;
   setLoud(el, levelAt(c, t - c.startUs) * mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;
@@ -321,6 +322,18 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
     muted: outer.muted || still || tail || !!tr.muted,
   });
   return tr.kind === "audio" ? undefined : cv;
+}
+
+/** 画静止的一帧，给导出页的预览用。自己一套媒体元素，不碰播放器正在放的。paint 返回假表示视频还没解出来，等会儿再画 */
+export function stillPainter() {
+  const pool = new Pool();
+  let seen: Seen = { live: new Set(), alive: new Set(), pending: false };
+  return {
+    begin() { seen = { live: new Set(), alive: new Set(), pending: false }; },
+    tracks(ctx: CanvasRenderingContext2D, p: Project, t: number, W: number, H: number) { paintTracks(ctx, pool, p, t, false, W, H, () => [], seen, TOP); },
+    end() { pool.pauseExcept(seen.live); pool.sweep(seen.alive); return !seen.pending; },
+    drop() { pool.sweep(new Set()); pool.trim(0); },
+  };
 }
 
 export function Player() {

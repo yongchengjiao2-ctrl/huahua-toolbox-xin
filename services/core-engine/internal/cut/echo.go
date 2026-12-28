@@ -340,10 +340,12 @@ type EchoReport struct {
 	Rev     int64    `json:"rev"`
 	ClipIDs []string `json:"clipIds"`
 	Locked  int      `json:"locked"`
+	// SoundOverlaps：声音设计的完整音轨和分轨同时开着，见 sound_place.go
+	SoundOverlaps []SoundOverlap `json:"soundOverlaps"`
 }
 
 func echoReport(p *Project) EchoReport {
-	r := EchoReport{Rev: p.Rev, ClipIDs: []string{}}
+	r := EchoReport{Rev: p.Rev, ClipIDs: []string{}, SoundOverlaps: soundOverlaps(p)}
 	for _, s := range echoes(p) {
 		if !slices.Contains(r.ClipIDs, s.video.ID) {
 			r.ClipIDs = append(r.ClipIDs, s.video.ID)

@@ -24,10 +24,11 @@ type Server struct {
 	Token string
 	UIDir string
 	URL   string
+	uiKey string // 每次启动新生成，只写进界面页面，见 sound_api.go
 }
 
 func NewServer(e *Engine, token, uiDir string) *Server {
-	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir}
+	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir, uiKey: newUIKey()}
 }
 
 func (s *Server) authed(r *http.Request) bool {
@@ -622,6 +623,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/edit-skills", s.editCatalog)
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
+	s.registerSound(api)
 	s.registerSFXCloud(api)
 	s.registerCloudRecharge(api)
 	s.registerCloudOrderActions(api)
@@ -703,6 +705,22 @@ func (s *Server) Handler() http.Handler {
 		}
 		j, err := s.E.Export.Enqueue(a.ProjectID, "ui", a.Options)
 		reply(w, j, err)
+	})
+	// 导出页的预览：换比例以后的大小，和重新摆好文字的轨道
+	api("POST /api/cut/exports/frame", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ProjectID string        `json:"projectId"`
+			Options   ExportOptions `json:"options"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		f, err := s.E.ExportFrame(a.ProjectID, a.Options)
+		reply(w, f, err)
+	})
+	api("GET /api/cut/projects/{id}/source-fps", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.E.SourceFPS(r.Context(), r.PathValue("id"))
+		reply(w, map[string]float64{"fps": v}, err)
 	})
 	api("POST /api/cut/exports/clear", func(w http.ResponseWriter, r *http.Request) {
 		s.E.Export.ClearFinished()
@@ -811,8 +829,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, full)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, filepath.Join(s.UIDir, "index.html"))
+	s.page(w, r)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

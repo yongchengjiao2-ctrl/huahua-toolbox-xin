@@ -28,7 +28,7 @@ const db = (g) => 20 * Math.log10(g), near = (a, b, e) => Math.abs(a - b) <= e;
     await page.keyboard.press('Home'); await page.mouse.click(X(2.5), cv.y + 8); await page.keyboard.press('Space'); await sleep(900);
     const heard = await page.evaluate(() => window.__gains.map((g) => g.gain.value)); await page.keyboard.press('Space'); ok(heard.some((g) => near(g, c.volume, 0.05)), `预览里真的更响：增益 ${heard.map((g) => g.toFixed(2))}`);
     await page.mouse.click(mid, top + h - 4); await undo(); ok((await of(A)).volume === 1, '一步撤销');
-    await drag(mid, y, mid, y + 200); ok((await of(A)).volume === 0, '拖到底是静音'); await undo();
+    await drag(mid, y, mid, row.y + row.height - 1); ok((await of(A)).volume === 0, '拖到这一行的底边是静音'); await undo();
     await drag(mid, y, mid + 0.6 * px, y + 3); c = await of(A); ok(c.volume === 1 && c.startUs > 2 * US, '按在横线上往左右拖，仍是移动片段'); await undo();
     await drag(mid, top + h - 5, mid + 0.6 * px, top + h - 5); c = await of(A); ok(c.volume === 1 && c.startUs > 2 * US, '按在别处拖，移动片段'); await undo();
     await drag(X(2) + 11, top + 6, X(2) + 11 + px, top + 6, async () => { live = await page.locator('.insp').getByLabel('淡入数值').first().inputValue(); }); c = await of(A); ok(near(c.fadeInUs / US, 1, 0.06) && near(+live, c.fadeInUs / US, 0.1) && c.startUs === 2 * US, `左圆点往右拖：淡入 ${c.fadeInUs / US} 秒，属性栏 ${live}`);
