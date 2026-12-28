@@ -1328,6 +1328,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             run.id,
             (event) => {
                 if (!accountIsCurrent() || currentScope.current !== conversationScope || cloudRunTransitionRef.current !== run.id) return;
+                // 花花画布（HC-17b）：放在事件位置判断之前。后台快照先到时事件位置会跳到最新，迟到的用量事件会被下面丢掉，
+                // 用量环就一直显示「尚未测量」。reduceAgentContextUsage 自己按序号去重，不会倒退。
+                setContextUsage((current) => reduceAgentContextUsage(current, event));
                 // Only persisted agent events participate in the replay cursor.
                 // Snapshot-derived UI events intentionally use seq=0.
                 if (event.seq > 0) {
@@ -1337,7 +1340,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     replayCursorRef.current = { runId: run.id, seq: event.seq };
                 }
                 setMessages((current) => (current.some((item) => item.id === `stream-error-${run.id}`) ? current.filter((item) => item.id !== `stream-error-${run.id}`) : current));
-                setContextUsage((current) => reduceAgentContextUsage(current, event));
                 applyAgentEvent(event, setMessages, setRun, setApproval);
                 canvasSyncRef.current?.receive(event);
                 const eventTool = agentEventToolName(event);
@@ -1892,10 +1894,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             );
             if (!accountIsCurrent() || currentScope.current !== scope) return "skipped";
             if (fromPrompt) {
-                setPrompt("");
+                // 花花画布（HC-17b）：前面要等能力检查、画布保存和偏好读取，用户可能已经在输入下一句；只清掉发出去的那句。
+                setPrompt((current) => (current.trim() === prompt.trim() ? "" : current));
                 prefilledSubmissionRef.current = null;
                 // 失败时要判断用户是否已在等待期间输入新内容；下一次渲染前先按已清空处理。
-                cloudLiveState.current = { ...cloudLiveState.current, prompt: "" };
+                if (cloudLiveState.current.prompt.trim() === prompt.trim()) cloudLiveState.current = { ...cloudLiveState.current, prompt: "" };
                 // 附件的引用已经写进正文；发送失败回填正文时引用仍在，节点也还在画布上。
                 if (composerExtras) consumeDraftAttachments();
             }

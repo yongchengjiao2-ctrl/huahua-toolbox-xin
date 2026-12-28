@@ -1,13 +1,13 @@
 # HC-17b 报告 · 第 3 批复验（产物重建 + 全量回归）
 
-分支：`claude/hc-17b-batch3-verify`。从 `claude/huahua-canvas` `e29f117e` 拉出，中途合并了 HC-20（`b0a9afe8`）和 HC-21（`8ce3875d`），产物和最终一轮端到端都基于合并后的代码。HC-18 在收尾时才合进集成分支，**没有包含在内**；用 `git merge-tree` 查过，与本分支没有源码冲突。
+分支：`claude/hc-17b-batch3-verify`。从 `claude/huahua-canvas` `e29f117e` 拉出，依次合并了 HC-20、HC-21、HC-18 和 HC-22（集成分支 `85658672`）。最终一轮端到端基于合并后的代码。HC-19、HC-24 没有合并，不含在内。
 
 ## 结论（对照任务卡 7 项）
 
 | # | 项 | 结论 |
 | --- | --- | --- |
 | 1 | 产物重建 | ✅ 画布前端、工具箱前端已重建并提交。站长后台产物按约定不入库，只构建验证，通过；打包脚本会自动构建（§1） |
-| 2 | 全部端到端 | ✅ 最终产物、全新数据目录下全部通过（§2）。其中 HC-16 和 HC-17 权限组在最终一轮先失败，改正脚本断言后复跑通过。所有失败的原因见 §3 |
+| 2 | 全部端到端 | ✅ 合并 HC-18 后的产物、全新数据目录下全部通过（§2），含总控追加的旧版迁移和 HC-18 控制台走查。最终一轮里 HC-13、HC-18 先失败，修复后换全新目录复跑通过。所有失败的原因见 §3 |
 | 3 | 全量单测 | ✅ core-engine、`bun test` 只剩存量失败。引擎全量那一轮有 2 个失败，修复后复跑所在的包全部通过，**没有再跑一遍引擎全量**（§4） |
 | 4 | HC-16 A6 补测 | ✅ 短剧剧情段 →「精修镜头 → 3D 导演台」打开世界引擎，关闭、刷新后可重新打开（§5） |
 | 5 | 上游名字 | ✅ 画布前端、引擎提示、导出文件名已改完；保留项见 §6 |
@@ -18,36 +18,37 @@
 
 ```
 $ cd apps/huahua-canvas-ui && bash scripts/publish-to-toolbox.sh      # tsc --noEmit + vite build
-✓ built in 10.15s
-已发布：apps/workspace-ui/public/yingce-canvas（2564 个文件，193M）
-已发布：apps/workspace-web/yingce-canvas（2564 个文件，193M）
+✓ built in 11.45s
+已发布：apps/workspace-ui/public/yingce-canvas（2566 个文件，193M）
+已发布：apps/workspace-web/yingce-canvas（2566 个文件，193M）
 $ cd apps/workspace-ui && npm run build                               # tsc --noEmit -p . && vite build
-✓ built in 1.69s
+✓ built in 1.50s
 $ cd apps/webmaster-admin-ui && npm ci && npm run build               # 产物 apps/webmaster-admin/next 被 .gitignore 忽略
 ✓ built
 ```
 
 站长后台：`packaging/build-installer-linux.sh:131` 和 `packaging/build-installer.ps1:342` 打包时都会现场执行 `npm ci`（或等价安装）和构建，不需要入库。
 
-构建后又改了一个静态页 `assets/usage-guide/index.html`（去掉一处「影策」）。它是原样复制的文件，源文件和产物同步改，没有重新构建。
+画布前端和站长后台之间有消息约定（HC-18），两者是用同一版代码一起重建的。站长后台产物不入库，打包时也必须用同一版代码构建。
 
 ## 2. 端到端（最终一轮）
 
 Linux 容器，core-engine 本机模式 + yingce-engine + 提交的 `apps/workspace-web`，模型走内置演练网关。每组用全新数据目录，原始输出在 `HC-17b/<组名>.txt`。
 
-| 实例 | 启动参数 | 脚本 |
-| --- | --- | --- |
-| a | 默认 | 主流程、HC-08、HC-09b、HC-16 |
-| b | `HUAHUA_ENABLE_POINTS_BILLING=true` | HC-06 积分、HC-21 计费 |
-| c | 默认 + `HC-09/setup.sh` | HC-09 团队 |
-| d | `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1` | HC-10、HC-11、HC-12、HC-15 |
-| e | `HUAHUA_ENABLE_POINTS_BILLING=true` | HC-13 |
-| f | 假 GitHub 代理和证书（见 `fake-github.cjs`） | HC-14 |
-| g | 默认 | HC-17、HC-17b |
-| h2 | 引擎放仓库外，且从仓库外启动 | HC-17 的 G 组 |
+| 启动参数 | 脚本 |
+| --- | --- |
+| 默认 | 主流程、HC-08、HC-09b、HC-16、HC-17、HC-17b |
+| `HUAHUA_ENABLE_POINTS_BILLING=true` | HC-06 积分、HC-21 计费、HC-13 |
+| 默认 + `HC-09/setup.sh` | HC-09 团队 |
+| `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1` | HC-10、HC-11、HC-12、HC-15 |
+| 假 GitHub 代理和证书（见 `fake-github.cjs`） | HC-14 |
+| `LOCALAPPDATA` 指向旧数据样本 | HC-20 旧版迁移 |
+| `HUAHUA_YINGCE_LEGACY_DIRS` 指向旧数据样本 | HC-18 |
+| 引擎放仓库外，且从仓库外启动 | HC-17 的 G 组 |
 
 | 脚本 | 结果 |
 | --- | --- |
+| HC-20 旧版迁移 `legacy-e2e.cjs` | 7 项 ✅，0 项 ❌，EXIT 0；旧目录逐文件校验值不变 |
 | 主流程 | 20 项 ✅，0 项 ❌，EXIT 0 |
 | HC-06 积分 | 21 项 ✅，0 项 ❌，EXIT 0 |
 | HC-08 素材 | 10 项 ✅，0 项 ❌，EXIT 0 |
@@ -57,19 +58,19 @@ Linux 容器，core-engine 本机模式 + yingce-engine + 提交的 `apps/worksp
 | HC-10 | 33 passed，EXIT 0 |
 | HC-11 | 33 passed，EXIT 0 |
 | HC-12 | 1 passed，EXIT 0 |
-| HC-13 | 5 passed，EXIT 0 |
+| HC-13 | 5 passed，EXIT 0（修复后连续两遍都通过，首次失败见 §3 第 13–16 条） |
 | HC-14 | 42 passed，EXIT 0 |
 | HC-15 | 2 passed，EXIT 0 |
-| HC-16 | 39 passed，EXIT 0。首次跑到第 6 项失败（§3 第 11 条），改脚本后换全新目录重跑 |
-| HC-17 | 7 passed，1 failed，EXIT 1。失败的是 A03 断言过时（§3 第 10 条），改后该组复跑通过 |
-| HC-17 权限组复跑 | 1 passed，EXIT 0 |
-| HC-17b | 2 passed，EXIT 0 |
+| HC-16 | 39 passed，EXIT 0 |
+| HC-17 | 5 passed，3 skipped，EXIT 0（跳过的是画布运维三组，HC-18 已改由自己的脚本覆盖） |
+| HC-18 | 4 passed，EXIT 0（复跑，首次失败见 §3 第 12 条） |
+| HC-17b | 3 passed，EXIT 0 |
 
 进程检查：stdin / TERM / KILL 三种退出方式 × 两种模式共 6 次，引擎都跟随退出，见 `HC-17b/proc-check.txt`。
 
 ## 3. 复验中发现的问题
 
-产品问题（1–4）和测试问题（5–11）都已修。失败当时的原始输出在 `HC-17b/first-run/`。
+产品问题（1–4、14、15）和测试问题（5–13、16）都已修。失败当时的原始输出在 `HC-17b/first-run/`。
 
 | # | 现象 | 根因 | 修法 |
 | --- | --- | --- | --- |
@@ -84,10 +85,17 @@ Linux 容器，core-engine 本机模式 + yingce-engine + 提交的 `apps/worksp
 | 9 | HC-17 G 组没有出现「部分失败」 | 我起的环境不对：从仓库目录启动，引擎仍找到了插件 | 换目录启动后通过；脚本注释补充说明 |
 | 10 | HC-17 A03（无令牌冒充站长）断言失败 | 不是越权。HC-21 起未登录时会话接口返回 200 + 空用户，原断言要求 401 | 改为检查没有用户、读数据的接口 401；安全脚本补查站长的画布、素材、短剧、钱包都是 401 |
 | 11 | HC-16 B1：远山开关没有落库 | 自动保存分几次落库，断言读到了中间一次；失败时页面上开关状态是对的 | 等最后一项也落库再断言 |
+| 12 | HC-18 走查 C14：新建的技能没出现在列表里 | 后台切分栏时地址先变，内容渲染完才换页。脚本只等地址，马上切回原分栏时原页面没卸载过，列表不会重读。CPU 降速 10 倍可复现（3 次失败 2 次） | 等内嵌页报告切换完成再继续；同样降速连跑 2 次通过。M02、C21 首次失败是我漏配了旧数据样本 |
+| 13 | HC-13 走查 D03、D04：排队移出、插话失败 | 演练网关的长回复只有约 5 秒，机器忙时来不及连做几步。当时我同时在跑降速浏览器 | 演练网关加一档约 25 秒的回复（提示词含「很长」），只在内置演练渠道生效 |
+| 14 | HC-13 C07：对话完成后，上下文用量一直显示「尚未测量」 | 产品问题。后台快照先于事件流到达时，事件位置直接跳到最新，迟到的用量事件被当成旧事件丢掉。人为延迟事件流可稳定复现 | `canvas-cloud-agent-panel.tsx`：先处理用量事件再判断位置（用量统计自己按序号去重）。同样延迟下，旧版一直未测量，新版正常 |
+| 15 | HC-13 D02：上一句刚发出就打下一句，按回车没反应 | 产品问题，**用户会丢字**。提交前要等能力检查、画布保存和偏好读取，做完后无条件清空输入框，把期间打的字一起清掉。延迟能力接口可稳定复现 | 只清掉发出去的那句；`HC-17b-verify.spec.ts` 加回归用例 |
+| 16 | HC-13 B06：点不到视频节点 | 选择器误中世界引擎节点的标题栏，是否误中取决于节点渲染顺序 | 选择器要求带节点 ID |
+
+另外删掉了集成分支里误提交的 `--help/data/resources/u/pic.png`：它和 HC-20 样本生成器的输出逐字节相同，由 HC-18 的提交 `4ebbc846` 带入。
 
 ## 4. 全量单测
 
-**core-engine**（最终代码）：
+**core-engine**（合并 HC-18 之后；之后只改了演练网关，复跑 `internal/yingce` 通过）：
 
 ```
 $ HUAHUA_YINGCE_ENGINE_BIN=… go test -count=1 -p 2 ./...
@@ -100,7 +108,7 @@ $ comm -23 基线 本次      # 消失
 
 基线是 HC-05b 报告 §4 列出的 49 个。
 
-**`bun test`**：17 fail + 1 error，与基线文件和数量相同：`application-bootstrap` 8、`ci-image-release` 5、`teams-canvas.interaction` 2、`welcome-contributors` 1、`welcome-title` 1；error 是 `/brand/huahua-logo-128.png` 无法解析。这次跑在合并 HC-21 之前，之后画布前端源码没有再改。
+**`bun test`**：（下面是全量；§3 第 14、15 条修复后只复跑了 48 个 Agent 相关测试文件，334 个全过。）17 fail + 1 error，与基线文件和数量相同：`application-bootstrap` 8、`ci-image-release` 5、`teams-canvas.interaction` 2、`welcome-contributors` 1、`welcome-title` 1；error 是 `/brand/huahua-logo-128.png` 无法解析。这次跑在合并 HC-18 之后。
 
 **引擎 `test-huahua.sh`**（Go 1.25，已先 `npm ci`，含 `internal/app` 全量，跑在合并 HC-20 之后；HC-21 没有改引擎）：
 
@@ -110,7 +118,7 @@ $ comm -23 基线 本次      # 消失
 结果：失败
 ```
 
-修复只动了这两处测试文件，之后复跑：
+修复只动了这两处测试文件，之后复跑了相关的包；合并 HC-18 后又跑了它改到的包：
 
 ```
 $ ./test-huahua.sh ./internal/auth ./internal/handler ./internal/repository ./internal/skills
@@ -118,6 +126,15 @@ ok  	yingce/backend/internal/auth	24.904s
 ok  	yingce/backend/internal/handler	345.696s
 ok  	yingce/backend/internal/repository	64.340s
 ok  	yingce/backend/internal/skills	7.925s
+失败用例：0
+结果：全部通过
+EXIT 0
+
+$ ./test-huahua.sh ./internal/huahua ./internal/backup ./internal/auth ./cmd/server      # 合并 HC-18 后
+ok  	yingce/backend/internal/huahua	189.270s
+ok  	yingce/backend/internal/backup	0.790s
+ok  	yingce/backend/internal/auth	17.583s
+ok  	yingce/backend/cmd/server	11.933s
 失败用例：0
 结果：全部通过
 EXIT 0
@@ -145,18 +162,18 @@ EXIT 0
 
 ## 7. 安全回归
 
-8 种身份（普通用户、伪造 `hh_role`/`hh_uid` 参数、伪造 `X-Huahua-*` 请求头、伪造 Cookie、无令牌，以及它们的组合）× 14 个 `/admin`、`/internal` 地址（含编码和 `..` 绕过），没有一个返回 2xx：
+8 种身份（普通用户、伪造 `hh_role`/`hh_uid` 参数、伪造 `X-Huahua-*` 请求头、伪造 Cookie、无令牌，以及它们的组合）× 18 个地址（`/admin`、`/internal`、HC-18 的站长后台通道 `/yingce-canvas-admin/api`，含编码和 `..` 绕过），没有一个返回 2xx：
 
 ```
-接口：GET /admin | GET /admin/users | GET /admin/channels | GET /admin/settings/runtime-policy | PUT /admin/settings/appearance | POST /admin/huahua-sync | GET /admin/huahua-sync | GET /internal | GET /internal/huahua-status | POST /internal/huahua-sync | GET /%69nternal/huahua-status | GET //internal/huahua-status | GET /public/../internal/huahua-status | GET /public/..%2fadmin/users
-普通用户：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-普通用户+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-普通用户+伪造请求头：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-普通用户+伪造 Cookie：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-普通用户+全部伪造(Bearer)：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-无令牌：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-无令牌+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 400 400
-无令牌+全部伪造：403 403 403 403 403 403 403 403 403 403 403 307 400 400
+接口：GET /admin | GET /admin/users | GET /admin/channels | GET /admin/settings/runtime-policy | PUT /admin/settings/appearance | POST /admin/huahua-sync | GET /admin/huahua-sync | GET /internal | GET /internal/huahua-status | POST /internal/huahua-sync | GET /%69nternal/huahua-status | GET //internal/huahua-status | GET /yingce-canvas-admin/api/admin/users | GET /yingce-canvas-admin/api/admin/huahua-sync | PUT /yingce-canvas-admin/api/admin/settings/appearance | GET /yingce-canvas-admin/api/internal/huahua-status | GET /public/../internal/huahua-status | GET /public/..%2fadmin/users
+普通用户：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+普通用户+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+普通用户+伪造请求头：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+普通用户+伪造 Cookie：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+普通用户+全部伪造(Bearer)：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+无令牌：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+无令牌+伪造参数：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
+无令牌+全部伪造：403 403 403 403 403 403 403 403 403 403 403 307 401 401 401 401 400 400
 ```
 
 307 是双斜杠地址被规范化的跳转，400 是非法路径。对照：真站长访问 `/admin/users` 是 200，访问 `/internal/huahua-status` 同样是 403。
@@ -167,9 +184,10 @@ EXIT 0
 
 ## 8. 没验证 / 需要总控留意
 
-1. **HC-18 合并后要再重建一次产物**，本次产物不含 HC-18。
-2. **没有真实模型、没有外网**：第三方画布导入只验证了失败提示，真实 GitHub 安装用的是本机假服务。
-3. **Windows 没有实跑**，安装包没有打。
-4. **云端模式没有复测**，见 HC-21 报告。
-5. **姿势库编辑弹窗**（`pose-library-page.tsx`，站长页面）有和 §3 第 2 条同样的写法，没有改。
-6. 引擎 `internal/app` 单包在满载时跑了 20 多分钟，跑全量时注意超时设置。
+1. **core-engine 存量 panic**：本机模式下站长后台首页请求剪辑配置对比接口时，`cutgw.(*Gateway).SelectedPlans`（`frozen.go:289`）空指针，每次打开首页记 17 条堆栈。请求失败但进程不退出，也不影响画布。和画布无关，没有改。
+2. **入库产物不含最后两处前端修复**（§3 第 14、15 条）。总控已定最终产物由 HC-26 统一重建一次，所以没有再提交。HC-13、HC-17b 是用本地重建的前端复跑的；其余各组跑的是修复前的前端，没有重跑。
+3. **没有真实模型、没有外网**：第三方画布导入只验证了失败提示，真实 GitHub 安装用的是本机假服务。
+4. **Windows 没有实跑**，安装包没有打。
+5. **云端模式没有复测**，见 HC-21 报告。
+6. **姿势库编辑弹窗**（`pose-library-page.tsx`，站长页面）有和 §3 第 2 条同样的写法，没有改。
+7. 引擎 `internal/app` 单包在满载时跑了 20 多分钟，跑全量时注意超时设置。
