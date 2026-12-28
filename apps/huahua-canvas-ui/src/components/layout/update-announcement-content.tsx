@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import ReactMarkdown from "react-markdown";
 import { useTranslation } from "react-i18next";
 import type { UpdateAnnouncement, UpdateBlock } from "@/lib/update-announcement";
@@ -18,7 +19,7 @@ export function UpdateAnnouncementContent({ value, mediaURL }: { value: UpdateAn
                         {release.title ? <h4 className="update-announcement-release-title">{release.title}</h4> : null}
                         <div className="update-announcement-block-grid">
                             {release.blocks.map((block) => {
-                                const url = mediaURL?.(block) || block.mediaUrl || "";
+                                const url = withHuahuaApiPrefix(mediaURL?.(block) || block.mediaUrl || "");
                                 return (
                                     <div className={`update-announcement-block is-${block.layout}`} key={block.id}>
                                         {block.type === "text" ? (

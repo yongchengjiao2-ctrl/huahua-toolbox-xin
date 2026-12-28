@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import type { ToolScope } from "@/services/api/tools";
 // 各子 Tab 的独立标签集，与 backend internal/tools/seed/tools.json 的 tags 对齐
 export const SUB_TAB_TAGS: Record<"style" | "motion", Array<{ id: string; label: string }>> = {
@@ -33,6 +34,6 @@ export const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
 export function toAbsoluteUrl(value?: string) {
     const text = (value || "").trim();
     if (/^https?:\/\//i.test(text)) return text;
-    if (text.startsWith("/") && !text.startsWith("//")) return new URL(text, window.location.origin).href;
+    if (text.startsWith("/") && !text.startsWith("//")) return new URL(withHuahuaApiPrefix(text), window.location.origin).href;
     return "";
 }

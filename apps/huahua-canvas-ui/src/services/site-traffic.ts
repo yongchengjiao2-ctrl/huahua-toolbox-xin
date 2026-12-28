@@ -1,4 +1,5 @@
 import type { createBrowserRouter } from "react-router";
+import { stripAppBase } from "@/huahua/brand";
 import { createClientUUID } from "@/lib/client-id";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
 import { resolveSiteTrafficPage, siteTrafficActionLabels, type SiteTrafficAction } from "@/lib/site-traffic";
@@ -66,7 +67,8 @@ export function createSiteTrafficCollector(browser: Window, send: typeof collect
         const auth = router ? useUserStore.getState() : undefined;
         if (auth && !auth.hydrated) return null;
         const location = router?.state.location || browser.location;
-        const pathname = location.pathname.replace(/\/+$/, "") || "/";
+        // router.state.location 带着部署前缀 /yingce-canvas，不去掉就认不出任何页面，访问统计恒为空。
+        const pathname = stripAppBase(location.pathname).replace(/\/+$/, "") || "/";
         // 画布的自动新建/最近/交接页只有跳转占位，不把中间屏当页面展示。
         if (pathname.toLowerCase() === "/canvas" && ["new", "recent", "handoff"].includes(new URLSearchParams(location.search).get("mode") || "")) return null;
         const page = resolveSiteTrafficPage(pathname);

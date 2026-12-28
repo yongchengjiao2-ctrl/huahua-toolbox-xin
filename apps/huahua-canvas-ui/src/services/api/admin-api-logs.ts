@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefix } from "@/huahua/brand";
 import { apiBaseURL, http } from "@/services/api/request";
 import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 import type { BillingOrder } from "@/services/api/admin-finance";
@@ -100,12 +101,18 @@ export type AdminProviderTaskQueryResult = {
 
 export type AdminApiLogParams = AdminListParams & Pick<AnalyticsFilters, "from" | "to" | "userId" | "model" | "channelId"> & { recordType?: "request" | "download" | "all"; capability?: "text" | "image" | "video" | "audio" };
 
+/** 引擎给的预览地址是 /api/admin/…，运维页部署在子路径下要补前缀；只动地址字段，不碰日志正文。 */
+function prefixLogMedia<T extends { logs?: ApiCallLog[]; log?: ApiCallLog }>(data: T): T {
+    for (const log of [...(data.logs ?? []), ...(data.log ? [data.log] : [])]) if (log.mediaPreviewUrl) log.mediaPreviewUrl = withHuahuaApiPrefix(log.mediaPreviewUrl);
+    return data;
+}
+
 export function listAdminApiLogs(params: AdminApiLogParams = {}) {
-    return http.get<{ logs: ApiCallLog[]; total: number; page: number; pageSize: number }>("/admin/api-logs", { params });
+    return http.get<{ logs: ApiCallLog[]; total: number; page: number; pageSize: number }>("/admin/api-logs", { params }).then(prefixLogMedia);
 }
 
 export function getAdminApiLog(id: string) {
-    return http.get<{ log: ApiCallLog }>(`/admin/api-logs/${encodeURIComponent(id)}`);
+    return http.get<{ log: ApiCallLog }>(`/admin/api-logs/${encodeURIComponent(id)}`).then(prefixLogMedia);
 }
 
 export function queryAdminApiLogTask(id: string, providerRequestId?: string) {

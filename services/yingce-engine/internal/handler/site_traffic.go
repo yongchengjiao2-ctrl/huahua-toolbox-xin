@@ -190,7 +190,7 @@ func siteTrafficOriginAllowed(c *gin.Context) bool {
 			scheme = forwarded
 		}
 	}
-	requestHost := c.Request.Host
+	requestHost := huahuaRequestHost(c)
 	if !strings.EqualFold(origin.Host, requestHost) && peer != nil && peer.IsLoopback() {
 		// Vite changeOrigin+xfwd改写Host；仅peer、目标Host、来源Host均环回时接受单值转发Host。
 		isLoopback := func(host string) bool {

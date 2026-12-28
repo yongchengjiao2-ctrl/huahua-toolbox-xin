@@ -414,7 +414,8 @@ function getNodePresentation(node: CanvasNodeData) {
 }
 
 function isPreviewUrl(value?: string) {
-    return Boolean(value && /^(https?:|blob:|data:image\/|data:video\/|\/api\/)/.test(value));
+    // 花花部署在子路径下，引擎地址是 /yingce-canvas/api/…；只认 /api/ 的话封面拼图永远不显示。
+    return Boolean(value && /^(https?:|blob:|data:image\/|data:video\/|(?:\/[\w-]+)?\/api\/)/.test(value));
 }
 
 export function formatProjectTime(value: string) {

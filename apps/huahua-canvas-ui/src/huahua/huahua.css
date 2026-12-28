@@ -16,11 +16,6 @@
     border-color: transparent !important;
 }
 
-/* 充值与支付不在画布里办理（积分统一走花花账本），顶栏「充值」按钮不显示。 */
-.app-workspace-topbar-topup {
-    display: none !important;
-}
-
 .huahua-about-license {
     max-height: 52vh;
     overflow: auto;

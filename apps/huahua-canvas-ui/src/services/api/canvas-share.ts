@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefixDeep } from "@/huahua/brand";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { http } from "@/services/api/request";
 
@@ -28,5 +29,5 @@ export function deleteCanvasShare(projectId: string) {
 }
 
 export function getPublicCanvasShare(token: string) {
-    return http.get<PublicCanvasShare>(`/public/canvas-shares/${encodeURIComponent(token)}`);
+    return http.get<PublicCanvasShare>(`/public/canvas-shares/${encodeURIComponent(token)}`).then(withHuahuaApiPrefixDeep);
 }

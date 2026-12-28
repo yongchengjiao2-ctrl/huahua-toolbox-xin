@@ -14,7 +14,7 @@ const RESOURCE_FILE_PATTERN = /\/resources\/([^/?#]+)\/file/;
 /** 角色卡封面存的是 `/resources/:id/file`，展示前换成授权访问地址；换取失败再回落原地址。 */
 export function useCharacterCoverSrc(url?: string) {
     const [resolved, setResolved] = useState<{ url: string; src: string } | null>(null);
-    const resourceId = url && !url.startsWith("/api/public/canvas-shares/") ? RESOURCE_FILE_PATTERN.exec(url)?.[1] : undefined;
+    const resourceId = url && !url.includes("/api/public/canvas-shares/") ? RESOURCE_FILE_PATTERN.exec(url)?.[1] : undefined;
     useEffect(() => {
         if (!url || !resourceId) return;
         let cancelled = false;

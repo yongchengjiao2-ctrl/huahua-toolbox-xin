@@ -4023,7 +4023,7 @@ func authGuardMiddleware(authSvc *auth.Service, next http.Handler) http.Handler 
 			strings.Contains(r.URL.Path, `\`) ||
 			(strings.Contains(rawURI, "/api/v1/chat/media/") && (strings.Contains(rawURI, "..") || strings.Contains(rawURI, "%2e") || strings.Contains(rawURI, `\`)))
 
-		if (isPublicRoute(r.URL.Path) || isS2SVerified(r)) && !hasTraversal {
+		if (isPublicRoute(r.URL.Path) || isCanvasSelfAuthRequest(r.Method, r.URL.Path) || isS2SVerified(r)) && !hasTraversal {
 			next.ServeHTTP(w, r)
 			return
 		}

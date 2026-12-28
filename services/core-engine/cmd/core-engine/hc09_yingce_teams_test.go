@@ -160,6 +160,11 @@ func TestHC09TeamWalletReadsHuahuaPool(t *testing.T) {
 		t.Fatalf("ledger = %+v", ledger)
 	}
 
+	// HC-23：总览里带上花花角色，界面才能分清所有者和管理员（两者在引擎里都是 owner）
+	_, mine := hc09Get(t, mgr, "u_alice", "/teams/credit-overview")
+	if s := mine["spaces"].([]any)[0].(map[string]any); s["role"] != "owner" || s["huahuaRole"] != "owner" {
+		t.Fatalf("所有者的总览角色不对：%v", s)
+	}
 	_, overview := hc09Get(t, mgr, "u_carol", "/teams/credit-overview")
 	spaces := overview["spaces"].([]any)
 	if len(spaces) != 1 || spaces[0].(map[string]any)["teamId"] != cid || spaces[0].(map[string]any)["poolAvailableMicrocredits"].(float64) != 600*scale {
