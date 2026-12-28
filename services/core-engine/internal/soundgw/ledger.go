@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,7 @@ func (l *ledger) Reserve(ctx context.Context, o Order) (string, int64, error) {
 }
 
 // due 按已交付明细占总价的比例算实扣，向上取整，不超过冻结数。
+// 拆分单只有一行 split（单价 × 条数），所以还接受交付的类别，按条数算：拆 3 条有 1 条全静音就收 2/3。
 func due(o Order, reserved int64, delivered []string) (int64, error) {
 	want := map[string]bool{}
 	for _, id := range delivered {
@@ -118,13 +120,33 @@ func due(o Order, reserved int64, delivered []string) (int64, error) {
 			delete(want, line.ID)
 		}
 	}
-	if len(want) > 0 || total != o.TotalMicros {
-		return 0, errors.New("结算明细和订单不符")
+	wrong := errors.New("结算明细和订单不符")
+	if total != o.TotalMicros {
+		return 0, wrong
+	}
+	of := total
+	if o.Action == Split && len(want) > 0 {
+		for _, k := range o.Kinds {
+			delete(want, string(k))
+		}
+		if got > 0 {
+			return 0, wrong // split 和类别不能混用
+		}
+		got, of = int64(len(uniq(delivered))), int64(len(o.Kinds))
+	}
+	if len(want) > 0 {
+		return 0, wrong
 	}
 	if total == 0 || reserved == 0 {
 		return 0, nil
 	}
-	return min(reserved, ceilRatio(reserved, got, total)), nil
+	return min(reserved, ceilRatio(reserved, got, of)), nil
+}
+
+func uniq(list []string) []string {
+	list = slices.Clone(list)
+	slices.Sort(list)
+	return slices.Compact(list)
 }
 
 func (l *ledger) Settle(_ context.Context, o Order, id string, _ int64, delivered []string) (int64, error) {

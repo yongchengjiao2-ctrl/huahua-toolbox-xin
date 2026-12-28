@@ -57,17 +57,11 @@ type secrets struct {
 	SecretKey string `json:"secretKey"`
 }
 
-// ProviderConfig 交给生成服务使用，每次用时现取，换密钥立即生效。
-// 不能写进日志、报错或任何接口。
-type ProviderConfig struct {
-	Model, APIKey                string
-	Bucket, AccessKey, SecretKey string
-	Cost                         CostPrice
-}
-
 // String 防止被整个打印出来。
 func (ProviderConfig) String() string   { return "ProviderConfig(已隐藏)" }
 func (ProviderConfig) GoString() string { return "ProviderConfig(已隐藏)" }
+func (StorageConfig) String() string    { return "StorageConfig(已隐藏)" }
+func (StorageConfig) GoString() string  { return "StorageConfig(已隐藏)" }
 
 // snapshot 是某一版完整配置，发布后不再改动。
 type snapshot struct {
@@ -233,7 +227,6 @@ func (s *store) saveSettings(old, next *snapshot) error {
 }
 
 var (
-	safeModel  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 	safeBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 	safeSecret = regexp.MustCompile(`^[!-~]{8,512}$`)
 )
@@ -254,8 +247,8 @@ func (c Settings) validate() error {
 			return errors.New("测试账号无效或重复")
 		}
 	}
-	if c.Model != "" && !safeModel.MatchString(c.Model) {
-		return errors.New("模型名只能包含字母、数字、点、横线和下划线")
+	if c.Model != "" && !modelID.MatchString(c.Model) {
+		return errors.New("模型名只能包含字母、数字、横线和下划线")
 	}
 	if c.Bucket != "" && !safeBucket.MatchString(c.Bucket) {
 		return errors.New("存储桶名称格式不对")
@@ -282,9 +275,12 @@ func (c Settings) validate() error {
 }
 
 func (s secrets) validate() error {
-	for _, v := range []string{s.APIKey, s.AccessKey, s.SecretKey} {
+	if s.APIKey != "" && !apiKey.MatchString(s.APIKey) {
+		return errors.New("API 密钥格式不对：至少 16 位，不能有空格、换行或中文")
+	}
+	for _, v := range []string{s.AccessKey, s.SecretKey} {
 		if v != "" && !safeSecret.MatchString(v) {
-			return errors.New("密钥格式不对：至少 8 位，不能有空格、换行或中文")
+			return errors.New("访问密钥格式不对：至少 8 位，不能有空格、换行或中文")
 		}
 	}
 	return nil
@@ -333,7 +329,7 @@ func (s *Service) admit(c *snapshot, uid string) (reason string) {
 // ProviderConfig 返回当前配置。关闭后仍可取到，让已经接下的单跑完。
 func (s *Service) ProviderConfig() ProviderConfig {
 	c := s.conf.Load()
-	return ProviderConfig{Model: c.Model, APIKey: c.APIKey, Bucket: c.Bucket, AccessKey: c.AccessKey, SecretKey: c.SecretKey, Cost: c.Cost}
+	return ProviderConfig{Model: c.Model, APIKey: c.APIKey, Storage: StorageConfig{Bucket: c.Bucket, AccessKey: c.AccessKey, SecretKey: c.SecretKey}}
 }
 
 // cost 换算成生成服务用的整数单位。

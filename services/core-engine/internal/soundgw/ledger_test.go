@@ -358,3 +358,43 @@ func TestSettleResumes(t *testing.T) {
 		t.Fatal(again, err)
 	}
 }
+
+// 部分类别全静音：不收那几类的钱，其余照收，余额对得上；一条都没有就一分不收。
+func TestSilentKindsAreFree(t *testing.T) {
+	r := newRig(t)
+	r.live()
+	r.grant("alice", 1000)
+	if _, err := r.m.AdminGiftMonth("alice", "test", "test", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	us := int64(9_960_000)
+	three := []Kind{FX, Music, Voice}
+	for i, tc := range []struct {
+		action    Action
+		delivered []string
+		part, all int64
+	}{
+		{Design, []string{"base", "fx", "music"}, 4_980_000 + 2_988_000 + 3_984_000, 15_936_000},
+		{Design, []string{"base", "voice"}, 4_980_000 + 3_984_000, 15_936_000},
+		{Split, []string{"fx", "voice"}, 2, 3},
+		{Split, []string{"music"}, 1, 3},
+		{Split, []string{"fx", "music", "voice"}, 3, 3},
+		{Split, []string{"split"}, 3, 3},
+		{Split, []string{}, 0, 3},
+	} {
+		before := r.balance("alice")
+		q := r.quote("alice", tc.action, three, us)
+		j := r.submit("alice", q["quoteId"].(string), fmt.Sprint("s", i), mediaFor(tc.action, us), 200)
+		held := num(j["reservedMicros"])
+		paid := r.jobs.finish(t, j["jobId"].(string), tc.delivered)
+		if want := exactCeil(held, tc.part, tc.all); paid != want || r.balance("alice") != before-paid {
+			t.Fatalf("%s %v 扣 %d，应为 %d", tc.action, tc.delivered, paid, want)
+		}
+	}
+	o := Order{Action: Split, Kinds: three, Lines: []Line{{"split", 9}}, TotalMicros: 9}
+	for _, bad := range [][]string{{"foley"}, {"split", "fx"}, {"base"}} {
+		if _, err := due(o, 9, bad); err == nil {
+			t.Fatal("接受了不符的明细", bad)
+		}
+	}
+}

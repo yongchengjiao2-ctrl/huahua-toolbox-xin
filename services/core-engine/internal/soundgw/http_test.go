@@ -3,6 +3,7 @@ package soundgw
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http/httptest"
@@ -252,7 +253,7 @@ func TestConfigVersionsAndKeys(t *testing.T) {
 	r.put(whole, 200)
 	// 留空保留原来的；换主密钥后解不开，按没有密钥处理，不接新单。
 	r.put(obj{"apiKey": "", "storage": obj{"bucket": testBucket}}, 200)
-	if c := r.s.ProviderConfig(); c.APIKey != testAPIKey || c.SecretKey != testSecret {
+	if c := r.s.ProviderConfig(); c.APIKey != testAPIKey || c.Storage.SecretKey != testSecret {
 		t.Fatal("空密钥把旧的盖掉了")
 	}
 	r.s.Close()
@@ -310,7 +311,7 @@ func TestAdminReports(t *testing.T) {
 		t.Fatal(v)
 	}
 	seed := r.call("root", "POST", AdminPrefix+"check", obj{"target": "seed"}, 200)
-	if seed["ok"] != true || !strings.Contains(seed["message"].(string), "只检查了密钥格式") || len(seed["skipped"].([]any)) == 0 {
+	if seed["ok"] != true || !strings.Contains(seed["message"].(string), "只检查了格式") || len(seed["skipped"].([]any)) == 0 {
 		t.Fatal(seed)
 	}
 }
@@ -383,7 +384,7 @@ func TestUserSideNeverLeaks(t *testing.T) {
 			}
 		}
 	}
-	if s := r.s.ProviderConfig().String() + r.s.ProviderConfig().GoString(); leaked(s) != "" {
+	if s := fmt.Sprintf("%v %+v %#v %v", r.s.ProviderConfig(), r.s.ProviderConfig(), r.s.ProviderConfig(), r.s.ProviderConfig().Storage); leaked(s) != "" {
 		t.Error("打印配置会带出密钥")
 	}
 }
