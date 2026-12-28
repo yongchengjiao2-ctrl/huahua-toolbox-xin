@@ -137,7 +137,10 @@ let lastPage = null;
   const pick = f.locator('.asset-picker-card', { hasText: SEED_NAME });
   check(await pick.count() === 1, `画布素材选择器「我的 + 视频」找到「${SEED_NAME}」`);
   await pick.locator('button').first().click(); await s.waitForTimeout(500);
-  await f.getByRole('button', { name: /插入/ }).last().click(); await s.waitForTimeout(5000);
+  await f.getByRole('button', { name: /插入/ }).last().click();
+  // 等节点真正插入，并且入场动画、镜头移动都停下来再取位置；固定等几秒在慢机器上会点空
+  await f.locator('[data-node-kind="video"]').first().waitFor({ timeout: 60000 }).catch(() => {});
+  for (let last = '', same = 0, i = 0; same < 4 && i < 60; i++) { const now = await f.evaluate(() => JSON.stringify(document.querySelector('[data-node-kind="video"]')?.getBoundingClientRect())); same = now === last ? same + 1 : 0; last = now; await s.waitForTimeout(250); }
   const vnode = await f.evaluate(() => { const n = document.querySelector('[data-node-kind="video"]'); return n ? { id: n.getAttribute('data-node-id'), r: n.getBoundingClientRect().toJSON() } : null; });
   check(!!vnode, '画布里插入了视频节点');
   await s.keyboard.press('Escape'); await s.waitForTimeout(400);

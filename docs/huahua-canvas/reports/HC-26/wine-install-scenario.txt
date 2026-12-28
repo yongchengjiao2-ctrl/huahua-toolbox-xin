@@ -1,0 +1,41 @@
+== 1 全新安装已发布的 6.9.18
+(0, 'OK target=C:\\���� ����\\HuahuaToolbox upgrade=False total=3524 written=3524 skipped=0 removedObsolete=0 preservedModified=0')
+✅ 旧版带有 tools/yingce-host
+✅ 旧版存入素材 200 {'code': 0, 'data': {'asset': {'id': 'as1', 'kind': 'image', 'category': 'other', 'status': 'confirmed', 'title': '小猫', 'createdAt': '2026-12-27T00:00
+✅ 旧版建画布 200 {'code': 0, 'data': {'mutationId': 'm1', 'project': {'id': 'hc24', 'title': '旧版画布', 'createdAt': '2026-12-28T13:33:38.466767Z', 'updatedAt': '2026-12-
+✅ 旧版：画布的文字、图片节点都在（2 个节点）
+✅ 旧版：图片文件内容一致
+== 2 程序运行中直接升级
+✅ 升级前旧程序正在运行
+(0, 'OK target=C:\\���� ����\\HuahuaToolbox upgrade=True total=10275 written=8696 skipped=1579 removedObsolete=1464 preservedModified=0')
+✅ 升级成功
+✅ 旧的 core-engine、yingce-engine 已停掉
+✅ tools/yingce-host 只剩用户自己放的文件：['我的笔记.txt']
+✅ 安装目录里用户自己的文件保留
+✅ 浏览器资料保留，只清脚本缓存
+✅ 旧版影策数据保留
+✅ 升级后：清单 10275 个文件逐个校验一致
+✅ 升级后：画布的文字、图片节点都在（2 个节点）
+✅ 升级后：图片文件内容一致
+✅ 升级后画布引擎健康、官方模型已同步：{'ok': True, 'installed': True, 'running': True, 'synced': True, 'plugins': True, 'agent': True, 'database': 'sqlite'}
+✅ 升级后画布里有官方模型
+✅ 升级后能继续编辑老画布 200 {'code': 0, 'data': {'mutationId': 'm2', 'project': {'id': 'hc24', 'title': '旧版画布', 'createdAt': '2026-12-28T13:33:38.46
+== 3 损坏的安装包
+✅ 拒绝安装，返回码 1
+✅ 程序和用户数据一个字节没变
+✅ 安装目录过长：动手之前就拒绝
+== 4 同版本修复安装
+(0, 'OK target=C:\\���� ����\\HuahuaToolbox upgrade=True total=10275 written=1 skipped=10274 removedObsolete=0 preservedModified=0')
+✅ 缺的文件补回，用户数据没变
+== 5 卸载
+0 UNINSTALLED dir=C:\���� ����\HuahuaToolbox removed=10275 preserved=2
+✅ 程序文件全部删除，只留用户自己的文件：['tools/yingce-host/我的笔记.txt', '用户画布导出/我的画布.json']
+✅ 用户数据目录 231 个文件一个字节没变
+✅ 快捷方式已删 []
+== 6 重新安装
+✅ 重装成功
+✅ 卸载重装后：画布的文字、图片节点都在（3 个节点）
+✅ 卸载重装后：图片文件内容一致
+✅ 卸载前最后的修改也在
+失败 0
+EXIT 0

@@ -1,0 +1,10 @@
+local-HC-26 就绪 :18812 (2s)
+
+
+
+Running 1 test using 1 worker
+
+  ✓  1 e2e/huahua/HC-26-agent-selection.spec.ts:5:5 › HC-26 选中的节点被撤销后，助手还能继续对话 (13.1s)
+
+  1 passed (14.0s)
+EXIT 0 用时 15s

@@ -136,8 +136,8 @@ export function MediaAssetDetailSheet({
                 去配音工坊
               </Button>
             )}
-            <Button variant="soft" size="sm" icon={<Zap />} disabled title="花花画布即将开放">
-              入画布（即将开放）
+            <Button variant="soft" size="sm" icon={<Zap />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
+              入画布（暂不支持）
             </Button>
           </div>
         </div>

@@ -1,0 +1,9 @@
+✅ /admin/ 打开新版站长后台：http://hh.test:8088/admin/next/
+✅ 画布运维页能打开
+✅ 同源写请求没有被当成跨站（HTTP 404）
+✅ 读公告 HTTP 200
+✅ 原值保存功能开放设置 HTTP 200 ok
+✅ 别的网站发来的写请求被拒绝 HTTP 403
+Cookie { secure: false, httpOnly: true, sameSite: 'Strict' }
+✅ 没有其他 4xx/5xx 404 http://hh.test:8088/yingce-canvas-admin/api/admin/asset-tags
+全部通过

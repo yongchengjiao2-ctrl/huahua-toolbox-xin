@@ -1,0 +1,11 @@
+local-HC-23 就绪 :18813 (2s)
+
+
+Running 3 tests using 1 worker
+
+  ✓  1 e2e/huahua/HC-23-ops-writes.spec.ts:66:5 › W1 素材推荐审核：退回补充 → 用户重新提交 → 发布；拒绝 (19.6s)
+  ✓  2 e2e/huahua/HC-23-ops-writes.spec.ts:103:5 › W2 电商知识库：条目拒绝 / 通过、知识源停用 / 启用 (10.7s)
+  ✓  3 e2e/huahua/HC-23-ops-writes.spec.ts:134:5 › W3 行业品类：逐级浏览、搜索（上游没有编辑） (4.3s)
+
+  3 passed (35.5s)
+EXIT 0 用时 36s
