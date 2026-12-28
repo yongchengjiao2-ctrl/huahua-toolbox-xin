@@ -27,6 +27,8 @@ type Service struct {
 	Members  *membership.Engine
 	Access   *entitlement.Service
 	Gateway  *cutgw.Gateway
+	// SoundFeatures 按冻结单号给出声音设计的功能标识，只供后台账本显示。
+	SoundFeatures func() map[string]string
 }
 
 type Config struct {
