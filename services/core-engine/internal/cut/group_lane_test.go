@@ -3,6 +3,7 @@ package cut
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -172,5 +173,22 @@ func TestGroupLaneAudio(t *testing.T) {
 	move(p, map[string]any{"clipIds": []string{"a", "b", "c", "x"}, "trackId": "d2"})
 	if d := duck(p); !slices.Equal(d, []string{"d2"}) {
 		t.Fatal(d)
+	}
+}
+
+// 声音设计的分轨只能落到同类别的轨道。Track 有了 SoundKind 以后，laneUse、laneLike 要跟着改，漏了这里会报错。
+func TestGroupLaneSoundKind(t *testing.T) {
+	a, b := &Track{Kind: TrackAudio, AudioRole: "sfx"}, &Track{Kind: TrackAudio, AudioRole: "sfx"}
+	f := reflect.ValueOf(a).Elem().FieldByName("SoundKind")
+	if !f.IsValid() {
+		t.Skip("还没有声音设计的分轨")
+	}
+	f.SetString("foley")
+	if laneUse(a) == laneUse(b) {
+		t.Fatal("laneUse 要把 SoundKind 算进来：拟音和普通音效不能混放")
+	}
+	laneLike(b, a)
+	if laneUse(a) != laneUse(b) {
+		t.Fatal("laneLike 要带上 SoundKind：拖到新轨道后类别不能丢")
 	}
 }
