@@ -1,12 +1,14 @@
 /* 功能管理列表：逐条照搬旧版 app.js loadFeatures / renderFeatures / loadUsage / inspectFeature / checkFeatures，
  * 以及 runtime-mode.js 的「旧配置」。编辑器本体是迁入的 feature-editor.js（见 engines/host.tsx）。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BadgeCheck, CheckCheck, ChevronRight, Layers, Link2, ListOrdered, RefreshCw, Trash2 } from "lucide-react";
+import { Archive, ArrowRight, BadgeCheck, CheckCheck, ChevronRight, Layers, Link2, ListOrdered, RefreshCw, Trash2 } from "lucide-react";
 import { Button, Card, Chip, EmptyState, SearchInput, Seg, Select, Table, useToast, type Column } from "@hh/ui";
 import { ApiError, request } from "@/api/client";
 import { useCutLock } from "@/components/CutLock";
 import { useConfirm } from "@/components/kit";
 import { type FeatureItem, type ModelChoice } from "@/engines/host";
+import { canSee } from "@/access";
+import { isSoundFeature, soundApi, soundFeatureState, type SoundConfig } from "@/lib/sound";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
 
@@ -91,6 +93,8 @@ const EMPTY: Info = {
   routes: null,
 };
 const rankUsage = (a: Usage, b: Usage) => b.users - a.users || b.calls - a.calls || a.featureId.localeCompare(b.featureId) || a.skillId.localeCompare(b.skillId);
+/** 声音设计、拆分声音：开关、单价、模型都在自己的页面 */
+const SOUND_MANAGED = <span className="hh-muted">在声音设计页管理</span>;
 const usageLabel = (s: Usage) => `${s.name || s.skillId} · ${s.users} 人 / ${s.calls} 次`;
 
 export interface FeatureListProps {
@@ -107,6 +111,9 @@ export interface FeatureListProps {
 export function FeatureList({ view, items, error, reload, open, closedTick }: FeatureListProps) {
   const role = useAuth((s) => s.role);
   const goSub = useApp((s) => s.goSub);
+  const go = useApp((s) => s.go);
+  const seeSound = canSee(role, "sound");
+  const [sound, setSound] = useState<SoundConfig | null>(null);
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
   const lock = useCutLock();
@@ -274,8 +281,12 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
     setBatch("");
     setChecking(false);
     setInfo(EMPTY);
+    setSound(null);
     const list = await reload();
-    if (!list || g !== gen.current || !canConfigure) return;
+    if (!list || g !== gen.current) return;
+    // 接口只给站长；其他岗位不请求，免得审计里留越权记录
+    if (seeSound && list.some(isSoundFeature)) soundApi.config().then((c) => g === gen.current && setSound(c), () => undefined);
+    if (!canConfigure) return;
     const inf = await loadUsage(list, g);
     if (!inf || g !== gen.current) return;
     setInfo(inf);
@@ -284,7 +295,7 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
       if (await inspectList(inf, g, list.filter((f) => f.category === "ai"), null, map)) setReady(new Map(map));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reload, loadUsage, canConfigure, view]);
+  }, [reload, loadUsage, canConfigure, view, seeSound]);
   useEffect(() => {
     refresh();
   }, [refresh, closedTick]);
@@ -413,15 +424,23 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
         const chk = ready.get(f.featureId);
         return (
           <div className="u6-feat">
-            <button type="button" className="adm-linkbtn u6-feat__name" title={`${action} · ${title}`} onClick={() => open(f)}>
-              {title}
-            </button>
+            {!isSoundFeature(f) ? (
+              <button type="button" className="adm-linkbtn u6-feat__name" title={`${action} · ${title}`} onClick={() => open(f)}>
+                {title}
+              </button>
+            ) : seeSound ? (
+              <button type="button" className="adm-linkbtn u6-feat__name" title="去声音设计页" onClick={() => go("sound")}>
+                {title}
+              </button>
+            ) : (
+              <span>{title}</span>
+            )}
             {f.hidden && (
               <Chip size="sm" tone="warning">
                 草稿已停用
               </Chip>
             )}
-            {f.publishIssue && (
+            {f.publishIssue && !isSoundFeature(f) && (
               <Chip size="sm" tone="warning" title={f.publishIssue}>
                 暂不支持发布
               </Chip>
@@ -429,7 +448,15 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
             <details>
               <summary>位置 · {entries.length}</summary>
               <small>
-                {KINDS[f.category]} · <code>{f.featureId}</code> · 排序 {f.sort} · {f.revision ? "草稿 v" + f.revision : "初始配置"} · {[f.capability, f.mode].filter(Boolean).join(" / ")}
+                {isSoundFeature(f) ? (
+                  <>
+                    {KINDS[f.category]} · <code>{f.featureId}</code> · 在声音设计页管理
+                  </>
+                ) : (
+                  <>
+                    {KINDS[f.category]} · <code>{f.featureId}</code> · 排序 {f.sort} · {f.revision ? "草稿 v" + f.revision : "初始配置"} · {[f.capability, f.mode].filter(Boolean).join(" / ")}
+                  </>
+                )}
               </small>
               {entries.map((e) => (
                 <small key={e.entryId} title={e.source}>
@@ -448,6 +475,7 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
             key: "models",
             title: "可选模型",
             render: (f: FeatureItem) => {
+              if (isSoundFeature(f)) return SOUND_MANAGED;
               const chk = ready.get(f.featureId);
               const choices = info.options.get(f.featureId) || [];
               const body =
@@ -484,6 +512,16 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
       key: "ready",
       title: "配置状态",
       render: (f) => {
+        if (isSoundFeature(f)) {
+          const st = soundFeatureState(sound, f.featureId);
+          return st ? (
+            <Chip size="sm" tone={st.tone} dot={st.tone !== "neutral"}>
+              {st.text}
+            </Chip>
+          ) : (
+            SOUND_MANAGED
+          );
+        }
         const chk = ready.get(f.featureId);
         const text = chk?.reason || (chk?.compiled ? "配置就绪" : chk?.bindings?.length ? "已选模型" : f.category === "ai" ? "待核验" : f.featureId === "cut.music.plan" ? "仅本机" : "无需配置");
         const stats = info.usage.get(f.featureId) || [];
@@ -506,11 +544,25 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
         );
       },
     },
-    { key: "price", title: "收费（草稿）", render: (f) => draftPrice(f) },
+    {
+      key: "price",
+      title: "收费（草稿）",
+      render: (f) =>
+        !isSoundFeature(f) ? (
+          draftPrice(f)
+        ) : seeSound ? (
+          <button type="button" className="adm-linkbtn" onClick={() => go("sound")}>
+            在声音设计页定价 <ArrowRight />
+          </button>
+        ) : (
+          "在声音设计页定价"
+        ),
+    },
     {
       key: "pub",
       title: "发布状态",
       render: (f) => {
+        if (isSoundFeature(f)) return SOUND_MANAGED;
         const t = publication(f);
         return (
           <Chip size="sm" tone={t.startsWith("已发布") ? "success" : t === "未发布" ? "warning" : "neutral"}>
@@ -522,11 +574,18 @@ export function FeatureList({ view, items, error, reload, open, closedTick }: Fe
     {
       key: "op",
       title: "操作",
-      render: (f) => (
-        <Button size="sm" variant="secondary" aria-label={`${action} · ${f.name}`} onClick={() => open(f)}>
-          {action}
-        </Button>
-      ),
+      render: (f) =>
+        !isSoundFeature(f) ? (
+          <Button size="sm" variant="secondary" aria-label={`${action} · ${f.name}`} onClick={() => open(f)}>
+            {action}
+          </Button>
+        ) : (
+          seeSound && (
+            <Button size="sm" variant="secondary" aria-label={`设置 · ${f.name}`} onClick={() => go("sound")}>
+              设置
+            </Button>
+          )
+        ),
     },
   ];
 
