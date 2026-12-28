@@ -790,7 +790,7 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	seg["hdr_settings"] = nil
 	seg["speed"] = constSpeed(c)
 	vol := math.Max(0, c.Volume)
-	if trackSilent(w.p, t) {
+	if trackSilent(w.p, t) && (t.SoundKind == "" || !t.Muted) { // 静音的分轨由轨道的静音标记管，音量留着，在剪映里打开就能听
 		vol = 0
 	}
 	seg["volume"] = vol

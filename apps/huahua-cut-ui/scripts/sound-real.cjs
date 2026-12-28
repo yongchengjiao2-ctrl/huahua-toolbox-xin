@@ -50,7 +50,7 @@ const L = require('./sound-walk-lib.cjs'), only = process.env.ONLY?.split(',');
       const b0 = await bal(), p = await point(); await w.engineRestart(); await wait(4000); let warned = ''; const watch = setInterval(() => c.locator('.snd-warn').allInnerTexts().then((t) => { if (t.length) warned = t.join(); }, () => 0), 60);
       await go().click(); await c.locator('.snd-steps').waitFor({ timeout: 15000 }); await res(60000); await wait(900); clearInterval(watch);
       const calls = (await mock()).calls, bad = seen.filter((x) => x[0] === 403), good = seen.filter((x) => x[0] === 200), jobs = (await w.api('GET', '/api/cut/sound/jobs?projectId=' + w.id)).items;
-      return (bad.length === 1 && good.length === 1 && bad[0][1] === good[0][1] && bad[0][2] !== good[0][2] && jobs.length === 1 && calls.generate === 1 && Math.abs(b0 - p - await bal()) < 0.011 && !warned) || [seen.map((x) => [x[0], x[1]]), jobs.length, calls, warned]; });
+      return (bad.length === 1 && good.length === 1 && seen.every((x) => x[1] === seen[0][1]) && bad[0][2] !== good[0][2] && jobs.length === 1 && calls.generate === 1 && Math.abs(b0 - p - await bal()) < 0.011 && !warned) || [seen.map((x) => [x[0], x[1]]), jobs.length, calls, warned]; });
   });
   await w.done();
 })();

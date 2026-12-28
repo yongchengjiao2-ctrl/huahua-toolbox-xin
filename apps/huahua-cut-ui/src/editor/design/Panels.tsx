@@ -11,7 +11,7 @@ import { type AnyKind, isKind, KIND_ICONS, KIND_NAMES, kindColor, KINDS, type Ki
 import { type Action, type Config, estimate, kindOpen, kindRate, pts, rate } from "./price";
 import { check, lenOf, type Range, secs, stampOf } from "./range";
 import { RangeCard, SplitCard } from "./RangeCard";
-import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, setRange, submit, useQuote, useSound } from "./state";
+import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, sameRequest, setRange, submit, useQuote, useSound } from "./state";
 import { Bars, usePeaks } from "./Wave";
 
 const tint = (k: AnyKind) => ({ "--c": kindColor(k) }) as React.CSSProperties;
@@ -82,7 +82,16 @@ export function EditPanel({ p }: { p: Project }) {
         if (!now) return; // 原因已经写在下面
         if (now.payableMicros !== seen) return setNote(`价格更新为 ${pts(now.payableMicros)} 积分，确认后再点一次`);
       }
-      await submit(now, { projectId: p.id, rev: useCut.getState().project?.rev ?? p.rev, prompt: action === "design" ? prompt.trim() : "", original: action === "design" ? original : "keep", ...(again ? { replaceDesignId: again.id } : {}) });
+      const order = (q: NonNullable<typeof now>) => submit(q, { projectId: p.id, rev: useCut.getState().project?.rev ?? p.rev, prompt: action === "design" ? prompt.trim() : "", original: action === "design" ? original : "keep", ...(again ? { replaceDesignId: again.id } : {}) });
+      try { await order(now); }
+      catch (e) { // 引擎重启过或放久了，旧报价没了：价格没变就悄悄换一份，用同一个请求编号接着下单
+        if ((e as SoundError).code !== "quote_expired") throw e;
+        const next = await fetchQuote(input, key);
+        if (!next) return;
+        if (next.payableMicros !== now.payableMicros) return setNote(`价格更新为 ${pts(next.payableMicros)} 积分，确认后再点一次`);
+        sameRequest(now, next);
+        await order(next);
+      }
     } catch (e) {
       const code = (e as SoundError).code;
       setNote((e as Error).message);

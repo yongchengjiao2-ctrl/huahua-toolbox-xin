@@ -62,6 +62,10 @@ type ExportJob struct {
 	CreatedAt   time.Time     `json:"createdAt"`
 	StartedAt   *time.Time    `json:"startedAt,omitempty"`
 	FinishedAt  *time.Time    `json:"finishedAt,omitempty"`
+
+	// 声音设计借用这套流程渲染无声画面：不进导出列表、不发事件、不混声音
+	silent bool
+	quiet  func(float64)
 }
 
 func (j *ExportJob) finished() bool {
@@ -122,6 +126,10 @@ func (x *Exporter) saveLocked() {
 }
 
 func (x *Exporter) publish(j *ExportJob, force bool) {
+	if j.quiet != nil {
+		j.quiet(j.Progress)
+		return
+	}
 	x.mu.Lock()
 	if !force && time.Since(x.lastPub[j.ID]) < 250*time.Millisecond {
 		x.mu.Unlock()
@@ -686,11 +694,13 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		segFiles = append(segFiles, out)
 	}
 
-	if err := renderAudio(vBase+wVideo, wAudio); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	if !j.silent {
+		if err := renderAudio(vBase+wVideo, wAudio); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("混音失败：%w", err)
 		}
-		return fmt.Errorf("混音失败：%w", err)
 	}
 
 	x.update(j, true, func(j *ExportJob) { j.Stage, j.Progress = "封装", vBase+wVideo+wAudio })
@@ -703,8 +713,13 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		return err
 	}
 	tmp := partPath(j.Output)
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-i", audioPath,
-		"-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", ff(totalSec)}
+	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list}
+	if j.silent {
+		args = append(args, "-map", "0:v:0", "-c:v", "copy", "-an")
+	} else {
+		args = append(args, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k")
+	}
+	args = append(args, "-t", ff(totalSec))
 	if strings.HasPrefix(enc, "hevc") || enc == "libx265" {
 		args = append(args, "-tag:v", "hvc1")
 	}

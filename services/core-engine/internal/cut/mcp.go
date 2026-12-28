@@ -141,7 +141,7 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"ok": true}, nil
 			}},
-		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。复合片段（kind=compound）的内容在 compound.tracks 里，时间从它的开头算。",
+		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。复合片段（kind=compound）的内容在 compound.tracks 里，时间从它的开头算。声音设计来的轨道带 soundKind（full 完整音轨、fx 特殊音效、foley 拟音、music 音乐、voice 人声、ambience 环境声），片段带 soundDesign；只能读，生成要在界面上做。",
 			InputSchema: obj(map[string]any{"projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {

@@ -247,6 +247,11 @@ export const quoteFresh = (s: QuoteState, key: string) => !!s.quote && s.key ===
 
 /** 同一份报价只用一个请求编号：点几次、断线重发都不会重复下单 */
 const requests = new Map<string, string>();
+/** 换了报价还是同一次点击：请求编号跟着走 */
+export function sameRequest(from: Quote, to: Quote) {
+  const id = requests.get(from.quoteId);
+  if (id) { requests.set(to.quoteId, id); requests.delete(from.quoteId); }
+}
 export async function submit(q: Quote, b: { projectId: string; rev: number; prompt: string; original: Original; replaceDesignId?: string }): Promise<LocalJob> {
   const requestId = requests.get(q.quoteId) || crypto.randomUUID();
   requests.set(q.quoteId, requestId);

@@ -43,6 +43,9 @@ import { drawHandles, drawSay, dragLabel, dragOps, dragSound, resetOps, type Sou
 import { levelAt } from "./sound/level";
 import { commitLive, liveClip, setLive, useLive } from "./stage/live";
 import { EchoNotice } from "./sound/EchoNotice";
+import { hushedBy, soloOps } from "./sound/solo";
+import { SoloNotice } from "./sound/SoloNotice";
+import { SoundCorner } from "./sound/SoundCorner";
 import { clipSilent, hasSound, muteOps, mutesAny } from "./sound/clips";
 import { pickedMedia } from "./mediaActions";
 import { takeDrop } from "@/lib/native";
@@ -1514,7 +1517,7 @@ export function Timeline() {
         {/* 用 Tab 移到看不见的轨道头时，浏览器会单独滚这一栏：把滚动量转给时间线，两边不错开 */}
         <div className="tl-heads" onScroll={(e) => { const d = e.currentTarget.scrollTop; if (!d) return; e.currentTarget.scrollTop = 0; scrollRef.current!.scrollTop += d; }}>
           {rows.map((r) => (
-            <TrackHead key={r.track.id} row={r} media={displayed.media} sounding={r.track.kind === "video" && r.track.clips.some((c) => hasSound(displayed, c))} label={labels.get(r.track.id)} top={r.y - view.st} lifted={lift?.id === r.track.id}
+            <TrackHead key={r.track.id} row={r} hush={hushedBy(displayed, r.track)} media={displayed.media} sounding={r.track.kind === "video" && r.track.clips.some((c) => hasSound(displayed, c))} label={labels.get(r.track.id)} top={r.y - view.st} lifted={lift?.id === r.track.id}
               onLift={(e) => liftTrack(e, r.track)} onStep={(dir) => stepTrack(r.track.id, dir)} onMenu={(x, y) => { setMenu(null); setHeadMenu({ x, y, id: r.track.id }); }} />
           ))}
           {queued.map((w, i) => {
@@ -1522,6 +1525,7 @@ export function Timeline() {
             return <div key={w.job.jobId + w.kind} className="tl-head lane snd-wait" data-lane={lane} style={{ top: rowsEnd + i * WAIT_H - view.st, height: WAIT_H, "--lane": `var(--hh-lane-${lane})` } as React.CSSProperties}><b><LaneIcon lane={lane} kind={w.kind} />{KIND_NAMES[w.kind]}</b></div>;
           })}
         </div>
+        <SoundCorner project={displayed} />
         {lift && <div className={`tl-insert${lift.to ? "" : " same"}`} style={{ top: Math.max(RULER, lift.y - view.st) - 1 }} />}
         <div
           className="tl-scroll"
@@ -1599,6 +1603,7 @@ export function Timeline() {
           </div>
         )}
         <EchoNotice />
+        <SoloNotice project={project} />
         <div className="tl-zoom" role="group" aria-label="缩放">
           <button type="button" title={keys.tip("缩小", "zoom.out")} aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
           <input type="range" aria-label="时间线缩放" min={Math.log(least)} max={Math.log(MAX_ZOOM)} step="any" value={Math.log(pxPerSec)}
@@ -1689,8 +1694,8 @@ async function removeTrack(t: Track) {
   }
 }
 
-interface HeadProps { row: Row; media: Media[]; /** 画面轨上有带声音的视频 */ sounding: boolean; top: number; label?: string; lifted: boolean; onLift: (e: React.PointerEvent) => void; onStep: (dir: "up" | "down") => void; onMenu: (x: number, y: number) => void }
-function TrackHead({ row, media, sounding, top, label, lifted, onLift, onStep, onMenu }: HeadProps) {
+interface HeadProps { row: Row; /** 正在只听哪几条，把这条压住了 */ hush: string; media: Media[]; /** 画面轨上有带声音的视频 */ sounding: boolean; top: number; label?: string; lifted: boolean; onLift: (e: React.PointerEvent) => void; onStep: (dir: "up" | "down") => void; onMenu: (x: number, y: number) => void }
+function TrackHead({ row, hush: by, media, sounding, top, label, lifted, onLift, onStep, onMenu }: HeadProps) {
   const apply = useCut((s) => s.apply);
   const t = row.track;
   const set = (k: string, v: boolean | number, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
@@ -1698,11 +1703,11 @@ function TrackHead({ row, media, sounding, top, label, lifted, onLift, onStep, o
     return <div className="tl-head lane" data-lane="transition" style={{ top, height: row.h, "--lane": "var(--hh-lane-transition)" } as React.CSSProperties}><b><LaneIcon lane="transition" />转场</b></div>;
   }
   const lane = laneOfTrack(t, media);
-  const audio = t.kind === "audio";
-  const Btn = ({ on, label, act, children, rare, mute }: { on: boolean; label: string; act: () => void; children: React.ReactNode; rare?: boolean; mute?: boolean }) =>
-    <button type="button" className={`${on ? "on" : ""}${rare ? " rare" : ""}${mute ? " mute" : ""}`} aria-pressed={on} title={label} aria-label={`${label} ${t.name}`} onClick={act}>{children}</button>;
+  const audio = t.kind === "audio", hush = (audio || sounding) && !t.muted ? by : ""; // 没有声音的画面轨、自己静音的不用说
+  const Btn = ({ on, label, act, children, rare, mute, solo }: { on: boolean; label: string; act: (e: React.MouseEvent) => void; children: React.ReactNode; rare?: boolean; mute?: boolean; solo?: boolean }) =>
+    <button type="button" className={`${on ? "on" : ""}${rare ? " rare" : ""}${mute ? " mute" : ""}${solo ? " solo" : ""}`} aria-pressed={on} title={label} aria-label={`${label} ${t.name}`} onClick={act}>{children}</button>;
   return (
-    <div className={`tl-head${audio ? " snd" : ""}${isKind(t.soundKind) ? " named" : ""}${t.main || t.locked ? " fixed" : ""}${lifted ? " lifted" : ""}${t.hidden || (t.muted && t.kind === "audio") ? " dim" : ""}${t.muted ? " muted" : ""}`} data-lane={lane} style={{ top, height: row.h, "--lane": `var(--hh-lane-${lane})` } as React.CSSProperties} tabIndex={0} role="group" aria-label={`轨道头 ${t.name}`}
+    <div className={`tl-head${audio ? " snd" : ""}${isKind(t.soundKind) ? " named" : ""}${t.main || t.locked ? " fixed" : ""}${lifted ? " lifted" : ""}${t.hidden || (t.muted && t.kind === "audio") ? " dim" : ""}${t.muted ? " muted" : ""}${hush ? " hush" : ""}${audio && t.solo ? " soloed" : ""}`} title={hush ? `正在只听 ${hush}，这条没有声音` : undefined} data-lane={lane} style={{ top, height: row.h, "--lane": `var(--hh-lane-${lane})` } as React.CSSProperties} tabIndex={0} role="group" aria-label={`轨道头 ${t.name}`}
       onPointerDown={onLift}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1716,14 +1721,15 @@ function TrackHead({ row, media, sounding, top, label, lifted, onLift, onStep, o
         e.stopPropagation();
         onStep(act === "track.up" ? "up" : "down");
       }}>
-      <b title={LANE_NAMES[lane] + " · " + (t.main ? `${t.name}（固定在画面轨道的最下面）` : t.locked ? `${t.name}（已锁定）` : `${t.name}：按住上下拖动换位，右键有更多操作`)}><LaneIcon lane={lane} kind={t.soundKind} />{label || t.name}</b>
+      <b title={hush ? `正在只听 ${hush}，这条没有声音` : LANE_NAMES[lane] + " · " + (t.main ? `${t.name}（固定在画面轨道的最下面）` : t.locked ? `${t.name}（已锁定）` : `${t.name}：按住上下拖动换位，右键有更多操作`)}><LaneIcon lane={lane} kind={t.soundKind} />{label || t.name}</b>
       {audio
         ? <Btn mute on={!!t.muted} label={t.muted ? "取消静音" : "静音"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>
         : <Btn on={!!t.hidden} label={t.hidden ? "显示" : "隐藏"} act={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</Btn>}
       <Btn on={!!t.locked} label={t.locked ? "解锁" : "锁定"} act={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</Btn>
       {t.kind === "video" && <Btn mute rare={!sounding} on={!!t.muted} label={t.muted ? "取消静音" : "静音（视频自带的声音）"} act={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</Btn>}
       {audio && <TrackVolume db={t.volumeDb || 0} name={t.name} locked={!!t.locked} save={(v) => set("volumeDb", v, "整轨音量")} />}
-      {audio && <Btn rare on={!!t.solo} label={t.solo ? "取消独奏" : "独奏：只听这条轨道"} act={() => set("solo", !t.solo, "独奏轨道")}><Headphones /></Btn>}
+      {audio && <Btn rare on={!!t.solo} solo label={t.solo ? "正在只听这一条，再点取消" : "只听这一条（按住 Ctrl 点可以同时听几条）"} act={(e) => { const p = useCut.getState().project; if (p) void apply(soloOps(p, t, e.ctrlKey || e.metaKey), "只听轨道"); }}><Headphones /></Btn>}
+      {hush && <span className="hush-why">没声，只听 {hush}</span>}
       {!t.main && <button type="button" className="rare" aria-label={`删除轨道 ${t.name}`} title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={() => void removeTrack(t)}><Trash2 /></button>}
     </div>
   );
