@@ -36,7 +36,7 @@ export function LaunchPage() {
         </div>
       </Card>
       <div className="adm-launch">
-        {(launch?.checks || []).map((c, i) => {
+        {(launch ? [...launch.checks, launch.sound] : []).map((c, i) => {
           const s = CHECK_STATE[c.state];
           return (
             <Card key={c.key} className={"adm-launch__item is-" + c.state}>
@@ -46,7 +46,8 @@ export function LaunchPage() {
               <div className="adm-launch__text">
                 <div className="adm-launch__title">
                   <b>
-                    {i + 1}. {c.title}
+                    {c.key === "sound" ? "单独开放：" : `${i + 1}. `}
+                    {c.title}
                   </b>
                   <Chip size="sm" tone={s.tone}>
                     {s.label}

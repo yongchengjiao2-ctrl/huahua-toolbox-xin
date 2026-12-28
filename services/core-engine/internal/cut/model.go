@@ -46,6 +46,8 @@ type Project struct {
 	Markers    []*Marker `json:"markers"`
 	// Folders：素材面板的文件夹（含空文件夹），「a/b」形式
 	Folders []string `json:"folders,omitempty"`
+	// SoundDesigns：声音设计的各个版本，见 sound_model.go
+	SoundDesigns []*SoundDesign `json:"soundDesigns,omitempty"`
 }
 
 type Media struct {
@@ -75,6 +77,7 @@ type Media struct {
 
 type Track struct {
 	AudioRole string    `json:"audioRole,omitempty"` // sfx | music | dialogue | ambience，旧轨留空
+	SoundKind string    `json:"soundKind,omitempty"` // 声音设计的类别：full 和五类，见 sound_model.go
 	ID        string    `json:"id"`
 	Kind      TrackKind `json:"kind"`
 	Name      string    `json:"name"`
@@ -197,42 +200,44 @@ type Keyframe struct {
 
 // Clip 是时间线上的一个片段。视频 / 音频片段引用素材，文本片段自带内容。
 type Clip struct {
-	SFXMeta    *SFXMeta    `json:"sfxMeta,omitempty"`
-	ID         string      `json:"id"`
-	MediaID    string      `json:"mediaId,omitempty"`
-	Kind       string      `json:"kind"` // video | image | audio | text | caption | solid | freeze | effect | compound
-	Name       string      `json:"name,omitempty"`
-	StartUs    int64       `json:"startUs"`    // 在时间线上的起点
-	InUs       int64       `json:"inUs"`       // 素材入点
-	DurationUs int64       `json:"durationUs"` // 在时间线上的长度
-	Speed      float64     `json:"speed"`
-	Reversed   bool        `json:"reversed,omitempty"`
-	Volume     float64     `json:"volume"` // 1 = 原声
-	FadeInUs   int64       `json:"fadeInUs,omitempty"`
-	FadeOutUs  int64       `json:"fadeOutUs,omitempty"`
-	Transform  Transform   `json:"transform"`
-	Grade      *Grade      `json:"grade,omitempty"`
-	Effects    []string    `json:"effects,omitempty"`
-	Ramp       *SpeedRamp  `json:"ramp,omitempty"`
-	Transition *Transition `json:"transitionIn,omitempty"`
-	Text       string      `json:"text,omitempty"`
-	Style      *TextStyle  `json:"style,omitempty"`
-	Color      string      `json:"color,omitempty"` // solid 色块
-	Keyframes  []Keyframe  `json:"keyframes,omitempty"`
-	LinkedTo   string      `json:"linkedTo,omitempty"`  // 字幕 ↔ 对白片段
-	DuckDB     float64     `json:"duckDb,omitempty"`    // 有人声时压低多少，-60..0，0 = 不压低
-	DuckUnder  []string    `json:"duckUnder,omitempty"` // 只在这些轨道有声时压低；空 = 自动判断人声
-	Crop       *Crop       `json:"crop,omitempty"`
-	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
-	Background *Background `json:"background,omitempty"`
-	Anim       *ClipAnim   `json:"anim,omitempty"`
-	Mask       *Mask       `json:"mask,omitempty"`     // 蒙版，见 mask.go；特效片段上是作用区域
-	Strength   *float64    `json:"strength,omitempty"` // 特效强弱 0..1，不写 = 0.5
-	FX         []*Clip     `json:"fx,omitempty"`       // 附在这一段上的特效，见 fx.go
-	Compound   *Compound   `json:"compound,omitempty"` // 复合片段的内容，见 compound.go
-	Denoise    bool        `json:"denoise,omitempty"`  // 音频降噪
-	Enhance    bool        `json:"enhance,omitempty"`  // 人声增强
-	Voice      string      `json:"voice,omitempty"`    // 变声：chipmunk | deep | robot | echo
+	SFXMeta *SFXMeta `json:"sfxMeta,omitempty"`
+	// SoundDesign：来自哪个声音设计、第几版、哪一类
+	SoundDesign *SoundMark  `json:"soundDesign,omitempty"`
+	ID          string      `json:"id"`
+	MediaID     string      `json:"mediaId,omitempty"`
+	Kind        string      `json:"kind"` // video | image | audio | text | caption | solid | freeze | effect | compound
+	Name        string      `json:"name,omitempty"`
+	StartUs     int64       `json:"startUs"`    // 在时间线上的起点
+	InUs        int64       `json:"inUs"`       // 素材入点
+	DurationUs  int64       `json:"durationUs"` // 在时间线上的长度
+	Speed       float64     `json:"speed"`
+	Reversed    bool        `json:"reversed,omitempty"`
+	Volume      float64     `json:"volume"` // 1 = 原声
+	FadeInUs    int64       `json:"fadeInUs,omitempty"`
+	FadeOutUs   int64       `json:"fadeOutUs,omitempty"`
+	Transform   Transform   `json:"transform"`
+	Grade       *Grade      `json:"grade,omitempty"`
+	Effects     []string    `json:"effects,omitempty"`
+	Ramp        *SpeedRamp  `json:"ramp,omitempty"`
+	Transition  *Transition `json:"transitionIn,omitempty"`
+	Text        string      `json:"text,omitempty"`
+	Style       *TextStyle  `json:"style,omitempty"`
+	Color       string      `json:"color,omitempty"` // solid 色块
+	Keyframes   []Keyframe  `json:"keyframes,omitempty"`
+	LinkedTo    string      `json:"linkedTo,omitempty"`  // 字幕 ↔ 对白片段
+	DuckDB      float64     `json:"duckDb,omitempty"`    // 有人声时压低多少，-60..0，0 = 不压低
+	DuckUnder   []string    `json:"duckUnder,omitempty"` // 只在这些轨道有声时压低；空 = 自动判断人声
+	Crop        *Crop       `json:"crop,omitempty"`
+	Blend       string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
+	Background  *Background `json:"background,omitempty"`
+	Anim        *ClipAnim   `json:"anim,omitempty"`
+	Mask        *Mask       `json:"mask,omitempty"`     // 蒙版，见 mask.go；特效片段上是作用区域
+	Strength    *float64    `json:"strength,omitempty"` // 特效强弱 0..1，不写 = 0.5
+	FX          []*Clip     `json:"fx,omitempty"`       // 附在这一段上的特效，见 fx.go
+	Compound    *Compound   `json:"compound,omitempty"` // 复合片段的内容，见 compound.go
+	Denoise     bool        `json:"denoise,omitempty"`  // 音频降噪
+	Enhance     bool        `json:"enhance,omitempty"`  // 人声增强
+	Voice       string      `json:"voice,omitempty"`    // 变声：chipmunk | deep | robot | echo
 }
 
 func (c *Clip) EndUs() int64 { return c.StartUs + c.DurationUs }

@@ -13,6 +13,7 @@ import { ratioLabel } from "@/home/NewWizard";
 import { ExportPreview } from "./ExportPreview";
 import { exportDims, RATIO_DIMS, reshapes, trimOf } from "./exportFrame";
 import { regionOf, stamp } from "./region";
+import { SoloExportNote } from "./sound/SoloExportNote";
 
 const RES: { id: ExportOptions["resolution"]; name: string }[] = [
   { id: "720", name: "720P" },
@@ -174,6 +175,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
           <Notices list={notices} />
         </div>
         <div className="ex-form">
+          <SoloExportNote />
           <Field label="标题"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="范围" hint={picked ? "只导出选定的这一段。要导出全部，点「整条」" : region ? undefined : [`想只导出一段：按住 Shift 在时间线的标尺上拖`, keys.of("region.in") && keys.of("region.out") && `或按 ${keys.of("region.in")}、${keys.of("region.out")} 设入点和出点`].filter(Boolean).join("，")}>
             <Seg aria-label="导出范围" value={picked ? "part" : "whole"} onChange={(v) => setPart(v === "part")}

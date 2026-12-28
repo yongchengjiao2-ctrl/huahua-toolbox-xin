@@ -2105,6 +2105,10 @@ func resolveToolInfo(toolID, toolName, scene string) (string, string) {
 	tid := strings.TrimSpace(toolID)
 	tname := strings.TrimSpace(toolName)
 	sc := strings.ToLower(strings.TrimSpace(scene))
+	// 场景名带秒数（如「声音设计 · 9.96 秒」），归到花花剪辑，免得每个秒数变成一个工具。
+	if strings.HasPrefix(sc, "声音设计 · ") || strings.HasPrefix(sc, "拆分声音 · ") {
+		sc = "ai_roughcut"
+	}
 
 	type pair struct{ id, name string }
 	known := map[string]pair{

@@ -18,6 +18,7 @@ import { mixGain } from "./mix";
 import { clockWait, followClock } from "./sound/follow";
 import { askReverse, reversedFile, reverseSay, useReverse } from "./sound/reverse";
 import { levelAt, setLoud } from "./sound/level";
+import { useMaster } from "./sound/solo";
 import { duckSpans } from "./mixSpans";
 import { gradeCss } from "./looks";
 import { before, drawTransition, transitionAt, visibleAt } from "./joins";
@@ -119,7 +120,7 @@ function syncTail(el: El, c: Clip, t: number, playing: boolean, rate = 1, at?: A
 function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, at?: At) {
   const want = Math.max(0, srcTime(c, t, at)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
-  el.muted = muted;
+  el.muted = muted || useMaster.getState().off;
   setLoud(el, levelAt(c, t - c.startUs) * mix);
   if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
   if (el.readyState===0) return;

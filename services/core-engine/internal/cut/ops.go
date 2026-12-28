@@ -466,7 +466,7 @@ func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
 	if overlaps(t, c.StartUs, c.DurationUs, c.ID) {
 		// 找一条同类且空闲的轨道，没有就新建
 		for _, other := range p.Tracks {
-			if other.Kind == t.Kind && other.AudioRole == t.AudioRole && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
+			if other.Kind == t.Kind && other.AudioRole == t.AudioRole && other.SoundKind == t.SoundKind && (t.SoundKind == "" || other.Muted == t.Muted) && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
 				other.Clips = append(other.Clips, c)
 				sortClips(other)
 				return other
@@ -474,6 +474,7 @@ func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
 		}
 		nt := addTrack(p, t.Kind, "")
 		nt.AudioRole = t.AudioRole
+		keepSoundTrack(nt, t)
 		nt.Clips = append(nt.Clips, c)
 		return nt
 	}
@@ -786,6 +787,7 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.NewTrack {
 		dst = addTrack(p, src.Kind, "")
 		dst.AudioRole = src.AudioRole
+		keepSoundTrack(dst, src)
 	} else if a.TrackID != "" && a.TrackID != src.ID {
 		dst = p.FindTrack(a.TrackID)
 		if dst == nil {
@@ -837,6 +839,7 @@ func moveToNewTracks(p *Project, ids []string, removeEmpty bool) (*OpResult, err
 		}
 		dst := addTrack(p, src.Kind, "")
 		dst.AudioRole = src.AudioRole
+		keepSoundTrack(dst, src)
 		dst.Clips = take
 		sortClips(dst)
 		src.Clips = append([]*Clip{}, stay...)
