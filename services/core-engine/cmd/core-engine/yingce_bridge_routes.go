@@ -10,24 +10,34 @@ package main
 import (
 	"net/http"
 	"net/http/httputil"
+	"regexp"
 	"strings"
 )
 
-// isYingceBridgeDevicePath 与引擎 internal/huahua/local_bridge.go 的 IsBridgeDevicePath 保持一致。
-func isYingceBridgeDevicePath(method, path string) bool {
-	switch path {
-	case "/api/bridge/download/skill.md":
-		return method == http.MethodGet
-	case "/api/bridge/device-authorizations", "/api/bridge/device-authorizations/token", "/api/bridge/device-tokens/refresh":
-		return method == http.MethodPost
-	}
-	return strings.HasPrefix(path, "/api/bridge/v1/") || isArkPortraitCallback(method, path)
+// yingceDevicePaths 逐个列出客户端调用的接口：配对、令牌续期、长连接、本机 MCP、产物上传下载，
+// 以及方舟真人认证完成后手机浏览器的回跳（凭一次性 state 校验，手机上没有花花登录态；上游要求回调只能填站点根地址）。
+// 登录网关据此放行，凭证由引擎校验，所以只写精确的方法和路径，不写前缀。与引擎 internal/huahua/local_bridge.go 保持一致。
+var yingceDevicePaths = map[string]*regexp.Regexp{
+	"GET":  regexp.MustCompile(`^/api/(?:bridge/(?:download/skill\.md|v1/(?:connect|whoami|artifacts/[\w-]+/download|mcp/(?:canvases(?:/[^/]+)?|assets|tasks/[^/]+)))|ark-portraits/callback/[^/]+)$`),
+	"POST": regexp.MustCompile(`^/api/bridge/(?:device-authorizations(?:/token)?|device-tokens/refresh|v1/(?:unpair|mcp/canvases/[^/]+/ops))$`),
+	"PUT":  regexp.MustCompile(`^/api/bridge/v1/artifacts/[\w-]+/upload$`),
 }
 
-// isArkPortraitCallback 是方舟真人认证完成后手机浏览器回跳的地址，凭一次性 state 校验，手机上没有花花登录态。
-// 上游要求回调地址只能填「站点根地址」，所以也落在根路径。
-func isArkPortraitCallback(method, path string) bool {
-	return method == http.MethodGet && strings.HasPrefix(path, "/api/ark-portraits/callback/")
+func isYingceBridgeDevicePath(method, path string) bool {
+	pattern := yingceDevicePaths[method]
+	return pattern != nil && pattern.MatchString(path)
+}
+
+// yingceSignedResource 是引擎签名的素材地址，自带签名和有效期。
+var yingceSignedResource = regexp.MustCompile(`^/api/public/resources/[\w-]+/file(?:/[^/]+)?$`)
+
+// isCanvasSelfAuthRequest 判断请求是否由画布引擎自己校验凭证（签名、设备令牌、一次性状态码），登录网关不拦。
+// 画布的其余接口都在 /yingce-canvas 下，由那里按登录身份处理。
+func isCanvasSelfAuthRequest(method, path string) bool {
+	if (method == http.MethodGet || method == http.MethodHead) && yingceSignedResource.MatchString(path) {
+		return true
+	}
+	return isYingceBridgeDevicePath(method, path)
 }
 
 func registerYingceBridgeRoutes(mux *http.ServeMux, ensure func(*http.Request) (*httputil.ReverseProxy, error), ssoSecret string) {
