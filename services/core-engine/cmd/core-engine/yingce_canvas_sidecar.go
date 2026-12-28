@@ -697,6 +697,7 @@ func registerEmbeddedYingceCanvasRoutes(
 	// （HC-15：成片剪辑里的分段视频、原声波形、缩略图都读不到）。这类地址自带签名和有效期，引擎自己校验，
 	// 这里只转发 GET/HEAD，不注入任何花花身份头。
 	mux.HandleFunc(yingcePublicResourcePrefix, yingcePublicResourceHandler(mgr.ensureRunning))
+	registerYingceBridgeRoutes(mux, mgr.ensureRunning, mgr.ssoSecret) // HC-23：「本地连接」桌面客户端
 
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
 		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account

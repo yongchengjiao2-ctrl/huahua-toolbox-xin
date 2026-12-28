@@ -248,6 +248,14 @@ func (b *Bridge) Middleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		// HC-23：密钥对得上，说明请求来自 core-engine，它带来的访问域名可信。
+		if host := strings.TrimSpace(c.GetHeader("X-Forwarded-Host")); host != "" {
+			c.Set(TrustedHostKey, host)
+		}
+		if IsBridgeDevicePath(c.Request.Method, path) {
+			c.Next()
+			return
+		}
 		if msg, blocked := lockdownMessage(c.Request.Method, path); blocked {
 			abortJSON(c, http.StatusForbidden, msg)
 			return

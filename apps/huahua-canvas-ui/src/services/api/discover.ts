@@ -1,3 +1,4 @@
+import { withHuahuaApiPrefixDeep } from "@/huahua/brand";
 import { compactApiParams, http } from "@/services/api/request";
 import type { PublicCanvasShareProject } from "@/services/api/canvas-share";
 
@@ -98,14 +99,14 @@ export function listPublicDiscoverCanvases(params: { page?: number; pageSize?: n
         }),
         signal,
         session: "public",
-    });
+    }).then(withHuahuaApiPrefixDeep);
 }
 
 export function getPublicDiscoverCanvas(id: string, signal?: AbortSignal) {
     return http.get<PublicDiscoverCanvasDetail>(`/public/discover/canvases/${encodeURIComponent(id)}`, {
         signal,
         session: "public",
-    });
+    }).then(withHuahuaApiPrefixDeep);
 }
 
 export function toggleDiscoverCanvasLike(id: string) {
@@ -138,11 +139,11 @@ export function listAdminDiscoverCanvases(params: { page?: number; pageSize?: nu
             sort: params.sort || undefined,
         }),
         signal,
-    });
+    }).then(withHuahuaApiPrefixDeep);
 }
 
 export function getAdminDiscoverCanvas(id: string, signal?: AbortSignal) {
-    return http.get<PublicDiscoverCanvasDetail>(`/admin/discover/canvases/${encodeURIComponent(id)}`, { signal });
+    return http.get<PublicDiscoverCanvasDetail>(`/admin/discover/canvases/${encodeURIComponent(id)}`, { signal }).then(withHuahuaApiPrefixDeep);
 }
 
 export function createAdminDiscoverCanvas(body: AdminCreateDiscoverCanvasBody) {

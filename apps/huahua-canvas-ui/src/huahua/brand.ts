@@ -69,6 +69,17 @@ export function withHuahuaApiPrefix(url: string, apiBase: string = HUAHUA_API_BA
     return base + url.slice("/api".length);
 }
 
+/**
+ * 只读数据（分享画布、发现画布等）里引擎给的都是 /api/… 根路径地址，整份换成带部署前缀的地址。
+ * 只用于拿来显示、不会再存回去的数据；会回写的画布和素材不要用。
+ */
+export function withHuahuaApiPrefixDeep<T>(value: T): T {
+    if (typeof value === "string") return withHuahuaApiPrefix(value) as T;
+    if (Array.isArray(value)) return value.map((item) => withHuahuaApiPrefixDeep(item)) as T;
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withHuahuaApiPrefixDeep(item)])) as T;
+    return value;
+}
+
 /** 运行时数据（后端返回的插件清单等）里的上游中文品牌名换成花花画布；标识符、地址不含中文品牌名，不受影响。 */
 export function replaceBrandDeep<T>(value: T): T {
     if (typeof value === "string") return value.replace(/影策画布|影策/g, HUAHUA_BRAND.name) as T;

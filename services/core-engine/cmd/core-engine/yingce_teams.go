@@ -304,8 +304,8 @@ func (m *yingceSidecarManager) serveHuahuaTeamAPI(w http.ResponseWriter, r *http
 					mine = mem
 				}
 			}
-			role := "member"
-			if huahuaTeamRole(t, mine) != "member" {
+			role, detailed := "member", huahuaTeamRole(t, mine)
+			if detailed != "member" {
 				role = "owner"
 			}
 			reserved := int64(0)
@@ -313,7 +313,7 @@ func (m *yingceSidecarManager) serveHuahuaTeamAPI(w http.ResponseWriter, r *http
 				reserved = mine.TotalReservedMicros
 			}
 			spaces = append(spaces, map[string]any{
-				"teamId": canvasTeamID(t.ID), "name": t.Name, "role": role,
+				"teamId": canvasTeamID(t.ID), "name": t.Name, "role": role, "huahuaRole": detailed,
 				"availableMicrocredits": huahuaMemberUsable(t, mine), "reservedMicrocredits": reserved,
 				"poolAvailableMicrocredits": t.PoolAvailableMicros,
 			})

@@ -1,3 +1,4 @@
+import { stripAppBase } from "@/huahua/brand";
 import { hasSkillLibraryAccess, useSkillLibraryAccess } from "@/lib/skill-access";
 import { createClientUUID } from "@/lib/client-id";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
@@ -226,9 +227,13 @@ function applyAgentPageActivity(event: AgentEvent, runId: string, eventTool: str
     }
 }
 
+/** 浏览器当前位置对应的路由地址（去掉部署前缀，才能和 navigate 用的路由比较）。 */
+function currentRoute() {
+    return `${stripAppBase(window.location.pathname)}${window.location.search}${window.location.hash}`;
+}
+
 function waitForPageNavigation(route: string, onReached: () => void, onTimeout: () => void) {
     const deadline = Date.now() + PAGE_NAVIGATION_TIMEOUT;
-    const currentRoute = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const check = () => {
         if (currentRoute() === route) {
             onReached();
@@ -1369,7 +1374,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                   ? dramaProjectDestination(destination)
                                   : workspaceAgentDestination(destination, { admin: user?.role === "admin", features, referralAvailable });
                         const onOriginalPage = user?.status === "active" && currentLocation.current.epoch === (submitted?.epoch ?? currentLocation.current.epoch) && sameAgentRequestTarget(run, currentAgentTarget());
-                        const onAgentNavigationPage = agentNavigationTarget.current?.runId === run.id && `${window.location.pathname}${window.location.search}${window.location.hash}` === agentNavigationTarget.current.route;
+                        const onAgentNavigationPage = agentNavigationTarget.current?.runId === run.id && currentRoute() === agentNavigationTarget.current.route;
                         const replayingPageObservation = event.type === "page_observation_retry";
                         const controlResult = agentEventResult(event);
                         const control = typeof controlResult.control === "object" && controlResult.control !== null && "action" in controlResult.control ? controlResult.control.action : undefined;

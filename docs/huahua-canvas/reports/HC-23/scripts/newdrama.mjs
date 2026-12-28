@@ -1,0 +1,6 @@
+import fs from 'node:fs';import {SITES,S,login,api} from './lib.mjs';
+await Promise.all(['up','hh'].map(async s=>{const site=SITES[s],a=await login(site),f=`${S}/par/seed-${s}.json`,seed=JSON.parse(fs.readFileSync(f));
+const d=await api(site,a,'POST','/dramas',{name:'城门送别',chapters:[{title:'第一集',text:'镜号,时长,画面,台词\n1,4,清晨的城门缓缓打开,\n2,4,少女背着行囊走出城门,\n3,4,她回头望向城楼,'}],settings:{passthrough:true,videoContinuity:'tail_frame'},budgetMicrocredits:0,start:false,sourceFormat:'storyboard',episodeMode:'chapter'});
+const id=d.project.id;await api(site,a,'POST',`/dramas/${id}/start`);let ep;for(let i=0;i<40;i++){const x=await api(site,a,'GET','/dramas/'+id);ep=x.episodes?.[0];if(ep?.stats?.promptReady>=3||ep?.stage==='review')break;await new Promise(r=>setTimeout(r,700))}
+seed.drama=id;seed.ep=ep.id;fs.writeFileSync(f,JSON.stringify(seed));for(const g of [[1,2,3],[0,1,2]]){const r=await api(site,a,'POST',`/dramas/${id}/episodes/${ep.id}/segments/generate`,{segments:g}).catch(e=>e.message.slice(0,250));console.log(s,g,JSON.stringify(r));if(r.queued)break}
+for(let i=0;i<16;i++){await new Promise(r=>setTimeout(r,5000));const x=await api(site,a,'GET','/dramas/'+id);const st=x.episodes[0].stats;if(st.videoGenerated>=3||st.failed||i===15){console.log(s,JSON.stringify(x.episodes[0].stage),JSON.stringify(st));break}}}));
