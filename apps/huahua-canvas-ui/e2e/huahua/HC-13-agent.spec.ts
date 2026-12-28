@@ -234,8 +234,9 @@ test("HC-13 二组：媒体生成、附件、引用（B01–B08）", async ({ br
         await page.waitForTimeout(700);
         await expect(status(page)).toHaveText(/已完成/, { timeout: 30_000 });
     });
+    // 要求带 data-node-id：节点标题栏也有 data-node-kind，世界引擎节点的标题栏不会被 :not 排除
     await step("B06", "选中节点随消息带上，可去掉", async () => {
-        await page.locator('[data-node-kind="video"]:not([data-node-id^="previs-"])').first().click({ position: { x: 40, y: 200 } });
+        await page.locator('[data-node-id][data-node-kind="video"]:not([data-node-id^="previs-"])').first().click({ position: { x: 40, y: 200 } });
         await expect(panel(page).getByText(/已选 1 个节点/)).toBeVisible();
         await button(page, "这条消息不带选中的节点").click();
     });
