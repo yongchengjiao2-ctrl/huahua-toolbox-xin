@@ -147,6 +147,7 @@ export const api = {
   speechLicenses: () => req<{ name: string; text: string }[]>("GET", "/api/cut/speech/licenses"),
   /** 识别草稿里还没听过的视频，全部听完才返回 */
   hearAll: (pid: string, mediaId?: string) => req<{ count: number }>("POST", `/api/cut/projects/${pid}/speech`, { mediaId }),
+  clearPreviews: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-previews"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),

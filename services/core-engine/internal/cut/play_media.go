@@ -157,7 +157,11 @@ func (e *Engine) PlayMedia(projectID string, broken, slow []string) (map[string]
 	}
 	for _, id := range broken {
 		if m := p.FindMedia(id); m != nil {
-			e.play.broken[playKey(m, false)] = true
+			key := playKey(m, false)
+			if pr := e.play.probes[key]; !e.play.broken[key] && (pr == nil || pr.bad == "") {
+				e.play.broken[key] = true
+				delete(e.play.probes, key) // 也可能是文件刚被挪走、网络盘断了：先重新看一眼，再决定要不要做预览文件
+			}
 		}
 	}
 	for _, id := range slow {
@@ -261,6 +265,8 @@ func (e *Engine) playFilesLocked(ctx context.Context, projectID, dir string, hav
 		found := false
 		for _, name := range have {
 			if a, b, ok := playSpan(name, prefix, ext); ok && a <= n.from+1000 && b >= n.to-1000 {
+				now := time.Now()
+				_ = os.Chtimes(filepath.Join(dir, name), now, now) // 最近用过，清理时排在后面
 				add(PlayFile{Status: "ready", Progress: 1, File: name, FromUs: a, ToUs: b})
 				found = true
 				break
@@ -342,6 +348,14 @@ func (e *Engine) probePlay(ctx context.Context, projectID string, m Media, pr *p
 	}
 	v.at = time.Now()
 	*pr = v
+	if v.bad != "" { // 不是格式的问题：文件回来以后照常播，之前没做成的也重新做
+		delete(e.play.broken, playKey(&m, false))
+		for path, j := range e.play.jobs {
+			if j.Status == "failed" && j.media.ID == m.ID && j.project == projectID {
+				delete(e.play.jobs, path)
+			}
+		}
+	}
 	e.play.mu.Unlock()
 	e.sayPlay(projectID)
 }
@@ -498,7 +512,60 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("%v %s", err, lastLine(log.String()))
 	}
-	return os.Rename(tmp, j.path)
+	if err := os.Rename(tmp, j.path); err != nil {
+		return err
+	}
+	e.trimPlay(j.project)
+	return nil
+}
+
+// playFileInfo 磁盘上的一份预览文件。
+type playFileInfo struct {
+	path, project string
+	size          int64
+	used          time.Time
+}
+
+func (e *Engine) playFiles() (list []playFileInfo, total int64) {
+	paths, _ := filepath.Glob(filepath.Join(e.DataDir, "projects", "*", "cache", "play", "*"))
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			list = append(list, playFileInfo{p, filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(p)))), st.Size(), st.ModTime()})
+			total += st.Size()
+		}
+	}
+	return
+}
+
+// trimPlay 超过设置的上限时，从最久没用的删起。正在看的草稿最近一天用过的留着，不然刚做好又删掉、反复重做。
+func (e *Engine) trimPlay(active string) {
+	list, total := e.playFiles()
+	limit := int64(e.GetSettings().PreviewLimitGB) << 30
+	slices.SortFunc(list, func(a, b playFileInfo) int { return a.used.Compare(b.used) })
+	for _, f := range list {
+		if total <= limit {
+			return
+		}
+		if strings.HasSuffix(f.path, ".tmp") || f.project == active && time.Since(f.used) < 24*time.Hour {
+			continue
+		}
+		if os.Remove(f.path) == nil { // 正在播的在 Windows 上删不掉，下次再说
+			total -= f.size
+		}
+	}
+}
+
+// ClearPlayFiles 删除所有草稿的预览文件，返回释放的字节数。正开着的草稿会按需要重新做。
+func (e *Engine) ClearPlayFiles() (freed int64) {
+	e.StopPlayJobs("")
+	list, _ := e.playFiles()
+	for _, f := range list {
+		if os.Remove(f.path) == nil {
+			freed += f.size
+		}
+	}
+	e.sayPlay(e.Active())
+	return freed
 }
 
 func (s *Server) playMedia(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,9 @@ export const useSources = create<{ id: string; media: Record<string, PlayMedia> 
 
 /** 播放器放不了的素材，告诉引擎去做预览文件 */
 const broken = new Set<string>(), slow = new Set<string>(), strikes = new Map<string, number>();
+/** 文件回来的时刻：在这之前判定放不了的，重新打开 */
+const back = new Map<string, number>();
+export const backAt = (mid: string) => back.get(mid) || 0;
 let asking = false, again: string | undefined, timer = 0, retry = 0;
 export function askSources(id: string, wait = 0) {
   window.clearTimeout(timer);
@@ -22,7 +25,11 @@ async function ask(id: string) {
   if (asking) { again = id; return; }
   asking = true;
   try {
-    const { media } = await api.playMedia(id, [...broken], [...slow]);
+    const old = useSources.getState(), { media } = await api.playMedia(id, [...broken], [...slow]);
+    for (const [mid, m] of Object.entries(media)) {
+      if (m.bad) broken.delete(mid); // 是文件读不到，不是格式放不了
+      else if (old.id === id && old.media[mid]?.bad) back.set(mid, performance.now());
+    }
     useSources.setState({ id, media });
     window.clearTimeout(retry);
     if (Object.values(media).some((m) => m.bad)) retry = window.setTimeout(() => void ask(id), 4000); // 等文件回来、网络盘连上

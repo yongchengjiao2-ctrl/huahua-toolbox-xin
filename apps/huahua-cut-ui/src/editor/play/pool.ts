@@ -5,7 +5,7 @@ import { US } from "@/lib/util";
 import { srcAt } from "../anim";
 import { quiet } from "../sound/level";
 import { carries, type Need } from "./plan";
-import { reportBroken, reportSlow, type Source, sourceOf } from "./source";
+import { backAt, reportBroken, reportSlow, type Source, sourceOf } from "./source";
 
 export type El = HTMLVideoElement | HTMLAudioElement;
 /** 提前这么多秒先悄悄播起来，轮到它时已经在走了 */
@@ -83,7 +83,8 @@ export class Pool {
       const same = s.source.src === source.src;
       if (same) s.source = source;
       const fine = !s.bad && s.el.readyState >= 2 && s.mid === clip.mediaId && !back && !s.source.src.includes("/reversed/") && (s.source.covers?.(clip) ?? true);
-      if (!(same && !(s.bad && now - s.bad.at > 3000 && s.bad.code === 2)) && !(live && fine && !same)) { this.slots.delete(clip.id); drop(s.el); s = undefined; }
+      const again = s.bad && (backAt(s.mid) > s.bad.at || (now - s.bad.at > 3000 && s.bad.code === 2));
+      if (!(same && !again) && !(live && fine && !same)) { this.slots.delete(clip.id); drop(s.el); s = undefined; }
     }
     if (!s) s = this.take(clip, kind, source, now);
     if (!s) {

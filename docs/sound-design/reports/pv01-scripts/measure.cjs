@@ -1,5 +1,5 @@
 // 播放测量：真引擎、真界面、真鼠标。逐帧从播放器画布读回画面：是不是黑的、显示的是哪个素材的哪一帧，再和正在播的声音对时间。
-// 用法 node measure.cjs <工作目录> <引擎端口> <素材目录> <basic|mixed> <local|nas> <full|jump|loop> <结果.json>
+// 用法 node measure.cjs <工作目录> <引擎端口> <素材目录> <basic|mixed|long> <local|nas> <full|jump|loop|part|edit> <结果.json>
 const { chromium } = require('playwright'); const fs = require('fs'); const build = require('./build.cjs'), net = require('./net.cjs');
 const [, , W, PORT, MEDIA, KIND, NET, WHAT, OUT] = process.argv, US = 1e6;
 (async () => {
@@ -39,15 +39,24 @@ const [, , W, PORT, MEDIA, KIND, NET, WHAT, OUT] = process.argv, US = 1e6;
   const cv = c.locator('.tl-scroll canvas'), px = async () => Math.exp(+(await c.locator('.tl-zoom input').inputValue())); while ((await px()) * 47 > (await cv.boundingBox()).width - 30) await c.locator('.tl-zoom button').first().click();
   const X = async (s) => (await cv.boundingBox()).x + 8 + s * (await px()), Y = async () => (await cv.boundingBox()).y + 8, playing = () => c.locator('.playbtn[aria-label="暂停"]').count();
   const total = Math.max(...project.tracks.flatMap((t) => t.clips.map((x) => x.startUs + x.durationUs))) / US, runs = [], cpu0 = process.cpuUsage();
+  // 浏览器全部进程占的内存
+  const rss = () => { const ps = require('child_process').execFileSync('ps', ['-eo', 'pid,ppid,rss,args']).toString().split('\n').map((l) => l.trim().split(/\s+/)), kids = new Set([String(process.pid)]); let sum = 0; for (let k = 0; k < 6; k++) for (const [pid, up] of ps) if (kids.has(up)) kids.add(pid); for (const [pid, , kb, ...a] of ps) if (kids.has(pid) && /chrom|headless/.test(a.join(' '))) sum += +kb; return Math.round(sum / 1024); };
   // 一趟：按下播放，到停下（或播够 sec 秒）；拿回逐帧记录
   const go = async (name, from, sec) => {
     await c.evaluate(() => { window.__m.rows = []; window.__m.on = true; }); const t0 = Date.now(); await c.locator('.playbtn').click(); let halt = 0;
     while (Date.now() - t0 < (sec || total * 4) * 1000) { await c.waitForTimeout(100); if (!(await playing())) { if (Date.now() - t0 < 500) continue; const at = await c.locator('.tc').first().innerText(); if (!at.startsWith('00:00:4' + String(Math.floor(total - 0.05) % 10)) && !sec && halt < 6) { halt++; await c.locator('.playbtn').click(); continue; } break; } }
     if (await playing()) await c.locator('.playbtn').click(); const rows = await c.evaluate(() => { window.__m.on = false; return window.__m.rows; }); if (NEW) { const { media } = await api('GET', `/api/cut/projects/${made.id}/play`); for (const [m, v] of Object.entries(media)) for (const f of [...(v.picture || []), ...(v.sound || [])]) if (f.file) fileOf[f.file] = [m, f.fromUs / 1e6]; }
-    runs.push({ name, from, halt, ...study(rows, project, !sec) });
+    runs.push({ name, from, halt, rss: rss(), ...study(rows, project, !sec) });
   };
   if (WHAT === 'full') await go('从头播', 0);
   if (WHAT === 'loop') for (let i = 0; i < 3; i++) await go(`第 ${i + 1} 遍`, 0);
+  if (WHAT === 'part') await go('从头播 60 秒', 0, 60);
+  if (WHAT === 'edit') { // 边播边改：调音量、切开、调色、删掉再撤销，每 1.5 秒一次
+    const U = '/api/cut/projects/' + made.id, ops = (ops) => api('POST', U + '/ops', { label: '边播边改', ops }); let n = 0, stop = false;
+    const work = (async () => { await c.waitForTimeout(1500); for (let k = 0; !stop; k++) { const p = (await api('GET', U)).project, t = Math.max(0, await c.evaluate(() => { const m = /(\d+):(\d+):(\d+):(\d+)/.exec(document.querySelector('.tc').innerText); return +m[2] * 60 + +m[3]; })) * US, m = p.tracks.find((x) => x.main).clips, i = m.findIndex((x) => x.startUs > t), a = m[i + 1], v = p.tracks.find((x) => x.audioRole === 'dialogue').clips.find((x) => x.startUs + x.durationUs > t); if (!a) break;
+      if (k % 4 === 0 && v) await ops([{ type: 'set_clip', args: { clipId: v.id, patch: { volume: 0.6 } } }]); else if (k % 4 === 1) await ops([{ type: 'split_clip', args: { clipId: a.id, atUs: Math.round(a.startUs + a.durationUs / 2) } }]); else if (k % 4 === 2) await ops([{ type: 'set_clip', args: { clipId: m[Math.max(0, i - 1)].id, patch: { grade: { intensity: 1, exposure: 0.1, contrast: 0.1, saturation: 0.1, temperature: 0, tint: 0, highlights: 0, shadows: 0 } } } }]); else { await ops([{ type: 'delete_clips', args: { clipIds: [m.at(-1).id] } }]); n++; await c.waitForTimeout(300); await api('POST', U + '/undo', {}); n--; } if (k % 4 !== 3) n++; await c.waitForTimeout(1500); } })();
+    await go('边播边改 25 秒', 0, 25); stop = true; await work; while (n-- > 0) await api('POST', U + '/undo', {});
+  }
   if (WHAT === 'jump') { for (const s of [5.3, 17.6, 31.4, 40.2]) { await c.mouse.click(await X(s), await Y()); await c.waitForTimeout(700); await go(`跳到 ${s} 秒播`, s, 4); }
     for (const [a, z] of [[2, 25], [38, 11], [12, 34]]) { await c.mouse.move(await X(a), await Y()); await c.mouse.down(); for (let i = 1; i <= 20; i++) { await c.mouse.move(await X(a + ((z - a) * i) / 20), await Y()); await c.waitForTimeout(25); } await c.mouse.up(); await go(`拖到 ${z} 秒立刻播`, z, 4); } }
   const heap = await c.evaluate(() => performance.memory?.usedJSHeapSize || 0), live = await c.evaluate(() => [...window.__els].filter((e) => e.getAttribute('src')).length);
@@ -61,10 +70,11 @@ const fileOf = {}, NEW = !process.env.OLD, CODE = { 1: 24, 13: 60 }, fpsOf = (m)
 function study(rows, p, whole) {
   const play = rows.filter((r) => r.play); if (play.length < 5) return { none: true };
   const no = (m) => { const n = p.media.find((x) => x.id === m)?.name || ''; const k = /(\d\d)\./.exec(n)?.[1]; return n.startsWith('高清265') ? 16 : n.startsWith('超清265') ? 17 : n.startsWith('可变') ? 13 : n.startsWith('超清') ? 13 + +k : n.startsWith('高清') ? +k : 0; };
+  const clock = (r) => { const m = /(\d+):(\d+):(\d+):(\d+)/.exec(r.tc || ''); return m ? +m[2] * 60 + +m[3] + +m[4] / p.fps : -1; };
   const main = p.tracks.find((t) => t.main).clips.map((c) => ({ ...c, no: no(c.mediaId) })), voice = p.tracks.filter((t) => t.audioRole === 'dialogue').flatMap((t) => t.clips);
-  const near = (list, s) => list.find((c) => s * 1e6 >= c.inUs - 6e4 && s * 1e6 <= c.inUs + c.durationUs + 6e4);
-  const at = (r) => { if (!r.code) return; const s = (r.code[1] + 0.5) / fpsOf(r.code[0]), c = near(main.filter((c) => c.no === r.code[0]), s); return c && (c.startUs / 1e6 + s - c.inUs / 1e6); };
-  const t0 = play[0].now; let black = 0, blackMs = 0, lastH, lastAt = t0, first; const dark = [], clock = (r) => { const m = /(\d+):(\d+):(\d+):(\d+)/.exec(r.tc || ''); return m ? +m[2] * 60 + +m[3] + +m[4] / p.fps : -1; }; const fades = p.tracks.find((t) => t.main).clips.filter((c) => c.transitionIn?.kind === 'fade_black').map((c) => c.startUs / 1e6); // 黑场转场本来就黑
+  const near = (list, s, now) => { let best, gap = 1e9; for (const c of list) if (s * 1e6 >= c.inUs - 6e4 && s * 1e6 <= c.inUs + c.durationUs + 6e4) { const d = Math.abs(c.startUs / 1e6 + s - c.inUs / 1e6 - now); if (d < gap) { gap = d; best = c; } } return best; }; // 同一段素材可能用了几次：取离播放头最近的
+  const at = (r) => { if (!r.code) return; const s = (r.code[1] + 0.5) / fpsOf(r.code[0]), c = near(main.filter((c) => c.no === r.code[0]), s, clock(r)); return c && (c.startUs / 1e6 + s - c.inUs / 1e6); };
+  const t0 = play[0].now; let black = 0, blackMs = 0, lastH, lastAt = t0, first; const dark = []; const fades = p.tracks.find((t) => t.main).clips.filter((c) => c.transitionIn?.kind === 'fade_black').map((c) => c.startUs / 1e6); // 黑场转场本来就黑
   const stalls = [], sync = [], shown = new Set(), gaps = [];
   play.forEach((r, i) => {
     const dt = i ? r.now - play[i - 1].now : 16; if (i) gaps.push(dt);
@@ -72,18 +82,20 @@ function study(rows, p, whole) {
     if ((r.luma < 8 || r.dark > 0.97) && !fades.some((f) => clock(r) > f - 0.15 && clock(r) < f + 0.5)) { dark.push([Math.round(r.now - t0), r.tc]); black++; blackMs += dt; }
     if (r.h !== lastH) { if (lastH !== undefined) { if (first === undefined || (r.now - lastAt > 60 && lastAt - t0 < 150)) first = r.now - t0; /* 按下播放到真的走起来，算起播，不算停顿 */ else if (r.now - lastAt > 100) stalls.push([Math.round(lastAt - t0), Math.round(r.now - lastAt)]); } lastH = r.h; lastAt = r.now; }
     if (r.code) shown.add(r.code.join()); if (T === undefined) return;
-    for (const [src, cur0] of r.snd) { const own = /media\/([^/?]+)/.exec(src)?.[1], [m, off] = own ? [own, 0] : fileOf[/play\/([^/?]+)/.exec(src)?.[1]] || [], c = m && near(voice.filter((x) => x.mediaId === m), cur0 + off), cur = cur0 + (off || 0); if (!c) continue;
+    for (const [src, cur0] of r.snd) { const own = /media\/([^/?]+)/.exec(src)?.[1], [m, off] = own ? [own, 0] : fileOf[/play\/([^/?]+)/.exec(src)?.[1]] || [], c = m && near(voice.filter((x) => x.mediaId === m), cur0 + off, clock(r)), cur = cur0 + (off || 0); if (!c) continue;
       // 一帧要显示 1/帧率 秒，声音落在这段时间里就是对上了，差值从最近的一头算
       const a = c.startUs / 1e6 + cur - c.inUs / 1e6, half = 0.5 / fpsOf(r.code[0]), e = Math.max(0, Math.abs(a - T) - half) * 1000;
       if (process.env.SYNC && e > 40) console.log(Math.round(a > T ? e : -e), 'ms 片段开始后', (T - c.startUs / 1e6).toFixed(2), '在', T.toFixed(2), '钟', clock(r).toFixed(2));
       if (Math.abs(a - T) < 2) sync.push(e);
     }
   });
+  // 切点延迟：播放头过了切点，到画面真的换成下一段，差多久
+  const cuts = []; for (const c of main) { if (!c.no || c.transitionIn) continue; const from = c.startUs / 1e6, i = play.findIndex((r, k) => k && clock(play[k - 1]) < from && clock(r) >= from && clock(r) < from + 0.3); if (i < 0) continue; for (let k = i; k < play.length && play[k].now - play[i].now < 3000; k++) { const T = at(play[k]); if (T !== undefined && T >= from - 0.01) { cuts.push(play[k].now - play[i].now); break; } } }
   const tail = play.at(-1).now - lastAt; if (!whole && tail > 100) stalls.push([Math.round(lastAt - t0), Math.round(tail)]);
   const q = (a, k) => (a.length ? Math.round([...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * k)]) : null), secs = (play.at(-1).now - t0) / 1000, vis = Math.max(...p.tracks.flatMap((t) => t.clips.map((x) => x.startUs + x.durationUs))) / 1e6;
-  return { reach: +Math.max(...play.map(clock)).toFixed(1), full: +vis.toFixed(1), secs: +secs.toFixed(1), over: whole ? +(secs - vis).toFixed(1) : undefined, first: Math.round(first ?? -1), black, blackMs: Math.round(blackMs), stalls: stalls.length, stallMs: stalls.reduce((n, s) => n + s[1], 0), worst: Math.max(0, ...stalls.map((s) => s[1])), list: stalls, dark: dark.slice(0, 400), frames: shown.size, sync50: q(sync, 0.5), sync95: q(sync, 0.95), sync99: q(sync, 0.99), syncN: sync.length, gap50: q(gaps, 0.5), gap95: q(gaps, 0.95), gapMax: q(gaps, 1), maxV: Math.max(...rows.map((r) => r.v)), maxA: Math.max(...rows.map((r) => r.a)), err: Math.max(...rows.map((r) => r.err)) };
+  return { cuts: cuts.length, cut50: q(cuts, 0.5), cut95: q(cuts, 0.95), cutMax: q(cuts, 1), reach: +Math.max(...play.map(clock)).toFixed(1), full: +vis.toFixed(1), secs: +secs.toFixed(1), over: whole ? +(secs - vis).toFixed(1) : undefined, first: Math.round(first ?? -1), black, blackMs: Math.round(blackMs), stalls: stalls.length, stallMs: stalls.reduce((n, s) => n + s[1], 0), worst: Math.max(0, ...stalls.map((s) => s[1])), list: stalls, dark: dark.slice(0, 400), frames: shown.size, sync50: q(sync, 0.5), sync95: q(sync, 0.95), sync99: q(sync, 0.99), syncN: sync.length, gap50: q(gaps, 0.5), gap95: q(gaps, 0.95), gapMax: q(gaps, 1), maxV: Math.max(...rows.map((r) => r.v)), maxA: Math.max(...rows.map((r) => r.a)), err: Math.max(...rows.map((r) => r.err)) };
 }
 function show(o) {
   console.log(`== ${o.kind} ${o.net} ${o.what}：${o.clips} 段 ${o.tracks} 轨 ${o.media} 素材；同时连接最多 ${o.maxConn}，请求 ${o.reqs} 次，读 ${o.readMB} MB，内存 ${o.heapMB} MB，留着的元素 ${o.live} ${o.errs.join(';')}`);
-  for (const r of o.runs) console.log(r.none ? `  ${r.name} 没播起来` : `  ${r.name}：用时 ${r.secs}s${r.over !== undefined ? `（多 ${r.over}s）` : ''} 起播 ${r.first}ms 黑 ${r.black} 帧/${r.blackMs}ms 停顿 ${r.stalls} 次共 ${r.stallMs}ms 最长 ${r.worst}ms${r.halt ? ` 自己停下 ${r.halt} 次` : ''}${r.over !== undefined && r.reach < r.full - 0.5 ? `，只播到 ${r.reach} 秒` : ''} 声画差 中位 ${r.sync50} 95% ${r.sync95} 99% ${r.sync99} | 显示 ${r.frames} 帧 刷新间隔 ${r.gap50}/${r.gap95}/${r.gapMax}ms 元素 视频${r.maxV} 音频${r.maxA} 出错${r.err}`);
+  for (const r of o.runs) console.log(r.none ? `  ${r.name} 没播起来` : `  ${r.name}：用时 ${r.secs}s${r.over !== undefined ? `（多 ${r.over}s）` : ''} 起播 ${r.first}ms 黑 ${r.black} 帧/${r.blackMs}ms 停顿 ${r.stalls} 次共 ${r.stallMs}ms 最长 ${r.worst}ms${r.halt ? ` 自己停下 ${r.halt} 次` : ''}${r.over !== undefined && r.reach < r.full - 0.5 ? `，只播到 ${r.reach} 秒` : ''} 声画差 中位 ${r.sync50} 95% ${r.sync95} 99% ${r.sync99} 切点延迟 ${r.cut50}/${r.cut95}/${r.cutMax}ms（${r.cuts} 处）| 显示 ${r.frames} 帧 内存 ${r.rss}MB 刷新间隔 ${r.gap50}/${r.gap95}/${r.gapMax}ms 元素 视频${r.maxV} 音频${r.maxA} 出错${r.err}`);
 }

@@ -1,4 +1,5 @@
 // 夹在浏览器和引擎之间：数同时有几条素材连接；nas 模式把读原始素材的地址变慢（引擎生成在本机的预览文件不变慢）。
+// drop = 平时不慢，第一次读素材后第 18–26 秒断开：正在读的断掉，新的连不上，之后恢复
 // 网络盘：全部连接共用每秒 rate 字节，每次打开等 lat 毫秒，平均每 every 毫秒整体卡住 hang 毫秒
 const http = require('http');
 const NAS = { rate: 10e6, lat: 40, every: 3000, hang: 500 };
@@ -9,6 +10,7 @@ module.exports = (engine, mode) => new Promise((done) => {
   const timer = nas && setInterval(() => { const n = Date.now(); if (n < stuck) { last = n; return; } if (rnd() < 10 / nas.every) stuck = n + nas.hang * (0.4 + rnd() * 1.2); budget = Math.min(nas.rate / 20, budget + ((n - last) / 1000) * nas.rate); last = n; while (budget > 0 && waiters.length) { const w = waiters.shift(); budget -= w.n; w.go(); } }, 10);
   const srvs = [], lanes = {}; const serve = (engine) => http.createServer((q, s) => {
     const raw = /\/media\/[^/]+\/file/.test(q.url), clip = raw || /\/(reversed|play)\/[^?]/.test(q.url);
+    if (raw && mode === 'drop') { st.t0 ??= Date.now(); const t = Date.now() - st.t0, live = (st.live ??= new Set()); if (t > 18000 && t < 26000) return void q.socket.destroy(); live.add(q.socket); s.on('close', () => live.delete(q.socket)); st.cut ??= setTimeout(() => { for (const x of live) x.destroy(); }, 18000 - t); }
     const go = () => {
       const u = http.request({ host: '127.0.0.1', port: engine, path: q.url, method: q.method, headers: { ...q.headers, host: '127.0.0.1:' + engine, ...(q.headers.origin && { origin: 'http://127.0.0.1:' + engine }) }, agent }, (r) => {
         if (/\/api\/cut\/info/.test(q.url)) { const b = []; r.on('data', (x) => b.push(x)); return void r.on('end', async () => { let j = JSON.parse(Buffer.concat(b)); if (j.lanes) j.lanes = await Promise.all(j.lanes.map(lane)); s.writeHead(r.statusCode, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); }); }

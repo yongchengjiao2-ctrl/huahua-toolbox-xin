@@ -260,12 +260,13 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
 /** 画静止的一帧，给导出页的预览用。自己一套媒体元素，不碰播放器正在放的。paint 返回假表示视频还没解出来，等会儿再画 */
 export function stillPainter() {
   const pool = new Pool();
-  let seen: Seen = { live: new Set(), alive: new Set(), pending: false };
+  const blank = (): Seen => ({ paint: true, live: new Set(), pending: "", hold: false, bad: "" });
+  let seen = blank();
   return {
-    begin() { seen = { live: new Set(), alive: new Set(), pending: false }; },
+    begin() { seen = blank(); },
     tracks(ctx: CanvasRenderingContext2D, p: Project, t: number, W: number, H: number) { paintTracks(ctx, pool, p, t, false, W, H, () => [], seen, TOP); },
-    end() { pool.pauseExcept(seen.live); pool.sweep(seen.alive); return !seen.pending; },
-    drop() { pool.sweep(new Set()); pool.trim(0); },
+    end() { pool.sweep(seen.live, false); return !seen.pending && !seen.hold; },
+    drop() { pool.close(); },
   };
 }
 

@@ -211,6 +211,9 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/storage", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.StorageInfo())
 	})
+	api("POST /api/cut/storage/clear-previews", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]int64{"freed": s.E.ClearPlayFiles()})
+	})
 	api("POST /api/cut/storage/clear-cache", func(w http.ResponseWriter, r *http.Request) {
 		n, err := s.E.ClearCache()
 		reply(w, map[string]int64{"freed": n}, err)

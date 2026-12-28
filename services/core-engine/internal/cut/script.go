@@ -172,6 +172,7 @@ type StorageInfo struct {
 	DataDir     string `json:"dataDir"`
 	Projects    int    `json:"projects"`
 	CacheBytes  int64  `json:"cacheBytes"`  // 缩略图、波形，可清理，用到时自动重建
+	PlayBytes   int64  `json:"playBytes"`   // 预览文件，已算在 CacheBytes 里
 	AIBytes     int64  `json:"aiBytes"`     // AI 生成的配音 / 图片，被草稿引用，不清理
 	UploadBytes int64  `json:"uploadBytes"` // 浏览器里选的素材，存在 uploads
 	UnusedBytes int64  `json:"unusedBytes"` // 其中没有草稿在用的
@@ -201,6 +202,7 @@ func (e *Engine) StorageInfo() StorageInfo {
 		st.CacheBytes += dirSize(e.cacheDir(ent.Name()))
 		st.AIBytes += dirSize(filepath.Join(e.ProjectDir(ent.Name()), "ai"))
 	}
+	_, st.PlayBytes = e.playFiles()
 	st.UploadBytes = dirSize(e.uploadRoot())
 	unused, _ := e.unusedUploads()
 	for _, f := range unused {
@@ -227,5 +229,6 @@ func (e *Engine) ClearCache() (int64, error) {
 		}
 		freed += n
 	}
+	e.sayPlay(e.Active()) // 预览文件也清掉了，播放器重新来问
 	return freed, nil
 }

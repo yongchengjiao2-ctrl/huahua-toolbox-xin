@@ -109,19 +109,20 @@ type Settings struct {
 	SoundMode           string  `json:"soundMode,omitempty"`
 	ConfirmMethod       bool    `json:"confirmMethod,omitempty"` // 一次性确认，不写入偏好文件
 	EditingSkill        string  `json:"editingSkill,omitempty"`
-	RequirePlanApproval bool    `json:"requirePlanApproval"`    // MCP 提交的剪辑计划需要在界面上点「执行」
-	Cursors             int     `json:"cursors"`                // 1-16
-	Pace                float64 `json:"pace"`                   // 1 | 1.5 | 2 | 5
-	CursorStyle         string  `json:"cursorStyle"`            // 光标样式 arrow | compact | crosshair
-	FollowOff           bool    `json:"followOff,omitempty"`    // 执行时时间线不自动跟随
-	ExportDir           string  `json:"exportDir,omitempty"`    // 导出目录，空 = 视频/花花剪辑
-	JianyingDir         string  `json:"jianyingDir,omitempty"`  // 剪映草稿目录，空 = 自动发现
-	ImageDurUs          int64   `json:"imageDurUs"`             // 图片放进时间线的默认时长
-	TransitionDurUs     int64   `json:"transitionDurUs"`        // 默认转场时长
-	SnapOff             bool    `json:"snapOff,omitempty"`      // 关闭时间线吸附
-	PreviewFiles        string  `json:"previewFiles,omitempty"` // 预览文件：空 = 读不动的素材才做 | all 全部视频 | off 不做
-	SplashOff           bool    `json:"splashOff,omitempty"`    // 关闭开机动画（宿主也读这个）
-	ConfirmCost         float64 `json:"confirmCost"`            // 单次生成超过这么多积分先确认，0 = 不确认
+	RequirePlanApproval bool    `json:"requirePlanApproval"`      // MCP 提交的剪辑计划需要在界面上点「执行」
+	Cursors             int     `json:"cursors"`                  // 1-16
+	Pace                float64 `json:"pace"`                     // 1 | 1.5 | 2 | 5
+	CursorStyle         string  `json:"cursorStyle"`              // 光标样式 arrow | compact | crosshair
+	FollowOff           bool    `json:"followOff,omitempty"`      // 执行时时间线不自动跟随
+	ExportDir           string  `json:"exportDir,omitempty"`      // 导出目录，空 = 视频/花花剪辑
+	JianyingDir         string  `json:"jianyingDir,omitempty"`    // 剪映草稿目录，空 = 自动发现
+	ImageDurUs          int64   `json:"imageDurUs"`               // 图片放进时间线的默认时长
+	TransitionDurUs     int64   `json:"transitionDurUs"`          // 默认转场时长
+	SnapOff             bool    `json:"snapOff,omitempty"`        // 关闭时间线吸附
+	PreviewFiles        string  `json:"previewFiles,omitempty"`   // 预览文件：空 = 读不动的素材才做 | all 全部视频 | off 不做
+	PreviewLimitGB      int     `json:"previewLimitGB,omitempty"` // 预览文件最多占多少 GB，默认 10
+	SplashOff           bool    `json:"splashOff,omitempty"`      // 关闭开机动画（宿主也读这个）
+	ConfirmCost         float64 `json:"confirmCost"`              // 单次生成超过这么多积分先确认，0 = 不确认
 	// MediaCopy：导入时把素材复制一份到 MediaDir\草稿名（默认关 = 直接用原位置的文件，不复制、不移动）
 	MediaCopy bool      `json:"mediaCopy,omitempty"`
 	MediaDir  string    `json:"mediaDir,omitempty"`  // 复制到哪，空 = 视频\花花剪辑\素材
@@ -211,6 +212,9 @@ func (e *Engine) loadSettings() {
 func (e *Engine) normalizeSettings() {
 	if v := e.Settings.PreviewFiles; v != "all" && v != "off" {
 		e.Settings.PreviewFiles = ""
+	}
+	if v := e.Settings.PreviewLimitGB; v < 1 || v > 500 {
+		e.Settings.PreviewLimitGB = 10
 	}
 	e.Settings.ConfirmMethod = false
 	switch e.Settings.SoundMode {

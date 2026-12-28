@@ -150,6 +150,35 @@ func TestPlayMedia(t *testing.T) {
 		}
 	}
 
+	// 超过上限从最久没用的删起，正在看的草稿不动；一键清理全部删掉
+	other := filepath.Join(e.DataDir, "projects", "p_old", "cache", "play")
+	_ = os.MkdirAll(other, 0o755)
+	for i, name := range []string{"旧.mp4", "新.mp4"} {
+		f := filepath.Join(other, name)
+		if err := os.WriteFile(f, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Truncate(f, 700<<20)
+		at := time.Now().Add(time.Duration(i-3) * time.Hour)
+		_ = os.Chtimes(f, at, at)
+	}
+	set := e.GetSettings()
+	set.PreviewLimitGB = 1
+	e.UpdateSettings(set)
+	e.trimPlay(p.ID)
+	if left, _ := filepath.Glob(filepath.Join(other, "*")); len(left) != 1 || filepath.Base(left[0]) != "新.mp4" {
+		t.Errorf("该删最久没用的那份，剩下 %v", left)
+	}
+	if _, err := os.Stat(pic); err != nil {
+		t.Error("正在看的草稿的预览文件不该删")
+	}
+	if st := e.StorageInfo(); st.PlayBytes < 700<<20 {
+		t.Errorf("占用算少了：%d", st.PlayBytes)
+	}
+	if e.ClearPlayFiles(); e.StorageInfo().PlayBytes != 0 {
+		t.Error("一键清理没清干净")
+	}
+
 	// 清理缓存以后重新做；做到一半停掉，不留半截文件
 	if _, err := e.ClearCache(); err != nil {
 		t.Fatal(err)
