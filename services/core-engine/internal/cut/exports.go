@@ -476,9 +476,10 @@ func (x *Exporter) loop() {
 }
 
 func (x *Exporter) update(j *ExportJob, force bool, fn func(*ExportJob)) {
-	x.mu.Lock()
+	unlock := holdLock(&x.mu)
+	defer unlock()
 	fn(j)
-	x.mu.Unlock()
+	unlock()
 	x.publish(j, force)
 }
 
