@@ -133,6 +133,8 @@ async function sound_(req, url, a) {
     const q = quotes.get(a.quoteId);
     if (!q) throw fail(409, "quote_expired", "报价已过期，请重新核对");
     if (q.configVersion !== S.config.version || S.refusePrice) { S.refusePrice = false; throw fail(409, "price_changed", "价格刚刚变了，请重新确认"); }
+    const busy = [...jobs.values()].find((j) => j.projectId === a.projectId && j.action === q.action && !["done", "partial", "failed", "needsPlace"].includes(j.step) && j.startUs < q.startUs + q.durationUs && q.startUs < j.startUs + j.durationUs);
+    if (busy && !a.confirmDuplicate) throw Object.assign(fail(409, "same_running", "这一段正在生成，没有重复下单，也没有再扣积分"), { jobId: busy.jobId });
     if (S.balance < q.payableMicros) throw fail(402, "insufficient", "积分不足");
     quotes.delete(a.quoteId);
     S.balance -= q.payableMicros;
@@ -176,7 +178,7 @@ const server = http.createServer(async (req, res) => {
     const undo = /^\/api\/cut\/projects\/([^/]+)\/undo$/.exec(url.pathname), w = undo && wrote.get(undo[1]);
     if (w && w.steps > 1 && (await engine("GET", "/api/cut/projects/" + undo[1])).project.rev === w.rev) { wrote.delete(undo[1]); for (let i = 1; i < w.steps; i++) await engine("POST", url.pathname); }
   } catch (e) {
-    return send(e.status || 500, { error: e.message, code: e.code || "fake" });
+    return send(e.status || 500, { error: e.message, code: e.code || "fake", ...(e.jobId ? { jobId: e.jobId } : {}) });
   }
   const headers = { ...req.headers, host: up.host, ...(req.headers.origin ? { origin: up.origin } : {}) };
   delete headers.referer;

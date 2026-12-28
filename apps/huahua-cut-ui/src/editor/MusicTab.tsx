@@ -4,6 +4,7 @@ import { native } from "@/lib/native";
 import { ImportIcon } from "@/fx/icons";
 import { Seg } from "@hh/ui";
 import { DonePanel, EditPanel, RunPanel } from "./design/Panels";
+import { useSettled } from "./design/Press";
 import { pickTab, type Tab, useSound, viewOf } from "./design/state";
 import { SfxPicker } from "./SfxPicker";
 import { ExternalLink, Loader2, LogIn, Music, Pause, Play, RefreshCw, Search } from "lucide-react";
@@ -33,10 +34,11 @@ export function MusicTab() {
     pickTab(id);
     if (id === "local" || id === "lx") useCut.getState().saveSettings({ soundMode: id }).catch(() => useCut.getState().toast("偏好没有保存", "err"));
   }
+  const settled = useSettled(view);
   if (!p) return null;
   const job = view === "run" ? jobs[jobId] : undefined, design = view === "done" ? p.soundDesigns?.find(d => d.id === designId) : undefined;
   const ai = tab === "design" || tab === "split";
-  return <div className="sndp" aria-label="声音来源" data-source={tab}>
+  return <div className="sndp" aria-label="声音来源" data-source={tab} onClickCapture={settled}>
     <div className="snd-tabs"><Seg<Tab> block aria-label="声音来源" value={tab} onChange={choose}
       options={SOURCES.map(([value, label, hint]) => ({ value, label: <span data-cut-entry={"left.music." + value} title={hint}>{label}</span> }))}/></div>
     {ai && inside ? <div className="snd-body"><div className="snd-end"><LogIn/><b>先回到主时间线</b><span>声音设计处理的是整条时间线，在复合片段里面用不了</span><button type="button" className="snd-go" onClick={() => useCut.getState().leave(0)}>返回主时间线</button></div></div>

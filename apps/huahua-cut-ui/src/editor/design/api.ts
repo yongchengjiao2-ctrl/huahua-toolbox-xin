@@ -17,7 +17,7 @@ export interface LocalJob {
 export interface QuoteInput { projectId: string; rev: number; action: Action; scope: "clip" | "range" | "all"; clipId?: string; startUs: number; endUs: number; kinds: Kind[] }
 
 export class SoundError extends Error {
-  constructor(message: string, readonly code: string, /** 0：没连上引擎，不知道收没收到 */ readonly status: number) { super(message); }
+  constructor(message: string, readonly code: string, /** 0：没连上引擎，不知道收没收到 */ readonly status: number, /** same_running：正在做的那个任务 */ readonly jobId = "") { super(message); }
 }
 /** 只给界面的下单口令，写在引擎给的页面里，每次启动都换。只放内存，外接工具拿不到 */
 let uiKey = document.querySelector<HTMLMetaElement>('meta[name="cut-ui-key"]')?.content || "";
@@ -32,13 +32,13 @@ async function req<T>(method: string, path: string, body?: unknown, headers?: Re
   const data = await r.json().catch(() => ({}));
   if (r.ok) return data as T;
   const e = data?.error, message = typeof e === "string" ? e : e?.message;
-  throw new SoundError(message || (r.status === 404 ? "这个版本的剪辑引擎还没有声音设计" : "声音设计暂时用不了，稍后再试"), data?.code || e?.code || "", r.status);
+  throw new SoundError(message || (r.status === 404 ? "这个版本的剪辑引擎还没有声音设计" : "声音设计暂时用不了，稍后再试"), data?.code || e?.code || "", r.status, data?.jobId || "");
 }
 type Reply = { project?: Project; history?: HistoryInfo };
 export const soundApi = {
   config: () => req<Config>("GET", "/config"),
   quote: (q: QuoteInput) => req<Quote>("POST", "/quote", q),
-  start: async (b: { projectId: string; rev: number; quoteId: string; requestId: string; prompt: string; original: Original; replaceDesignId?: string }) => {
+  start: async (b: { projectId: string; rev: number; quoteId: string; requestId: string; prompt: string; original: Original; replaceDesignId?: string; confirmDuplicate?: boolean }) => {
     const send = () => req<LocalJob>("POST", "/jobs", b, { "X-Cut-UI-Key": uiKey });
     if (!uiKey) await freshKey();
     try { return await send(); }

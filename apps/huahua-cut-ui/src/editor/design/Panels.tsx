@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleAlert, CircleCheck, CornerUpLeft, Library as LibraryIcon, LogIn, Pause, Play, Plus, RefreshCw, Sparkles, Split, Undo2, Volume2, VolumeX, Wallet, WifiOff } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Popover, Seg } from "@hh/ui";
 import { mediaUrl } from "@/lib/api";
 import { livePlan, useCut } from "@/lib/store";
@@ -11,7 +12,8 @@ import { type AnyKind, isKind, KIND_ICONS, KIND_NAMES, kindColor, KINDS, type Ki
 import { type Action, type Config, estimate, kindOpen, kindRate, pts, rate } from "./price";
 import { check, lenOf, type Range, secs, stampOf } from "./range";
 import { RangeCard, SplitCard } from "./RangeCard";
-import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, sameRequest, setRange, submit, useQuote, useSound } from "./state";
+import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, runningOn, sameRequest, setRange, submit, useQuote, useSound } from "./state";
+import { PayAgain, Press } from "./Press";
 import { Bars, usePeaks } from "./Wave";
 
 const tint = (k: AnyKind) => ({ "--c": kindColor(k) }) as React.CSSProperties;
@@ -68,36 +70,54 @@ export function EditPanel({ p }: { p: Project }) {
   const shown = quote ? { ...quote } : guess, payable = shown?.payableMicros ?? 0, balance = config?.balanceMicros ?? 0;
   const short = usable && !!shown && payable > balance;
   const [busy, setBusy] = useState(false), [note, setNote] = useState("");
+  const live = runningOn(s.jobs, p.id, action, range), verb = action === "design" ? "生成" : "拆分";
+  /** 点过以后价格涨了：停一下再确认新价格 */
+  const [raised, setRaised] = useState(0), [asking, setAsking] = useState(0);
+  const sending = useRef(false); // 同一帧里的两下点击也只算一次
+  const newPrice = (micros: number) => { setRaised(micros); setNote(`价格更新为 ${pts(micros)} 积分，确认后再点一次`); };
+  useEffect(() => { setRaised(0); setAsking(0); }, [kinds.join(), range?.startUs, range?.endUs, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setNote(""), [kinds.join(), range?.startUs, range?.endUs, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = async () => {
-    if (!input || busy) return;
+  const go = async (twice = false) => {
+    if (!input || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setNote("");
-    const seen = payable;
+    const seen = payable; // 用户点的时候看到的价格
     try {
       let now = quote;
       if (!now || !quoteFresh(useQuote.getState(), key)) {
         now = await fetchQuote(input, key);
         if (!now) return; // 原因已经写在下面
-        if (now.payableMicros !== seen) return setNote(`价格更新为 ${pts(now.payableMicros)} 积分，确认后再点一次`);
+        if (now.payableMicros !== seen) return newPrice(now.payableMicros);
       }
-      const order = (q: NonNullable<typeof now>) => submit(q, { projectId: p.id, rev: useCut.getState().project?.rev ?? p.rev, prompt: action === "design" ? prompt.trim() : "", original: action === "design" ? original : "keep", ...(again ? { replaceDesignId: again.id } : {}) });
+      const order = (q: NonNullable<typeof now>) => submit(q, { projectId: p.id, rev: useCut.getState().project?.rev ?? p.rev, prompt: action === "design" ? prompt.trim() : "", original: action === "design" ? original : "keep", ...(again ? { replaceDesignId: again.id } : {}), ...(twice ? { confirmDuplicate: true } : {}) });
       try { await order(now); }
       catch (e) { // 引擎重启过或放久了，旧报价没了：价格没变就悄悄换一份，用同一个请求编号接着下单
         if ((e as SoundError).code !== "quote_expired") throw e;
         const next = await fetchQuote(input, key);
         if (!next) return;
-        if (next.payableMicros !== now.payableMicros) return setNote(`价格更新为 ${pts(next.payableMicros)} 积分，确认后再点一次`);
+        if (next.payableMicros !== now.payableMicros) return newPrice(next.payableMicros);
         sameRequest(now, next);
         await order(next);
       }
     } catch (e) {
       const code = (e as SoundError).code;
+      if (code === "same_running") { // 别的窗口、或刚才那一下已经下过单了：去看进度
+        await loadJobs(p.id, true);
+        useCut.getState().toast((e as Error).message, "info");
+        const id = (e as SoundError).jobId;
+        if (useSound.getState().jobs[id]) useSound.setState({ view: "run", viewTab: action, jobId: id });
+        return;
+      }
       setNote((e as Error).message);
-      if (["price_changed", "quote_expired", "selection_changed", "insufficient"].includes(code)) { useQuote.setState({ key: "", quote: undefined }); await loadConfig(); }
+      if (["price_changed", "quote_expired", "selection_changed", "insufficient"].includes(code)) {
+        useQuote.setState({ key: "", quote: undefined });
+        await loadConfig();
+        if (code === "price_changed") { const next = await fetchQuote(input, key); if (next) newPrice(next.payableMicros); } // 当场拿到新价格，按新价格再确认一次
+      }
       else if ((e as SoundError).status === 0) await loadJobs(p.id);
-    } finally { setBusy(false); }
+    } finally { sending.current = false; setBusy(false); }
   };
   const recharge = () => void soundApi.recharge().then(() => useCut.getState().toast("已在浏览器打开官网，充值后回到这里会自动刷新", "ok"), toast);
 
@@ -124,18 +144,20 @@ export function EditPanel({ p }: { p: Project }) {
     </div>
     <div className="snd-pay">
       {!usable ? <Closed config={config} error={s.configError} action={action} /> : <>
-        {shown && !!shown.lines.length && <div className="snd-lines">{shown.lines.filter((l) => l.micros > 0 || l.id !== "base").map((l) => <span key={l.id} style={tint(isKind(l.id) ? l.id : "full")}><i />{lineName(l.id)} {pts(l.micros)}</span>)}</div>}
+        {live ? <div className="snd-live"><span>这一段还在{verb}，做好会自动写入</span><button type="button" disabled={!input || busy || locked || short || !shown} title={short ? "余额不够再做一份" : undefined} onClick={() => setAsking(payable)}>另外再{verb}一份</button></div>
+          : shown && !!shown.lines.length && <div className="snd-lines">{shown.lines.filter((l) => l.micros > 0 || l.id !== "base").map((l) => <span key={l.id} style={tint(isKind(l.id) ? l.id : "full")}><i />{lineName(l.id)} {pts(l.micros)}</span>)}</div>}
         <div className="snd-sum">
-          <b data-total>{shown ? pts(payable) : "—"}</b>积分
+          <b data-total>{shown ? pts(payable) : "—"}</b>{live ? "积分，另做一份的价格" : "积分"}
           {shown && shown.totalMicros > payable && <s title="会员折扣前">{pts(shown.totalMicros)}</s>}
-          <span title={shown ? `余额 ${pts(balance)} 积分` : undefined}>余额 {pts(balance)}{shown && ` · ${action === "design" ? "生成 " : ""}${shown.tracks} 条轨道`}</span>
+          <span title={shown ? `余额 ${pts(balance)} 积分` : undefined}>余额 {pts(balance)}{shown && !live && ` · ${action === "design" ? "生成 " : ""}${shown.tracks} 条轨道`}</span>
         </div>
         {(note || (q.key === key && q.error)) && <p className="snd-warn" role="alert">{note || q.error}</p>}
-        {short
-          ? <button type="button" className="snd-go" onClick={recharge}><Wallet />去充值 · 还差 {pts(payable - balance)} 积分</button>
-          : <button type="button" className="snd-go" data-cut-entry={"left.sound." + action} disabled={!input || busy || locked} onClick={() => void go()}>
-            {busy ? <><i className="snd-spin" />正在提交</> : locked ? "正在执行剪辑计划" : !range ? (action === "design" ? "先选一段画面" : "先选一段声音") : trouble ? trouble.why.split("，")[0] : !kinds.length ? (action === "design" ? "先选要生成的声音" : "先选要拆出的声音") : action === "design" ? <><Sparkles />生成声音</> : <><Split />拆分声音</>}
-          </button>}
+        {live ? <Press id="watch" soft onPress={() => useSound.setState({ view: "run", viewTab: action, jobId: live.jobId })}><i className="snd-spin" />这一段正在{verb} · 查看进度</Press>
+          : short ? <Press id="recharge" onPress={recharge}><Wallet />去充值 · 还差 {pts(payable - balance)} 积分</Press>
+          : <Press id={raised ? "order-new-price" : "order"} entry={"left.sound." + action} disabled={!input || busy || locked} onPress={() => { setRaised(0); void go(); }}>
+            {busy ? <><i className="snd-spin" />正在提交</> : locked ? "正在执行剪辑计划" : !range ? (action === "design" ? "先选一段画面" : "先选一段声音") : trouble ? trouble.why.split("，")[0] : !kinds.length ? (action === "design" ? "先选要生成的声音" : "先选要拆出的声音") : raised && shown ? <><Sparkles />按 {pts(payable)} 积分{verb}</> : action === "design" ? <><Sparkles />生成声音</> : <><Split />拆分声音</>}
+          </Press>}
+        {!!asking && createPortal(<PayAgain points={pts(asking)} name={verb} onNo={() => setAsking(0)} onYes={() => { setAsking(0); if (payable !== asking) return newPrice(payable); void go(true); }} />, document.body)}
       </>}
     </div>
   </>;
@@ -154,7 +176,7 @@ function Closed({ config, error, action }: { config?: Config; error: string; act
     <div className="snd-shut">
       <b>{icon}{title}</b><span>{text}</span>
       <div>
-        {btn && <button type="button" className="snd-go" disabled={busy} onClick={retry}>{busy ? <i className="snd-spin" /> : <RefreshCw />}{btn}</button>}
+        {btn && <Press id="refresh" disabled={busy} onPress={retry}>{busy ? <i className="snd-spin" /> : <RefreshCw />}{btn}</Press>}
         <button type="button" className={btn ? "snd-go soft" : "snd-go"} onClick={() => pickTab("local")}><LibraryIcon />{btn ? "本机库" : "先用本机音效库 · 免费"}</button>
       </div>
     </div>
@@ -170,7 +192,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
   if (job.step === "needsPlace") return <NeedsPlace p={p} job={job} />;
   if (job.step === "failed") return <>
     <div className="snd-body"><div className="snd-end bad"><CircleAlert /><b>{split ? "这次没拆成" : "这次没生成成功"}</b><span>{job.error?.message || "没有得到可用的声音"}</span></div></div>
-    <div className="snd-pay"><div className="snd-rcpt"><span>{job.chargedMicros ? `实际扣费 ${pts(job.chargedMicros)} 积分` : "没有扣费，积分已退回"}</span><span>余额 {pts(useSound.getState().config?.balanceMicros ?? job.balanceMicros)}</span></div><button type="button" className="snd-go" onClick={back}><RefreshCw />重新选择</button></div>
+    <div className="snd-pay"><div className="snd-rcpt"><span>{job.chargedMicros ? `实际扣费 ${pts(job.chargedMicros)} 积分` : "没有扣费，积分已退回"}</span><span>余额 {pts(useSound.getState().config?.balanceMicros ?? job.balanceMicros)}</span></div><Press id="retry" onPress={back}><RefreshCw />重新选择</Press></div>
   </>;
   return <>
     <div className="snd-body">
@@ -195,7 +217,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
     </div>
     <div className="snd-pay">
       <div className="snd-sum"><b>{pts(job.payableMicros)}</b>{job.step === "read" ? "积分，提交时冻结" : "积分已冻结"}<span>成功才扣，失败自动退回</span></div>
-      <button type="button" className="snd-go soft" onClick={back}>收起到后台任务</button>
+      <Press id="fold" soft onPress={back}>收起到后台任务</Press>
     </div>
   </>;
 }
@@ -215,7 +237,7 @@ function NeedsPlace({ p, job }: { p: Project; job: LocalJob }) {
       </div>
       <p className="snd-note">拖动播放头可以改位置。不想现在放，可以先收起，声音留在素材库里。</p>
     </div>
-    <div className="snd-pay"><Receipt job={job} /><button type="button" className="snd-go soft" onClick={() => useSound.setState({ view: "edit" })}>先收起</button></div>
+    <div className="snd-pay"><Receipt job={job} /><Press id="fold-place" soft onPress={() => useSound.setState({ view: "edit" })}>先收起</Press></div>
   </>;
 }
 

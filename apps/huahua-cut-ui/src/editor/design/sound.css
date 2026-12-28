@@ -64,6 +64,8 @@
 .sndp .snd-tip button { flex: none; height: 26px; padding: 0 10px; border-radius: 7px; background: color-mix(in srgb, currentColor 18%, transparent); font-weight: 600; }
 .snd-tip button:hover { background: color-mix(in srgb, currentColor 28%, transparent); }
 
+.snd-live { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 12px; color: var(--hh-text-2); white-space: nowrap; } .snd-live span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .sndp .snd-live button { flex: none; font-size: 12px; color: var(--hh-text-2); text-decoration: underline; text-underline-offset: 3px; } .snd-live button:hover:not(:disabled) { color: var(--hh-text); } .snd-live button:disabled { opacity: 0.45; }
+.sndp .snd-go.rest { opacity: 0.55; cursor: default; } .snd-cost { color: var(--hh-warning-text); }
 /* 价格和按钮：一直在最下面 */
 .snd-pay { flex: none; border-top: 1px solid var(--hh-border); padding: 10px 14px 12px; background: color-mix(in srgb, var(--hh-text) 1.5%, var(--hh-surface)); }
 .snd-pay:empty { display: none; }
