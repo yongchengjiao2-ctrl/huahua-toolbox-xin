@@ -156,17 +156,15 @@ func (r *Repository) UserTaskStorageUsage(userID string) (UserStorageUsage, erro
 // this path avoids scanning unrelated large history rows on every canvas write.
 func (r *Repository) UserStructuredStorageUsage(userID string) (UserStorageUsage, error) {
 	var usage UserStorageUsage
+	// 花花 HC-25：每次自动保存都会走到这里。octet_length 直接作用在列上时 SQLite 只读行头里的长度，
+	// 不必把该用户全部画布和素材的正文读一遍；结果与原来的字节数一致（SUM 忽略 NULL），PostgreSQL 同名函数。
 	query := `
 		SELECT
 			(SELECT COUNT(*) FROM assets WHERE user_id = ?) AS asset_count,
-			(SELECT COALESCE(SUM(length(CAST(COALESCE(payload_json, '') AS BLOB))), 0) FROM assets WHERE user_id = ?) AS asset_bytes,
+			(SELECT COALESCE(SUM(octet_length(payload_json)), 0) FROM assets WHERE user_id = ?) AS asset_bytes,
 			(SELECT COUNT(*) FROM canvas_projects WHERE user_id = ?) AS canvas_count,
-			(SELECT COALESCE(SUM(length(CAST(COALESCE(payload_json, '') AS BLOB))), 0) FROM canvas_projects WHERE user_id = ?) AS canvas_bytes
+			(SELECT COALESCE(SUM(octet_length(payload_json)), 0) FROM canvas_projects WHERE user_id = ?) AS canvas_bytes
 	`
-	if r.Dialect() == "postgres" {
-		query = strings.ReplaceAll(query, "length(CAST(COALESCE(", "octet_length(COALESCE(")
-		query = strings.ReplaceAll(query, ", '') AS BLOB))", ", ''))")
-	}
 	err := r.db.Raw(query, userID, userID, userID, userID).Scan(&usage).Error
 	return usage, err
 }

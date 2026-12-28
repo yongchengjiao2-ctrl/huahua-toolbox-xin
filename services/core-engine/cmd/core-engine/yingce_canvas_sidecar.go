@@ -55,7 +55,9 @@ type yingceSidecarManager struct {
 	targetURL  *url.URL
 	proxy      *httputil.ReverseProxy
 	lastSyncAt time.Time
-	binMissing bool
+	// HC-25：定期同步进行中。打开画布时几十个接口并发到达，没有这个标记会各自触发一次全量同步。
+	autoSyncing bool
+	binMissing  bool
 
 	// HC-07：同步状态（站长后台「花花画布 · 同步」分区展示）
 	syncMu    sync.Mutex
@@ -188,11 +190,14 @@ func resolveCoreLoopbackOrigin(r *http.Request) string {
 func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.ReverseProxy, error) {
 	m.mu.Lock()
 	if m.proxy != nil && m.cmd != nil && !m.engineExitedLocked() {
-		needResync := time.Since(m.lastSyncAt) > 20*time.Second
 		target := m.targetURL
+		needResync := target != nil && !m.autoSyncing && time.Since(m.lastSyncAt) > 20*time.Second
+		if needResync {
+			m.autoSyncing = true
+		}
 		proxy := m.proxy
 		m.mu.Unlock()
-		if needResync && target != nil {
+		if needResync {
 			go m.syncOfficialConfig(target.String(), resolveCoreLoopbackOrigin(r))
 		}
 		return proxy, nil
@@ -412,11 +417,13 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 }
 
 func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
-	if ok, _ := m.postSync(sidecarBase, coreOrigin, "periodic"); ok {
-		m.mu.Lock()
+	ok, _ := m.postSync(sidecarBase, coreOrigin, "periodic")
+	m.mu.Lock()
+	m.autoSyncing = false // 失败时不更新 lastSyncAt，下一个请求会再试
+	if ok {
 		m.lastSyncAt = time.Now()
-		m.mu.Unlock()
 	}
+	m.mu.Unlock()
 }
 
 // errCanvasEngineNotRunning：引擎没有在运行，配置会在它下次启动时自动下发。
