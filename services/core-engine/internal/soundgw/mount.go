@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/membership"
@@ -23,10 +22,10 @@ const (
 	AdminPrefix = "/api/v1/cut/admin/sound/"
 )
 
-// Account 是发请求的人。Super 只给站长本人，不给分配了岗位的员工。
+// Account 是发请求的人。Super 只给站长本人，不给分配了岗位的员工；后台接口只认 Super。
 type Account struct {
-	ID           string
-	Admin, Super bool
+	ID    string
+	Super bool
 }
 
 type User struct {
@@ -129,8 +128,7 @@ func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *mem
 			if err != nil || u == nil {
 				return Account{}, false
 			}
-			super := u.Role == auth.RoleAdmin
-			return Account{ID: u.ID, Super: super, Admin: super || adminaccess.Granted(r, u.ID)}, true
+			return Account{ID: u.ID, Super: u.Role == auth.RoleAdmin}, true
 		},
 		FindUser: func(id string) (User, bool) {
 			u, ok := users.FindUser(id)

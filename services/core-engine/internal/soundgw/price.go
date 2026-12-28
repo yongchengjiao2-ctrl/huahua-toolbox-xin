@@ -11,10 +11,7 @@ import (
 // maxUnitMicros 是单价上限：每秒 1 万积分。60 秒 × 6 行仍远小于 int64。
 const maxUnitMicros int64 = 10_000 * membership.MicrocreditScale
 
-const (
-	lineBase  = "base"
-	lineSplit = "split"
-)
+const lineBase = "base"
 
 var kindNames = map[Kind]string{FX: "特殊音效", Foley: "拟音", Music: "音乐", Voice: "人声", Ambience: "环境声", Full: "完整音轨"}
 
@@ -60,7 +57,9 @@ func (c Settings) price(a Action, kinds []Kind, us int64) (lines []Line, total i
 		if !c.SplitOpen || c.SplitMicros == nil {
 			return nil, 0, false
 		}
-		add(lineSplit, *c.SplitMicros*int64(len(kinds)))
+		for _, k := range kinds {
+			add(string(k), *c.SplitMicros)
+		}
 		return lines, total, true
 	}
 	if c.BaseMicros == nil {

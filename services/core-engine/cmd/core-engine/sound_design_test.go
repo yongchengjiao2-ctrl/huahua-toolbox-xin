@@ -30,7 +30,11 @@ func (m *oneShotJobs) Create(ctx context.Context, o soundgw.Order, _ string, _ [
 	if err != nil {
 		return soundgw.Job{}, err
 	}
-	paid, err := m.ledger.Settle(ctx, o, id, n, []string{"split"})
+	var all []string
+	for _, l := range o.Lines {
+		all = append(all, l.ID)
+	}
+	paid, err := m.ledger.Settle(ctx, o, id, n, all)
 	if err != nil {
 		return soundgw.Job{}, err
 	}
@@ -200,24 +204,20 @@ func TestSoundDesignHasItsOwnSwitch(t *testing.T) {
 		t.Fatal("积分账本没有功能标识", book)
 	}
 
-	// 岗位：财务能看订单，不能改配置和选账号；AI 岗能看配置。
+	// 后台只给站长：任何岗位都是 403。
 	staff, staffToken, _ := app.Auth.Register("sound_staff", "Test#2026!", "")
-	role := func(v string) {
-		call(root, "PUT", adminaccess.Roles, object{"userId": staff.ID, "role": v, "reason": "onboarding"}, 200)
+	for _, role := range []string{"finance", "ai", "support", "content", "release"} {
+		call(root, "PUT", adminaccess.Roles, object{"userId": staff.ID, "role": role, "reason": "onboarding"}, 200)
+		for _, p := range []string{"config", "orders", "usage", "users"} {
+			call(staffToken, "GET", admin+p, nil, 403)
+		}
+		call(staffToken, "PUT", admin+"config", object{"version": "1"}, 403)
+		call(staffToken, "POST", admin+"check", object{"target": "seed"}, 403)
 	}
-	role("finance")
-	call(staffToken, "GET", admin+"orders", nil, 200)
-	call(staffToken, "GET", admin+"usage", nil, 200)
-	call(staffToken, "PUT", admin+"config", object{"version": "1"}, 403)
-	call(staffToken, "GET", admin+"users", nil, 403)
-	role("ai")
-	call(staffToken, "GET", admin+"config", nil, 200)
-	call(staffToken, "GET", admin+"orders", nil, 403)
-	call(staffToken, "POST", admin+"check", object{"target": "seed"}, 403)
 	if v := fmt.Sprint(call(root, "GET", admin+"users?q=sound_m", nil, 200)); !strings.Contains(v, user.ID) {
 		t.Fatal(v)
 	}
-	audit := fmt.Sprint(call(root, "GET", adminaccess.Audit, nil, 200))
+	audit := fmt.Sprint(call(root, "GET", adminaccess.Audit+"?pageSize=100", nil, 200))
 	if !strings.Contains(audit, "off@0") || !strings.Contains(audit, "live@1") || strings.Contains(audit, "fixture") {
 		t.Fatal("审计不对", audit)
 	}

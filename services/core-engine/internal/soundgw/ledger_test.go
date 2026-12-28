@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func TestEveryCombinationToTheMicro(t *testing.T) {
 			}
 			for _, a := range []Action{Design, Split} {
 				n++
-				want := exactCeil(200000*int64(len(kinds)), us, 1e6)
+				want := exactCeil(200000, us, 1e6) * int64(len(kinds))
 				if a == Design {
 					want = exactCeil(500000, us, 1e6)
 					for _, k := range kinds {
@@ -59,12 +60,12 @@ func TestEveryCombinationToTheMicro(t *testing.T) {
 					t.Fatalf("冻结 %v，应为 %d", j["reservedMicros"], pay)
 				}
 				id := j["jobId"].(string)
-				all := []string{"base"}
+				var all []string
+				if a == Design {
+					all = []string{"base"}
+				}
 				for _, k := range kinds {
 					all = append(all, string(k))
-				}
-				if a == Split {
-					all = []string{"split"}
 				}
 				var paid int64
 				switch n % 3 {
@@ -145,21 +146,46 @@ func TestFreeIsFree(t *testing.T) {
 	}
 }
 
+// 没开积分扣费：不能切到正式；已经正式的停止接新单，接过的照常做完；管理员测试可以，实付 0。
 func TestPointsBillingDisabled(t *testing.T) {
 	r := newRig(t)
 	r.live()
-	r.m.SetFirstMonthFreeNoPoints(true)
+	r.grant("alice", 100)
 	q := r.quote("alice", Design, []Kind{FX}, 4_000_000)
+	spare := r.quote("alice", Design, []Kind{FX}, 4_000_000)
+	j := r.submit("alice", q["quoteId"].(string), "a", mp4Fixture(4_000_000), 200)
+	before := r.balance("alice")
+
+	r.m.SetFirstMonthFreeNoPoints(true)
+	if v := r.submit("alice", spare["quoteId"].(string), "b", mp4Fixture(4_000_000), 403); errCode(v) != "closed" {
+		t.Fatal(v)
+	}
+	if v := r.call("alice", "GET", UserPrefix+"config", nil, 200); v["open"] != false {
+		t.Fatal(v)
+	}
+	r.call("alice", "POST", UserPrefix+"quotes", obj{"action": "design", "kinds": []Kind{FX}, "durationUs": 4e6, "configVersion": r.version()}, 403)
+	if n := r.jobs.finish(t, j["jobId"].(string), []string{"base", "fx"}); n != num(q["payableMicros"]) || r.balance("alice") != before {
+		t.Fatal("接过的单没有按原价结算", n)
+	}
+	v := r.call("root", "GET", AdminPrefix+"config", nil, 200)
+	if !strings.Contains(fmt.Sprint(v["missing"]), "billing") || len(v["warnings"].([]any)) != 1 {
+		t.Fatal(v)
+	}
+
+	r.put(obj{"mode": "test", "testerIds": []string{"alice"}}, 200)
+	if v := r.put(obj{"mode": "live", "confirmLive": true}, 409); errCode(v) != "not_ready" {
+		t.Fatal(v)
+	}
+	q = r.quote("alice", Design, []Kind{FX}, 4_000_000)
 	if num(q["payableMicros"]) != 0 || num(q["totalMicros"]) == 0 {
 		t.Fatal(q)
 	}
-	j := r.submit("alice", q["quoteId"].(string), "a", mp4Fixture(4_000_000), 200)
+	j = r.submit("alice", q["quoteId"].(string), "c", mp4Fixture(4_000_000), 200)
 	if n := r.jobs.finish(t, j["jobId"].(string), []string{"base"}); n != 0 {
 		t.Fatal(n)
 	}
-	if v := r.call("root", "GET", AdminPrefix+"config", nil, 200); len(v["warnings"].([]any)) != 1 {
-		t.Fatal("后台没有提示积分计费没开", v["warnings"])
-	}
+	r.m.SetFirstMonthFreeNoPoints(false)
+	r.put(obj{"mode": "live", "confirmLive": true}, 200)
 }
 
 func (r *rig) team(points, bps int64) string {
@@ -379,8 +405,8 @@ func TestSilentKindsAreFree(t *testing.T) {
 		{Split, []string{"fx", "voice"}, 2, 3},
 		{Split, []string{"music"}, 1, 3},
 		{Split, []string{"fx", "music", "voice"}, 3, 3},
-		{Split, []string{"split"}, 3, 3},
-		{Split, []string{}, 0, 3},
+		{Split, nil, 0, 3}, // 全静音：全退
+		{Design, nil, 0, 3},
 	} {
 		before := r.balance("alice")
 		q := r.quote("alice", tc.action, three, us)
@@ -391,8 +417,8 @@ func TestSilentKindsAreFree(t *testing.T) {
 			t.Fatalf("%s %v 扣 %d，应为 %d", tc.action, tc.delivered, paid, want)
 		}
 	}
-	o := Order{Action: Split, Kinds: three, Lines: []Line{{"split", 9}}, TotalMicros: 9}
-	for _, bad := range [][]string{{"foley"}, {"split", "fx"}, {"base"}} {
+	o := Order{Action: Split, Kinds: three, Lines: []Line{{"fx", 3}, {"music", 3}, {"voice", 3}}, TotalMicros: 9}
+	for _, bad := range [][]string{{"foley"}, {"split"}, {"base"}} {
 		if _, err := due(o, 9, bad); err == nil {
 			t.Fatal("接受了不符的明细", bad)
 		}
