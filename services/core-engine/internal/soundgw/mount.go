@@ -34,8 +34,18 @@ type User struct {
 	DisplayName string `json:"displayName"`
 }
 
-// Options 由调用方接好依赖。cmd/sound-mock 和正式服务用同一个 New。
-type Options struct {
+// PipelineDeps 是交给生成服务的东西。
+type PipelineDeps struct {
+	Dir    string
+	Key    []byte // 32 字节，加密任务内容和声音
+	Ledger Ledger
+	// Provider 每次调用供应商前现取，换密钥立即生效。
+	Provider func() ProviderConfig
+	Cost     func() Cost
+}
+
+// ServiceOptions 由调用方接好依赖。cmd/sound-mock 和正式服务用同一个 New。
+type ServiceOptions struct {
 	Dir       string // 本功能自己的数据目录
 	MasterKey string // 为空时在 Dir 生成本机密钥
 	Members   *membership.Engine
@@ -43,8 +53,7 @@ type Options struct {
 	FindUser  func(id string) (u User, active bool)
 	ListUsers func() []User // 启用的账号
 	// OpenJobs 建立任务库。为 nil 表示生成服务还没接入，此时不能开放。
-	// provider 每次调用供应商前现取，换密钥立即生效。
-	OpenJobs func(dir string, ledger Ledger, provider func() ProviderConfig) (Jobs, error)
+	OpenJobs func(PipelineDeps) (Jobs, error)
 	// CheckStorage 给后台检测用，返回的文字会直接显示，不能带密钥、地址或供应商原文。
 	CheckStorage func(context.Context, ProviderConfig) CheckResult
 	// StorageReady 表示服务器已用环境变量接好旧的暂存服务。
@@ -52,7 +61,7 @@ type Options struct {
 }
 
 type Service struct {
-	opt     Options
+	opt     ServiceOptions
 	store   *store
 	jobs    Jobs
 	conf    atomic.Pointer[snapshot]
@@ -61,11 +70,11 @@ type Service struct {
 }
 
 // New 只建立服务，不注册路由。任务库会在这里打开，未完成的单由它自己恢复，和开关无关。
-func New(opt Options) (*Service, error) {
+func New(opt ServiceOptions) (*Service, error) {
 	if opt.Members == nil || opt.User == nil || opt.Dir == "" {
 		return nil, errors.New("声音设计缺少依赖")
 	}
-	st, err := openStore(opt.Dir, opt.MasterKey)
+	st, err := openBilling(opt.Dir, opt.MasterKey)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +87,7 @@ func New(opt Options) (*Service, error) {
 	s.conf.Store(c)
 	if opt.OpenJobs != nil {
 		l := &ledger{db: st.db, b: cutgw.MembershipBilling{E: opt.Members}}
-		if s.jobs, err = opt.OpenJobs(opt.Dir, l, s.ProviderConfig); err != nil {
+		if s.jobs, err = opt.OpenJobs(PipelineDeps{Dir: opt.Dir, Key: st.jobKey, Ledger: l, Provider: s.ProviderConfig, Cost: s.cost}); err != nil {
 			st.db.Close()
 			return nil, err
 		}
@@ -105,8 +114,8 @@ func (s *Service) Close() error {
 
 // Mount 接到正式服务。没有任何环境变量或参数能在这里换成模拟供应商。
 // pipeline 正常为 nil；只有测试代码会传入，用来接内存里的任务库。
-func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *membership.Engine, pipeline func(*Options)) (*Service, error) {
-	opt := Options{
+func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *membership.Engine, pipeline func(*ServiceOptions)) (*Service, error) {
+	opt := ServiceOptions{
 		Dir: filepath.Join(dataDir, "sound-design"), MasterKey: os.Getenv("HUAHUA_MASTER_KEY"), Members: members, StorageReady: sfxseed.VideoEnabled,
 		User: func(r *http.Request) (Account, bool) {
 			token := auth.ExtractTokenFromRequest(r)
@@ -150,4 +159,4 @@ func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *mem
 
 // connectPipeline 接 SD-01 的生成服务：合并后在这里填 OpenJobs 和 CheckStorage。
 // 没填之前后台会显示「生成服务还没有接入」，不能切到测试或正式。
-func connectPipeline(*Options) {}
+func connectPipeline(*ServiceOptions) {}

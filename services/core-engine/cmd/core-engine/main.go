@@ -75,7 +75,7 @@ type AppConfig struct {
 	YingceOnly             bool
 	FirstMonthFreeNoPoints bool
 	HTTPClient             *http.Client
-	soundPipeline          func(*soundgw.Options) // 只有测试会设置
+	soundPipeline          func(*soundgw.ServiceOptions) // 只有测试会设置
 }
 
 type AppComponents struct {

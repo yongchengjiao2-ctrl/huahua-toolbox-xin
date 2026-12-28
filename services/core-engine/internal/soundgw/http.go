@@ -14,15 +14,13 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 const (
-	quoteLife      = 5 * time.Minute
-	maxPromptBytes = 4096
+	quoteLife = 5 * time.Minute
 )
 
 type httpError struct {
@@ -45,6 +43,7 @@ var (
 	errNoCredits  = fail(402, "insufficient", "积分不足，请先充值")
 	errTeam       = fail(409, "payer_unavailable", "账号设为只用小组积分，但小组现在不可用")
 	errStoreDown  = fail(503, "unavailable", "服务暂时不可用，请稍后再试")
+	errMedia      = fail(400, "media_invalid", "上传的内容和选区对不上，请重新生成")
 	errBadRequest = fail(400, "invalid", "请求内容不对")
 )
 
@@ -52,7 +51,7 @@ func reply(w http.ResponseWriter, status int, v any) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Content-Type-ServiceOptions", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -70,6 +69,8 @@ func replyError(w http.ResponseWriter, err error) {
 		he = errNoJob
 	case errors.Is(err, ErrConflict):
 		he = errConflict
+	case errors.Is(err, ErrInvalid):
+		he = errMedia
 	case errors.Is(err, ErrExpired):
 		he = fail(410, "expired", "声音已过保存期")
 	default:
@@ -308,8 +309,6 @@ func (s *store) claimQuote(q savedQuote, requestID, orderID string) error {
 	return nil
 }
 
-var safeID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-
 type jobMeta struct {
 	QuoteID   string `json:"quoteId"`
 	RequestID string `json:"requestId"`
@@ -362,7 +361,7 @@ func readUpload(w http.ResponseWriter, r *http.Request) (meta jobMeta, media []b
 	if len(seen) != 2 || !safeID.MatchString(meta.RequestID) || !safeID.MatchString(meta.QuoteID) {
 		return meta, nil, errBadRequest
 	}
-	if !utf8.ValidString(meta.Prompt) || len(meta.Prompt) > maxPromptBytes {
+	if !utf8.ValidString(meta.Prompt) || utf8.RuneCountInString(strings.TrimSpace(meta.Prompt)) > maxPrompt {
 		return meta, nil, fail(400, "prompt_too_long", "额外要求太长了，请写短一点")
 	}
 	sum := sha256.Sum256(media)
@@ -415,7 +414,7 @@ func (s *Service) submit(w http.ResponseWriter, r *http.Request, uid string) (an
 			return nil, errConflict
 		}
 	case errors.Is(err, ErrNotFound):
-		if err = s.accept(uid, q, meta.RequestID, o.ID, media); err != nil {
+		if err = s.accept(q, o, meta.Prompt, media); err != nil {
 			return nil, err
 		}
 	default:
@@ -426,7 +425,8 @@ func (s *Service) submit(w http.ResponseWriter, r *http.Request, uid string) (an
 }
 
 // accept 在建单前把能提前发现的问题都挡下，最后才占用报价，这样充值后还能用同一个报价。
-func (s *Service) accept(uid string, q savedQuote, requestID, order string, media []byte) error {
+func (s *Service) accept(q savedQuote, o Order, prompt string, media []byte) error {
+	uid, requestID := o.UserID, o.RequestID
 	c := s.conf.Load()
 	if reason := s.admit(c, uid); reason != "" {
 		return fail(403, "closed", reason)
@@ -440,7 +440,7 @@ func (s *Service) accept(uid string, q savedQuote, requestID, order string, medi
 	if q.ExpiresMs <= timeNow().UnixMilli() {
 		return errOldQuote
 	}
-	if err := checkMedia(q.Action, media, q.DurationUs); err != nil {
+	if err := validate(o, strings.TrimSpace(prompt), media); err != nil {
 		return err
 	}
 	p := resolvePayer(s.opt.Members, uid, q.Total)
@@ -453,7 +453,7 @@ func (s *Service) accept(uid string, q savedQuote, requestID, order string, medi
 	if !p.enough() {
 		return errNoCredits
 	}
-	return s.store.claimQuote(q, requestID, order)
+	return s.store.claimQuote(q, requestID, o.ID)
 }
 
 func (s *Service) closedReason(uid string) string {
@@ -510,7 +510,7 @@ func (s *Service) track(w http.ResponseWriter, r *http.Request, uid, job string,
 	h := w.Header()
 	h.Set("Content-Type", "audio/wav")
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Content-Type-ServiceOptions", "nosniff")
 	h.Set("X-Content-SHA256", hex.EncodeToString(sum[:]))
 	h.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(a.Data))

@@ -54,7 +54,7 @@ func (m *oneShotJobs) Recent(context.Context, string, string, int) ([]soundgw.Ad
 }
 func (m *oneShotJobs) Close() error { return nil }
 
-func silence(us int64) []byte {
+func tone(us int64) []byte {
 	n := us * 8000 / 1_000_000 * 2
 	b, le := make([]byte, 44+n), binary.LittleEndian
 	copy(b, "RIFF")
@@ -69,6 +69,9 @@ func silence(us int64) []byte {
 	le.PutUint16(b[34:], 16)
 	copy(b[36:], "data")
 	le.PutUint32(b[40:], uint32(n))
+	for i := 45; i < len(b); i += 2 {
+		b[i] = 8
+	}
 	return b
 }
 
@@ -77,9 +80,9 @@ func TestSoundDesignHasItsOwnSwitch(t *testing.T) {
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	jobs := &oneShotJobs{}
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir(), soundPipeline: func(o *soundgw.Options) {
-		o.OpenJobs = func(_ string, l soundgw.Ledger, _ func() soundgw.ProviderConfig) (soundgw.Jobs, error) {
-			jobs.ledger = l
+	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir(), soundPipeline: func(o *soundgw.ServiceOptions) {
+		o.OpenJobs = func(d soundgw.PipelineDeps) (soundgw.Jobs, error) {
+			jobs.ledger = d.Ledger
 			return jobs, nil
 		}
 	}})
@@ -171,7 +174,7 @@ func TestSoundDesignHasItsOwnSwitch(t *testing.T) {
 
 	quote["configVersion"] = "1"
 	q := call(member, "POST", sound+"quotes", quote, 200)
-	media := silence(9_960_000)
+	media := tone(9_960_000)
 	sum := sha256.Sum256(media)
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)

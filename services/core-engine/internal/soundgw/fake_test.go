@@ -121,7 +121,7 @@ type rig struct {
 	m    *membership.Engine
 	jobs *memJobs
 	mux  *http.ServeMux
-	opt  Options
+	opt  ServiceOptions
 }
 
 const (
@@ -142,7 +142,7 @@ func newRig(t *testing.T) *rig {
 	m.SetFirstMonthFreeNoPoints(false)
 	r := &rig{t: t, m: m, jobs: &memJobs{jobs: map[string]*memJob{}}}
 	users := map[string]User{"root": {"root", "root", "站长"}, "alice": {"alice", "alice", "甲"}, "bob": {"bob", "bob", "乙"}}
-	r.opt = Options{
+	r.opt = ServiceOptions{
 		Dir: t.TempDir(), Members: m,
 		User: func(q *http.Request) (Account, bool) {
 			id := q.Header.Get("X-Test-User")
@@ -150,8 +150,8 @@ func newRig(t *testing.T) *rig {
 		},
 		FindUser:  func(id string) (User, bool) { u, ok := users[id]; return u, ok },
 		ListUsers: func() []User { return []User{users["alice"], users["bob"], users["root"]} },
-		OpenJobs: func(_ string, l Ledger, _ func() ProviderConfig) (Jobs, error) {
-			r.jobs.ledger = l
+		OpenJobs: func(d PipelineDeps) (Jobs, error) {
+			r.jobs.ledger = d.Ledger
 			return r.jobs, nil
 		},
 	}
@@ -263,8 +263,20 @@ func mp4Fixture(us int64, extra ...[]byte) []byte {
 	binary.BigEndian.PutUint32(mdhd[12:], 1_000_000)
 	binary.BigEndian.PutUint32(mdhd[16:], uint32(us))
 	hdlr := append(make([]byte, 8), []byte("vide\x00\x00\x00\x00")...)
-	tracks := append([][]byte{box("trak", box("mdia", box("hdlr", hdlr), box("mdhd", mdhd)))}, extra...)
-	return bytes.Join([][]byte{box("ftyp", []byte("isom\x00\x00\x02\x00isommp41")), box("moov", tracks...), box("mdat", make([]byte, 64))}, nil)
+	avc := make([]byte, 78)
+	binary.BigEndian.PutUint16(avc[24:], 1280)
+	binary.BigEndian.PutUint16(avc[26:], 720)
+	stsd := append([]byte{0, 0, 0, 0, 0, 0, 0, 1}, box("avc1", avc)...)
+	times := []uint32{uint32(us / 40_000), 40_000}
+	if rest := us % 40_000; rest > 0 {
+		times = append(times, 1, uint32(rest))
+	}
+	stts := binary.BigEndian.AppendUint32(make([]byte, 4), uint32(len(times)/2))
+	for _, v := range times {
+		stts = binary.BigEndian.AppendUint32(stts, v)
+	}
+	trak := box("trak", box("mdia", box("hdlr", hdlr), box("mdhd", mdhd), box("minf", box("stbl", box("stsd", stsd), box("stts", stts)))))
+	return bytes.Join([][]byte{box("ftyp", []byte("isom\x00\x00\x02\x00isommp41")), box("moov", append([][]byte{trak}, extra...)...), box("mdat", make([]byte, 64))}, nil)
 }
 func wavFixture(us int64) []byte {
 	n := us * 8000 / 1_000_000 * 2
@@ -282,6 +294,9 @@ func wavFixture(us int64) []byte {
 	le.PutUint16(b[34:], 16)
 	copy(b[36:], "data")
 	le.PutUint32(b[40:], uint32(n))
+	for i := 44; i < len(b); i += 2 {
+		b[i+1] = 8
+	}
 	return b
 }
 

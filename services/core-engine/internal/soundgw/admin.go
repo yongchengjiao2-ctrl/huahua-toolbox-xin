@@ -2,6 +2,7 @@ package soundgw
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -70,7 +71,7 @@ type adminConfig struct {
 	SplitMicros *int64             `json:"splitMicros"`
 	SplitOpen   bool               `json:"splitOpen"`
 	Kinds       map[Kind]KindPrice `json:"kinds"`
-	Cost        Cost               `json:"cost"`
+	Cost        CostPrice          `json:"cost"`
 	Missing     []Missing          `json:"missing"`
 	Warnings    []string           `json:"warnings"`
 	UpdatedMs   int64              `json:"updatedMs"`
@@ -108,8 +109,19 @@ func (s *Service) adminView(c *snapshot) adminConfig {
 	return out
 }
 
+// readOnly 是 GET 会返回、PUT 不能改的字段。界面常把整份配置改几项再发回来，这里收下但不理会。
+type readOnly struct {
+	Testers   json.RawMessage `json:"testers"`
+	HasKey    json.RawMessage `json:"hasKey"`
+	Missing   json.RawMessage `json:"missing"`
+	Warnings  json.RawMessage `json:"warnings"`
+	UpdatedMs json.RawMessage `json:"updatedMs"`
+	UpdatedBy json.RawMessage `json:"updatedBy"`
+}
+
 // configInput 里没写的字段保持不变；密钥留空也是保持不变。
 type configInput struct {
+	readOnly
 	Version     Version            `json:"version"`
 	ConfirmLive bool               `json:"confirmLive"`
 	Mode        Mode               `json:"mode"`
@@ -121,13 +133,15 @@ type configInput struct {
 	SplitMicros *int64             `json:"splitMicros"`
 	SplitOpen   bool               `json:"splitOpen"`
 	Kinds       map[Kind]KindPrice `json:"kinds"`
-	Cost        Cost               `json:"cost"`
+	Cost        CostPrice          `json:"cost"`
 }
 
 type storageInput struct {
-	Bucket    string `json:"bucket"`
-	AccessKey string `json:"accessKey"`
-	SecretKey string `json:"secretKey"`
+	Bucket    string          `json:"bucket"`
+	AccessKey string          `json:"accessKey"`
+	SecretKey string          `json:"secretKey"`
+	HasKey    json.RawMessage `json:"hasKey"`
+	External  json.RawMessage `json:"external"`
 }
 
 func clonePrice(p *int64) *int64 {

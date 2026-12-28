@@ -288,7 +288,7 @@ func TestLedgerRefusesUnconfirmedAmount(t *testing.T) {
 			o := r.order(5_000_000, "")
 			r.confirm(o, tc.payable)
 			for range 3 {
-				if _, _, err := r.jobs.ledger.Reserve(t.Context(), o); !errors.Is(err, ErrRequote) || !errors.Is(err, ErrInsufficient) {
+				if _, _, err := r.jobs.ledger.Reserve(t.Context(), o); !errors.Is(err, ErrRequote) {
 					t.Fatal(err)
 				}
 			}

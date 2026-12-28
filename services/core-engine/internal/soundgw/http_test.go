@@ -246,6 +246,10 @@ func TestConfigVersionsAndKeys(t *testing.T) {
 	for _, bad := range []obj{{"baseMicros": -1}, {"baseMicros": maxUnitMicros + 1}, {"baseMicros": 1.5}, {"kinds": obj{"full": obj{"open": true, "micros": 1}}}, {"apiKey": "带中文的密钥值"}, {"apiKey": "has space in it"}, {"storage": obj{"bucket": "Bad_Bucket"}}, {"mode": "on"}, {"baseMicro": 1}} {
 		r.put(bad, 400)
 	}
+	// 界面把 GET 的整份配置改一项发回来，能保存，密钥不丢。
+	whole := r.call("root", "GET", AdminPrefix+"config", nil, 200)
+	whole["baseMicros"] = 7
+	r.put(whole, 200)
 	// 留空保留原来的；换主密钥后解不开，按没有密钥处理，不接新单。
 	r.put(obj{"apiKey": "", "storage": obj{"bucket": testBucket}}, 200)
 	if c := r.s.ProviderConfig(); c.APIKey != testAPIKey || c.SecretKey != testSecret {

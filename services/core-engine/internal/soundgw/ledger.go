@@ -5,17 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/cutgw"
 )
-
-// ErrRequote：冻结时付款账户或折扣和报价不一样了，已退回，要重新报价。
-// 它也是一种 ErrInsufficient，所以只认识后者的调用方同样会停下，不会一直重试。
-var ErrRequote = fmt.Errorf("价格或付款账户变了: %w", ErrInsufficient)
 
 // billing 是用到的 cutgw 计费方法，MembershipBilling 已全部实现。
 type billing interface {

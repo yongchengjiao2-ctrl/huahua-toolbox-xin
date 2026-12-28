@@ -32,7 +32,7 @@ type KindPrice struct {
 }
 
 // Cost 只用来估算成本，单位元/分钟。
-type Cost struct {
+type CostPrice struct {
 	GenerateYuanPerMin float64 `json:"generateYuanPerMin"`
 	SplitYuanPerMin    float64 `json:"splitYuanPerMin"`
 }
@@ -47,7 +47,7 @@ type Settings struct {
 	SplitMicros *int64             `json:"splitMicros"`
 	SplitOpen   bool               `json:"splitOpen"`
 	Kinds       map[Kind]KindPrice `json:"kinds"`
-	Cost        Cost               `json:"cost"`
+	Cost        CostPrice          `json:"cost"`
 }
 
 // secrets 只在服务端内存和加密后的库里，任何接口都不返回。
@@ -62,7 +62,7 @@ type secrets struct {
 type ProviderConfig struct {
 	Model, APIKey                string
 	Bucket, AccessKey, SecretKey string
-	Cost                         Cost
+	Cost                         CostPrice
 }
 
 // String 防止被整个打印出来。
@@ -82,8 +82,9 @@ type snapshot struct {
 func (s *snapshot) version() string { return strconv.FormatInt(s.rev, 10) }
 
 type store struct {
-	db   *sql.DB
-	aead cipher.AEAD
+	db     *sql.DB
+	aead   cipher.AEAD
+	jobKey []byte // 由主密钥派生，和配置用的不是同一把
 }
 
 const schema = `
@@ -95,7 +96,7 @@ CREATE INDEX IF NOT EXISTS quotes_expires ON quotes(expires_ms) WHERE order_id I
 CREATE TABLE IF NOT EXISTS ledger(order_id TEXT PRIMARY KEY, reservation TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, team_id TEXT NOT NULL, feature TEXT NOT NULL, label TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER NOT NULL, state TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id);`
 
-func openStore(dir, master string) (*store, error) {
+func openBilling(dir, master string) (*store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -120,7 +121,8 @@ func openStore(dir, master string) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db: db, aead: aead}, nil
+	sum := sha256.Sum256(append([]byte("jobs:"), key...))
+	return &store{db: db, aead: aead, jobKey: sum[:]}, nil
 }
 
 // loadKey 用服务器主密钥；没有时在同目录生成一个只属于本机的。
@@ -165,7 +167,7 @@ func (s *store) unseal(sealed string) ([]byte, error) {
 }
 
 func defaultSettings() Settings {
-	c := Settings{Mode: ModeOff, TesterIDs: []string{}, Kinds: map[Kind]KindPrice{}, Cost: Cost{GenerateYuanPerMin: 6, SplitYuanPerMin: 0.35}}
+	c := Settings{Mode: ModeOff, TesterIDs: []string{}, Kinds: map[Kind]KindPrice{}, Cost: CostPrice{GenerateYuanPerMin: 6, SplitYuanPerMin: 0.35}}
 	for _, k := range Kinds {
 		c.Kinds[k] = KindPrice{}
 	}
@@ -288,7 +290,7 @@ func (s secrets) validate() error {
 	return nil
 }
 
-// Missing 是还缺的一个条件；Code 对应配置字段，后台点了能跳过去。
+// Missing 是还缺的一个条件；Code 是 key、model、storage、base、testers 或 service，后台点了能跳过去。
 type Missing struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -303,14 +305,14 @@ func (s *Service) missing(c *snapshot, mode Mode) []Missing {
 		}
 	}
 	need(s.jobs != nil, "service", "生成服务还没有接入")
-	need(c.APIKey != "", "apiKey", "没有填 API 密钥")
+	need(c.APIKey != "", "key", "没有填 API 密钥")
 	need(c.Model != "", "model", "没有填模型名")
 	if s.opt.StorageReady == nil || !s.opt.StorageReady() {
 		need(c.Bucket != "" && c.AccessKey != "" && c.SecretKey != "", "storage", "视频临时存放没有配好")
 	}
-	need(c.BaseMicros != nil, "baseMicros", "没有填基础价")
+	need(c.BaseMicros != nil, "base", "没有填基础价")
 	if mode != ModeLive {
-		need(len(c.TesterIDs) > 0, "testerIds", "没有选测试账号（只影响管理员测试）")
+		need(len(c.TesterIDs) > 0, "testers", "没有选测试账号（只影响管理员测试）")
 	}
 	return out
 }
@@ -332,4 +334,10 @@ func (s *Service) admit(c *snapshot, uid string) (reason string) {
 func (s *Service) ProviderConfig() ProviderConfig {
 	c := s.conf.Load()
 	return ProviderConfig{Model: c.Model, APIKey: c.APIKey, Bucket: c.Bucket, AccessKey: c.AccessKey, SecretKey: c.SecretKey, Cost: c.Cost}
+}
+
+// cost 换算成生成服务用的整数单位。
+func (s *Service) cost() Cost {
+	c := s.conf.Load().Cost
+	return Cost{GenerateE6: int64(math.Round(c.GenerateYuanPerMin * 1e6)), SplitE6: int64(math.Round(c.SplitYuanPerMin * 1e6))}
 }
