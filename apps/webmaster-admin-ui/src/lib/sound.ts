@@ -277,8 +277,9 @@ export function previewOf(d: Draft, action: Action, kinds: Kind[], durationUs: n
   if (gen === undefined || sep === undefined || base == null || !kinds.length) return null;
   const min = durationUs / 60e6;
   if (action === "split") {
-    const one = lineMicros(base, durationUs);
-    return { totalMicros: one * kinds.length, costYuan: sep * min * kinds.length, lines: [{ id: "split", name: `拆分 ${kinds.length} 条`, micros: one * kinds.length }] };
+    // 先乘条数再取整，和服务端相同
+    const total = lineMicros(base * kinds.length, durationUs);
+    return { totalMicros: total, costYuan: sep * min * kinds.length, lines: [{ id: "split", name: `拆分 ${kinds.length} 条`, micros: total }] };
   }
   const lines = [{ id: "base", name: "基础价", micros: lineMicros(base, durationUs) }];
   for (const { id, name } of KINDS) {

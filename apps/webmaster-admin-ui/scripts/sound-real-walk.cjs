@@ -44,6 +44,10 @@ const ok = (c, m) => (c || bad++, console.log((c ? "✓ " : "✗ ") + m));
   await p.waitForSelector(".snd-bar", { state: "detached" });
   const s = await conf();
   ok(s.baseMicros === 500000 && s.kinds.fx.open && s.kinds.music.micros === 0 && s.kinds.voice.micros === null && !s.kinds.voice.open && s.splitMicros === 1 && s.splitOpen, "单价和开关保存正确");
+  // 拆分先乘条数再取整：0.000001 × 5 条 × 2.1 秒 = 10.5，取 11 微积分（逐条取整会是 15）
+  await p.locator(".snd-preview .hh-seg").getByText("拆分").click();
+  await p.getByLabel("秒数", { exact: true }).fill("2.1");
+  ok((await p.locator(".snd-total").innerText()).startsWith("0.000011"), "拆分价取整和服务端一致");
   // 没接入生成服务时不能开放，页面要说明
   if (s.missing.some((m) => m.code === "service")) {
     await p.locator(".snd-mode").getByText("正式运营").click();
