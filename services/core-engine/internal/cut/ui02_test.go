@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/cutjob"
 )
 
 // 除了用户自己在界面上改，字幕的左右位置都不生效；上下和大小照改；返回里说明。
@@ -112,6 +115,63 @@ func TestCaptionsStayCentred(t *testing.T) {
 	if w.Code != 200 || clip(en[0].ID).Transform.X != 0.3 {
 		t.Fatalf("界面上的照改：%d %s", w.Code, w.Body)
 	}
+}
+
+// 识别字幕、翻译、文稿匹配写字幕用的就是这几个函数：源字幕偏着、写着右对齐，写出来的也在中间。
+func TestRecognisedCaptionsCentred(t *testing.T) {
+	e := testEngine(t)
+	p := withMedia(t, e, 30)
+	centre := func(how string, ids []string) {
+		t.Helper()
+		now, _ := e.GetProject(p.ID)
+		if len(ids) == 0 {
+			t.Fatalf("%s 没有写出字幕", how)
+		}
+		for _, id := range ids {
+			if _, _, c := now.FindClip(id); c == nil || c.Transform.X != 0 || sideways(c.Style.Align) || hasKeys(c, "x") {
+				t.Fatalf("%s：%+v", how, c)
+			}
+		}
+	}
+	cues := []CaptionCue{{StartUs: 0, DurationUs: 2 * Second, Text: "短句"}, {StartUs: 3 * Second, DurationUs: 2 * Second, Text: "这是一句长一些的\n两行字幕"}}
+	run := &cloudRun{ctx: context.Background(), h: e.AI, task: &AITask{ProjectID: p.ID, Service: "测试"}}
+	ids, err := run.apply("识别字幕", captionOps(p, cues))
+	if err != nil {
+		t.Fatal(err)
+	}
+	centre("识别字幕", ids)
+	// 用户自己把源字幕挪到了右边、右对齐，再翻译
+	for _, id := range ids {
+		op := mustOp("set_clip", map[string]any{"clipId": id, "patch": map[string]any{"transform": map[string]any{"x": 0.4}, "style": map[string]any{"align": "right"}}})
+		op.hand = true
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "挪", []Op{op}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now, _ := e.GetProject(p.ID)
+	had := map[string]bool{}
+	now.eachClip(func(_ *Track, c *Clip) { had[c.ID] = true })
+	now, err = applyResult(t, e, now, cutjob.Result{Feature: "cut.translate", Text: "Short\nA longer line"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = nil
+	now.eachClip(func(_ *Track, c *Clip) {
+		if !had[c.ID] {
+			ids = append(ids, c.ID)
+		}
+	})
+	centre("翻译", ids)
+	// 云端翻译逐句 add_text，样式照抄源字幕
+	track, err := run.ensureTrack(TrackText, "字幕 · 英语")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err = run.apply("AI 字幕翻译", []Op{mustOp("add_text", map[string]any{"text": "Hi\nthere", "trackId": track, "startUs": 0, "durationUs": Second, "style": map[string]any{"size": 0.05, "color": "#FFFFFF", "align": "right"}, "y": -0.7})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	centre("云端翻译", ids[len(ids)-1:])
 }
 
 func TestSubtitlesIn(t *testing.T) {

@@ -118,7 +118,16 @@ func centred(p *Project, op Op, run func() (*OpResult, error)) (*OpResult, error
 	}
 	kept := 0
 	walkTracks(p.Tracks, func(t *Track) {
-		for _, c := range subtitlesIn(t) {
+		list := subtitlesIn(t)
+		if len(list) == 0 {
+			return
+		}
+		for _, c := range t.Clips { // 新写进字幕轨的文字也算字幕
+			if _, had := old[c.ID]; !had && c.Kind == "text" && c.Name != "贴纸" && !slices.Contains(list, c) {
+				list = append(slices.Clone(list), c)
+			}
+		}
+		for _, c := range list {
 			was, had := old[c.ID]
 			now := sideOf(c)
 			if !had && sideways(now.align) || had && strayed(was, now) {
