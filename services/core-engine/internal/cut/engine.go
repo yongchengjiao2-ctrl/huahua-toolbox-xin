@@ -393,7 +393,8 @@ func (e *Engine) DeleteProject(id string) error {
 	if err := e.planBusyLocked(id); err != nil {
 		return err
 	}
-	go e.dropAgents(id) // 还没执行的任务退回积分
+	go e.dropAgents(id)  // 还没执行的任务退回积分
+	go e.Sound.wakeAll() // 正在生成的声音改存本机库
 	delete(e.projects, id)
 	e.dropStreamsLocked(id)
 	delete(e.hist, id)

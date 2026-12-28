@@ -35,7 +35,7 @@ const Row = memo(function Row({ item, on, busy, playing, top, onPick, onDrag }: 
 /** 本机音效库：搜索、类别、试听、框选、放到时间线 */
 export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
   const [query, setQuery] = useState(""), [chip, setChip] = useState<Kind | "">("");
-  const [folder, setFolder] = useState<{ path: string; count: number }>(), [scanning, setScanning] = useState(false), [revision, refresh] = useState(0);
+  const [folder, setFolder] = useState<{ path: string; count: number; kept?: number }>(), [scanning, setScanning] = useState(false), [revision, refresh] = useState(0);
   const [page, setPage] = useState<"" | "plan" | "tags" | "woosh">("");
   const list = useListing(query, revision);
   const [selected, setSelected] = useState<Loaded>(), [stream, setStream] = useState<Entry>();
@@ -47,7 +47,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
   useEffect(() => {
     let live = true;
     api.soundFolder().then(f => live && setFolder(f), e => live && setError(e.message));
-    const reload = () => { forgetLists(); refresh(n => n + 1); };
+    const reload = () => { forgetLists(); refresh(n => n + 1); void api.soundFolder().then(f => live && setFolder(f), () => undefined); };
     window.addEventListener("cut-library-changed", reload);
     return () => { live = false; window.removeEventListener("cut-library-changed", reload); };
   }, []);
@@ -178,7 +178,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     const ro = new ResizeObserver(() => setView(v => ({ ...v, h: el.clientHeight })));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [page, !!folder?.path]);
+  }, [page, !!folder?.path, !!folder?.kept]);
   useEffect(() => { if (box.current) box.current.scrollTop = 0; }, [query, chip, revision]);
   useEffect(() => { // 选取卡片出来以后列表变矮，选中的那一行还要看得见
     const el = box.current, n = selected ? shown.findIndex(i => i.id === selected.item.id) : -1;
@@ -211,7 +211,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     <div className="snd-body sfx-picker">
       <div className="sfx-top">
         <label className="sfx-find"><Search /><input aria-label="搜索音效" placeholder="搜 雨 / 脚步 / 撞击" value={query} onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") setQuery(""); }} onChange={e => setQuery(e.target.value)} />
-          {(list.loading && bound) ? <i className="snd-spin" /> : query && <button type="button" aria-label="清空搜索" onClick={() => setQuery("")}><X /></button>}</label>
+          {(list.loading && (bound || !!folder?.kept)) ? <i className="snd-spin" /> : query && <button type="button" aria-label="清空搜索" onClick={() => setQuery("")}><X /></button>}</label>
         <button type="button" ref={folderRef} className="sfx-tool" title="更换文件夹、重新扫描、解绑" aria-haspopup="menu" aria-expanded={menu === "folder"} onClick={() => setMenu(menu === "folder" ? "" : "folder")}>{scanning ? <i className="snd-spin" /> : <FolderOpen />}文件夹<ChevronDown /></button>
         <button type="button" ref={toolsRef} className="sfx-tool" title="分段配乐、听音打标、本机 Woosh" aria-haspopup="menu" aria-expanded={menu === "tools"} onClick={() => setMenu(menu === "tools" ? "" : "tools")}><Wand />工具<ChevronDown /></button>
         <Popover open={menu === "folder"} onClose={() => setMenu("")} anchor={folderRef} placement="bottom-end" className="menu sfx-menu">
@@ -230,7 +230,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
           </MenuKeys>
         </Popover>
       </div>
-      {folder && !bound ? (
+      {folder && !bound && !folder.kept ? (
         <div className="snd-end"><FolderOpen /><b>绑定自己的音效库</b><span>选一个存着音效、音乐的文件夹，含子文件夹，也支持共享盘。只在本机读取，免费。</span>
           <button type="button" className="snd-go" disabled={scanning} onClick={() => void bind()}>{scanning ? "正在扫描…" : "选择文件夹"}</button></div>
       ) : <>

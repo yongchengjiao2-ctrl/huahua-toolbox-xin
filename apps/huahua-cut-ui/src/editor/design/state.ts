@@ -166,6 +166,10 @@ let heard = 0;
 function receive(j: LocalJob, quiet = false) {
   const s = get(), old = s.jobs[j.jobId], cut = useCut.getState(), here = cut.project?.id === j.projectId;
   if (old && !isLive(old) && isLive(j) && old.step !== "needsPlace") return; // 晚到的旧状态
+  if (j.savedTo) { // 草稿已经删了，声音在本机库里；提示由 lib/keptSound 说，这里不再挂着这个任务
+    const { [j.jobId]: _, ...jobs } = s.jobs;
+    return void (old && set({ jobs, unseen: s.unseen.filter((x) => x !== j.jobId) }));
+  }
   const ended = !isLive(j) && !quiet && (!old || isLive(old) || (old.step === "needsPlace" && j.step !== "needsPlace"));
   const watching = here && viewOf(s) === "run" && s.jobId === j.jobId;
   const wrote = j.step === "done" || j.step === "partial";

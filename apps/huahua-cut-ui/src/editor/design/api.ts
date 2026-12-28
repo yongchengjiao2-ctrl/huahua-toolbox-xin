@@ -12,7 +12,7 @@ export interface LocalJob {
   startUs: number; durationUs: number; step: Step; percent: number; estimated: boolean; paused?: boolean;
   tracks?: { kind: AnyKind; percent?: number; clipId?: string; mediaId?: string }[] | null;
   /** 拆出来全静音的类：没写进时间线，也没收费 */ empty?: Kind[] | null;
-  payableMicros: number; chargedMicros: number; balanceMicros: number; note?: string; error?: { code: string; message: string } | null; createdAt?: string;
+  payableMicros: number; chargedMicros: number; balanceMicros: number; note?: string; /** 草稿被删，声音存进了本机库的这个文件夹 */ savedTo?: string; error?: { code: string; message: string } | null; createdAt?: string;
 }
 export interface QuoteInput { projectId: string; rev: number; action: Action; scope: "clip" | "range" | "all"; clipId?: string; startUs: number; endUs: number; kinds: Kind[] }
 
