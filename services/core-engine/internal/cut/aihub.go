@@ -518,9 +518,10 @@ func (h *AIHub) launch(t *AITask) {
 
 // update 只在 run 仍是当前那次执行时生效。
 func (h *AIHub) update(t *AITask, run int, fn func(*AITask)) bool {
-	h.mu.Lock()
+	unlock := holdLock(&h.mu)
+	defer unlock()
 	if t.Runs != run || h.tasks[t.ID] != t {
-		h.mu.Unlock()
+		unlock()
 		return false
 	}
 	fn(t)
@@ -528,7 +529,7 @@ func (h *AIHub) update(t *AITask, run int, fn func(*AITask)) bool {
 	h.seq++
 	t.Seq = h.seq
 	b, _ := json.Marshal(t)
-	h.mu.Unlock()
+	unlock()
 	h.e.Hub.Publish(Event{Type: "ai.task", ProjectID: t.ProjectID, Data: json.RawMessage(b)})
 	return true
 }
