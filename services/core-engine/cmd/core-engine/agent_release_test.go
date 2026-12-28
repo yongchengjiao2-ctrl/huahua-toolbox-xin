@@ -95,9 +95,14 @@ func TestAgentSurvivesRelease(t *testing.T) {
 			next = release()
 		}
 		if when == "执行中" {
+			// 界面开着才会逐步执行；没有界面时一瞬间就做完，赶不上发布
+			_, off := rig.engine.Hub.Subscribe()
+			defer off()
 			rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", object{"cursors": 1, "pace": 1}, 200)
 			rig.wait(run.ID, "running")
+			rig.api("POST", "/api/cut/plans/"+got.PlanID+"/pause", nil, 200) // 停在半路，保证发布真的发生在执行中
 			next = release()
+			rig.api("POST", "/api/cut/plans/"+got.PlanID+"/resume", nil, 200)
 		} else {
 			rig.api("POST", "/api/cut/plans/"+got.PlanID+"/approve", object{"still": true}, 200)
 		}
