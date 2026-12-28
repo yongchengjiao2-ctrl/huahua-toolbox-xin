@@ -13,7 +13,7 @@ export interface Split { dir: Dir; kids: Slot[] }
 export interface Rect { x: number; y: number; w: number; h: number }
 /** 分界线：path 是到这一层的下标，a、b 是两边的版块（收起的不算） */
 export interface Bar { path: number[]; a: number; b: number; dir: Dir; rect: Rect; now: number; min: number; max: number }
-export interface View { w: number; h: number; hidden?: ReadonlySet<Pane>; ratio: number }
+export interface View { w: number; h: number; hidden?: ReadonlySet<Pane>; ratio: number; /** 素材栏正开着声音设计：没拖过宽度时加宽到约 388，窗口小就收窄 */ sound?: boolean }
 export interface Solved { panes: Partial<Record<Pane, Rect>>; bars: Bar[]; sizes: Map<Split, number[]> }
 
 export const PANES: Pane[] = ["lib", "player", "insp", "tl", "agent"];
@@ -24,7 +24,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Mat
  * 228 是素材栏刚好放下两列。时间线占高度的四成，和计划面板开没开无关，开关计划时上下不动。
  */
 const defaults = (v: View): Record<Pane, [number, number]> => ({
-  lib: [clamp(v.w * 0.13, 228, 252), 260], player: [640, 360], insp: [clamp(v.w * 0.165, 264, 320), 260],
+  lib: [v.sound ? clamp(v.w * 0.243, 300, 388) : clamp(v.w * 0.13, 228, 252), 260], player: [640, 360], insp: [clamp(v.w * 0.165, 264, 320), 260],
   tl: [640, clamp(v.h * 0.4, 250, 400)], agent: [clamp(v.w * 0.2, 300, 400), 320],
 });
 export const MIN: Record<Pane, [number, number]> = { lib: [190, 150], player: [300, 200], insp: [260, 150], tl: [420, 170], agent: [300, 200] };
@@ -79,7 +79,7 @@ export function solve(t: Split, v: View): Solved {
     if (row && n.kids[flex].node === "player") { // 画面用不完的宽度分给两边，每边加到上限为止
       let spare = rest() - Math.max(ROOMY, Math.ceil((r.h - CHROME_H) * v.ratio) + STAGE_PAD * 2);
       const room = list.map((i) => {
-        const p = n.kids[i].node, cap = !isSplit(p) && n.kids[i].size === undefined ? ROOM[p]?.[v.ratio < 1 ? 1 : 0] : undefined;
+        const p = n.kids[i].node, cap = !isSplit(p) && !(p === "lib" && v.sound) && n.kids[i].size === undefined ? ROOM[p]?.[v.ratio < 1 ? 1 : 0] : undefined;
         return cap ? Math.max(0, cap - size[list.indexOf(i)]) : 0;
       });
       for (let left = room.filter(Boolean).length, order = room.map((_, k) => k).filter((k) => room[k]).sort((a, b) => room[a] - room[b]); left > 0 && spare > 0; left--) {

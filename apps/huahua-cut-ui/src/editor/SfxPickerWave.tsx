@@ -57,43 +57,64 @@ export function analyse(buffer: AudioBuffer, start = 0, total = 0) {
 
 export type Sound = ReturnType<typeof analyse>;
 
-export function SfxPickerWave({ sound, range, change }: {
-  sound: Sound; range: RangeUs; change: (r: RangeUs) => void;
+/** 对齐点默认落在这一段里最响的起音处；听不出起音的落在开头 */
+export const loudest = (sound: Sound, inUs: number, outUs: number) => clamp(sound.transient(inUs, outUs) ?? inUs, inUs, outUs - 1);
+
+type Grab = "left" | "right" | "sync" | "range";
+/** 大波形：拖动框选，两端和对齐点都能拖，也能用方向键微调 */
+export function SfxPickerWave({ sound, range, change, frameUs, bind }: {
+  sound: Sound; range: RangeUs; /** pinned：对齐点是用户自己定的 */ change: (r: RangeUs, pinned: boolean) => void; frameUs: number; bind?: (el: HTMLElement | null) => void;
 }) {
-  const drag = useRef<{ x: number; at: number; mode: string; original: RangeUs } | null>(null);
-  const { length, base } = sound;
-  const { inUs, outUs, syncUs } = range;
-  const pct = (t: number) => 100 * (t - base) / (length - base) + "%";
+  const drag = useRef<{ x: number; at: number; mode: Grab; from: RangeUs; on: boolean } | null>(null);
+  const { length, base } = sound, { inUs, outUs, syncUs } = range;
+  const pct = (t: number) => (100 * (t - base)) / (length - base);
+  const MIN = Math.min(20_000, length - base);
   function time(e: React.PointerEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return clamp(base + Math.round((e.clientX - rect.left) / rect.width * (length - base)), base, length);
+    const r = e.currentTarget.getBoundingClientRect();
+    return clamp(base + Math.round(((e.clientX - r.left) / r.width) * (length - base)), base, length);
   }
+  const put = (mode: Grab, t: number, from: RangeUs) => {
+    if (mode === "sync") return change({ ...from, syncUs: clamp(t, from.inUs, from.outUs - 1) }, true);
+    const a = mode === "left" ? clamp(t, base, from.outUs - MIN) : from.inUs, b = mode === "right" ? clamp(t, from.inUs + MIN, length) : from.outUs;
+    change({ inUs: a, outUs: b, syncUs: from.syncUs }, false);
+  };
   function move(e: React.PointerEvent<HTMLDivElement>, end = false) {
     const d = drag.current;
     if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const t = time(e);
-    const r = d.original;
-    if (d.mode === "sync" || (d.mode === "range" && Math.abs(e.clientX - d.x) < 3)) {
-      if (end || d.mode === "sync") change({ ...r, syncUs: clamp(t, r.inUs, r.outUs - 1) });
-      return;
-    }
-    const a = d.mode === "left" ? Math.min(t, r.outUs - 1) : d.mode === "right" ? r.inUs : Math.min(t, d.at);
-    const b = d.mode === "right" ? Math.max(t, r.inUs + 1) : d.mode === "left" ? r.outUs : Math.max(t, d.at);
-    if (b > a) change({ inUs: a, outUs: b, syncUs: clamp(r.syncUs, a, b - 1) });
+    if (Math.abs(e.clientX - d.x) >= 3) d.on = true;
+    if (d.mode !== "range") { if (d.on) put(d.mode, d.mode === "sync" ? t : t, d.from); return; }
+    if (!d.on) { if (end) put("sync", t, d.from); return; } // 单击：对齐点放到这里
+    const a = Math.min(t, d.at), b = Math.max(t, d.at);
+    if (b - a >= MIN) change({ inUs: a, outUs: b, syncUs: d.from.syncUs }, false);
   }
-  return <div className="sfx-wave" tabIndex={0} aria-label="拖动框选，单击设置同步点，左右键微调一帧"
+  const key = (mode: Grab, at: number) => (e: React.KeyboardEvent) => {
+    const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+    if (!dir || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    put(mode, Math.round(at + dir * (e.shiftKey ? 1000 : frameUs)), range);
+  };
+  const handle = (mode: Grab, at: number, name: string) => (
+    <i data-mode={mode} role="slider" tabIndex={0} aria-label={name} aria-valuemin={base / SECOND} aria-valuemax={length / SECOND} aria-valuenow={at / SECOND} aria-valuetext={seconds(at) + " 秒"}
+      title={`${name}：拖动，或按 ← → 移一帧，按住 Shift 移 1 毫秒`} style={{ left: pct(at) + "%" }} onKeyDown={key(mode, at)}>{mode === "sync" && <b className={pct(at) > 82 ? "flip" : ""}>对齐点</b>}</i>
+  );
+  const path = <svg viewBox="0 0 600 80" preserveAspectRatio="none" aria-hidden="true"><path d={sound.path} stroke="currentColor" strokeWidth="1.1" /></svg>;
+  return <div className="sfx-wave" ref={bind} aria-label="拖动框选，单击放对齐点"
     onPointerDown={e => {
       if (!e.isPrimary || e.button !== 0) return;
-      e.currentTarget.focus();
+      const el = e.target as HTMLElement, mode = (el.closest<HTMLElement>("[data-mode]")?.dataset.mode || "range") as Grab;
+      e.preventDefault();
+      if (mode !== "range") el.closest<HTMLElement>("[data-mode]")!.focus({ preventScroll: true });
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { x: e.clientX, at: time(e), mode: (e.target as HTMLElement).dataset.mode || "range", original: range };
+      drag.current = { x: e.clientX, at: time(e), mode, from: range, on: false };
     }}
     onPointerMove={e => move(e)} onPointerUp={e => { move(e, true); drag.current = null; }}
     onPointerCancel={() => { drag.current = null; }}>
-    <svg viewBox="0 0 600 80" preserveAspectRatio="none"><path d={sound.path} stroke="currentColor" /></svg>
-    <div className="sfx-region" style={{ left: pct(inUs), width: pct(base + outUs - inUs) }} />
-    <i data-mode="left" style={{ left: pct(inUs) }} />
-    <i data-mode="right" style={{ left: pct(outUs) }} />
-    <i data-mode="sync" style={{ left: pct(syncUs) }} />
+    {path}
+    <div className="cut" style={{ clipPath: `inset(0 ${100 - pct(outUs)}% 0 ${pct(inUs)}%)` }}>{path}</div>
+    <div className="sfx-region" style={{ left: pct(inUs) + "%", width: pct(outUs) - pct(inUs) + "%" }} />
+    <span className="ph" hidden />
+    {handle("left", inUs, "选区开头")}{handle("right", outUs, "选区结尾")}{handle("sync", syncUs, "对齐点")}
   </div>;
 }

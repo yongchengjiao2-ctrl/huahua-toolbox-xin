@@ -1,11 +1,12 @@
 import "./MusicLibrary.css";
+import "./design/sound.css";
 import { native } from "@/lib/native";
-import { FolderOpen } from "lucide-react";
 import { ImportIcon } from "@/fx/icons";
-import { Button, IconButton, Seg } from "@hh/ui";
-
-import { SfxStudio } from "./SfxStudio";
-import { ExternalLink, Loader2, Music, Pause, Play, RefreshCw, Search } from "lucide-react";
+import { Seg } from "@hh/ui";
+import { DonePanel, EditPanel, RunPanel } from "./design/Panels";
+import { pickTab, type Tab, useSound, viewOf } from "./design/state";
+import { SfxPicker } from "./SfxPicker";
+import { ExternalLink, Loader2, LogIn, Music, Pause, Play, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { justAdded, landed } from "./land";
 import { AddButton } from "./LibCard";
@@ -16,63 +17,32 @@ import type { MusicItem } from "@/lib/types";
 
 const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
-type Source = "cloud" | "local" | "lx";
-const SOURCES: [Source, string, string][] = [
-
-  ["local", "本机库", "本地音乐音效库 · 免费"],
+const SOURCES: [Tab, string, string][] = [
+  ["design", "声音设计", "看着画面生成音效、拟音、音乐、人声、环境声"],
+  ["split", "拆分声音", "把视频原声或已有音频拆成几条轨道"],
+  ["local", "本机库", "本机音乐音效库 · 免费"],
   ["lx", "洛雪", "洛雪音乐 · 免费"],
 ];
 
-/** 音乐音效：顶部 Seg 切换「AI 设计 / 本机库 / 洛雪」，选择记入设置（soundMode） */
+/** 音频：声音设计 / 拆分声音 / 本机库 / 洛雪。本机库、洛雪同时记进设置（soundMode），外接工具也按它选声音来源 */
 export function MusicTab() {
-  const inside = useCut(s => s.inside.length > 0);
-  const saved = useCut(s => s.settings.soundMode) as Source | undefined;
-  const [mode,setMode] = useState<Source>(saved==="local"||saved==="lx"?saved:"local");
-  const [folder,setFolder] = useState({path:"",count:0});
-  const [scanning,setScanning]=useState(false);
-  const [revision,refresh]=useState(0);
-  const [error,setError]=useState("");
-  useEffect(()=>{
-    if(mode!=="local")return;
-    let live=true;
-    api.soundFolder().then(f=>{if(live)setFolder(f)},e=>{if(live)setError(e.message)});
-    const reload=()=>refresh(n=>n+1);
-    window.addEventListener("cut-library-changed",reload);
-    return ()=>{live=false;window.removeEventListener("cut-library-changed",reload)};
-  },[mode,revision]);
-  async function bind(path?:string){
-    setScanning(true);setError("");
-    try {
-      const next=path ?? await native.pickFolder(folder.path,"选择音乐音效库（支持共享盘）");
-      if(path===undefined && !next)return;
-      setFolder(await api.soundFolder(next));refresh(n=>n+1);
-    }catch(e){setError((e as Error).message)}
-    finally{setScanning(false)}
+  const tab = useSound(s => s.tab), view = useSound(viewOf), jobId = useSound(s => s.jobId), designId = useSound(s => s.designId), jobs = useSound(s => s.jobs);
+  const p = useCut(s => s.project), inside = useCut(s => s.inside.length > 0);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  function choose(id: Tab) {
+    pickTab(id);
+    if (id === "local" || id === "lx") useCut.getState().saveSettings({ soundMode: id }).catch(() => useCut.getState().toast("偏好没有保存", "err"));
   }
-  function choose(id:Source){
-    setError("");
-    setMode(id);
-    useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("偏好未保存"));
-  }
-  return <div className="music-tab sound-sources" aria-label="声音来源">
-    <div className="sound-source-bar">
-      <Seg<Source> block size="sm" aria-label="声音来源" value={mode} onChange={choose}
-        options={SOURCES.map(([id,label,hint])=>({value:id,disabled:scanning,
-          label:<span data-cut-entry={"left.music."+id} title={hint}>{label}</span>}))}/>
-      <small>{SOURCES.find(x=>x[0]===mode)![2]}</small>
-    </div>
-    <div className="source-content" data-source={mode}>
-      {error && <div role="status" className="picture-reason">{error}</div>}
-      {mode==="local" && <div className="sound-folder">
-        <Button size="sm" icon={<FolderOpen/>} disabled={scanning} onClick={()=>bind()}>{scanning?"正在扫描…":folder.path?"更换目录":"绑定音乐音效库"}</Button>
-        {folder.path && <><IconButton size="sm" label="重新扫描" icon={<RefreshCw/>} disabled={scanning} onClick={()=>bind(folder.path)}/>
-        <Button size="sm" variant="ghost" disabled={scanning} onClick={()=>bind("")}>解绑</Button>
-        <small title={folder.path}>{folder.count} 个文件 · {folder.path}</small></>}
-      </div>}
-      {mode==="lx" ? <MusicLibrary kind="lx"/> : inside ? <>{folder.path && <MusicLibrary key={revision} kind="local"/>}<small>自动配音效处理整条时间线，返回主时间线再用。</small></> :
-        <SfxStudio key={mode} design={mode==="cloud"} local={mode==="local"}
-          library={folder.path?<MusicLibrary key={revision} kind="local"/>:null}/>}
-    </div>
+  if (!p) return null;
+  const job = view === "run" ? jobs[jobId] : undefined, design = view === "done" ? p.soundDesigns?.find(d => d.id === designId) : undefined;
+  const ai = tab === "design" || tab === "split";
+  return <div className="sndp" aria-label="声音来源" data-source={tab}>
+    <div className="snd-tabs"><Seg<Tab> block aria-label="声音来源" value={tab} onChange={choose}
+      options={SOURCES.map(([value, label, hint]) => ({ value, label: <span data-cut-entry={"left.music." + value} title={hint}>{label}</span> }))}/></div>
+    {ai && inside ? <div className="snd-body"><div className="snd-end"><LogIn/><b>先回到主时间线</b><span>声音设计处理的是整条时间线，在复合片段里面用不了</span><button type="button" className="snd-go" onClick={() => useCut.getState().leave(0)}>返回主时间线</button></div></div>
+      : ai ? (job && job.projectId === p.id && job.action === tab && job.step !== "done" && job.step !== "partial" ? <RunPanel p={p} job={job}/> : design && design.action === tab ? <DonePanel key={design.id} p={p} design={design}/> : <EditPanel key={tab} p={p}/>)
+        : tab === "lx" ? <div className="snd-body"><div className="music-tab sound-sources"><div className="source-content" data-source="lx"><MusicLibrary kind="lx"/></div></div></div>
+          : <><SfxPicker foot={foot}/><div className="snd-pay lib" ref={setFoot}/></>}
   </div>;
 }
 

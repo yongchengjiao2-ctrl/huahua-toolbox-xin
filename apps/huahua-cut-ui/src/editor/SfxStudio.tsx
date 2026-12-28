@@ -31,7 +31,7 @@ function readOrders(key: string): Order[] {
       (o.settled != null && !valid(o.settled)))) throw Error("订单记录异常，请核对历史记录");
   return list;
 }
-type Workspace = {design?:boolean;local:boolean; library:React.ReactNode};
+type Workspace = {design?:boolean;local:boolean; library:React.ReactNode;/** 本机库里点进来的那一页，页内不再显示分页 */page?:"plan"|"tags"|"woosh"};
 export function SfxStudio(props:Workspace) {
   const p = useCut(s => s.project);
   const cloud = useCut(s => s.cloud);
@@ -41,7 +41,7 @@ export function SfxStudio(props:Workspace) {
   return p ? <Studio {...props} key={JSON.stringify([p.id, account, !!catalog?.release])} p={p} account={account} /> : null;
 }
 
-function Studio({ p, account, local, library, design }: Workspace & { p: Project; account: string }) {
+function Studio({ p, account, local, library, design, page }: Workspace & { p: Project; account: string }) {
   const pid = p.id;
   const ledger = "cut.sfx." + JSON.stringify([pid, account]);
   const cloud = useCut(s => s.cloud);
@@ -252,7 +252,7 @@ function Studio({ p, account, local, library, design }: Workspace & { p: Project
     setNotice("已导入工程素材");
   }
   if(local) return <>
-    {!workspace && woosh && <details className="sound-archive sfx-studio" onKeyDown={e=>e.stopPropagation()}>
+    {!workspace && woosh && (!page||page==="woosh") && <details open={page==="woosh"} className="sound-archive sfx-studio" onKeyDown={e=>e.stopPropagation()}>
       <summary>本机 Woosh · 免费</summary>
       <fieldset disabled={!!busy}>
         <textarea value={direction} aria-label="本机音效描述" placeholder="英文音效描述" onChange={e=>setDirection(e.target.value)}/>
@@ -264,8 +264,8 @@ function Studio({ p, account, local, library, design }: Workspace & { p: Project
         <div role="status">{busy||notice}</div>
       </fieldset>
     </details>}
-    {!workspace && (library || <small>支持本地或共享文件夹，含子文件夹。</small>)}
-    <SoundAutomation local onTab={setWorkspace} p={p} current={current} blocked={!!busy} generate={()=>{}}/>
+    {!workspace && !page && (library || <small>支持本地或共享文件夹，含子文件夹。</small>)}
+    {page!=="woosh" && <SoundAutomation local page={page} onTab={setWorkspace} p={p} current={current} blocked={!!busy} generate={()=>{}}/>}
   </>;
   const history = orders.filter(o=>!o.design);
   const separate=history.filter(o=>o.mode==="separate");

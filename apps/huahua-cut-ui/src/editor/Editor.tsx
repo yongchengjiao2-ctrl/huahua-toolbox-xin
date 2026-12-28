@@ -41,7 +41,7 @@ const LIBRARY = <Library />, PLAYER = <Player />, INSPECTOR = <><PaneGrip id="in
 
 export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
-  const s = useCut(useShallow((x) => ({ project: x.project, plans: x.plans, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, picked: x.selection.length > 0 })));
+  const s = useCut(useShallow((x) => ({ project: x.project, plans: x.plans, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, picked: x.selection.length > 0, sound: x.leftTab === "music" })));
   const p = s.project!;
   const keys = useKeys();
   const root = useRef<HTMLDivElement>(null);
@@ -191,7 +191,7 @@ export function Editor() {
   const { w, h } = box;
   const phone = w < NARROW, floating = w < 1200;
   const over = floating && s.agentOpen;
-  const view = useMemo<View>(() => ({ w, h, ratio: p.width / p.height, hidden: new Set<Pane>(floating || !s.agentOpen ? ["agent"] : []) }), [w, h, p.width, p.height, floating, s.agentOpen]);
+  const view = useMemo<View>(() => ({ w, h, ratio: p.width / p.height, hidden: new Set<Pane>(floating || !s.agentOpen ? ["agent"] : []), sound: s.sound }), [w, h, p.width, p.height, floating, s.agentOpen, s.sound]);
   const { panes, bars, shape } = useMemo(() => {
     if (phone) return { panes: stacked(w, h, pane), bars: [], shape: tree };
     let t = tree;

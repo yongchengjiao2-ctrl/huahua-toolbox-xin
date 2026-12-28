@@ -8,6 +8,7 @@ import { accountHint, fmtPts, useCut } from "@/lib/store";
 import { AvatarMenu } from "@/ui/AvatarMenu";
 import { DraftTabs } from "./DraftTabs";
 import { ExportQueue } from "./ExportQueue";
+import { SoundPill } from "./design/JobPill";
 
 /** 「充值」只发事件，由 App 里的 RechargeDrawer 接住并 preventDefault()。没人接时跳回花花工具箱。 */
 export const RECHARGE_EVENT = "cut:recharge";
@@ -88,6 +89,7 @@ export function AppBar({ children }: { children?: ReactNode }) {
       <IconButton className="ic" label="新建项目" icon={<Plus />} onClick={() => setWizard("create")} />
       <div className="drag" {...drag} />
 
+      <SoundPill />
       <McpButton />
       <ExportQueue />
       <IconButton className="ic" label="设置" icon={<Settings />} onClick={() => openSettings("general")} />

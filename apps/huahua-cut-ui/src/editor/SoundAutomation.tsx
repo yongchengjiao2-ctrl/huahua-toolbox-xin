@@ -12,7 +12,7 @@ type Cue = {
 };
 type Plan = { rev: number; events: Cue[]; warnings: string[] };
 type Quote = { preview?: boolean; model: string; frames: number; estimatedPoints: number; quoteId: string };
-type Props = { local:boolean; onTab: (name:string) => void; p: Project; current: () => Project; blocked: boolean; generate: (cue: Cue) => void };
+type Props = { local:boolean; page?:"plan"|"tags"; onTab: (name:string) => void; p: Project; current: () => Project; blocked: boolean; generate: (cue: Cue) => void };
 export type Controls = Pick<Props, "p" | "current"> & {
   run: (title: string, action: () => Promise<void>) => void;
   status: (message: string) => void;
@@ -24,7 +24,7 @@ const matched = (e: Cue) => !!(e.libraryId || e.mediaId || e.score);
 const base = "/api/cut/sfx/";
 
 export function SoundAutomation(props: Props) {
-  const [tab, setTab] = useState("");
+  const [tab, setTab] = useState<string>(props.page||"");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [url, setUrl] = useState("");
@@ -57,10 +57,10 @@ export function SoundAutomation(props: Props) {
   }
   const disabled = !!busy || props.blocked;
   return <>
-    <div className="sound-subnav" aria-label="声音工作区">
+    {!props.page && <div className="sound-subnav" aria-label="声音工作区">
       {(props.local?[["","素材"],["plan","分段配乐"],["tags","听音打标"]]:[["","画面配音"],["plan","视觉分析"]]).map(([id,label])=>
         <button data-cut-entry={props.local && id ? "left.music." + id : undefined} key={id} aria-pressed={tab===id} disabled={disabled} onClick={()=>switchTo(id)}>{label}</button>)}
-    </div>
+    </div>}
     <div hidden={!tab} className="sfx-studio sound-auto" onKeyDown={e => e.stopPropagation()}>
     {url && <audio key={url} src={url} autoPlay onEnded={() => setUrl("")}
       onError={() => { setUrl(""); setMessage("试听失败，请检查素材或连接"); }}/>}
