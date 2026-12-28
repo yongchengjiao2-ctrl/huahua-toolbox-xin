@@ -11,7 +11,7 @@ export type El = HTMLVideoElement | HTMLAudioElement;
 /** 提前这么多秒先悄悄播起来，轮到它时已经在走了 */
 export const ROLL = 0.4;
 
-export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
+export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 重新打开过几次 */ tries?: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
 
 /** 解出新的一帧就记一下。浏览器没有这个通知时一直当作有新的 */
 function watch(s: Slot) {
@@ -56,6 +56,11 @@ export class Pool {
         el.removeAttribute("crossorigin");
         el.addEventListener("loadedmetadata", laneFailed, { once: true });
         el.src = main;
+        return;
+      }
+      if (!slot.tries) { // 偶尔一次没读上不算放不了：马上再开一次
+        slot.tries = 1;
+        window.setTimeout(() => { if (slot.el === el && el.getAttribute("src")) { const src = el.src; el.src = src; el.load(); } }, 200);
         return;
       }
       slot.bad = { at: performance.now(), code: el.error.code };

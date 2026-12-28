@@ -30,7 +30,7 @@ import { savePresetFrom } from "./presets";
 import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
 import { flashing, flashOf, LAND_EVENT, layMedia } from "./land";
-import { PlayScroll } from "./playScroll";
+import { needsDraw, PlayScroll } from "./playScroll";
 import { type GroupMove, groupMove, type GroupPlan, KEEP, type LaneTarget, targetAt } from "./groupMove";
 import { keyOps, shotCuts, sideClips, snap, snapPoints } from "./ops";
 import { clearRegion, detach, duplicateOps, exportRegionOf, freezeOps, hasMarks, markIn, markOut, regionFrom, regionOf, reverseOps, snapFrame, stamp } from "./region";
@@ -304,7 +304,7 @@ export function Timeline() {
 
   useEffect(() => {
     onAsset = () => (dirty.current = true);
-    const offs = [useCut.subscribe(() => (dirty.current = true)), useLive.subscribe(() => (dirty.current = true))];
+    const offs = [useCut.subscribe((s, old) => { if (needsDraw(s, old)) dirty.current = true; }), useLive.subscribe(() => (dirty.current = true))];
     return () => offs.forEach((f) => f());
   }, []);
 

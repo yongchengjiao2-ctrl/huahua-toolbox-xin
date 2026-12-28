@@ -146,14 +146,14 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
 /** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
 interface Outer { gain: number; rate: number; runs: boolean; muted: boolean; /** 里面的时间正在往回走 */ back: boolean }
 const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false, back: false };
-interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string }
+interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string; /** 屏幕上还什么都没有：视频没解出来先垫引擎抽的画面 */ blank?: boolean }
 
-function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, W: number, H: number, saved: Project) {
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, blank: boolean, W: number, H: number, saved: Project) {
   if (draw) {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
   }
-  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "" };
+  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "", blank };
   const needs = planNeeds(p, t, ahead, useCut.getState().playing);
   paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
   for (const n of needs) if (!seen.live.has(n.clip.id)) {
@@ -224,6 +224,11 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
           if (seen.paint) drew(s);
         }
         else if (runs && performance.now() - s.drawn < 500) seen.hold = true; // 播着播着差一口气：画面停一下就接上，声音不停
+        else if (seen.blank && !runs && pool.still(p, c, t)) {
+          const im = pool.still(p, c, t)!;
+          seen.pending ||= c.mediaId!;
+          paint(im, im.naturalWidth, im.naturalHeight, c);
+        }
         else seen.pending ||= c.mediaId!; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
@@ -334,6 +339,7 @@ export function Player() {
     let stuckAt = 0;
     let was = false, playedAt = 0;
     let calmAt = 0, seenT = -1;
+    let blankFor = ""; // 哪个草稿已经画出过完整的一帧
     let drawnAt = -Infinity, drawnT = -1, drawnP: Project | undefined, owed = true;
     const loop = (now: number) => {
       const st = useCut.getState();
@@ -385,7 +391,7 @@ export function Player() {
         // 有新画面才画：24 帧的片子没必要每秒画 60 遍。播放时跟着视频出帧走，没有视频在动就按工程帧率；停着时每秒看几次就够
         const gone = now - drawnAt, step = 1000 / (p.fps || 30);
         const draw = owed || p !== drawnP || (st.playing ? (gone > step * 0.3 && pool.fresh()) || gone > step * 1.25 : t !== drawnT || gone > 120);
-        const { pending, hold, bad } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, W, H, st.project!);
+        const { pending, hold, bad } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, blankFor !== p.id, W, H, st.project!);
         stuckAt = pending ? stuckAt || now : 0;
         if (!pending || !st.playing) waitingAt = 0;
         else if (!waitingAt) waitingAt = now;
@@ -399,7 +405,10 @@ export function Player() {
         if (buffering && now - waitingAt > 80) pool.pauseAll(); // 等得很短就不停声音，停了再起反而更卡
         sayPlaying(!!pending && now - stuckAt > 300, bad);
         owed = draw ? !!pending || hold : owed || !!pending || hold;
-        if (draw && !pending && !hold) {
+        // 刚打开草稿、还没有上一帧可留：主轨有垫的画面就先放上
+        const first = blankFor !== p.id && !hold && !!pending && p.tracks.some((x) => x.main && x.clips.some((c) => at >= c.startUs && at < c.startUs + c.durationUs && c.kind === "video" && pool.still(p, c, at)));
+        if (draw && !pending && !hold) blankFor = p.id;
+        if (draw && ((!pending && !hold) || first)) {
           [drawnAt, drawnT, drawnP] = [now, t, p];
           const ctx = cv.getContext("2d")!;
           ctx.setTransform(1, 0, 0, 1, 0, 0);
