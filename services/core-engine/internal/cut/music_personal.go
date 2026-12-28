@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -13,6 +14,7 @@ import (
 type personalBinding struct {
 	Path  string `json:"path"`
 	Count int    `json:"count"`
+	Kept  int    `json:"kept"` // 「生成的声音」里有几个，没绑定文件夹时也列得出来
 }
 type personalEntry struct {
 	item       MusicItem
@@ -34,6 +36,7 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 		m.personal.mu.RLock()
 		info := m.personal.binding
 		m.personal.mu.RUnlock()
+		info.Kept = len(m.keptEntries())
 		reply(w, info, nil)
 	})
 	api("POST /api/cut/music/bind", func(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +60,7 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 			return
 		}
 		info, err := m.bindPersonal(*a.Path, true)
+		info.Kept = len(m.keptEntries())
 		reply(w, info, err)
 	})
 }
@@ -194,7 +198,7 @@ func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error)
 			return personalBinding{}, err
 		}
 	}
-	l.binding = personalBinding{path, len(files)}
+	l.binding = personalBinding{Path: path, Count: len(files)}
 	l.files, l.ids, l.err = files, ids, nil
 	return l.binding, nil
 }
@@ -204,17 +208,20 @@ func (m *MusicLib) searchPersonal(query, kind string, page, size int) (MusicPage
 	l := &m.personal
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	if l.binding.Path == "" && kind != "local" {
+	kept := m.keptFor(query, kind)
+	if l.binding.Path == "" && kind != "local" && len(kept) == 0 {
 		return MusicPage{}, false
 	}
 	pg := MusicPage{Items: []MusicItem{}, Meta: map[string]any{}, Page: page}
 	if l.err != nil {
 		pg.Meta["error"] = l.err.Error()
-		return pg, true
+		if len(kept) == 0 {
+			return pg, true
+		}
 	}
 	notes, _ := m.sfxNotes()
 	match := sfxMatch(query, nil)
-	for _, f := range l.files {
+	for _, f := range slices.Concat(kept, l.files) {
 		blob := f.blob
 		if note, ok := notes[f.item.ID]; ok {
 			f.item.Tags = note.Tags
@@ -237,11 +244,12 @@ func (m *MusicLib) localPath(id, name, kind string) (string, error) {
 	l := &m.personal
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	i, ok := l.ids[id]
-	if !ok {
+	var f personalEntry
+	if i, ok := l.ids[id]; ok {
+		f = l.files[i]
+	} else if i := slices.IndexFunc(m.keptEntries(), func(x personalEntry) bool { f = x; return x.item.ID == id }); i < 0 {
 		return "", errors.New("个人库已变化，请重新选择音频")
 	}
-	f := l.files[i]
 	if name != "" && f.item.Name != name || kind != "" && kind != "local" && f.item.Kind != kind {
 		return "", errors.New("音频信息已变化，请重新规划")
 	}

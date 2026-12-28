@@ -166,6 +166,8 @@ export const api = {
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
   echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number; /** 完整音轨（或拆分的原声）和分轨同时开着 */ soundOverlaps?: { designId: string; clipIds: string[]; trackIds: string[]; text: string }[] }>("GET", `/api/cut/projects/${id}/echoes`),
   voiceSpans: (id: string, wait: boolean, inside = "") => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans?wait=${wait ? 1 : 0}${inside && `&inside=${encodeURIComponent(inside)}`}`),
+  soundLeft: (id: string) => req<{ text: string; micros: number }>("GET", `/api/cut/projects/${id}/sound-left`),
+  soundJobs: () => req<{ items: { jobId: string; savedTo?: string; step: string; createdAt?: string }[] }>("GET", "/api/cut/sound/jobs"),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops: scoped(id, ops), label }),
@@ -211,7 +213,7 @@ export const api = {
   sfxPlan: (projectId: string) => req<{events:{eventId:string,targetUs:number,query:string,reason:string}[]}>("GET", `/api/cut/sfx/plan?projectId=${encodeURIComponent(projectId)}`),
   music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
   musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
-  soundFolder: (path?:string, preview=false) => req<{path:string;count:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
+  soundFolder: (path?:string, preview=false) => req<{path:string;count:number;kept?:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
   setLXFolder: (path:string) => req<{ok:boolean}>("POST","/api/cut/music/lx-folder",{path}),
   openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),

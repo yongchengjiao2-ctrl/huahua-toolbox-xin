@@ -152,7 +152,8 @@ func (s *Server) registerSound(api func(string, http.HandlerFunc)) {
 				if d.Current == a.Version {
 					return nil, nil
 				}
-				return switchSound(p, d, a.Version, 0)
+				res, _, err := switchSound(p, d, a.Version, 0)
+				return res, err
 			})
 			edited(w, p, err)
 		}

@@ -174,17 +174,19 @@ type LocalJob struct {
 	PayableMicros int64        `json:"payableMicros"`
 	ChargedMicros int64        `json:"chargedMicros"`
 	BalanceMicros int64        `json:"balanceMicros"`
-	Note          string       `json:"note,omitempty"` // 顺便告诉用户的一句话，不是错误
+	Note          string       `json:"note,omitempty"`    // 顺便告诉用户的一句话，不是错误
+	SavedTo       string       `json:"savedTo,omitempty"` // 草稿被删，声音存进了本机库的这个文件夹
 	Error         *SoundError  `json:"error"`
 	CreatedAt     time.Time    `json:"createdAt"`
 }
 
 // LocalTrack 的 Percent 只在下载时有，是真实进度；写进时间线以后有 ClipID。
 type LocalTrack struct {
-	Kind    string `json:"kind"`
-	Percent *int   `json:"percent,omitempty"`
-	ClipID  string `json:"clipId,omitempty"`
-	MediaID string `json:"mediaId,omitempty"`
+	Kind      string `json:"kind"`
+	Percent   *int   `json:"percent,omitempty"`
+	ClipID    string `json:"clipId,omitempty"`
+	MediaID   string `json:"mediaId,omitempty"`
+	LibraryID string `json:"libraryId,omitempty"` // 存进本机库时的编号
 }
 
 // SoundError.Message 直接给用户看。

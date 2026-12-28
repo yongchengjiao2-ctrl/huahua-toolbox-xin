@@ -74,7 +74,9 @@ type soundJob struct {
 	Clips    map[string]string `json:"clips,omitempty"` // 类别 → 写入的片段
 	Loaded   map[string]int    `json:"-"`               // 下载进度
 	Acked    bool              `json:"acked,omitempty"`
-	At       *int64            `json:"at,omitempty"` // 用户选定的位置
+	Replace  bool              `json:"replace,omitempty"` // 指明换这个设计的版本：落在声音现在的位置，不看画面
+	Kept     map[string]string `json:"kept,omitempty"`    // 草稿被删后存进本机库的编号
+	At       *int64            `json:"at,omitempty"`      // 用户选定的位置
 
 	wake    chan struct{}
 	running bool
@@ -199,7 +201,7 @@ func (j *soundJob) view() *LocalJob {
 	v := j.LocalJob
 	v.Kinds, v.Empty, v.Tracks = slices.Clone(v.Kinds), append([]string{}, v.Empty...), []LocalTrack{}
 	for _, k := range j.delivers() {
-		t := LocalTrack{Kind: k, ClipID: j.Clips[k]}
+		t := LocalTrack{Kind: k, ClipID: j.Clips[k], LibraryID: j.Kept[k]}
 		if n, ok := j.Loaded[k]; ok {
 			t.Percent = &n
 		}
@@ -253,8 +255,8 @@ func (s *SoundStudio) run(j *soundJob) {
 	for s.ctx.Err() == nil {
 		var err error
 		now := s.snap(j)
-		if now.Phase != phaseEnd && now.Phase != phasePlace && !s.hasProject(now.ProjectID) {
-			err = errSoundGone
+		if now.Phase != phaseEnd && !s.hasProject(now.ProjectID) {
+			err = s.stepGone(j, now)
 		} else {
 			switch now.Phase {
 			case phaseRead:
@@ -288,7 +290,7 @@ func (s *SoundStudio) run(j *soundJob) {
 				}
 			}
 		}
-		if err == nil || s.ctx.Err() != nil {
+		if err == nil || s.ctx.Err() != nil || errors.Is(err, errSoundGone) && !s.hasProject(now.ProjectID) { // 刚被删掉：下一轮按删掉的走
 			continue
 		}
 		if why := pausedBy(err); why != nil {
@@ -299,6 +301,23 @@ func (s *SoundStudio) run(j *soundJob) {
 		}
 		s.fail(j, err)
 	}
+}
+
+// stepGone 草稿已删除。没下单的取消；下了单的服务端照样会做完、扣费，声音要留下来。
+func (s *SoundStudio) stepGone(j *soundJob, now soundJob) error {
+	switch now.Phase {
+	case phaseSubmit:
+		if now.SentOnce {
+			return s.stepSubmit(j)
+		}
+	case phaseRemote:
+		return s.stepRemote(j)
+	case phaseFetch:
+		return s.stepFetch(j)
+	case phaseMix, phaseWrite, phasePlace:
+		return s.stepKeep(j)
+	}
+	return errSoundCanceled
 }
 
 func (s *SoundStudio) hasProject(id string) bool {
@@ -458,8 +477,12 @@ func (s *SoundStudio) stepSubmit(j *soundJob) error {
 			return accept(r)
 		}
 	}
-	if err := s.save(j, func() { j.SentOnce = true }); err != nil {
+	// 草稿这时已经删掉就不下单。标记和检查在同一把锁里，删除后说的「扣不扣」才准
+	if err := s.save(j, func() { j.SentOnce = s.hasProject(j.ProjectID) }); err != nil {
 		return err
+	}
+	if !s.snap(j).SentOnce {
+		return errSoundCanceled
 	}
 	meta, _ := json.Marshal(map[string]string{"quoteId": now.QuoteID, "requestId": now.RequestID, "prompt": now.Prompt, "sha256": now.SHA})
 	var head bytes.Buffer
@@ -810,7 +833,7 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 	now := s.snap(j)
 	s.progress(j, soundWrite, 93, false)
 	s.ack(j)
-	lost, note := false, ""
+	lost, note, why := false, "", "选中的画面被裁过或删掉了，声音已存进素材库，请选放在哪里"
 	after, err := s.e.editSound(j.ProjectID, map[string]string{"design": "声音设计", "split": "拆分声音"}[j.Action], nil, func(p *Project) (*OpResult, error) {
 		if d := p.soundDesign(j.DesignID); d != nil && d.version(j.Version) != nil {
 			return nil, nil // 写完还没来得及记就退出了
@@ -820,9 +843,11 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 				return nil, errSoundMedia
 			}
 		}
-		start, original := now.StartUs, now.Original
+		start, original, replace := now.StartUs, now.Original, false
 		if now.At != nil {
 			start, original = *now.At, ""
+		} else if now.Replace && len(p.soundPieces(j.DesignID)) > 0 {
+			replace = true
 		} else if shift, ok := anchorShift(p, now.Pick.Anchors); ok {
 			start = max(0, start+shift)
 		} else {
@@ -835,9 +860,13 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 		}
 		var res *OpResult
 		var err error
-		res, note, err = writeSound(p, d, newSoundVersion(j.Version, j.Kinds, now.Partial, now.Takes), start, original)
+		res, note, err = writeSound(p, d, newSoundVersion(j.Version, j.Kinds, now.Partial, now.Takes), start, original, replace)
 		if now.At != nil && now.Original != "keep" {
-			note = "画面变了，原声没有调整"
+			note = joinNotes(note, "画面变了，原声没有调整")
+		}
+		if err != nil && errors.Is(err, errSoundLocked) { // 声音已经付过钱：等解锁，不能算失败
+			lost, why = true, "声音所在的轨道已锁定，声音已存进素材库，解锁后再选放在哪里"
+			return nil, nil
 		}
 		return res, err
 	})
@@ -849,7 +878,7 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 	}
 	if lost {
 		return s.save(j, func() {
-			j.Step, j.Phase, j.Paused, j.Percent, j.Error = soundNeeds, phasePlace, false, 95, &SoundError{"needs_place", "选中的画面被裁过或删掉了，声音已存进素材库，请选放在哪里"}
+			j.Step, j.Phase, j.Paused, j.Percent, j.Error = soundNeeds, phasePlace, false, 95, &SoundError{"needs_place", why}
 		})
 	}
 	clips := map[string]string{}
@@ -866,12 +895,14 @@ func (s *SoundStudio) stepWrite(j *soundJob) error {
 		}
 		if now.Partial {
 			j.Step = soundPartial
-			j.Note = strings.TrimPrefix(note+"；没拆成分轨，只扣了基础价", "；")
+			j.Note = joinNotes(note, partialNote)
 		}
 	})
 	s.refreshBalance(j)
 	return err
 }
+
+const partialNote = "没拆成分轨，只扣了基础价"
 
 var errSoundMedia = errors.New("素材不在草稿里")
 
@@ -1139,7 +1170,7 @@ func (s *SoundStudio) Create(a soundJobArgs) (*LocalJob, error) {
 	j := &soundJob{Owner: sess.owner(), Pick: pick, QuoteID: a.QuoteID, Prompt: a.Prompt, Original: a.Original, Phase: phaseRead, StageAt: time.Now(), wake: make(chan struct{}, 1)}
 	j.LocalJob = LocalJob{JobID: newID("sj"), RequestID: a.RequestID, ProjectID: p.ID, Action: pick.Action, Kinds: pick.Kinds, StartUs: pick.StartUs, DurationUs: pick.dur(),
 		Step: soundRead, PayableMicros: q.PayableMicros, BalanceMicros: q.BalanceMicros, CreatedAt: time.Now()}
-	j.DesignID, j.Version = s.nextVersion(p, pick, a.ReplaceDesignID)
+	j.DesignID, j.Version, j.Replace = s.nextVersion(p, pick, a.ReplaceDesignID)
 	dir := s.dir(j.JobID)
 	err = os.MkdirAll(dir, 0o700)
 	if err == nil {
@@ -1162,12 +1193,16 @@ func (s *SoundStudio) Create(a soundJobArgs) (*LocalJob, error) {
 }
 
 // nextVersion 同一选区再做一次是同一个设计的下一版。撤销过、正在做的版本号都不重复用。
-func (s *SoundStudio) nextVersion(p *Project, pick soundPick, want string) (string, int) {
-	id := ""
+func (s *SoundStudio) nextVersion(p *Project, pick soundPick, want string) (string, int, bool) {
+	id, replace := "", false
 	for _, d := range p.SoundDesigns {
 		if p.sameSoundSpot(d, pick) && (id == "" || d.ID == want) {
 			id = d.ID
 		}
+	}
+	// 指明了换哪个设计，声音被挪过也还是它的下一版；时间线上已经没有它了才当新的
+	if d := p.soundDesign(want); d != nil && d.ID != id && d.Action == pick.Action && len(p.soundPieces(d.ID)) > 0 {
+		id, replace = d.ID, true
 	}
 	if id == "" { // 上一版还在做，或者写入被撤销了
 		for _, j := range s.jobs {
@@ -1177,7 +1212,7 @@ func (s *SoundStudio) nextVersion(p *Project, pick soundPick, want string) (stri
 		}
 	}
 	if id == "" {
-		return newID("sd"), 1
+		return newID("sd"), 1, false
 	}
 	n := 0
 	if d := p.soundDesign(id); d != nil {
@@ -1190,7 +1225,7 @@ func (s *SoundStudio) nextVersion(p *Project, pick soundPick, want string) (stri
 			n = max(n, j.Version)
 		}
 	}
-	return id, n + 1
+	return id, n + 1, replace
 }
 
 func (s *SoundStudio) Jobs(project string) []*LocalJob {
