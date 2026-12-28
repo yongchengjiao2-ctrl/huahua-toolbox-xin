@@ -396,7 +396,7 @@ function CheckNote({ r, fallback }: { r?: Checked; fallback: string }) {
     <div className="snd-note" role="status">
       {(!r.ok || (!r.checked.length && !r.skipped.length)) && r.message && <p className={r.ok ? "" : "hh-text--danger"}>{r.message}</p>}
       {r.checked.length > 0 && <p>查了：{r.checked.join("、")}</p>}
-      {r.skipped.length > 0 && <p>没查：{r.skipped.join("、")}</p>}
+      {r.skipped.length > 0 && <p>没查：{r.skipped.map((x) => x.replace(/^没有?/, "")).join("、")}</p>}
       <p>{at} 检测</p>
     </div>
   );

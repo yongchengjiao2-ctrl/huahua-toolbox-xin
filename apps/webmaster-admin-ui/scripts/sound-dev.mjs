@@ -1,5 +1,7 @@
-/* 开发和走查用：起一个只监听 127.0.0.1 的站点，声音设计的后台接口用内存假数据，其余 /api 转给真的 core-engine。
+/* 开发和走查用：每次走查前重启它，改过的设置会留在内存里。
+ * 起一个只监听 127.0.0.1 的站点，声音设计的后台接口用内存假数据，其余 /api 转给真的 core-engine。
  *   node scripts/sound-dev.mjs [端口=5191] [core-engine 地址=http://127.0.0.1:18661] [--empty]
+ * 加 --sound=http://127.0.0.1:8799：声音设计接口改为转给 cmd/sound-mock（真任务库和流程）。
  * 不参与构建，不进安装包。--empty：什么都没配置、没有订单。 */
 import http from "node:http";
 import { readFile } from "node:fs/promises";
@@ -8,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 const empty = args.includes("--empty");
+const mock = args.find((a) => a.startsWith("--sound="))?.slice(8);
 const [port = 5191, core = "http://127.0.0.1:18661"] = args.filter((a) => !a.startsWith("--"));
 const NEXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../webmaster-admin/next");
 const KINDS = ["fx", "foley", "music", "voice", "ambience"];
@@ -106,7 +109,8 @@ http
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
-    if (url.pathname.startsWith("/api/v1/cut/admin/sound/")) return sound(req, res, url, body.toString());
+    const isSound = url.pathname.startsWith("/api/v1/cut/admin/sound/");
+    if (isSound && !mock) return sound(req, res, url, body.toString());
     if (url.pathname.startsWith("/admin/next/")) {
       const file = path.join(NEXT, path.normalize(url.pathname.slice("/admin/next/".length) || "index.html"));
       if (!file.startsWith(NEXT)) return res.writeHead(404).end();
@@ -115,7 +119,7 @@ http
         () => res.writeHead(404).end(),
       );
     }
-    const up = http.request(core + req.url, { method: req.method, headers: req.headers }, (r) => (res.writeHead(r.statusCode, r.headers), r.pipe(res)));
+    const up = http.request((isSound ? mock : core) + req.url, { method: req.method, headers: req.headers }, (r) => (res.writeHead(r.statusCode, r.headers), r.pipe(res)));
     up.on("error", () => fail(res, 502, "core_down", "core-engine 没有启动"));
     up.end(body);
   })
