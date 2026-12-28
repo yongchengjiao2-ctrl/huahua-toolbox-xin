@@ -2,15 +2,14 @@
 html[data-skin="huahua"] {
     --huahua-accent: #1f56b8;
     --huahua-accent-text: #1f56b8;
+    /* 选中文字的底色交给 globals.css 里已有的 ::selection 读取。不要在这里再写一条 ::selection：
+       它会命中页面上每个元素，1000 节点的画布每次整页样式重算多花约 14%，缩放掉帧（HC-25）。 */
+    --selection-background: color-mix(in srgb, var(--huahua-accent) 28%, transparent);
 }
 
 html.dark[data-skin="huahua"] {
     --huahua-accent: #1f56b8;
     --huahua-accent-text: #6aa9ff;
-}
-
-html[data-skin="huahua"] ::selection {
-    background: color-mix(in srgb, var(--huahua-accent) 28%, transparent);
 }
 
 html[data-skin="huahua"] .huahua-not-found-emblem {
