@@ -24,10 +24,11 @@ type Server struct {
 	Token string
 	UIDir string
 	URL   string
+	uiKey string // 每次启动新生成，只写进界面页面，见 sound_api.go
 }
 
 func NewServer(e *Engine, token, uiDir string) *Server {
-	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir}
+	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir, uiKey: newUIKey()}
 }
 
 func (s *Server) authed(r *http.Request) bool {
@@ -626,6 +627,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/edit-skills", s.editCatalog)
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
+	s.registerSound(api)
 	s.registerSFXCloud(api)
 	s.registerCloudRecharge(api)
 	s.registerCloudOrderActions(api)
@@ -815,8 +817,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, full)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, filepath.Join(s.UIDir, "index.html"))
+	s.page(w, r)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

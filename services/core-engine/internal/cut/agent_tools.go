@@ -412,6 +412,9 @@ func agentClip(p *Project, t *Track, c *Clip) map[string]any {
 	if c.DuckDB != 0 {
 		v["duckDb"] = c.DuckDB
 	}
+	if c.SoundDesign != nil {
+		v["soundDesign"] = c.SoundDesign
+	}
 	if c.Transition != nil {
 		v["transition"] = map[string]any{"kind": c.Transition.Kind, "duration": sec(c.Transition.DurationUs)}
 	}
@@ -447,6 +450,9 @@ func agentTimeline(p *Project, track string, from, to *float64) any {
 		}
 		if t.AudioRole != "" {
 			v["role"] = t.AudioRole
+		}
+		if t.SoundKind != "" {
+			v["soundKind"] = t.SoundKind
 		}
 		clips := []any{}
 		for _, c := range t.Clips {

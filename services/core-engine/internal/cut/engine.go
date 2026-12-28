@@ -71,7 +71,8 @@ type Engine struct {
 	probed           atomic.Bool // 本次启动后成功识别过素材
 	Hub              *Hub
 	AI               *AIHub
-	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
+	Sound            *SoundStudio // 声音设计，有自己的登录和联网通道
+	Music            *MusicLib    // 音乐音效库 + 洛雪音乐（接工具箱）
 	mu               sync.Mutex
 	projects         map[string]*Project
 	hist             map[string]*history
@@ -142,6 +143,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		planHold: map[string]bool{},
 		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2, ConfirmCost: 5},
 	}
+	e.Sound = newSoundStudio(e)
 	e.AI = NewAIHub(e)
 	e.initSpeech()
 	e.Music = newMusicLib(e)
@@ -152,6 +154,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 	}
 	e.Export = newExporter(e)
 	e.loadAgents()
+	e.Sound.resume()
 	return e, nil
 }
 
