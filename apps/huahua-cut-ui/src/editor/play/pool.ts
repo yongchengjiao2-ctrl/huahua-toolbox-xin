@@ -13,6 +13,9 @@ export const ROLL = 0.4;
 
 export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 从什么时候开始要它上屏 */ asked: number; /** 重新打开过几次 */ tries?: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
 
+/** 画面在垫着、只放声音的，编号后面加这个 */
+const SOUND = ":a";
+
 /** 错误编号：只有声音没有画面，是格式的问题，再开也没用 */
 const NO_PICTURE = 40;
 
@@ -107,6 +110,9 @@ export class Pool {
     return s;
   }
 
+  /** 画面还放不了的视频，自带的声音照常放 */
+  sound(p: Project, clip: Clip): Slot { return this.get(p, { ...clip, id: clip.id + SOUND, kind: "audio" }, "audio", false, true); }
+
   /** 上一段切开后接着放的，直接接过来 */
   private take(clip: Clip, kind: string, source: Source, now: number): Slot | undefined {
     for (const [id, s] of this.slots) {
@@ -128,14 +134,23 @@ export class Pool {
     if (!el.paused) el.pause();
   }
 
-  /** 一直没读出来：关掉，下一帧重新打开 */
+  /** 在等的视频，读到、解了多少。一点没动才是卡死，解得慢不算 */
+  progress(mid: string): number {
+    let n = 0;
+    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.kind === "video") {
+      const b = s.el.buffered;
+      n += ((s.el as unknown as { webkitVideoDecodedByteCount?: number }).webkitVideoDecodedByteCount || 0) + (b.length ? b.end(b.length - 1) : 0) + s.el.readyState;
+    }
+    return n;
+  }
+  /** 卡死了：关掉，下一帧重新打开 */
   reopen(mid: string) {
     for (const [id, s] of this.slots) if (s.mid === mid && s.live && (s.el.seeking || s.el.readyState < 2)) { this.slots.delete(id); drop(s.el); }
   }
 
   /** 播到这里等了很久：原片读不动 */
-  slow(p: Project, mid: string) {
-    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.source.own && s.kind === "video") return reportSlow(p, mid, 2);
+  slow(p: Project, mid: string, ms: number) {
+    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.source.own && s.kind === "video") return reportSlow(p, mid, ms > 1000 ? 100 : 2);
   }
 
   ready(p: Project, mid: string, at: number) {
@@ -178,7 +193,7 @@ export class Pool {
 
   /** 不在清单里的放掉：播放时过去了就放，停着时多留一会儿，来回看不用重读 */
   sweep(need: Set<string>, playing: boolean, p?: Project) {
-    const now = performance.now(), keep = playing ? 250 : 2500, idle = [...this.slots].filter(([id]) => !need.has(id)).sort((a, b) => a[1].used - b[1].used);
+    const now = performance.now(), keep = playing ? 250 : 2500, idle = [...this.slots].filter(([id, s]) => !need.has(id) && !(id.endsWith(SOUND) && now - s.used < 100)).sort((a, b) => a[1].used - b[1].used);
     idle.forEach(([id, s], i) => {
       if (!s.el.paused) s.el.pause();
       if (now - s.used > keep || idle.length - i > 8) { this.slots.delete(id); drop(s.el); }

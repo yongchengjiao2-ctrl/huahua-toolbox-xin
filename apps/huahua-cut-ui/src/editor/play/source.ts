@@ -53,10 +53,14 @@ export function reportBroken(p: Project, mid: string) {
 export function reportSlow(p: Project, mid: string, weight: number) {
   const n = (strikes.get(mid) || 0) + weight;
   strikes.set(mid, n);
+  if (weight >= 100) heavy.add(mid);
   if (n < 2 || slow.has(mid)) return;
   slow.add(mid);
   askSources(p.id);
 }
+/** 直接播要等一秒以上、预览文件又正在做：播放时先垫引擎抽的画面往下走，不每次都停下来等 */
+const heavy = new Set<string>();
+export const waitsPreview = (p: Project, mid?: string) => !!mid && heavy.has(mid) && !!playInfo(p, mid)?.picture?.some((f) => f.status === "working");
 export const playInfo = (p: Project, mid?: string): PlayMedia | undefined => {
   const s = useSources.getState();
   return s.id === p.id && mid ? s.media[mid] : undefined;
@@ -89,6 +93,7 @@ export function badSay(p: Project, mid: string): string {
   if (info?.bad === "missing") return `找不到${name}，可能被移动、改名或删除了。放回原位置会自动继续`;
   if (info?.bad === "offline") return `${name}所在的网络盘连不上，连上后会自动继续`;
   if (info?.bad === "damaged") return `${name}打不开，文件可能损坏了。请换一份重新导入`;
+  if (heavy.has(mid) && info?.why !== "broken" && info?.why !== "codec") { const f = info?.picture?.find((x) => x.status === "working"); if (f) return `${name}直接播太慢，正在准备预览 ${Math.round(f.progress * 100)}%`; }
   const work = info?.picture?.find((f) => f.status === "working"), why = info?.codec && CODEC[info.codec] ? `是 ${CODEC[info.codec]} 格式，这台电脑不能直接播` : "这台电脑不能直接播";
   if (work) return `${name}${why}，正在准备预览 ${Math.round(work.progress * 100)}%`;
   if (info?.picture?.some((f) => f.status === "failed")) return `${name}${why}，预览没有做好。导出不受影响，也可以先转成 H.264 再导入`;

@@ -602,7 +602,7 @@ func (s *Server) LaneHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest, ok := strings.CutPrefix(r.URL.Path, "/api/cut/projects/")
 		part := strings.Split(rest, "/")
-		media := len(part) == 4 && part[1] == "media" && part[3] == "file" || len(part) == 3 && (part[1] == "play" || part[1] == "reversed")
+		media := len(part) == 4 && part[1] == "media" && part[3] == "file" || len(part) == 3 && (part[1] == "play" || part[1] == "reversed") || len(part) == 2 && part[1] == "cover"
 		if !ok || !media || (r.Method != http.MethodGet && r.Method != http.MethodHead) || !sameOrigin(r) {
 			http.NotFound(w, r)
 			return

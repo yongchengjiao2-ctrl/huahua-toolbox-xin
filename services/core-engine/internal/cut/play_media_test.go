@@ -141,7 +141,7 @@ func TestPlayMedia(t *testing.T) {
 		path, origin string
 		code         int
 	}{
-		{file + "?token=tok", "http://127.0.0.1:9", 200}, {play + "?token=tok", "http://127.0.0.1:9", 200}, {file, "", 401}, {file + "?token=tok", "http://evil.example", 404},
+		{file + "?token=tok", "http://127.0.0.1:9", 200}, {play + "?token=tok", "http://127.0.0.1:9", 200}, {file, "", 401}, {"/api/cut/projects/" + p.ID + "/cover?token=tok", "", 200}, {file + "?token=tok", "http://evil.example", 404},
 		{"/api/cut/info?token=tok", "", 404}, {"/api/cut/projects/" + p.ID + "?token=tok", "", 404}, {"/api/cut/projects/" + p.ID + "/play/..%2F..%2Fproject.json?token=tok", "", 404},
 	} {
 		v := get(x.path, x.origin)

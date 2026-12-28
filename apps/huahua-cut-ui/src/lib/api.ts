@@ -260,7 +260,8 @@ export const laneless = (src: string) => { const l = lanes.find((x) => src.start
 export const laneFailed = () => { lanes = []; };
 /** 倒放片段的预览文件 */
 export const reverseUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/reversed/${encodeURIComponent(file)}?${q("")}`;
-export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
+/** 首页一次要十几张，占住主端口的话点开草稿要排队，所以也走素材端口 */
+export const coverUrl = (id:string,stamp:string) => laneUrl("cover:"+id, "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp)));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;

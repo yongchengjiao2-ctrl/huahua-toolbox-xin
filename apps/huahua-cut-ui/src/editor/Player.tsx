@@ -30,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, stopSources } from "./play/source";
+import { askSources, stopSources, waitsPreview } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -157,7 +157,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
   const needs = planNeeds(p, t, ahead, useCut.getState().playing);
   paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
   for (const n of needs) if (!seen.live.has(n.clip.id)) {
-    if (playing && n.lead > 0 && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
+    if (playing && n.lead > 0 && !(n.kind === "video" && waitsPreview(n.p, n.clip.mediaId)) && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
       const s = pool.get(n.p, n.clip, n.kind, n.back, false);
       if (!s.bad) {
         s.el.muted = true;
@@ -165,6 +165,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         continue;
       }
     }
+    if (playing && n.kind === "video" && !n.back && waitsPreview(n.p, n.clip.mediaId)) { pool.still(n.p, n.clip, n.from); continue; }
     pool.prime(n);
   }
   pool.sweep(new Set(needs.map((n) => n.clip.id)), playing, p);
@@ -196,6 +197,17 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
       if (k === null) draw();
       else drawTransition(ctx, c.transitionIn!.kind, k, draw, clear);
     };
+    // 画面放不了、或原片太慢：垫引擎抽的画面，抽不出来就留着上一帧；自带的声音照常放
+    const standIn = (c: Clip) => {
+      const im = pool.still(p, c, t), tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs, info = p.media.find((x) => x.id === c.mediaId);
+      seen.bad ||= c.mediaId!;
+      if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
+      else if (tr.main) seen.hold = true;
+      const gain = tail || tr.muted || outer.muted || c.kind === "freeze" || !info?.hasAudio || outer.back !== !!c.reversed ? 0 : mixGain(p, tr, c, t, spans(c)) * outer.gain * levelAt(c, t - c.startUs);
+      if (!runs || !gain) return;
+      const s = pool.sound(p, c);
+      if (!s.bad) sync(s, c, t, true, false, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+    };
     for (const c of visibleAt(tr, t)) {
       seen.live.add(c.id);
       const tail = t >= c.startUs + c.durationUs, back = outer.back !== !!c.reversed;
@@ -208,13 +220,14 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting ? 0.3 : 0.02);
         else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
+        if ((runs || seen.resting) && !back && waitsPreview(p, c.mediaId)) { // 原片太慢、预览还没做好
+          standIn(c);
+          continue;
+        }
         const s = pool.get(p, c, "video", back, true), el = s.el as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
         if (s.bad) { // 放不了：垫一张引擎抽的画面；连画面也抽不出来就留着上一帧
-          const im = pool.still(p, c, t);
-          seen.bad ||= c.mediaId!;
-          if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
-          else if (tr.main) seen.hold = true;
+          standIn(c);
           continue;
         }
         if (tail) syncTail(s, c, t, runs, outer.rate);
@@ -337,7 +350,7 @@ export function Player() {
     let back: HTMLCanvasElement | null = null;
     let buffering = false;
     let waitingAt = 0;
-    let stuckAt = 0, reopenAt = 0;
+    let stuckAt = 0, reopenAt = 0, lastMoved = -1;
     let was = false, playedAt = 0;
     let calmAt = 0, seenT = -1;
     let patchedNow = false; // 屏幕上是先垫的画面
@@ -405,9 +418,10 @@ export function Player() {
           st.toast("这一段一直读不出来，请检查素材位置或磁盘连接", "err");
           waitingAt = 0;
         }
-        if (buffering && now - waitingAt > 250) pool.slow(p, pending); // 真的读不动：改用预览文件
+        if (buffering && now - waitingAt > 250) pool.slow(p, pending, now - waitingAt); // 真的读不动：改用预览文件
         if (buffering && now - waitingAt > 80) pool.pauseAll(); // 等得很短就不停声音，停了再起反而更卡
-        if (!pending) reopenAt = now;
+        const moved = pending ? pool.progress(pending) : -1;
+        if (moved !== lastMoved) { lastMoved = moved; reopenAt = now; }
         else if (now - reopenAt > 5000) { pool.reopen(pending); reopenAt = now; } // 断过网、端口卡住：浏览器不报错也不再读，关了重开
         sayPlaying(!!pending && now - stuckAt > 300, bad);
         owed = !!pending || hold || patched || (!draw && owed);
