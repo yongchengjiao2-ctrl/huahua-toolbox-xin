@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/studio"
 )
 
 func TestDramaDailySchedule(t *testing.T) {
@@ -28,5 +33,47 @@ func TestDramaDailySchedule(t *testing.T) {
 	}
 	if dramaDailyDue(at("2026-12-12 09:00"), loc, "2026-12-12") {
 		t.Fatal("already ran today")
+	}
+}
+
+// 两个应用先后启动：各写各的目录；关闭以后不再写，被打断的采集不算今天采过。
+func TestDramaDailyStops(t *testing.T) {
+	loc := dramaDailyLocation()
+	open := func() (string, *studio.Service) {
+		dir := t.TempDir()
+		svc, err := studio.NewService(studio.Config{DataDir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir, svc
+	}
+	one, first := open()
+	two, second := open()
+	stopOne, stopTwo := startDramaDailyCollector(one, first), startDramaDailyCollector(two, second)
+	file := func(dir string) string { return filepath.Join(dir, "drama-daily-collect.json") }
+	exists := func(dir string) bool { _, err := os.Stat(file(dir)); return err == nil }
+
+	runDramaDailyCollect(t.Context(), file(one), first, loc)
+	if !exists(one) || exists(two) {
+		t.Fatal("写到了别的应用的目录")
+	}
+	dramaDailyMu.Lock()
+	dramaDailyStat.LastRunDate = "昨天"
+	dramaDailyMu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	runDramaDailyCollect(ctx, file(two), second, loc)
+	dramaDailyMu.Lock()
+	st := dramaDailyStat
+	dramaDailyMu.Unlock()
+	if exists(two) || st.Running || st.LastRunDate != "昨天" {
+		t.Fatalf("被打断的采集记成了已完成 %+v", st)
+	}
+	begin := time.Now()
+	stopOne()
+	stopTwo()
+	stopTwo() // 重复关闭也没关系
+	if time.Since(begin) > time.Second {
+		t.Fatal("关闭太慢")
 	}
 }
