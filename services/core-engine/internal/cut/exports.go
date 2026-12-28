@@ -36,6 +36,9 @@ type ExportOptions struct {
 	DraftRoot  string `json:"draftRoot,omitempty"` // 剪映草稿、复制素材时：草稿要拷去的那台电脑的剪映草稿目录
 	StartUs    int64  `json:"startUs,omitempty"`   // 选定区域的入点；和 endUs 都不填 = 整条
 	EndUs      int64  `json:"endUs,omitempty"`     // 选定区域的出点（这一刻之前为止），不填 = 到片尾
+	Ratio      string `json:"ratio,omitempty"`     // 画面比例 16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9，不填 = 跟随工程。只影响这次导出
+	Fit        string `json:"fit,omitempty"`       // 比例和工程不同时：crop 裁切填满（默认）| contain 完整显示
+	Fill       string `json:"fill,omitempty"`      // 完整显示时的空白处：black（默认）| blur 模糊背景
 }
 
 type ExportJob struct {

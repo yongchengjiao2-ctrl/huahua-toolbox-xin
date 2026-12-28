@@ -704,6 +704,22 @@ func (s *Server) Handler() http.Handler {
 		j, err := s.E.Export.Enqueue(a.ProjectID, "ui", a.Options)
 		reply(w, j, err)
 	})
+	// 导出页的预览：换比例以后的大小，和重新摆好文字的轨道
+	api("POST /api/cut/exports/frame", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ProjectID string        `json:"projectId"`
+			Options   ExportOptions `json:"options"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		f, err := s.E.ExportFrame(a.ProjectID, a.Options)
+		reply(w, f, err)
+	})
+	api("GET /api/cut/projects/{id}/source-fps", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.E.SourceFPS(r.Context(), r.PathValue("id"))
+		reply(w, map[string]float64{"fps": v}, err)
+	})
 	api("POST /api/cut/exports/clear", func(w http.ResponseWriter, r *http.Request) {
 		s.E.Export.ClearFinished()
 		writeJSON(w, 200, map[string]bool{"ok": true})
