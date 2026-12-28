@@ -233,7 +233,7 @@ function Settings() {
       )}
 
       {/* 没开扣费已经在上面单独说明，不重复 */}
-      {base.warnings.filter((w) => !free || !w.includes("积分")).map((w) => (
+      {base.warnings.filter((w) => !free || !/不会扣积分|积分计费/.test(w)).map((w) => (
         <div key={w} className="snd-alert is-warning" role="status">
           <AlertTriangle />
           <span>{w}</span>

@@ -48,30 +48,36 @@ const ok = (c, m) => (c || bad++, console.log((c ? "✓ " : "✗ ") + m));
   await p.locator(".snd-preview .hh-seg").getByText("拆分").click();
   await p.getByLabel("秒数", { exact: true }).fill("2.1");
   ok((await p.locator(".snd-total").innerText()).startsWith("0.000015"), "拆分价取整和服务端一致");
-  // 没接入生成服务时不能开放，页面要说明
-  if (s.missing.some((m) => m.code === "service")) {
-    await p.locator(".snd-mode").getByText("正式运营").click();
-    ok((await p.locator(".snd-needs").innerText()).includes("生成服务") && (await p.locator(".snd-save").isDisabled()), "生成服务没接入：说明原因，不能切换");
-    await p.screenshot({ path: out + "/真后台-配好.png" });
-    await p.locator(".snd-bar").getByText("放弃修改").click();
-  }
+  // 没开积分扣费：说明清楚，不能选正式运营，管理员测试可以用
+  ok(s.missing.some((m) => m.code === "billing"), "服务端返回 billing（要不设 HUAHUA_ENABLE_POINTS_BILLING 启动）");
+  const tip = await p.locator(".snd-alert.is-danger").innerText();
+  ok(tip.includes("接口费用由您承担") && tip.includes("HUAHUA_ENABLE_POINTS_BILLING=true") && (await p.locator(".snd-alert.is-danger").count()) === 1 && !(await p.locator(".snd-alert.is-warning").count()), "没开扣费：说明一次，不重复");
+  ok(await p.locator(".snd-mode [role=radio]", { hasText: "正式运营" }).isDisabled(), "不能选正式运营");
+  await p.screenshot({ path: out + "/真后台-没开扣费.png" });
   // 冲突
   const put = await fetch(SITE + "/api/v1/cut/admin/sound/config", { method: "PUT", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "X-Admin-Reason": "maintenance" }, body: JSON.stringify({ version: s.version, baseMicros: 900000 }) });
   ok(put.ok, "别处先保存 " + put.status);
   await p.locator("#snd-rate-base").fill("0.1");
   await p.locator(".snd-save").click();
-  await p.waitForSelector(".snd-alert.is-danger");
+  const clash = p.locator(".snd-alert.is-danger", { hasText: "别人刚改过" });
+  await clash.waitFor();
   ok((await conf()).baseMicros === 900000, "版本冲突没有覆盖对方");
-  await p.locator(".snd-alert.is-danger button").click();
-  await p.waitForSelector(".snd-alert.is-danger", { state: "detached" });
+  await clash.locator("button").click();
+  await clash.waitFor({ state: "detached" });
   ok((await p.locator("#snd-rate-base").inputValue()) === "0.9", "刷新后显示对方的价格");
   // 选测试账号的搜索
   await p.locator(".snd-mode").getByText("管理员测试").click();
   await p.locator("#snd-testers").click();
   await p.getByLabel("搜索账号").fill(process.env.ADMIN_USER);
   await p.locator(".snd-user", { hasText: "@" + process.env.ADMIN_USER }).waitFor();
-  ok(true, "能搜到测试账号");
-  await p.keyboard.press("Escape");
+  ok((await p.locator(".snd-testers").innerText()).includes("现在不会扣积分"), "测试账号旁写明现在不会扣积分");
+  await p.locator(".snd-user").first().locator(".hh-check-row").click();
+  await p.getByRole("button", { name: /选好了/ }).click();
+  await p.locator(".snd-save").click();
+  await p.getByText("现在不会扣积分，费用由您承担").waitFor();
+  await p.getByRole("button", { name: "开始测试" }).click();
+  await p.waitForSelector(".snd-bar", { state: "detached" });
+  ok((await conf()).mode === "test", "没开扣费也能切到管理员测试");
   await p.evaluate(() => (location.hash = "#/sound/orders"));
   await p.getByText("还没有订单").waitFor();
   ok((await p.locator(".snd-usage dd").first().innerText()) === "0", "订单和用量为空时正常");

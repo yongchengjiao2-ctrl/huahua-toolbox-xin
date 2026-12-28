@@ -1,11 +1,11 @@
 /* 完整走一遍：存配置 → 管理员测试 → 下单 → 看订单 → 正式运营 → 关闭。
  * 后台、积分、任务库、权限都是真的，只有供应商换成 soundmock（临时改 cmd/core-engine 编译，不进仓库），
  * 用全新数据目录，并设 HUAHUA_ENABLE_POINTS_BILLING=true。FAULTS 是改模拟结果的地址。
- *   SITE=… FAULTS=http://127.0.0.1:18670 VIDEO=10秒无声.mp4 ADMIN_USER=… ADMIN_PASSWORD=… node scripts/sound-full-walk.cjs <截图目录> */
+ *   SITE=… FAULTS=http://127.0.0.1:18670 VIDEO=10秒无声.mp4 AUDIO=10秒有声.wav（PCM16） ADMIN_USER=… ADMIN_PASSWORD=… node scripts/sound-full-walk.cjs <截图目录> */
 const { chromium } = require("playwright");
 const { createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");
-const out = process.argv[2], { SITE, FAULTS, VIDEO } = process.env;
+const out = process.argv[2], { SITE, FAULTS, VIDEO, AUDIO } = process.env;
 let bad = 0;
 const ok = (c, m) => (c || bad++, console.log((c ? "✓ " : "✗ ") + m));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,15 +20,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   };
   const cfg = () => json("/api/v1/cut/sound/config");
   const admin = "/api/v1/cut/admin/sound/";
-  const media = readFileSync(VIDEO);
+  const video = readFileSync(VIDEO);
   const fault = async (f) => ok((await fetch(FAULTS, { method: "POST", body: JSON.stringify({ generate: "ok", split: "ok", quiet: false, ...f }) })).ok, "模拟结果 " + JSON.stringify(f));
   let n = 0;
-  const order = async (kinds) => {
+  // action = split 时传 WAV
+  const order = async (kinds, action = "design") => {
+    const media = action === "split" ? readFileSync(AUDIO) : video;
     const c = await cfg();
-    const q = await json("/api/v1/cut/sound/quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "design", kinds, durationUs: 10_000_000, configVersion: c.version }) });
+    const q = await json("/api/v1/cut/sound/quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, kinds, durationUs: 10_000_000, configVersion: c.version }) });
     const f = new FormData();
     f.append("meta", JSON.stringify({ quoteId: q.quoteId, requestId: "walk-" + ++n, prompt: "雨夜", sha256: createHash("sha256").update(media).digest("hex") }));
-    f.append("media", new Blob([media], { type: "video/mp4" }), "a.mp4");
+    f.append("media", new Blob([media]), action === "split" ? "a.wav" : "a.mp4");
     let j = await json("/api/v1/cut/sound/jobs", { method: "POST", body: f });
     for (let i = 0; i < 60 && !["ready", "partial", "failed"].includes(j.status); i++) (await sleep(200), (j = await json("/api/v1/cut/sound/jobs/" + j.jobId)));
     return { ...j, before: c.balanceMicros, after: (await cfg()).balanceMicros, payable: q.payableMicros };
@@ -85,18 +87,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(u.status === "failed" && u.chargedMicros === 0, "结果不确定：全退");
   await fault({ quiet: true });
   const e = await order(["voice", "music"]);
-  ok(e.status === "ready" && (e.empty || []).join() === "voice" && e.chargedMicros < e.reservedMicros, "人声全静音：成功，不收人声");
+  ok(e.status === "ready" && (e.empty || []).join() === "voice" && e.reservedMicros === 13e6 && e.chargedMicros === 9e6, "人声全静音：成功，不收人声");
   await fault({});
-  for (const j of [a, m, s, u, e]) ok(j.before - j.after === j.chargedMicros, `余额少 ${j.chargedMicros / 1e6}，和实扣一致（冻结 ${j.reservedMicros / 1e6}）`);
+  const t = await order(["music", "ambience"], "split");
+  ok(t.status === "ready" && t.lines.map((l) => l.id).join() === "music,ambience" && t.chargedMicros === 4e6, "拆分声音：按类各一行，扣 4");
+  for (const j of [a, m, s, u, e, t]) ok(j.before - j.after === j.chargedMicros, `余额少 ${j.chargedMicros / 1e6}，和实扣一致（冻结 ${j.reservedMicros / 1e6}）`);
 
   // 页面上的订单和接口一致
   await p.evaluate(() => (location.hash = "#/sound/orders"));
   await p.waitForSelector(".snd-orders tbody .is-clickable");
   const rows = await p.locator(".snd-orders tbody tr").allInnerTexts();
   const f2 = (x) => (x / 1e6).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  [e, u, s, m, a].forEach((j, i) => ok(rows[i].includes(f2(j.reservedMicros)) && rows[i].includes(f2(j.chargedMicros)) && rows[i].includes(process.env.ADMIN_USER), `第 ${i + 1} 行：${rows[i].replace(/\s+/g, " ")}`));
+  [t, e, u, s, m, a].forEach((j, i) => ok(rows[i].includes(f2(j.reservedMicros)) && rows[i].includes(f2(j.chargedMicros)) && rows[i].includes(process.env.ADMIN_USER), `第 ${i + 1} 行：${rows[i].replace(/\s+/g, " ")}`));
   await p.screenshot({ path: out + "/真流程-订单.png" });
-  await p.locator(".snd-orders tbody .is-clickable").first().click();
+  await p.locator(".snd-orders tbody .is-clickable").nth(1).click();
   ok(/人声\s*没有声音，未收费/.test(await p.locator(".hh-drawer").innerText()), "明细写「没有声音，未收费」");
   await p.screenshot({ path: out + "/真流程-明细.png" });
   await p.keyboard.press("Escape");
@@ -105,7 +109,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.waitForFunction((x) => document.querySelectorAll(".snd-orders tbody .is-clickable").length === x, c);
     ok(true, `筛「${t}」${c} 单`);
   }
-  const charged = [a, m, s, u, e].reduce((x, j) => x + j.chargedMicros, 0);
+  const charged = [a, m, s, u, e, t].reduce((x, j) => x + j.chargedMicros, 0);
   ok((await p.locator(".snd-usage").innerText()).includes(f2(charged)), "用量合计 " + f2(charged));
   await p.evaluate(() => (location.hash = "#/ledger"));
   await p.locator("table").first().getByText("结算", { exact: true }).first().waitFor({ timeout: 15000 });
