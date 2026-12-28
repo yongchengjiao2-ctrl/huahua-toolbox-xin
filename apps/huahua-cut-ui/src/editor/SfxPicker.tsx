@@ -1,4 +1,4 @@
-import { ArrowLeft, Ellipsis, FolderOpen, FolderX, ListMusic, Pause, Play, RefreshCw, Search, Tags, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, FolderOpen, FolderX, ListMusic, Pause, Play, RefreshCw, Search, Tags, Wand, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover } from "@hh/ui";
 import { api, musicUrl } from "@/lib/api";
@@ -199,7 +199,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     requestAnimationFrame(() => el.querySelector<HTMLElement>(`[data-sound="${CSS.escape(shown[n].id)}"]`)?.focus({ preventScroll: true }));
   };
 
-  const [menu, setMenu] = useState(false), menuRef = useRef<HTMLButtonElement>(null), bound = !!folder?.path;
+  const [menu, setMenu] = useState<"" | "folder" | "tools">(""), folderRef = useRef<HTMLButtonElement>(null), toolsRef = useRef<HTMLButtonElement>(null), bound = !!folder?.path;
   const go = (p: typeof page) => { cancel(); setPage(p); };
   if (page) return (
     <div className="snd-body sfx-sub">
@@ -210,16 +210,20 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
   return (
     <div className="snd-body sfx-picker">
       <div className="sfx-top">
-        <label className="sfx-find"><Search /><input aria-label="搜索音效" placeholder="搜索音效，如 雨 / 脚步 / 撞击" value={query} onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") setQuery(""); }} onChange={e => setQuery(e.target.value)} />
+        <label className="sfx-find"><Search /><input aria-label="搜索音效" placeholder="搜 雨 / 脚步 / 撞击" value={query} onKeyDown={e => { e.stopPropagation(); if (e.key === "Escape") setQuery(""); }} onChange={e => setQuery(e.target.value)} />
           {(list.loading && bound) ? <i className="snd-spin" /> : query && <button type="button" aria-label="清空搜索" onClick={() => setQuery("")}><X /></button>}</label>
-        <button type="button" ref={menuRef} className="snd-ib" title="音效库文件夹和更多" aria-label="音效库文件夹和更多" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{scanning ? <i className="snd-spin" /> : <Ellipsis />}</button>
-        <Popover open={menu} onClose={() => setMenu(false)} anchor={menuRef} placement="bottom-end" className="menu sfx-menu">
-          <MenuKeys label="音效库" onPick={() => setMenu(false)}>
+        <button type="button" ref={folderRef} className="sfx-tool" title="更换文件夹、重新扫描、解绑" aria-haspopup="menu" aria-expanded={menu === "folder"} onClick={() => setMenu(menu === "folder" ? "" : "folder")}>{scanning ? <i className="snd-spin" /> : <FolderOpen />}文件夹<ChevronDown /></button>
+        <button type="button" ref={toolsRef} className="sfx-tool" title="分段配乐、听音打标、本机 Woosh" aria-haspopup="menu" aria-expanded={menu === "tools"} onClick={() => setMenu(menu === "tools" ? "" : "tools")}><Wand />工具<ChevronDown /></button>
+        <Popover open={menu === "folder"} onClose={() => setMenu("")} anchor={folderRef} placement="bottom-end" className="menu sfx-menu">
+          <MenuKeys label="音效库文件夹" onPick={() => setMenu("")}>
             {bound && <div className="where" title={folder!.path}><b>{folder!.count} 个文件</b><span>{folder!.path}</span></div>}
             <button role="menuitem" disabled={scanning} onClick={() => void bind()}><FolderOpen /> {bound ? "更换文件夹" : "绑定文件夹"}</button>
-            {bound && <button role="menuitem" disabled={scanning} onClick={() => void bind(folder!.path)}><RefreshCw /> 重新扫描</button>}
-            {bound && <button role="menuitem" disabled={scanning} onClick={() => void bind("")}><FolderX /> 解绑</button>}
-            <hr />
+            <button role="menuitem" disabled={scanning || !bound} onClick={() => void bind(folder!.path)}><RefreshCw /> 重新扫描</button>
+            <button role="menuitem" disabled={scanning || !bound} onClick={() => void bind("")}><FolderX /> 解绑</button>
+          </MenuKeys>
+        </Popover>
+        <Popover open={menu === "tools"} onClose={() => setMenu("")} anchor={toolsRef} placement="bottom-end" className="menu sfx-menu">
+          <MenuKeys label="本机声音工具" onPick={() => setMenu("")}>
             <button role="menuitem" onClick={() => go("plan")}><ListMusic /> 分段配乐</button>
             <button role="menuitem" onClick={() => go("tags")}><Tags /> 听音打标</button>
             <Woosh onOpen={() => go("woosh")} />
@@ -253,5 +257,5 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
 function Woosh({ onOpen }: { onOpen: () => void }) {
   const [ok, setOk] = useState(false);
   useEffect(() => { api.sound<{ available: boolean }>("/api/cut/sfx/woosh").then(r => setOk(r.available), () => undefined); }, []);
-  return ok ? <button role="menuitem" onClick={onOpen}><Play /> 本机 Woosh 生成</button> : null;
+  return <button role="menuitem" disabled={!ok} title={ok ? undefined : "这台电脑还没有安装 Woosh"} onClick={onOpen}><Wand /> 本机 Woosh{!ok && "（未安装）"}</button>;
 }

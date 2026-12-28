@@ -8,8 +8,8 @@
 .sfx-wave i[data-mode="left"]::after, .sfx-wave i[data-mode="right"]::after { content: ""; position: absolute; top: 27px; bottom: 27px; left: 5px; width: 4px; border-radius: 3px; background: var(--hh-text); }
 .sfx-wave i[data-mode="sync"] { width: 10px; }
 .sfx-wave i[data-mode="sync"]::after { content: ""; position: absolute; inset-block: 0; left: 4px; width: 2px; background: var(--hh-playhead); }
-.sfx-wave i b { position: absolute; top: 3px; left: 9px; font: 500 11px/16px var(--hh-font-sans); color: color-mix(in srgb, var(--hh-playhead) 70%, var(--hh-text)); white-space: nowrap; text-shadow: 0 0 3px var(--hh-bg-2), 0 0 3px var(--hh-bg-2); }
-.sfx-wave i b.flip { left: auto; right: 9px; }
+.sfx-wave i b { position: absolute; top: 4px; left: 8px; padding: 0 5px; border-radius: 4px; background: var(--hh-playhead); color: #0a0a0a; font: 600 11px/16px var(--hh-font-sans); white-space: nowrap; pointer-events: none; }
+.sfx-wave i b.flip { left: auto; right: 8px; }
 .sfx-wave .ph { position: absolute; inset-block: 0; width: 1px; background: var(--hh-text); pointer-events: none; }
 .sfx-wave .ph[hidden] { display: none; }
 .sfx-more { margin-top: 8px; font-size: 12px; }

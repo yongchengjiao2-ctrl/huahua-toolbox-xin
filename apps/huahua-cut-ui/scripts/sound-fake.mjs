@@ -38,7 +38,7 @@ const tag = (v) => {
 const line = (micros, us) => Number((BigInt(micros) * BigInt(us) + 999999n) / 1000000n);
 function price({ action, kinds, durationUs }) {
   const c = S.config, rate = (k) => c.kinds.find((x) => x.id === k).micros;
-  const lines = action === "split" ? [{ id: "split", micros: line(c.splitMicros * kinds.length, durationUs) }] : [{ id: "base", micros: line(c.baseMicros, durationUs) }, ...kinds.map((k) => ({ id: k, micros: line(rate(k), durationUs) }))];
+  const lines = action === "split" ? kinds.map((k) => ({ id: k, micros: line(c.splitMicros, durationUs) })) : [{ id: "base", micros: line(c.baseMicros, durationUs) }, ...kinds.map((k) => ({ id: k, micros: line(rate(k), durationUs) }))];
   const totalMicros = lines.reduce((n, l) => n + l.micros, 0);
   return { lines, totalMicros, payableMicros: Number((BigInt(totalMicros) * BigInt(c.discountPpm)) / 1000000n) };
 }

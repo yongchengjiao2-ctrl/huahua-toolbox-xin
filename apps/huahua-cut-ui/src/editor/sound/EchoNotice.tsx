@@ -19,6 +19,7 @@ export function EchoNotice() {
     return () => { live = false; window.clearTimeout(timer); };
   }, [id, rev, busy]);
   const over = found?.id === id ? found?.soundOverlaps?.[0] : undefined, told = over && "sound:" + over.designId + over.clipIds.join();
+  useCut((s) => s.leftTab); // 离开结果页时要重新判断
   const watching = useSound((s) => viewOf(s) === "done" && s.designId === over?.designId && panelOpen(s.tab));
   if (!busy && over && !found?.clipIds.length && !watching && closed.get(id! + "|s") !== told) return (
     <div className="tl-echo" role="status">

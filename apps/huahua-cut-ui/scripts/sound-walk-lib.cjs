@@ -16,16 +16,24 @@ function media(M) {
   g('环境声/霓虹灯 电流滋滋', `0.3*${r}*(0.8+0.2*sin(9*t))`, 18); g('音乐/悬疑 弦乐渐强', '(0.15+0.5*t/66)*(sin(691*t)+0.4*sin(1037*t))*(0.7+0.3*sin(3*t))', 66); g('人声/低语 喘息', `0.5*max(0,sin(3.6*t))*${r}`, 6);
   fs.writeFileSync(M + '/好.txt', '');
 }
-module.exports = async (BIN, UI, M, OUT) => {
+module.exports = async (BIN, UI, M, OUT, MOCK) => {
   fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(M, { recursive: true }); media(M = path.resolve(M));
   const data = fs.mkdtempSync(os.tmpdir() + '/snd-'), start = (cmd, args) => { const p = spawn(cmd, args); return new Promise((ok, no) => { p.stderr.on('data', (d) => process.env.V && process.stderr.write(d)); p.on('exit', () => no(Error(cmd + ' 退出了'))); p.stdout.on('data', (d) => { const m = /READY (\S+)/.exec(d); if (m) ok([m[1], p]); }); }); };
+  // 给了 MOCK 就走真接口：起 sound-mock，把登录按工具箱的交接方式放进数据目录
+  let mockP, port; const w0 = {}, md = data + '-mock';
+  w0.mockStart = async () => { port ||= 20000 + (process.pid % 30000); const p = (mockP = spawn(MOCK, ['-port', port, '-data', md])); for (let i = 0; i < 60; i++) { if (await fetch(`http://127.0.0.1:${port}/mock`).then((r) => r.ok, () => false)) return; await new Promise((ok) => setTimeout(ok, 100)); } throw Error('sound-mock 没起来'); };
+  // 引擎和服务端之间隔一层转发：cut(true) 只断网，服务端照常跑
+  let off = false; const socks = new Set(), net = require('net'), wire = net.createServer((a) => { if (off) return a.destroy(); const z = net.connect(port, '127.0.0.1'); for (const x of [a, z]) { socks.add(x); x.on('error', () => 0).on('close', () => { socks.delete(x); a.destroy(); z.destroy(); }); } a.pipe(z).pipe(a); });
+  w0.cut = (v) => { off = v; if (v) for (const x of socks) x.destroy(); };
+  w0.mock = (v) => fetch(`http://127.0.0.1:${port}/mock`, v && { method: 'POST', body: JSON.stringify(v) }).then((r) => r.json());
+  if (MOCK) { await w0.mockStart(); await new Promise((ok) => wire.listen(0, '127.0.0.1', ok)); fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: 'demo', user: { id: 'demo', username: 'demo' } }), { mode: 0o600 }); }
   const [E, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', '127.0.0.1:0']), token = JSON.parse(fs.readFileSync(data + '/engine.json')).token;
-  const [C, fake] = await start(process.execPath, [path.join(__dirname, 'sound-fake.mjs'), E, token]);
+  const [C, fake] = MOCK ? [E, { kill() { mockP.kill(); } }] : await start(process.execPath, [path.join(__dirname, 'sound-fake.mjs'), E, token]);
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: +(process.env.DPR || 1) }), c = await ctx.newPage(); c.setDefaultTimeout(5000);
   const errs = [], res = [], calls = []; c.on('pageerror', (e) => errs.push(e.message)); c.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/cut/sound/')) calls.push({ m: r.method(), p: u.pathname.slice(14), b: r.postDataJSON?.() }); });
   await c.addInitScript(() => { localStorage.setItem('cut-splash-off', '1'); localStorage.setItem('cut-dock-collapsed', '1'); });
   const api = async (m, p, d) => { const r = await ctx.request.fetch(C + p, { method: m, headers: { 'X-Cut-Token': token }, data: d }), j = await r.json(); if (!r.ok()) throw Error(p + JSON.stringify(j).slice(0, 300)); return j; };
-  const w = { VW, VH, C, M, OUT, data, token, c, ctx, api, errs, calls, id: '', U: '' };
+  const w = { ...w0, VW, VH, C, M, OUT, data, token, c, ctx, api, errs, calls, id: '', U: '' };
   w.fake = (v = {}) => api('POST', '/__fake', v); w.wait = (n = 200) => c.waitForTimeout(n); w.shot = (n) => c.screenshot({ path: `${OUT}/${n}-${VW}.png` });
   w.step = async (name, f) => { let r; try { r = await f(); } catch (e) { r = e.message.split('\n').slice(0, 3).join(' '); } res.push(r === true); console.log(r === true ? '  ✓' : '  ✗', name, r === true ? '' : String(typeof r === 'string' ? r : JSON.stringify(r)).slice(0, 400)); if (r !== true) await c.screenshot({ path: `${OUT}/err-${res.length}-${VW}.png` }); await c.mouse.up().catch(() => 0); };
   w.P = async () => (await api('GET', w.U)).project; w.hist = async () => (await api('GET', w.U)).history;
@@ -38,8 +46,8 @@ module.exports = async (BIN, UI, M, OUT) => {
   w.clip = async (s, n = '主轨', o) => { await c.mouse.click(await w.X(s), (await w.head(n)) + 8, o); await w.wait(250); };
   w.seek = async (s) => { await c.mouse.click(await w.X(s), (await w.box()).y + 6); await w.wait(150); };
   w.audio = async (t = '声音设计') => { await c.locator('[data-cut-entry="left.tab.music"]').click(); await c.locator('.snd-tabs').getByText(t, { exact: true }).click(); await w.wait(500); };
-  w.go = () => c.locator('.snd-go').first(); w.total = () => c.locator('[data-total]').innerText(); w.toast = async () => (await c.locator('.toasts').allInnerTexts()).join('｜');
+  w.key = async (k) => { await c.keyboard.press(k); await w.wait(150); }; w.go = () => c.locator('.snd-go').first(); w.total = () => c.locator('[data-total]').innerText(); w.toast = async () => (await c.locator('.toasts').allInnerTexts()).join('｜');
   w.drag = async (x0, y0, x1, y1 = y0, up = true) => { await c.mouse.move(x0, y0); await c.mouse.down(); for (let i = 1; i <= 8; i++) await c.mouse.move(x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8); if (up) await c.mouse.up(); await w.wait(120); };
-  w.done = async () => { await b.close(); fake.kill(); eng.kill(); fs.rmSync(data, { recursive: true, force: true }); console.log(`${res.filter(Boolean).length}/${res.length} 通过`, errs.length ? '页面报错 ' + errs.join(' | ') : ''); process.exit(res.every(Boolean) && !errs.length ? 0 : 1); };
+  w.done = async () => { await b.close(); fake.kill(); eng.kill(); for (const d of [data, md]) fs.rmSync(d, { recursive: true, force: true }); console.log(`${res.filter(Boolean).length}/${res.length} 通过`, errs.length ? '页面报错 ' + errs.join(' | ') : ''); process.exit(res.every(Boolean) && !errs.length ? 0 : 1); };
   return w;
 };

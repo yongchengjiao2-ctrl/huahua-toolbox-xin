@@ -20,7 +20,7 @@ export interface Wait { job: LocalJob; kind: AnyKind; /** 换掉的那条轨道�
 /** 正在生成的每一条占一行 */
 export function waits(p: Project, jobs: Record<string, LocalJob>): Wait[] {
   return Object.values(jobs).filter((j) => j.projectId === p.id && isLive(j)).flatMap((job) => {
-    const kinds = inOrder([...(job.action === "design" && job.kinds.length > 1 ? (["full"] as AnyKind[]) : []), ...KINDS.filter((k) => job.kinds.includes(k))]);
+    const kinds = inOrder([...(job.action === "design" && job.kinds.length > 1 ? (["full"] as AnyKind[]) : []), ...KINDS.filter((k) => job.kinds.includes(k) && !job.empty?.includes(k))]);
     return kinds.map((kind) => ({ job, kind, trackId: p.tracks.find((t) => t.clips.some((c) => c.soundDesign?.designId === job.designId && c.soundDesign.kind === kind))?.id }));
   });
 }

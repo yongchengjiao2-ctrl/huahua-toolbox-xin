@@ -19,7 +19,7 @@ export const kindOpen = (c: Config | undefined, k: Kind, action: Action) =>
 export function estimate(c: Config | undefined, action: Action, kinds: Kind[], durationUs: number) {
   if (!c || !kinds.length || (action === "split" ? c.splitMicros : c.baseMicros) == null) return undefined;
   const lines: Line[] = action === "split"
-    ? [{ id: "split", micros: lineMicros(c.splitMicros! * kinds.length, durationUs) }]
+    ? kinds.map((k) => ({ id: k, micros: lineMicros(c.splitMicros!, durationUs) }))
     : [{ id: "base", micros: lineMicros(c.baseMicros!, durationUs) }, ...kinds.map((k) => ({ id: k, micros: lineMicros(kindRate(c, k) ?? 0, durationUs) }))];
   const totalMicros = lines.reduce((n, l) => n + l.micros, 0), ppm = c.discountPpm > 0 ? Math.min(1_000_000, c.discountPpm) : 1_000_000;
   return { lines, totalMicros, payableMicros: Number((BigInt(totalMicros) * BigInt(ppm)) / 1_000_000n), tracks: tracksOf(action, kinds.length) };

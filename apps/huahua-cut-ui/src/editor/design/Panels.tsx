@@ -24,7 +24,7 @@ function KindGrid({ action, config, picked, onPick }: { action: Action; config?:
       {KINDS.map((k) => {
         const Icon = KIND_ICONS[k], ok = open.includes(k), on = ok && picked.includes(k), micros = action === "split" ? config?.splitMicros : kindRate(config, k);
         return (
-          <button key={k} type="button" className="snd-k" style={tint(k)} aria-pressed={on} disabled={!ok} data-kind={k} onClick={() => onPick(KINDS.filter((x) => (x === k ? !on : picked.includes(x))))}>
+          <button key={k} type="button" className="snd-k" style={tint(k)} aria-pressed={on} disabled={!ok} data-kind={k} title={`${KIND_NAMES[k]} · ${!config ? "读取中" : !ok ? "未开放" : micros === 0 ? "免费" : `${rate(micros!)} 积分/秒`}`} onClick={() => onPick(KINDS.filter((x) => (x === k ? !on : picked.includes(x))))}>
             <span className="t"><Icon /><b>{KIND_NAMES[k]}</b></span>
             <small>{!config ? "读取中" : !ok ? "未开放" : micros === 0 ? "免费" : `${rate(micros!)} 积分/秒`}</small>
             {ok && <span className="d"><Check /></span>}
@@ -92,7 +92,7 @@ export function EditPanel({ p }: { p: Project }) {
   };
   const recharge = () => void soundApi.recharge().then(() => useCut.getState().toast("已在浏览器打开官网，充值后回到这里会自动刷新", "ok"), toast);
 
-  const lineName = (id: string) => (id === "base" ? "基础" : id === "split" ? `拆分 ${kinds.length} 条` : KIND_NAMES[id as Kind] || id);
+  const lineName = (id: string) => (id === "base" ? "基础" : KIND_NAMES[id as Kind] || id);
   return <>
     <div className="snd-body">
       {again && <Notice icon={<RefreshCw />} text={`再生成一版，写好后成为第 ${Math.max(...again.versions.map((v) => v.version)) + 1} 版`}><button type="button" onClick={() => useSound.setState({ view: "done", viewTab: again.action, designId: again.id, again: "" })}>返回</button></Notice>}
@@ -115,7 +115,7 @@ export function EditPanel({ p }: { p: Project }) {
     </div>
     <div className="snd-pay">
       {!usable ? <Closed config={config} error={s.configError} action={action} /> : <>
-        {action === "design" && shown && !!shown.lines.length && <div className="snd-lines">{shown.lines.filter((l) => l.micros > 0 || l.id !== "base").map((l) => <span key={l.id} style={tint(isKind(l.id) ? l.id : "full")}><i />{lineName(l.id)} {pts(l.micros)}</span>)}</div>}
+        {shown && !!shown.lines.length && <div className="snd-lines">{shown.lines.filter((l) => l.micros > 0 || l.id !== "base").map((l) => <span key={l.id} style={tint(isKind(l.id) ? l.id : "full")}><i />{lineName(l.id)} {pts(l.micros)}</span>)}</div>}
         <div className="snd-sum">
           <b data-total>{shown ? pts(payable) : "—"}</b>积分
           {shown && shown.totalMicros > payable && <s title="会员折扣前">{pts(shown.totalMicros)}</s>}
@@ -177,7 +177,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
           return (
             <li key={id} className={ok ? "ok" : on ? "on" : ""} aria-current={on ? "step" : undefined}>
               {ok ? <Check /> : <span className={job.paused ? "snd-dt still" : "snd-dt"} />}<span>{name}</span><small>{ok ? "完成" : on ? (job.paused ? "已暂停" : "进行中") : "等待"}</small>
-              {id === "split" && on && <div className="snd-bars" aria-label="正在拆出这几条">{kinds.map((k, n) => <div key={k} style={{ ...tint(k), "--n": n } as React.CSSProperties}>{KIND_NAMES[k]}<p className={job.paused ? "still" : ""}><i /></p></div>)}</div>}
+              {id === "split" && on && <div className="snd-bars" aria-label="正在拆出这几条">{kinds.filter((k) => !job.empty?.includes(k)).map((k) => <div key={k} style={tint(k)}>{KIND_NAMES[k]}<p className={job.paused ? "still" : ""}><i /></p></div>)}</div>}
             </li>
           );
         })}
@@ -185,7 +185,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
       {job.note && <p className="snd-note">{job.note}</p>}
     </div>
     <div className="snd-pay">
-      <div className="snd-sum"><b>{pts(job.payableMicros)}</b>积分已冻结<span>成功才扣，失败自动退回</span></div>
+      <div className="snd-sum"><b>{pts(job.payableMicros)}</b>{job.step === "read" ? "积分，提交时冻结" : "积分已冻结"}<span>成功才扣，失败自动退回</span></div>
       <button type="button" className="snd-go soft" onClick={back}>收起到后台任务</button>
     </div>
   </>;
@@ -301,9 +301,10 @@ export function DonePanel({ p, design }: { p: Project; design: SoundDesignInfo }
       <div className="snd-row head">
         <b className="snd-ok"><CircleCheck />{gone ? "声音已从时间线拿掉" : split ? "已拆分到时间线" : "声音已写入时间线"}</b>
         {many ? <select aria-label="版本" value={design.current} disabled={busy} onChange={(e) => swap(+e.target.value)}>{versions.map((x) => <option key={x.version} value={x.version}>第 {x.version} 版</option>)}</select>
-          : versions.length > 1 && <Seg aria-label="版本" value={String(design.current)} onChange={(n) => swap(+n)} options={versions.map((x) => ({ value: String(x.version), label: `第 ${x.version} 版`, disabled: busy || locked }))} />}
+          : versions.length > 1 && <Seg block aria-label="版本" value={String(design.current)} onChange={(n) => swap(+n)} options={versions.map((x) => ({ value: String(x.version), label: `第 ${x.version} 版`, disabled: busy || locked }))} />}
       </div>
       {v?.partial && <Notice icon={<CircleAlert />} text="分轨没拆成，只收了基础价。完整音轨可以照常用" />}
+      {!!job?.empty?.length && <p className="snd-note" data-empty>没有{job.empty.map((k) => KIND_NAMES[k]).join("、")}，未收费</p>}
       <div className="snd-res">{rows.map((r) => <TrackRow key={r.clip?.id || r.mediaId} p={p} r={r} big={r.kind === "full"} solo={solo} />)}</div>
       {both ? <Notice icon={<CircleAlert />} text="完整音轨和分轨同时开着，声音会叠在一起"><button type="button" onClick={onlyFull}>静音分轨</button></Notice>
         : <p className="snd-note">{job?.note || (split ? "想用拆出的声音：先静音原声，再打开对应的轨道。" : full && rows.length > 1 ? "想单独调某一类：静音完整音轨，再打开对应的分轨。" : "可以在时间线上拖动、调音量。")}</p>}
