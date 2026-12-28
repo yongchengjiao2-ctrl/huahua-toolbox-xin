@@ -36,7 +36,7 @@ type Options struct {
 	Provider Provider
 	Ledger   Ledger
 	Cost     func() Cost // 可以为空
-	// Drain 是 Close 等待正在进行的调用的时间，到时仍没完成就按不确定处理。默认 20 秒。
+	// Drain 是 Close 等待正在进行的调用的时间，到时仍没完成就按不确定处理。默认 6 秒，短于容器停止的宽限期。
 	Drain time.Duration
 	// 没有历史记录时各阶段的预计用时。
 	ExpectGenerate, ExpectSplit time.Duration
@@ -79,7 +79,7 @@ func NewJobs(opt Options) (Jobs, error) {
 		opt.retry = time.Second
 	}
 	if opt.Drain == 0 {
-		opt.Drain = 20 * time.Second
+		opt.Drain = 6 * time.Second
 	}
 	if opt.ExpectGenerate == 0 {
 		opt.ExpectGenerate = 2 * time.Minute
