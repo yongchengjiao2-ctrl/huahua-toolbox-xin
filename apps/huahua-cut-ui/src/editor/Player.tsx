@@ -47,8 +47,8 @@ function syncTail(s: Slot, c: Clip, t: number, playing: boolean, rate = 1) {
   sync(s, c, t, playing, true, 0, rate);
 }
 
-/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍 */
-function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1) {
+/** mix：整轨音量、独奏、人声处压低合起来的倍数，与导出同一套算法。k：外面的复合片段又快放了多少倍；slack：停着时差多少秒才跳过去 */
+function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix: number, k = 1, slack = 0.02) {
   const el = s.el, want = Math.max(0, seconds(s, c, t)); // 垫在转场底下时会算到素材开头之前，停在第一帧
   const canPlay = playing && c.kind !== "freeze";
   el.muted = muted || useMaster.getState().off;
@@ -60,7 +60,7 @@ function sync(s: Slot, c: Clip, t: number, playing: boolean, muted: boolean, mix
     if (el.paused && !(el.ended && want >= el.duration - 0.1)) el.play().catch(() => undefined); // 素材正好播完：不能再点播放，会从头响一下
   } else {
     if (!el.paused) el.pause();
-    if (Math.abs(el.currentTime - want) > 0.02) { s.sought = performance.now(); el.currentTime = want; }
+    if (Math.abs(el.currentTime - want) > slack) { s.sought = performance.now(); el.currentTime = want; }
   }
 }
 
@@ -146,14 +146,14 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
 /** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
 interface Outer { gain: number; rate: number; runs: boolean; muted: boolean; /** 里面的时间正在往回走 */ back: boolean }
 const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false, back: false };
-interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string; /** 屏幕上还什么都没有：视频没解出来先垫引擎抽的画面 */ blank?: boolean }
+interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string; /** 视频没解出来先垫引擎抽的画面 */ patch: boolean; /** 垫过了 */ patched: boolean; /** 播着播着在等，马上接着播 */ resting: boolean }
 
-function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, blank: boolean, W: number, H: number, saved: Project) {
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, patch: boolean, resting: boolean, W: number, H: number, saved: Project) {
   if (draw) {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
   }
-  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "", blank };
+  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "", patch, patched: false, resting };
   const needs = planNeeds(p, t, ahead, useCut.getState().playing);
   paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
   for (const n of needs) if (!seen.live.has(n.clip.id)) {
@@ -205,7 +205,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (cv) paint(cv, cv.width, cv.height, c);
       } else if (c.kind === "audio") {
         const s = pool.get(p, c, "audio", back, true);
-        if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting ? 0.3 : 0.02);
         else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
         const s = pool.get(p, c, "video", back, true), el = s.el as HTMLVideoElement;
@@ -218,18 +218,19 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
           continue;
         }
         if (tail) syncTail(s, c, t, runs, outer.rate);
-        else sync(s, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate);
+        else sync(s, c, t, runs, !!tr.muted || outer.muted || c.kind === "freeze" || !m?.hasAudio, mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting && s.drawn > s.born ? 0.3 : 0.02); // 只是歇一下，差一点不跳，接上以后用速度追
         if (!el.seeking && el.readyState >= 2 && el.videoWidth > 0) {
           paint(el, el.videoWidth, el.videoHeight, c);
           if (seen.paint) drew(s);
         }
         else if (runs && performance.now() - s.drawn < 500) seen.hold = true; // 播着播着差一口气：画面停一下就接上，声音不停
-        else if (seen.blank && !runs && pool.still(p, c, t)) {
-          const im = pool.still(p, c, t)!;
-          seen.pending ||= c.mediaId!;
-          paint(im, im.naturalWidth, im.naturalHeight, c);
-        }
-        else seen.pending ||= c.mediaId!; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
+        else {
+          const late = outer === TOP && !tr.main && (runs || seen.resting) && performance.now() - s.asked > 300; // 画中画来晚了：先垫一张或先不画，不让整条片子停下来等它
+          const im = late || (seen.patch && !runs) ? pool.still(p, c, t, late ? 1e6 : 250_000) : undefined;
+          if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
+          if (im && !late) seen.patched = true;
+          else if (!late) seen.pending ||= c.mediaId!;
+        } // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
         if (im.complete && im.naturalWidth) paint(im, im.naturalWidth, im.naturalHeight, c);
@@ -265,7 +266,7 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
 /** 画静止的一帧，给导出页的预览用。自己一套媒体元素，不碰播放器正在放的。paint 返回假表示视频还没解出来，等会儿再画 */
 export function stillPainter() {
   const pool = new Pool();
-  const blank = (): Seen => ({ paint: true, live: new Set(), pending: "", hold: false, bad: "" });
+  const blank = (): Seen => ({ paint: true, live: new Set(), pending: "", hold: false, bad: "", patch: false, patched: false, resting: false });
   let seen = blank();
   return {
     begin() { seen = blank(); },
@@ -336,9 +337,10 @@ export function Player() {
     let back: HTMLCanvasElement | null = null;
     let buffering = false;
     let waitingAt = 0;
-    let stuckAt = 0;
+    let stuckAt = 0, reopenAt = 0;
     let was = false, playedAt = 0;
     let calmAt = 0, seenT = -1;
+    let patchedNow = false; // 屏幕上是先垫的画面
     let blankFor = ""; // 哪个草稿已经画出过完整的一帧
     let drawnAt = -Infinity, drawnT = -1, drawnP: Project | undefined, owed = true;
     const loop = (now: number) => {
@@ -354,7 +356,7 @@ export function Player() {
         });
         // 跟随执行：跳到刚放上去的画面。上一帧还没解出来就先等等，最多等 1 秒
         if (follow.held || st.playing) follow.to = undefined;
-        else if (follow.to !== undefined && (!stuckAt || now - stuckAt > 1000) && follow.allow(now, "playhead")) {
+        else if (follow.to !== undefined && (!stuckAt || patchedNow || now - stuckAt > 1000) && follow.allow(now, "playhead")) {
           useCut.setState({ playheadUs: follow.to });
           follow.to = undefined;
           stuckAt = 0;
@@ -391,8 +393,10 @@ export function Player() {
         // 有新画面才画：24 帧的片子没必要每秒画 60 遍。播放时跟着视频出帧走，没有视频在动就按工程帧率；停着时每秒看几次就够
         const gone = now - drawnAt, step = 1000 / (p.fps || 30);
         const draw = owed || p !== drawnP || (st.playing ? (gone > step * 0.3 && pool.fresh()) || gone > step * 1.25 : t !== drawnT || gone > 120);
-        const { pending, hold, bad } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, blankFor !== p.id, W, H, st.project!);
-        stuckAt = pending ? stuckAt || now : 0;
+        const { pending, hold, bad, patched } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, blankFor !== p.id || (!st.playing && stuckAt > 0 && now - calmAt > 150), buffering, W, H, st.project!);
+        patchedNow = patched && !pending;
+        if (pending) stuckAt ||= now;
+        else if (!patched) stuckAt = 0;
         if (!pending || !st.playing) waitingAt = 0;
         else if (!waitingAt) waitingAt = now;
         buffering = !!pending && st.playing;
@@ -403,12 +407,12 @@ export function Player() {
         }
         if (buffering && now - waitingAt > 250) pool.slow(p, pending); // 真的读不动：改用预览文件
         if (buffering && now - waitingAt > 80) pool.pauseAll(); // 等得很短就不停声音，停了再起反而更卡
+        if (!pending) reopenAt = now;
+        else if (now - reopenAt > 5000) { pool.reopen(pending); reopenAt = now; } // 断过网、端口卡住：浏览器不报错也不再读，关了重开
         sayPlaying(!!pending && now - stuckAt > 300, bad);
-        owed = draw ? !!pending || hold : owed || !!pending || hold;
-        // 刚打开草稿、还没有上一帧可留：主轨有垫的画面就先放上
-        const first = blankFor !== p.id && !hold && !!pending && p.tracks.some((x) => x.main && x.clips.some((c) => at >= c.startUs && at < c.startUs + c.durationUs && c.kind === "video" && pool.still(p, c, at)));
-        if (draw && !pending && !hold) blankFor = p.id;
-        if (draw && ((!pending && !hold) || first)) {
+        owed = !!pending || hold || patched || (!draw && owed);
+        if (draw && !pending && !hold && !patched) blankFor = p.id;
+        if (draw && !pending && !hold) {
           [drawnAt, drawnT, drawnP] = [now, t, p];
           const ctx = cv.getContext("2d")!;
           ctx.setTransform(1, 0, 0, 1, 0, 0);

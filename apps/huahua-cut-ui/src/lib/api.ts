@@ -167,7 +167,7 @@ export const api = {
   playMedia: (id: string, broken: string[], slow: string[]) => req<{ media: Record<string, import("@/editor/play/source").PlayMedia> }>("GET", `/api/cut/projects/${id}/play?broken=${broken.map(encodeURIComponent).join(",")}&slow=${slow.map(encodeURIComponent).join(",")}`),
   reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
-  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),
+  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number; /** 完整音轨（或拆分的原声）和分轨同时开着 */ soundOverlaps?: { designId: string; clipIds: string[]; trackIds: string[]; text: string }[] }>("GET", `/api/cut/projects/${id}/echoes`),
   voiceSpans: (id: string, wait: boolean, inside = "") => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans?wait=${wait ? 1 : 0}${inside && `&inside=${encodeURIComponent(inside)}`}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),

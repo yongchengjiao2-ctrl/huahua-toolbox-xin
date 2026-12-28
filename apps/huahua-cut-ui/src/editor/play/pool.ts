@@ -11,7 +11,10 @@ export type El = HTMLVideoElement | HTMLAudioElement;
 /** 提前这么多秒先悄悄播起来，轮到它时已经在走了 */
 export const ROLL = 0.4;
 
-export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 重新打开过几次 */ tries?: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
+export interface Slot { el: El; source: Source; mid: string; clip: Clip; kind: "video" | "audio"; used: number; born: number; /** 从什么时候开始要它上屏 */ asked: number; /** 重新打开过几次 */ tries?: number; /** 跳转是什么时候开始的 */ sought?: number; /** 上次画到屏幕上是什么时候 */ drawn: number; /** 有一帧新画面还没画 */ fresh: boolean; /** 正在画面上，不是在待命 */ live: boolean; /** 放不了：什么时候、错误编号 */ bad?: { at: number; code: number } }
+
+/** 错误编号：只有声音没有画面，是格式的问题，再开也没用 */
+const NO_PICTURE = 40;
 
 /** 解出新的一帧就记一下。浏览器没有这个通知时一直当作有新的 */
 function watch(s: Slot) {
@@ -47,7 +50,7 @@ export class Pool {
     el.preload = "auto";
     if (kind === "video") (el as HTMLVideoElement).playsInline = true;
     if (/^http/.test(source.src)) el.crossOrigin = "anonymous"; // 别的端口来的画面，写明了才能画到画布上
-    const slot: Slot = { el, source, mid: clip.mediaId!, clip, kind, used: now, born: now, drawn: -Infinity, fresh: true, live: false };
+    const slot: Slot = { el, source, mid: clip.mediaId!, clip, kind, used: now, born: now, asked: now, drawn: -Infinity, fresh: true, live: false };
     if (kind === "video") watch(slot);
     el.addEventListener("error", () => {
       if (slot.el !== el || !el.getAttribute("src") || !el.error) return;
@@ -68,7 +71,7 @@ export class Pool {
     });
     if (kind === "video") el.addEventListener("loadedmetadata", () => { // 画面格式不认识时浏览器不报错，只放声音，宽高是 0
       if (slot.el !== el || (el as HTMLVideoElement).videoWidth) return;
-      slot.bad = { at: performance.now(), code: 4 };
+      slot.bad = { at: performance.now(), code: NO_PICTURE };
       if (source.own) reportBroken(p, slot.mid);
     });
     el.addEventListener("seeked", () => {
@@ -88,7 +91,7 @@ export class Pool {
       const same = s.source.src === source.src;
       if (same) s.source = source;
       const fine = !s.bad && s.el.readyState >= 2 && s.mid === clip.mediaId && !back && !s.source.src.includes("/reversed/") && (s.source.covers?.(clip) ?? true);
-      const again = s.bad && (backAt(s.mid) > s.bad.at || (now - s.bad.at > 3000 && s.bad.code === 2));
+      const again = s.bad && (backAt(s.mid) > s.bad.at || (now - s.bad.at > 3000 && s.bad.code !== NO_PICTURE));
       if (!(same && !again) && !(live && fine && !same)) { this.slots.delete(clip.id); drop(s.el); s = undefined; }
     }
     if (!s) s = this.take(clip, kind, source, now);
@@ -98,6 +101,7 @@ export class Pool {
     }
     s.clip = clip;
     s.used = now;
+    if (live && !s.live) s.asked = now;
     s.live = live;
     this.slots.set(clip.id, s);
     return s;
@@ -122,6 +126,11 @@ export class Pool {
     const first = Math.max(0, seconds(s, v, n.from) - ahead * (v.speed || 1));
     if (Math.abs(el.currentTime - first) > 0.02 && el.paused) { s.sought = performance.now(); el.currentTime = first; }
     if (!el.paused) el.pause();
+  }
+
+  /** 一直没读出来：关掉，下一帧重新打开 */
+  reopen(mid: string) {
+    for (const [id, s] of this.slots) if (s.mid === mid && s.live && (s.el.seeking || s.el.readyState < 2)) { this.slots.delete(id); drop(s.el); }
   }
 
   /** 播到这里等了很久：原片读不动 */
@@ -154,8 +163,8 @@ export class Pool {
   }
 
   /** 放不了的素材：请引擎抽一张那一刻的画面垫着 */
-  still(p: Project, c: Clip, t: number): HTMLImageElement | undefined {
-    const us = c.kind === "freeze" ? c.inUs : srcAt(c, t - c.startUs), url = thumbUrl(p.id, c.mediaId!, Math.round(Math.max(0, us) / 1e6) * 1e6, 720);
+  still(p: Project, c: Clip, t: number, step = 1e6): HTMLImageElement | undefined {
+    const us = c.kind === "freeze" ? c.inUs : srcAt(c, t - c.startUs), url = thumbUrl(p.id, c.mediaId!, Math.floor(Math.max(0, us) / step) * step, 720);
     let im = this.stills.get(url);
     if (!im) {
       im = new Image();

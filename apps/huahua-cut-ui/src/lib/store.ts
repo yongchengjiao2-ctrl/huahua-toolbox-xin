@@ -957,6 +957,10 @@ export const useCut = create<State>((put, get) => {
         }
         return;
       }
+      case "sound.job": // 声音设计的任务在 editor/design/state.ts 里处理，别的草稿的也要
+      case "sound.config":
+        window.dispatchEvent(new CustomEvent("cut-" + ev.type, { detail: ev.data }));
+        return;
       case "import.progress":
         onImportProgress(ev.data);
         return;

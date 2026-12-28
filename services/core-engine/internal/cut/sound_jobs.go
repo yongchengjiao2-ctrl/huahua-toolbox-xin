@@ -182,11 +182,12 @@ func (j *soundJob) poke() {
 
 // save 改任务并落盘，再告诉界面。存不下时把错误交回去，这一步会重做。
 func (s *SoundStudio) save(j *soundJob, change func()) error {
-	s.mu.Lock()
+	unlock := holdLock(&s.mu)
+	defer unlock() // change 里崩溃时锁也会放开
 	change()
 	b, err := json.Marshal(j)
 	view := j.view()
-	s.mu.Unlock()
+	unlock()
 	if err == nil {
 		err = sfxWrite(filepath.Join(s.dir(j.JobID), "job.json"), b)
 	}
