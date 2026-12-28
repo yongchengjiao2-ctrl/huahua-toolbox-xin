@@ -31,6 +31,11 @@ exports.make = async (api, W, ratio = '16:9', name = '走查横屏') => {
     ['add_text', { text: '左上角标题', startUs: 0.2 * US, durationUs: 6.5 * US, y: 0.8, style: { size: 0.07, color: '#FFD27A', background: 'rgba(0,0,0,.6)', bold: true } }]);
   const st = (await ops(['add_track', { kind: 'sticker', name: '贴纸' }])).results[0].trackId;
   await ops(['add_text', { text: '⭐', trackId: st, startUs: 0.2 * US, durationUs: 6.5 * US, y: 0.7, style: { size: 0.14, color: '#ffffff' } }]);
+  if (process.env.BI) { // 换成双语：英文、中文各一条轨，两句，一长一短；最后一句长到两行也放不下
+    const cap = (await P()).tracks.flatMap((t) => t.clips).find((k) => (k.text || '').startsWith('我以为')); await ops(['delete_clips', { clipIds: [cap.id] }]);
+    const one = ratio === '16:9' ? 1 : 1080 / 1920; const cue = (s, d, en, zh) => [[en, -0.62, 46 / 1080], [zh, -0.76, 60 / 1080]].map(([text, y, size]) => ['add_text', { text, startUs: s * US, durationUs: d * US, y, style: { size: size * one, color: '#ffffff', stroke: '#000000', strokeWidth: 0.12, bold: true } }]);
+    await ops(...cue(0.2, 2.6, 'I was right here', '我一直都在这里')); await ops(...cue(3, 2, 'I thought you would never come back to this old house', '我以为你再也不会回到这栋老房子里来了，没想到今天又见面')); await ops(['add_text', { text: '这一句特别特别长长到两行也放不下去所以应该在弹窗里提醒用户把它拆短一点才对不然手机上根本看不清楚写了什么', startUs: 5.2 * US, durationUs: 1.5 * US, y: -0.8, style: { size: 0.0555 * one, color: '#ffffff' } }]);
+  }
   p = await P(); for (const [t, x, y] of [['左上角标题', -0.75, 0.8], ['⭐', 0.85, 0.7]]) { const k = p.tracks.flatMap((v) => v.clips).find((v) => v.text === t); await ops(['set_clip', { clipId: k.id, patch: { transform: { ...k.transform, x, y } } }]); }
   // 暗角（整幅）、局部马赛克（指定区域）、缩小摆在左下的复合片段（里面有字）
   await ops(['add_effect', { effect: 'vignette', startUs: 3 * US, durationUs: 4 * US, strength: 0.8 }]);

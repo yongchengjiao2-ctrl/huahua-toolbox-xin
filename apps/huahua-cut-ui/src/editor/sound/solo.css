@@ -26,7 +26,3 @@
 
 .tl-solo-say > svg { width: 14px; height: 14px; color: var(--hh-info-text); }
 .tl-echo + .tl-solo-say { bottom: 52px; }
-.ex-solo { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 9px; background: var(--hh-warning-soft); color: var(--hh-warning-text); font-size: var(--hh-fs-12); }
-.ex-solo svg { width: 15px; height: 15px; flex: none; }
-.ex-solo span { flex: 1; }
-.ex-solo .btn { flex: none; height: 26px; padding: 0 10px; }
