@@ -86,6 +86,10 @@ func serveLedger(w http.ResponseWriter, r *http.Request, p pricing.Service, f bu
 		}
 	}
 	entries := p.Members.LedgerEntries(f.user)
+	sounds := map[string]string{}
+	if p.SoundFeatures != nil {
+		sounds = p.SoundFeatures()
+	}
 	refunds := map[key]time.Time{}
 	for _, l := range entries {
 		k := key{l.User, l.Reservation}
@@ -135,6 +139,9 @@ func serveLedger(w http.ResponseWriter, r *http.Request, p pricing.Service, f bu
 				}
 				d.Result = t.Settlement.Outcome
 			}
+		}
+		if d.Feature == "" {
+			d.Feature = sounds[l.Reservation]
 		}
 		d.joinCalls(refs[k], refunds[k])
 		if f.app != "" && d.App != f.app || f.model != "" && !slices.Contains(d.Models, f.model) || q.Get("featureId") != "" && q.Get("featureId") != d.Feature || q.Get("skillId") != "" && q.Get("skillId") != d.Skill {
