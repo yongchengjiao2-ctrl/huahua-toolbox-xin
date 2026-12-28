@@ -5,7 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { landIn, shownProject, timelineEnd, useCut } from "@/lib/store";
 import { ahead, follow } from "./crew/state";
 import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
-import { api } from "@/lib/api";
 import type { Clip, Compound, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { Popover } from "@hh/ui";
@@ -31,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, stopSources, waitsPreview } from "./play/source";
+import { askSources, stopSources, waitsPreview, yieldWhileBusy } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -322,7 +321,7 @@ export function Player() {
   const reversing = reverseSay(project, useReverse());
   useEffect(() => askSources(project.id, 300), [project]);
   useEffect(() => stopSources, []);
-  useEffect(() => void api.setPlaying(playing).catch(() => undefined), [playing]); // 播放时后台编码让路
+  useEffect(yieldWhileBusy, []);
   /** 屏幕上现在这一帧：改大小时画布会被清空，马上用它补上 */
   const frontRef = useRef<HTMLCanvasElement | null>(null);
 

@@ -2,7 +2,7 @@
 // 导出始终读原片，这里只管预览。
 import { create } from "zustand";
 import { api, laneUrl, mediaUrl, playUrl } from "@/lib/api";
-import { useCut } from "@/lib/store";
+import { livePlan, useCut } from "@/lib/store";
 import type { Clip, Project } from "@/lib/types";
 import { US } from "@/lib/util";
 import { sourceSpan, srcAt } from "../anim";
@@ -104,4 +104,21 @@ export function badSay(p: Project, mid: string): string {
 export function preparing(s: { media: Record<string, PlayMedia> }): { done: number; total: number; part: number } | undefined {
   const all = Object.values(s.media).flatMap((m) => m.picture || []), on = all.filter((f) => f.status === "working");
   return on.length ? { done: all.length - on.length, total: all.length, part: Math.max(...on.map((f) => f.progress)) } : undefined;
+}
+
+/** 正在播放、外接工具正在剪、或用户手上正在动：告诉引擎后台编码让出 CPU；都歇下来再全速 */
+export function yieldWhileBusy() {
+  let told: boolean | undefined, hands = -Infinity;
+  const look = () => {
+    const s = useCut.getState(), busy = s.playing || !!livePlan(s) || performance.now() - hands < 2500;
+    if (busy === told) return;
+    told = busy;
+    void api.setPlaying(busy).catch(() => { told = undefined; });
+  };
+  const touch = () => { hands = performance.now(); look(); };
+  const kinds = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
+  for (const k of kinds) window.addEventListener(k, touch, { capture: true, passive: true });
+  const off = useCut.subscribe((s, old) => { if (s.playing !== old.playing || s.plans !== old.plans) look(); if (s.project !== old.project) touch(); }), timer = window.setInterval(look, 1000);
+  look();
+  return () => { off(); window.clearInterval(timer); for (const k of kinds) window.removeEventListener(k, touch, { capture: true }); };
 }
