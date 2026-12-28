@@ -15,9 +15,11 @@ function land(c) {
     if (t.main && !t.free && t.clips.some((x) => plan.put.get(x.id) && plan.put.get(x.id).trackId !== t.id)) { let at = 0; for (const x of clips) { x[1] = at; at += t.clips.find((o) => o.id === x[0]).durationUs; } } // 主轨补位
     return [t.id, clips, t.main || !t.clips.some((x) => c.ids.includes(x.id))];
   });
-  const fresh = Array.from({ length: plan.fresh?.count || 0 }, () => ["new", [], false]), all = c.project.tracks.flatMap((t) => t.clips);
+  const all = c.project.tracks.flatMap((t) => t.clips), fresh = plan.fresh.map(() => ["new", [], true]);
   for (const x of all) { const to = plan.put.get(x.id); if (to) (to.trackId ? rows.find((r) => r[0] === to.trackId) : fresh[to.fresh])[1].push([x.id, to.startUs]); }
-  if (fresh.length) rows.splice(plan.fresh.at, 0, ...fresh);
+  // 整条拖走的，搬的是原来那条轨道
+  plan.fresh.forEach((f, i) => { const r = rows.find((r) => r[0] === f.from); if (!r[1].length && !r[2]) fresh[i][0] = f.from; });
+  plan.fresh.map((f, i) => [f.at, fresh[i]]).reverse().forEach(([at, r]) => rows.splice(at, 0, r));
   for (const r of rows) r[1].sort((a, b) => a[1] - b[1]);
   return { tracks: rows.filter((r) => r[1].length || r[2]).map((r) => r.slice(0, 2)) }; // 空了的原轨删掉
 }
@@ -33,8 +35,8 @@ if (process.argv[2] === "--write") {
       for (let i = rnd(5) + (more.main ? 1 : 0); i > 0; i--) { if (!more.main || more.free) at += rnd(3) * 700_000; const durationUs = 300_001 + rnd(8) * 250_000; clips.push({ id: `c${n++}`, kind: kind === "audio" ? "audio" : "solid", startUs: at, durationUs }); at += durationUs; }
       return { id: `t${kind[0]}${n}_${rnd(1e6)}`, kind, name: "", clips, ...(rnd(12) ? {} : { locked: true }), ...more };
     };
-    const tracks = [...Array(rnd(5))].map(() => track(pick(["video", "video", "text", "sticker", "effect"])));
-    tracks.push(track("video", { main: true, ...(rnd(2) ? { free: true } : {}) }), ...[...Array(rnd(4))].map(() => track("audio", rnd(2) ? { audioRole: "music" } : {})));
+    const tracks = [...Array(rnd(5))].map(() => track(pick(["video", "video", "text", "text", "sticker", "effect"])));
+    tracks.push(track("video", { main: true, ...(rnd(2) ? { free: true } : {}) }), ...[...Array(rnd(6))].map(() => track("audio", rnd(2) ? { audioRole: pick(["music", "sfx"]) } : {})));
     const clips = tracks.flatMap((t) => t.clips), kind = pick(tracks).kind;
     const ids = clips.filter(() => !rnd(3)).map((c) => c.id), near = tracks.filter((t) => t.kind === kind).flatMap((t) => t.clips).map((c) => c.id).filter((i) => ids.includes(i));
     if (ids.length < 2 || !near.length) continue;

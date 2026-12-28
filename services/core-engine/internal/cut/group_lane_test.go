@@ -125,3 +125,52 @@ func TestGroupLaneUndoLockTransition(t *testing.T) {
 		t.Fatal("不写换轨参数时和以前一样")
 	}
 }
+
+// 声音换轨道：用途不同的轨道不混放，也不让整次失败；整条静音、音量、「在它有声时压低」都跟着走。
+func TestGroupLaneAudio(t *testing.T) {
+	clip := func(id string, at int64) *Clip {
+		return &Clip{ID: id, Kind: "audio", StartUs: at * Second, DurationUs: Second, Volume: 1}
+	}
+	build := func() *Project {
+		music := clip("m", 0)
+		music.DuckUnder = []string{"d1"}
+		return &Project{Tracks: []*Track{
+			{ID: "main", Kind: TrackVideo, Main: true},
+			{ID: "d1", Kind: TrackAudio, AudioRole: "dialogue", Muted: true, VolumeDB: -6, Name: "对白", Clips: []*Clip{clip("a", 0), clip("b", 1), clip("c", 2)}},
+			{ID: "bg", Kind: TrackAudio, AudioRole: "music", Clips: []*Clip{music}},
+			{ID: "d2", Kind: TrackAudio, AudioRole: "dialogue"},
+		}}
+	}
+	move := func(p *Project, args map[string]any) *OpResult {
+		t.Helper()
+		args["deltaUs"], args["removeEmptyTrack"] = 0, true
+		r, err := Apply(p, op("move_clips", args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	duck := func(p *Project) []string { _, _, m := p.FindClip("m"); return m.DuckUnder }
+
+	p := build() // 指着配乐轨：改放下面那条对白轨
+	if r := move(p, map[string]any{"clipIds": []string{"b", "c"}, "trackId": "bg"}); r.TrackID != "d2" || len(p.FindTrack("bg").Clips) != 1 || !slices.Equal(duck(p), []string{"d1", "d2"}) {
+		t.Fatalf("%+v %v", r, duck(p))
+	}
+	p = build() // 没有别的对白轨：新建，抄上原轨道的设置
+	p.Tracks = p.Tracks[:3]
+	r := move(p, map[string]any{"clipIds": []string{"b", "c"}, "trackId": "bg"})
+	if n := p.Tracks[3]; n.ID != r.TrackID || n.AudioRole != "dialogue" || !n.Muted || n.VolumeDB != -6 || !slices.Equal(duck(p), []string{"d1", n.ID}) {
+		t.Fatalf("%+v %v", n, duck(p))
+	}
+	p = build() // 整条拖到最下面：还是原来那条轨道
+	move(p, map[string]any{"clipIds": []string{"a", "b", "c"}, "newTrack": true, "belowTrackId": "d2"})
+	if n := p.Tracks[3]; len(p.Tracks) != 4 || n.ID != "d1" || n.Name != "对白" || !n.Muted || !slices.Equal(duck(p), []string{"d1"}) {
+		t.Fatalf("%+v", n)
+	}
+	p = build() // 两条对白轨一起往下：压低关系一次换算，不会连着改
+	p.FindTrack("d2").Clips = []*Clip{clip("x", 0)}
+	move(p, map[string]any{"clipIds": []string{"a", "b", "c", "x"}, "trackId": "d2"})
+	if d := duck(p); !slices.Equal(d, []string{"d2"}) {
+		t.Fatal(d)
+	}
+}

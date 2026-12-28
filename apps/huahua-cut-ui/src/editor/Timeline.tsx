@@ -228,7 +228,7 @@ type Drag =
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; before: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
-  | { kind: "move"; group?: GroupMove; /** 几段一起拖：指着哪里、松手后的落点 */ to?: LaneTarget; plan?: GroupPlan; /** 鼠标现在的位置，自动滚动后按它重算 */ x?: number; y?: number; /** 吸附点，开始拖时算一次 */ pts?: number[]; clip: Clip; track: Track; grabUs: number; /** 全选工具按在已选中的片段上：没拖就松开时，再按这一点重新选 */ repick?: string[]; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number }; /** 特效拖到了这个片段上，松手就加给它 */ onto?: Clip }
+  | { kind: "move"; group?: GroupMove; /** 单独一段字幕、贴纸、声音换轨道时也用几段一起拖的规则 */ solo?: GroupMove; /** 指着哪里、松手后的落点 */ to?: LaneTarget; plan?: GroupPlan; /** 鼠标现在的位置，自动滚动后按它重算 */ x?: number; y?: number; /** 吸附点，开始拖时算一次 */ pts?: number[]; clip: Clip; track: Track; grabUs: number; /** 全选工具按在已选中的片段上：没拖就松开时，再按这一点重新选 */ repick?: string[]; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number }; /** 特效拖到了这个片段上，松手就加给它 */ onto?: Clip }
   /** 声音片段上的把手。横线上先往左右拖，就改成 move */
   | { kind: "sound"; d: SoundDrag; x: number; y: number; move: Drag }
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number; /** 拉不动了，说明原因 */ why?: string };
@@ -595,7 +595,7 @@ export function Timeline() {
         ctx.font = "600 11px system-ui, sans-serif";
         ctx.textBaseline = "middle";
         ctx.fillText(drag.track.kind === "video" ? "＋ 新建画中画轨" : "＋ 新建轨道", gx + 8, gy + gh / 2);
-      } else if (drag && drag.kind === "move" && drag.moved && !drag.group && !drag.onto) {
+      } else if (drag && drag.kind === "move" && drag.moved && !drag.group && !drag.onto && !plan?.put.size) {
         const gr = rowsNow.find((r) => r.track.id === drag.ghostTrack.id);
         if (gr && (drag.clip.kind !== "effect" || gr.track.kind === "effect")) {
           ctx.globalAlpha = 0.85;
@@ -603,7 +603,7 @@ export function Timeline() {
           ctx.globalAlpha = 1;
         }
       }
-      if (plan) drawGroup(ctx, p, rowsNow, plan, (drag as Extract<Drag, { kind: "move" }>).group!, X, ppx2, { W, H, st: view.st });
+      if (plan) drawGroup(ctx, p, rowsNow, plan, drag as Extract<Drag, { kind: "move" }>, X, ppx2, { W, H, st: view.st });
       // 素材拖入预览
       const drop = dropRef.current;
       if (drop && drop.row && !drop.onto) {
@@ -953,8 +953,11 @@ export function Timeline() {
     d.x = x;
     d.y = y;
     dirty.current = true;
-    if (d.group) d.to = targetAt(rows, (t) => ownerOf(p, t), d.track, yy) ?? d.to;
-    const across = !!d.group && !!d.to && !("trackId" in d.to && d.to.trackId === d.track.id);
+    // 画面和特效单独拖一段时照旧；字幕、贴纸、声音单独一段换轨道，和几段一起拖用同一套规则
+    if (!d.group && !d.clip.host && ["text", "sticker", "audio"].includes(d.track.kind)) d.solo ??= groupMove(p, new Set([d.clip.id]), d.clip.id);
+    const lanes = d.group ?? d.solo;
+    if (lanes) d.to = targetAt(rows, (t) => ownerOf(p, t), d.track, yy) ?? d.to;
+    const across = !!lanes && !!d.to && !("trackId" in d.to && d.to.trackId === d.track.id);
     let start = Math.max(0, usOf(x) - d.grabUs);
     d.snapAt = undefined;
     if (magnet) {
@@ -970,15 +973,19 @@ export function Timeline() {
       }
     }
     d.ghostUs = Math.max(0, start);
-    if (d.group) {
+    d.plan = undefined;
+    d.newTrack = undefined;
+    if (d.solo && !across) d.ghostTrack = d.track;
+    else if (lanes) {
       const want = Math.round(d.ghostUs - d.clip.startUs);
-      d.plan = d.group.plan(want, d.to);
+      d.plan = lanes.plan(want, d.to);
       if (d.plan.deltaUs !== want || d.plan.why) d.snapAt = undefined;
       d.ghostUs = d.clip.startUs + d.plan.deltaUs;
       canvasRef.current!.style.cursor = d.plan.why ? "not-allowed" : "grabbing";
       return;
     }
     canvasRef.current!.style.cursor = "grabbing";
+    if (d.solo) return;
     const row = rows.find((r) => yy >= r.y && yy <= r.y + r.h);
     const fx = d.clip.kind === "effect", kind = fx ? "effect" : d.track.kind;
     const ok = (t: Track) => !t.locked && !isTrans(t) && t.kind === kind;
@@ -1119,8 +1126,9 @@ export function Timeline() {
       return;
     }
     if (d.kind === "move" && d.moved) {
-      if (d.group) {
-        const plan = d.plan!, clipIds = [...d.group.ids], deltaUs = plan.deltaUs;
+      const lanes = d.group ?? (d.plan && d.solo);
+      if (lanes) {
+        const plan = d.plan!, clipIds = [...lanes.ids], deltaUs = plan.deltaUs;
         if (canvasRef.current) canvasRef.current.style.cursor = "default";
         if (plan.why) st().toast(plan.why, "info");
         else if (plan.put.size) {
@@ -1129,7 +1137,7 @@ export function Timeline() {
           burst(e.clientX, e.clientY, 8);
         } else if (deltaUs) {
           void st().apply([{ type: "move_clips", args: { clipIds, deltaUs } }], "整体移动 " + clipIds.length + " 个片段");
-        } else if (usOf(local(e).x) - d.grabUs < d.clip.startUs - 1 && d.group.plan(-1).deltaUs === 0) {
+        } else if (usOf(local(e).x) - d.grabUs < d.clip.startUs - 1 && lanes.plan(-1).deltaUs === 0) {
           st().toast("已到时间线起点，无法继续向前移动", "info");
         }
         return;
@@ -1676,18 +1684,18 @@ const TRANS_MIN = 16;
 
 /** 小标签：深底白字，不超出画布右边 */
 /** 几段一起拖的影子：目标轨道提亮，每一段画在真正会落下的地方；要新建轨道时在插入处画出来 */
-function drawGroup(ctx: CanvasRenderingContext2D, p: Project, rows: Row[], plan: GroupPlan, group: GroupMove, X: (us: number) => number, ppx: number, v: { W: number; H: number; st: number }) {
+function drawGroup(ctx: CanvasRenderingContext2D, p: Project, rows: Row[], plan: GroupPlan, drag: Extract<Drag, { kind: "move" }>, X: (us: number) => number, ppx: number, v: { W: number; H: number; st: number }) {
   if (!plan.put.size) return;
-  const P = pal(), at = new Map(rows.map((r) => [r.track.id, r])), fresh: Row[] = [];
-  if (plan.fresh) {
-    const { count } = plan.fresh, next = p.tracks[plan.fresh.at], last = rows[rows.length - 1];
+  const P = pal(), at = new Map(rows.map((r) => [r.track.id, r])), fresh: Row[] = [], home = drag.track;
+  for (let from = 0; from < plan.fresh.length; from += plan.fresh.filter((f) => f.at === plan.fresh[from].at).length) {
+    const slot = plan.fresh[from].at, count = plan.fresh.filter((f) => f.at === slot).length, next = p.tracks[slot], last = rows[rows.length - 1];
     // 画面轨上面可能还有一行转场，新轨道在它上面
     const i = next ? rows.findIndex((r) => r.track.id === next.id) : -1, line = i < 0 ? last.y + last.h : i > 0 && isTrans(rows[i - 1].track) ? rows[i - 1].y : rows[i].y;
     // 全是新轨道就骑在插入线上；还有几段要落在旁边的已有轨道上时，画在线的外侧，不压住它们
-    const mixed = [...plan.put.values()].some((x) => x.trackId), down = mixed && group.home.kind === "audio", room = line - v.st - RULER - 2;
+    const mixed = [...plan.put.values()].some((x) => x.trackId), down = mixed && home.kind === "audio", room = line - v.st - RULER - 2;
     const gh = mixed && !down ? Math.max(20, Math.min(44, room / count)) : 44;
-    const top = Math.max(v.st + RULER + 2, Math.min(v.st + v.H - count * gh - 2, down ? line : line - (count * gh) / (mixed ? 1 : 2)));
-    for (let n = 0; n < count; n++) fresh.push({ track: { ...group.home, id: "", main: false, hidden: false, muted: false, clips: [] }, y: top + n * gh, h: gh });
+    const top = Math.max(v.st + RULER + 2, fresh.length ? fresh[fresh.length - 1].y + fresh[fresh.length - 1].h : 0, Math.min(v.st + v.H - count * gh - 2, down ? line : line - (count * gh) / (mixed ? 1 : 2)));
+    for (let n = 0; n < count; n++) fresh.push({ track: { ...home, id: "", main: false, hidden: false, muted: false, clips: [] }, y: top + n * gh, h: gh });
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, top, v.W, count * gh);
   }
@@ -1705,16 +1713,16 @@ function drawGroup(ctx: CanvasRenderingContext2D, p: Project, rows: Row[], plan:
     if (to) drawClip(ctx, p, c, to.trackId ? at.get(to.trackId)! : fresh[to.fresh!], X(to.startUs), Math.max(2, c.durationUs * ppx), true);
   }
   ctx.restore();
-  if (fresh.length) pill(ctx, `＋ 新建${{ video: "画中画", audio: "音频", text: "文本", sticker: "贴纸", effect: "特效" }[group.home.kind as string] || ""}轨${fresh.length > 1 ? ` ${fresh.length} 条` : ""}`, 6, fresh[0].y + 3, P);
+  if (fresh.length) pill(ctx, `＋ 新建${{ video: "画中画", audio: "音频", text: "文本", sticker: "贴纸", effect: "特效" }[home.kind as string] || ""}轨${fresh.length > 1 ? ` ${fresh.length} 条` : ""}`, 6, fresh[0].y + 3, P);
 }
 
 /** 几段一起拖时鼠标旁边的一句话 */
 function groupSay(p: Project, plan: GroupPlan, d: Extract<Drag, { kind: "move" }>) {
   if (plan.why) return plan.why;
-  const names = trackLabels(p), n = d.group!.ids.size, s = Math.abs(plan.deltaUs / US);
+  const names = trackLabels(p), n = d.group?.ids.size ?? 1, s = Math.abs(plan.deltaUs / US);
   const time = s < 0.005 ? "时间不变" : `${plan.deltaUs > 0 ? "右移" : "左移"} ${s.toFixed(2)} 秒`;
   if (!plan.put.size) return `${n} 段 · ${time}`;
-  const stay = n - plan.put.size, full = plan.moved && d.to && "trackId" in d.to ? `${names.get(d.to.trackId)} 放不下，` : "";
+  const stay = n - plan.put.size, full = plan.moved && d.to && "trackId" in d.to ? `${names.get(d.to.trackId)} ${plan.moved === "role" ? "用途不同" : "放不下"}，` : "";
   const many = plan.trackId && new Set([...plan.put.values()].map((x) => x.trackId ?? x.fresh)).size > 1;
   const up = p.tracks.findIndex((t) => t.id === plan.trackId) < p.tracks.findIndex((t) => t.id === d.track.id);
   const to = many ? `整体${up ? "上" : "下"}移` : plan.trackId ? `${full ? "改放" : "移到"} ${names.get(plan.trackId)}` : full ? "放进新轨道" : "移到新轨道";

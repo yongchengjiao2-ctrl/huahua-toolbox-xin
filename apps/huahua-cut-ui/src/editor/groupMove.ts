@@ -11,12 +11,12 @@ export interface GroupPlan {
   offsets: Map<string, number>;
   /** 换了轨道的片段：trackId 是已有的轨道，fresh 是第几条新轨道 */
   put: Map<string, { trackId?: string; fresh?: number; startUs: number }>;
-  /** 新建几条，插在第几条轨道前面 */
-  fresh?: { at: number; count: number };
+  /** 要新建的轨道，自上而下：插在第几条轨道前面、是从哪条轨道拿出来的 */
+  fresh: { at: number; from: string }[];
   /** 按住的那一段实际去的轨道；新建时没有 */
   trackId?: string;
-  /** 指着的轨道放不下，换了地方 */
-  moved?: boolean;
+  /** 没放到指着的轨道上：放不下，或者声音用途不同 */
+  moved?: "full" | "role";
   /** 不能放的原因；有它时松手什么都不变 */
   why?: string;
 }
@@ -50,7 +50,9 @@ function slide(t: Track, ids: Set<string>, delta: number, offsets: Map<string, n
   }
 }
 
-interface Take { src: Track; lane: number; clips: Clip[] }
+interface Take { src: Track; order: number; lane: number; clips: Clip[] }
+/** 同类、同用途、没锁定的轨道，以及要从中拿走的片段 */
+interface Role { role: string; lanes: Track[]; takes: Take[] }
 
 function roomFor(t: Track, clips: Clip[], ids: Set<string>, delta: number) {
   let i = 0;
@@ -95,25 +97,26 @@ export function slotFor(tracks: Track[], kind: string, at: number) {
 export function groupMove(p: Project, ids: Set<string>, anchorId: string) {
   const home = p.tracks.find((t) => t.clips.some((c) => c.id === anchorId))!;
   const chosen = p.tracks.filter((t) => t.clips.some((c) => ids.has(c.id)));
-  const lanes: Track[] = [], takes: Take[] = [], sliding: Track[] = [];
-  let homeLane = 0, start = Infinity;
-  for (const t of p.tracks) {
+  const roles: Role[] = [], sliding: Track[] = [];
+  let start = Infinity;
+  p.tracks.forEach((t, order) => {
     const clips = t.clips.filter((c) => ids.has(c.id));
-    if (t.kind !== home.kind || role(t) !== role(home) || t.locked) {
+    if (t.kind !== home.kind || t.locked) {
       if (clips.length) sliding.push(t);
-      continue;
+      return;
     }
-    if (t === home) homeLane = lanes.length;
-    if (clips.length) { takes.push({ src: t, lane: lanes.length, clips }); start = Math.min(start, clips[0].startUs); }
-    lanes.push(t);
-  }
+    let r = roles.find((r) => r.role === role(t));
+    if (!r) roles.push((r = { role: role(t), lanes: [], takes: [] }));
+    if (clips.length) { r.takes.push({ src: t, order, lane: r.lanes.length, clips }); start = Math.min(start, clips[0].startUs); }
+    r.lanes.push(t);
+  });
   /** 只左右移动时、换轨道时，各能往左多少 */
   const minDelta = -Math.min(...chosen.map((t) => roomOf(t, ids)));
   const minAcross = -Math.min(start, ...sliding.map((t) => roomOf(t, ids)));
   const locked = chosen.some((t) => t.locked);
 
   function plan(delta: number, to?: LaneTarget): GroupPlan {
-    const out: GroupPlan = { deltaUs: delta, offsets: new Map(), put: new Map(), trackId: home.id };
+    const out: GroupPlan = { deltaUs: delta, offsets: new Map(), put: new Map(), fresh: [], trackId: home.id };
     const no = (why: string): GroupPlan => ({ ...out, deltaUs: 0, why });
     if (locked) return no("选中的片段里有锁定轨道上的，先解锁");
     if (!to || ("trackId" in to && to.trackId === home.id)) {
@@ -122,37 +125,57 @@ export function groupMove(p: Project, ids: Set<string>, anchorId: string) {
       return out;
     }
     const d = (out.deltaUs = Math.max(delta, minAcross));
-    let shift = 0, at = 0, fresh = true;
+    let want = 0, at = 0;
+    const isNew = !("trackId" in to), own = roles.find((r) => r.role === role(home))!;
     if ("trackId" in to) {
       const dst = p.tracks.find((t) => t.id === to.trackId);
       if (!dst || dst.kind !== home.kind) return no("只能放到同类轨道");
-      if (role(dst) !== role(home)) return no("这条声音轨的用途不同，不能混放");
       if (dst.locked) return no("轨道已锁定，先解锁再放");
-      let want = lanes.indexOf(dst) - homeLane;
-      if (home.kind === "video") want = Math.min(want, lanes.length - 1 - takes[takes.length - 1].lane);
+      at = p.tracks.indexOf(dst);
+      if (role(dst) !== role(home)) want = at < p.tracks.indexOf(home) ? -1 : 1; // 用途不同：从同一方向上最近的同用途轨道找起
+      else {
+        const i = own.lanes.indexOf(home);
+        want = own.lanes.indexOf(dst) - i;
+        if (home.kind === "video") {
+          want = Math.min(want, own.lanes.length - 1 - own.takes[own.takes.length - 1].lane);
+          at = p.tracks.indexOf(own.lanes[i + want]);
+        }
+      }
       if (!want) return no("主轨已经在最下面，选中的画面不能再往下移");
-      shift = laneShift(lanes, takes, ids, want, d);
-      fresh = !shift;
-      out.moved = shift !== want;
-      if (fresh) at = p.tracks.indexOf(lanes[homeLane + want]) + (home.kind === "audio" ? 1 : 0);
+      if (role(dst) !== role(home)) out.moved = "role";
+      if (home.kind === "audio" && want > 0) at++;
     } else at = "above" in to ? p.tracks.findIndex((t) => t.id === to.above) : p.tracks.findIndex((t) => t.id === to.below) + 1;
+    at = slotFor(p.tracks, home.kind, at);
     if (d) for (const t of sliding) slide(t, ids, d, out.offsets);
-    let count = 0;
     out.trackId = undefined;
-    for (const k of takes) {
-      const t = fresh ? undefined : lanes[k.lane + shift], n = t ? undefined : count++;
-      if (t && k.src === home) out.trackId = t.id;
-      if (t && magnetic(t)) { // 联动的主轨：整组插到一处，后面的让开
-        const i = t.clips.filter((c) => k.clips[0].startUs + d > c.startUs + Math.floor(c.durationUs / 2)).length;
-        let x = 0;
-        [...t.clips.slice(0, i), ...k.clips, ...t.clips.slice(i)].forEach((c) => {
-          if (ids.has(c.id)) out.put.set(c.id, { trackId: t.id, startUs: x });
-          else if (x !== c.startUs) out.offsets.set(c.id, x - c.startUs);
-          x += c.durationUs;
-        });
-      } else for (const c of k.clips) out.put.set(c.id, { trackId: t?.id, fresh: n, startUs: c.startUs + d });
+    const news: { at: number; take: Take }[] = [];
+    for (const r of roles) {
+      if (!r.takes.length) continue;
+      const shift = isNew ? 0 : laneShift(r.lanes, r.takes, ids, want, d);
+      if (r === own && !isNew && shift !== want) out.moved ??= "full";
+      for (const k of r.takes) {
+        const t = shift ? r.lanes[k.lane + shift] : undefined;
+        if (!t) {
+          const edge = want < 0 ? p.tracks.indexOf(r.lanes[0]) : p.tracks.indexOf(r.lanes[r.lanes.length - 1]) + 1;
+          news.push({ at: !shift && (isNew || r === own) ? at : edge, take: k });
+          continue;
+        }
+        if (k.src === home) out.trackId = t.id;
+        if (magnetic(t)) { // 联动的主轨：整组插到一处，后面的让开
+          const i = t.clips.filter((c) => k.clips[0].startUs + d > c.startUs + Math.floor(c.durationUs / 2)).length;
+          let x = 0;
+          [...t.clips.slice(0, i), ...k.clips, ...t.clips.slice(i)].forEach((c) => {
+            if (ids.has(c.id)) out.put.set(c.id, { trackId: t.id, startUs: x });
+            else if (x !== c.startUs) out.offsets.set(c.id, x - c.startUs);
+            x += c.durationUs;
+          });
+        } else for (const c of k.clips) out.put.set(c.id, { trackId: t.id, startUs: c.startUs + d });
+      }
     }
-    if (count) out.fresh = { count, at: fresh ? slotFor(p.tracks, home.kind, at) : shift < 0 ? p.tracks.indexOf(lanes[0]) : p.tracks.indexOf(lanes[lanes.length - 1]) + 1 };
+    news.sort((x, y) => x.at - y.at || x.take.order - y.take.order).forEach((n, i) => {
+      out.fresh.push({ at: n.at, from: n.take.src.id });
+      for (const c of n.take.clips) out.put.set(c.id, { fresh: i, startUs: c.startUs + d });
+    });
     return out;
   }
   return { ids, home, plan };
