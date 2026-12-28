@@ -244,11 +244,14 @@ export interface Need {
   /** 跳到页面里的哪个元素；空 = 不是站长能在这里补的 */
   target: string;
 }
+/** 服务器没开积分扣费：用户用了不扣积分，接口费用照出 */
+export const noBilling = (c: SoundConfig) => c.missing.some((m) => m.code === "billing");
 export const storageReady = (c: SoundConfig) => c.storage.external || (!!c.storage.bucket && c.storage.hasKey);
 
 /** 切到测试或正式前还缺什么 */
 export function needsOf(c: SoundConfig, d: Draft): Need[] {
   const out: Need[] = c.missing.filter((m) => m.code === "service").map((m) => ({ key: m.code, label: m.message, target: "" }));
+  if (d.mode === "live" && noBilling(c)) out.push({ key: "billing", label: "先开积分扣费", target: "" });
   if (!c.hasKey) out.push({ key: "key", label: "填 API 密钥", target: "snd-key" });
   if (!c.model) out.push({ key: "model", label: "填模型编号", target: "snd-key" });
   if (!storageReady(c)) out.push({ key: "storage", label: "配置临时存放", target: "snd-storage" });
@@ -277,9 +280,9 @@ export function previewOf(d: Draft, action: Action, kinds: Kind[], durationUs: n
   if (gen === undefined || sep === undefined || base == null || !kinds.length) return null;
   const min = durationUs / 60e6;
   if (action === "split") {
-    // 先乘条数再取整，和服务端相同
-    const total = lineMicros(base * kinds.length, durationUs);
-    return { totalMicros: total, costYuan: sep * min * kinds.length, lines: [{ id: "split", name: `拆分 ${kinds.length} 条`, micros: total }] };
+    // 每类各一行、各自取整，和服务端相同
+    const lines = kinds.map((id) => ({ id, name: kindName(id), micros: lineMicros(base, durationUs) }));
+    return { totalMicros: lines.reduce((n, l) => n + l.micros, 0), costYuan: sep * min * kinds.length, lines };
   }
   const lines = [{ id: "base", name: "基础价", micros: lineMicros(base, durationUs) }];
   for (const { id, name } of KINDS) {

@@ -7,7 +7,7 @@ import { useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, useConfirm } from "@/components/kit";
 import {
-  applyDraft, changesOf, costOf, credits, creditsShort, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, previewOf, rateOf, RATES, soundApi, storageReady,
+  applyDraft, changesOf, costOf, credits, creditsShort, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, noBilling, previewOf, rateOf, RATES, soundApi, storageReady,
   type Action, type Draft, type Kind, type Mode, type RateId, type SoundCheck, type SoundConfig, type SoundSecrets, type Tester,
 } from "@/lib/sound";
 import { useApp } from "@/store/app";
@@ -133,6 +133,7 @@ function Settings() {
 
   const set = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
   const needs = needsOf(base, draft);
+  const free = noBilling(base);
   const next = applyDraft(base, draft);
   const blocked = stale ? "先刷新，再保存" : !next ? "有数字填得不对，改好再保存" : draft.mode !== "off" && needs.length ? "条件没齐，不能开放" : "";
 
@@ -199,7 +200,7 @@ function Settings() {
               aria-label="运行模式"
               value={draft.mode}
               onChange={(mode) => set({ mode })}
-              options={(["off", "test", "live"] as Mode[]).map((value) => ({ value, label: MODE_LABEL[value], disabled: busy }))}
+              options={(["off", "test", "live"] as Mode[]).map((value) => ({ value, label: MODE_LABEL[value], disabled: busy || (value === "live" && free && base.mode !== "live") }))}
             />
             <Button className="snd-save" variant="primary" loading={busy} disabled={!dirty || !!blocked} title={blocked || undefined} onClick={save}>
               保存并生效
@@ -221,7 +222,18 @@ function Settings() {
         </div>
       )}
 
-      {base.warnings.map((w) => (
+      {free && (
+        <div className="snd-alert is-danger" role="alert">
+          <AlertTriangle />
+          <span>
+            <b>服务器还没开积分扣费</b>
+            用户用了不会扣积分，接口费用由您承担，所以现在不能切到正式运营。要开启：在服务器环境变量里设 <code>HUAHUA_ENABLE_POINTS_BILLING=true</code>，然后重启。
+          </span>
+        </div>
+      )}
+
+      {/* 没开扣费已经在上面单独说明，不重复 */}
+      {base.warnings.filter((w) => !free || !w.includes("积分")).map((w) => (
         <div key={w} className="snd-alert is-warning" role="status">
           <AlertTriangle />
           <span>{w}</span>
@@ -247,7 +259,7 @@ function Settings() {
         </div>
       )}
 
-      {draft.mode === "test" && <Testers list={draft.testers} onChange={(testers) => set({ testers })} onAdd={() => setDialog("testers")} />}
+      {draft.mode === "test" && <Testers free={free} list={draft.testers} onChange={(testers) => set({ testers })} onAdd={() => setDialog("testers")} />}
 
       <div className="snd-top">
         <Card title="Seed Audio 1.5">
@@ -343,7 +355,7 @@ const MODE_CONFIRM: Record<Mode, (c: SoundConfig, k: Checks) => Parameters<Retur
     body: (
       <>
         <p>只有选中的 {c.testers.length} 个账号能用，其他人看到的是未开放。</p>
-        <p>会真实调用接口并产生费用，测试账号照常扣积分。</p>
+        <p>会真实调用接口并产生费用。{noBilling(c) ? "现在不会扣积分，费用由您承担。" : "测试账号照常扣积分。"}</p>
       </>
     ),
     confirm: "开始测试",
@@ -431,7 +443,7 @@ function OtherAI() {
   );
 }
 
-function Testers({ list, onChange, onAdd }: { list: Tester[]; onChange: (v: Tester[]) => void; onAdd: () => void }) {
+function Testers({ free, list, onChange, onAdd }: { free: boolean; list: Tester[]; onChange: (v: Tester[]) => void; onAdd: () => void }) {
   return (
     <Card padding="sm" className="snd-testers">
       <b>测试账号</b>
@@ -448,7 +460,7 @@ function Testers({ list, onChange, onAdd }: { list: Tester[]; onChange: (v: Test
           {list.length ? "添加" : "选账号"}
         </Button>
       </span>
-      <small>只有这些账号能用，照常扣积分</small>
+      <small className={free ? "snd-warn" : ""}>只有这些账号能用，{free ? "现在不会扣积分" : "照常扣积分"}</small>
     </Card>
   );
 }

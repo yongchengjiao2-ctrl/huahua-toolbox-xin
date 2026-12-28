@@ -22,6 +22,7 @@ const users = [
 ];
 const price = { fx: 0.3, foley: 0.3, music: 0.4, voice: 0.4, ambience: 0.2 };
 let rev = 1;
+let billing = true;
 const secrets = { apiKey: empty ? "" : "x", accessKey: empty ? "" : "x", secretKey: empty ? "" : "x" };
 let cfg = {
   mode: empty ? "off" : "test",
@@ -36,7 +37,7 @@ let cfg = {
 };
 const view = () => {
   const { testerIds, bucket, ...rest } = cfg;
-  return { version: "v" + rev, ...rest, testers: testerIds.map((id) => users.find((u) => u.id === id)).filter(Boolean), hasKey: !!secrets.apiKey, storage: { bucket, hasKey: !!secrets.accessKey }, missing: [] };
+  return { version: "v" + rev, ...rest, testers: testerIds.map((id) => users.find((u) => u.id === id)).filter(Boolean), hasKey: !!secrets.apiKey, storage: { bucket, hasKey: !!secrets.accessKey }, missing: billing ? [] : [{ code: "billing", message: "服务器没有开启积分扣费" }], warnings: billing ? [] : ["服务器现在没有开启积分计费"] };
 };
 const line = (id, sec) => ({ id, micros: Math.round((id === "base" ? 0.5 : id === "split" ? 0.2 : price[id]) * sec * 1e6) });
 // 第一单的人声是空的：不交付、不收费
@@ -49,7 +50,7 @@ const orders = empty
       const sec = [9.96, 15, 8, 22.4, 31.5][i % 5];
       const action = i % 7 === 6 ? "split" : "design";
       const status = i === 3 ? "splitting" : i % 5 === 2 ? "failed" : i % 11 === 8 ? "partial" : "ready";
-      const lines = action === "split" ? [{ id: "split", micros: line("split", sec).micros * kinds.length }] : ["base", ...kinds].map((k) => line(k, sec));
+      const lines = action === "split" ? kinds.map((k) => ({ id: k, micros: line("split", sec).micros })) : ["base", ...kinds].map((k) => line(k, sec));
       const total = lines.reduce((n, l) => n + l.micros, 0);
       const held = i % 4 === 1 ? Math.ceil(total * 0.9) : total;
       const charged = status === "ready" ? held : status === "partial" ? lines[0].micros : 0;
@@ -78,13 +79,15 @@ async function sound(req, res, url, body) {
     if (b.mode === "live" && !b.confirmLive) return fail(res, 400, "confirm_required", "切到正式运营要再确认一次");
     if (b.apiKey) secrets.apiKey = "x";
     if (b.storage.accessKey) secrets.accessKey = "x";
-    const { version: _v, apiKey: _a, confirmLive: _c, storage, missing: _m, ...rest } = b;
+    const { version: _v, apiKey: _a, confirmLive: _c, storage, missing: _m, warnings: _w, ...rest } = b;
     cfg = { ...cfg, ...rest, bucket: storage.bucket };
     rev++;
     return send(res, 200, view());
   }
   // 只给走查用：假装别人改了一次
   if (p === "/_bump") return rev++, send(res, 200, {});
+  // 只给走查用：切换服务器有没有开积分扣费
+  if (p === "/_billing") return (billing = !billing), send(res, 200, {});
   if (p === "/check") {
     await wait(300);
     return send(res, 200, JSON.parse(body).target === "seed" ? { ok: true, checked: ["密钥格式", "接口能连上"], skipped: ["是否开通了模型"], message: "" } : { ok: true, checked: ["桶存在", "权限是私有", "能写入和删除"], skipped: [], message: "" });

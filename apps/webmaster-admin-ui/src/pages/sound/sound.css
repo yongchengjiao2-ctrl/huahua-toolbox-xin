@@ -35,7 +35,8 @@
 .snd-note p {
   margin: 0;
 }
-.snd-warn {
+.snd-warn.snd-warn,
+.snd-testers small.snd-warn {
   color: var(--hh-warning-text);
 }
 
@@ -115,6 +116,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
+}
+.snd-alert code {
+  padding: 1px 6px;
+  border-radius: var(--hh-r-xs);
+  background: var(--hh-surface-3);
+  color: var(--hh-text);
+  font: var(--hh-fs-12) var(--hh-font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .snd-testers small {
   margin-left: auto;
