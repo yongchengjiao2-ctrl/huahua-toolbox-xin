@@ -31,8 +31,11 @@ function inBucket(r: LedgerRow, b: Bucket) {
   return r.Kind === "cash_refund" || r.Kind === "order_reversal" || r.Kind === "points_refund";
 }
 
+/** 声音设计有自己的订单页，不在剪辑消费订单里 */
+const isSound = (r: LedgerRow) => r.Feature.startsWith("cut.sound.");
+
 export function LedgerPage() {
-  const { users, loadUsers, openOrder, openTask, financeRev } = useApp();
+  const { users, loadUsers, openOrder, openTask, goSub, financeRev } = useApp();
   const toast = useToast();
   const [time, setTime] = useState<Time>("30d");
   const [custom, setCustom] = useState<DateRangeValue>({ start: "", end: "" });
@@ -93,9 +96,12 @@ export function LedgerPage() {
       key: "kind",
       title: "类型",
       render: (r) => (
-        <Chip size="sm" tone={r.Issue ? "danger" : ROW_STATUS[r.Kind]?.tone || (r.Kind === "credited" ? "success" : "neutral")}>
-          {r.Issue ? "异常" : KIND[r.Kind] || r.Kind}
-        </Chip>
+        <>
+          <Chip size="sm" tone={r.Issue ? "danger" : ROW_STATUS[r.Kind]?.tone || (r.Kind === "credited" ? "success" : "neutral")}>
+            {r.Issue ? "异常" : KIND[r.Kind] || r.Kind}
+          </Chip>
+          {r.Feature && <small className="adm-cell-sub">{featureName(r.Feature)}</small>}
+        </>
       ),
     },
     { key: "paid", title: "实付桶", align: "right", mono: true, render: (r) => (r.PaidMicros ? <span className="hh-text--accent">+{points(r.PaidMicros)}</span> : r.Kind === "order_reversal" ? <span className="hh-text--danger">{signedPoints(r.AfterMicros - r.BeforeMicros)}</span> : "") },
@@ -132,7 +138,11 @@ export function LedgerPage() {
               订单 {short(r.Order)}
             </button>
           )}
-          {r.Reservation && (
+          {r.Reservation && isSound(r) ? (
+            <button type="button" className="adm-linkbtn" onClick={(e) => (e.stopPropagation(), goSub("sound", "orders"))}>
+              声音设计订单
+            </button>
+          ) : r.Reservation && (
             <button type="button" className="adm-linkbtn hh-mono" onClick={(e) => (e.stopPropagation(), openTask({ id: r.Reservation, userId: r.User }))}>
               任务 {short(r.Task || r.Reservation)}
             </button>
@@ -240,7 +250,7 @@ export function LedgerPage() {
               rowKey={(r, i) => (r.Ledger || r.Order || "") + r.Kind + i}
               loading={!rows}
               minWidth={1120}
-              onRowClick={(r) => (r.Reservation ? openTask({ id: r.Reservation, userId: r.User }) : r.Order ? openOrder(r.Order) : undefined)}
+              onRowClick={(r) => (isSound(r) ? goSub("sound", "orders") : r.Reservation ? openTask({ id: r.Reservation, userId: r.User }) : r.Order ? openOrder(r.Order) : undefined)}
               empty={
                 <EmptyState
                   size="sm"

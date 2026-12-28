@@ -1,0 +1,49 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync/atomic"
+
+	"huahua-toolbox/core-engine/internal/soundgw"
+	"huahua-toolbox/core-engine/internal/soundgw/soundmock"
+)
+
+type walkProvider struct {
+	*soundmock.Provider
+	quiet atomic.Bool
+}
+
+func (p *walkProvider) Separate(c context.Context, in soundgw.SeparateInput) ([]soundgw.Audio, error) {
+	out, err := p.Provider.Separate(c, in)
+	for i := range out {
+		if p.quiet.Load() && out[i].Kind == soundgw.Voice {
+			d := append([]byte(nil), out[i].Data...)
+			for j := 44; j < len(d); j++ {
+				d[j] = 0
+			}
+			out[i].Data = d
+		}
+	}
+	return out, err
+}
+
+func walkPipeline(o *soundgw.ServiceOptions) {
+	p := &walkProvider{Provider: soundmock.NewProvider(soundmock.Faults{GenerateMs: 200, SplitMs: 200, Generate: "ok", Split: "ok"})}
+	o.OpenJobs = func(d soundgw.PipelineDeps) (soundgw.Jobs, error) {
+		return soundgw.NewJobs(soundgw.Options{Dir: d.Dir, Key: d.Key, Provider: p, Ledger: d.Ledger, Cost: d.Cost})
+	}
+	go http.ListenAndServe("127.0.0.1:18670", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			soundmock.Faults
+			Quiet bool `json:"quiet"`
+		}
+		in.Faults = p.Faults()
+		if json.NewDecoder(r.Body).Decode(&in) != nil || p.Set(in.Faults) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		p.quiet.Store(in.Quiet)
+	}))
+}
