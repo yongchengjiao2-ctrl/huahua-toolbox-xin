@@ -17,7 +17,7 @@ func TestCloudReceipts(t *testing.T) {
 		w.Write([]byte(`{"items":[{"billingStatus":"charged","micros":123456,"private":"redacted"},{"billingStatus":"pending"},{"billingStatus":"refunded"},{"billingStatus":"uncharged"}]}`))
 	}))
 	defer srv.Close()
-	h := &AIHub{CloudURL: srv.URL, cloudClient: srv.Client()}
+	h := &AIHub{e: &Engine{cloudFixture: true}, CloudURL: srv.URL, cloudClient: srv.Client()}
 	if _, err := h.CloudReceipts(context.Background()); err != ErrNeedLogin {
 		t.Fatal(err)
 	}

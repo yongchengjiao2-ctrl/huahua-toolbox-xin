@@ -14,7 +14,7 @@ func TestCutChannelServerLocked(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	t.Setenv("HUAHUA_MASTER_KEY", "")
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: t.TempDir(), WebDir: resolveCanonicalWebDir()}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

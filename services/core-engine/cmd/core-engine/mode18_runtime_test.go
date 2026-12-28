@@ -31,7 +31,7 @@ func TestMode18Runtime(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "1")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir, web := t.TempDir(), resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

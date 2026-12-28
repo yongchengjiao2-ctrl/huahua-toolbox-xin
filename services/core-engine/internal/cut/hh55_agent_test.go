@@ -35,7 +35,7 @@ func hh55Release(changed bool) catalog.ClientRelease {
 func TestHH55AgentInput(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_CLOUD_TOKEN", "fixture")
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9")
-	e := testEngine(t)
+	e := openTestEngine(t)
 	p := NewProject("fixture", "16:9")
 	p.Script = "saved"
 	p.Tracks[0].Clips = []*Clip{{ID: "clip", DurationUs: Second}}

@@ -17,7 +17,7 @@ func audioFixture03(t *testing.T, n int) (*Engine, *Project, http.Handler, strin
 	t.Setenv("HUAHUA_AUDIO_INDEX_PATH", t.TempDir())
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9")
 	t.Setenv("HUAHUA_CUT_CLOUD_TOKEN", "")
-	e := testEngine(t)
+	e := openTestEngine(t)
 	e.UpdateSettings(Settings{RequirePlanApproval: false})
 	// 目录名要认得出来：默认的「003」会碰巧出现在随机编号里，误报路径泄露
 	root := filepath.Join(t.TempDir(), "用户音频目录")
