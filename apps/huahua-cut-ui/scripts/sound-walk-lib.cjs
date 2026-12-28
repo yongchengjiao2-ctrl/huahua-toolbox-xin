@@ -26,7 +26,8 @@ module.exports = async (BIN, UI, M, OUT, MOCK) => {
   let off = false; const socks = new Set(), net = require('net'), wire = net.createServer((a) => { if (off) return a.destroy(); const z = net.connect(port, '127.0.0.1'); for (const x of [a, z]) { socks.add(x); x.on('error', () => 0).on('close', () => { socks.delete(x); a.destroy(); z.destroy(); }); } a.pipe(z).pipe(a); });
   w0.cut = (v) => { off = v; if (v) for (const x of socks) x.destroy(); };
   w0.mock = (v) => fetch(`http://127.0.0.1:${port}/mock`, v && { method: 'POST', body: JSON.stringify(v) }).then((r) => r.json());
-  if (MOCK) { await w0.mockStart(); await new Promise((ok) => wire.listen(0, '127.0.0.1', ok)); fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: 'demo', user: { id: 'demo', username: 'demo' } }), { mode: 0o600 }); }
+  w0.login = () => fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: 'demo', user: { id: 'demo', username: 'demo' } }), { mode: 0o600 });
+  if (MOCK) { await w0.mockStart(); await new Promise((ok) => wire.listen(0, '127.0.0.1', ok)); w0.login(); }
   let [E, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', '127.0.0.1:0']), token = JSON.parse(fs.readFileSync(data + '/engine.json')).token;
   /** 强杀引擎，在同一个端口用同一份数据再开；页面不刷新 */
   w0.engineRestart = async () => { await new Promise((ok) => { eng.once('exit', ok); eng.kill('SIGKILL'); }); [, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', new URL(E).host]); };
@@ -36,6 +37,7 @@ module.exports = async (BIN, UI, M, OUT, MOCK) => {
   await c.addInitScript(() => { localStorage.setItem('cut-splash-off', '1'); localStorage.setItem('cut-dock-collapsed', '1'); });
   const api = async (m, p, d) => { const r = await ctx.request.fetch(C + p, { method: m, headers: { 'X-Cut-Token': token }, data: d }), j = await r.json(); if (!r.ok()) throw Error(p + JSON.stringify(j).slice(0, 300)); return j; };
   const w = { ...w0, VW, VH, C, M, OUT, data, token, c, ctx, api, errs, calls, id: '', U: '' };
+  /** 忘掉上一段的选择；下次打开草稿生效 */ w.forget = () => c.evaluate(() => localStorage.removeItem('cut-sound-picks')).catch(() => 0);
   w.fake = (v = {}) => api('POST', '/__fake', v); w.wait = (n = 200) => c.waitForTimeout(n); w.shot = (n) => c.screenshot({ path: `${OUT}/${n}-${VW}.png` });
   w.step = async (name, f) => { let r; try { r = await f(); } catch (e) { r = e.message.split('\n').slice(0, 3).join(' '); } res.push(r === true); console.log(r === true ? '  ✓' : '  ✗', name, r === true ? '' : String(typeof r === 'string' ? r : JSON.stringify(r)).slice(0, 400)); if (r !== true) await c.screenshot({ path: `${OUT}/err-${res.length}-${VW}.png` }); await c.mouse.up().catch(() => 0); };
   w.P = async () => (await api('GET', w.U)).project; w.hist = async () => (await api('GET', w.U)).history;

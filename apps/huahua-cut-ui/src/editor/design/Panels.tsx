@@ -133,7 +133,7 @@ export function EditPanel({ p }: { p: Project }) {
         {(note || (q.key === key && q.error)) && <p className="snd-warn" role="alert">{note || q.error}</p>}
         {short
           ? <button type="button" className="snd-go" onClick={recharge}><Wallet />去充值 · 还差 {pts(payable - balance)} 积分</button>
-          : <button type="button" className="snd-go" data-cut-entry={action === "design" ? "left.sound.design" : "left.sound.split"} disabled={!input || busy || locked} onClick={() => void go()}>
+          : <button type="button" className="snd-go" data-cut-entry={"left.sound." + action} disabled={!input || busy || locked} onClick={() => void go()}>
             {busy ? <><i className="snd-spin" />正在提交</> : locked ? "正在执行剪辑计划" : !range ? (action === "design" ? "先选一段画面" : "先选一段声音") : trouble ? trouble.why.split("，")[0] : !kinds.length ? (action === "design" ? "先选要生成的声音" : "先选要拆出的声音") : action === "design" ? <><Sparkles />生成声音</> : <><Split />拆分声音</>}
           </button>}
       </>}
