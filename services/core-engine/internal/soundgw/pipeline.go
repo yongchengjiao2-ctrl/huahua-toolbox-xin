@@ -412,8 +412,7 @@ func (j *jobs) closeOnce(id string) bool {
 	j.opt.hook(from + ":before")
 	switch from {
 	case pSettle:
-		o, delivered := bill(r)
-		charged, err := j.opt.Ledger.Settle(ctx, o, r.Reservation, r.ReservedMicros, delivered)
+		charged, err := j.opt.Ledger.Settle(ctx, r.Order, r.Reservation, r.ReservedMicros, r.delivered())
 		if err != nil {
 			return false
 		}
@@ -437,23 +436,22 @@ func (j *jobs) closeOnce(id string) bool {
 	return j.store.save(r, from) == nil
 }
 
-// bill 给出这次要收费的明细：没拆成只收基础价，全静音的类不收。
-func bill(r *record) (Order, []string) {
-	o := r.Order
-	var delivered []string
-	if r.Action == Split && len(r.Empty) > 0 {
-		// 拆分声音只有一行总价，按条数分成「有声音」和「静音」两行，合计不变。
-		n := int64(len(r.Kinds))
-		part := ceilRatio(o.TotalMicros, n-int64(len(r.Empty)), n)
-		o.Lines = []Line{{ID: lineSplit, Micros: part}, {ID: "empty", Micros: o.TotalMicros - part}}
-		return o, []string{lineSplit}
-	}
+// delivered 是这次要收费的明细：没拆成只收基础价，全静音的类不收。
+func (r *record) delivered() (ids []string) {
 	for _, l := range r.Lines {
-		if l.ID == lineBase || r.Outcome == Ready && !slices.Contains(r.Empty, Kind(l.ID)) {
-			delivered = append(delivered, l.ID)
+		if l.ID == lineBase {
+			ids = append(ids, l.ID)
 		}
 	}
-	return o, delivered
+	if r.Outcome != Ready {
+		return ids
+	}
+	for _, k := range r.Kinds {
+		if !slices.Contains(r.Empty, k) {
+			ids = append(ids, string(k))
+		}
+	}
+	return ids
 }
 
 func (j *jobs) expected(stage string, def time.Duration) int64 {
@@ -489,22 +487,3 @@ func (j *jobs) expire() {
 		log.Print("声音设计：清理多余文件失败，稍后再试")
 	}
 }
-
-// OpenPipeline 接好内置暂存、供应商和任务库，给 ServiceOptions.OpenJobs 用。
-func OpenPipeline(d PipelineDeps) (Jobs, error) {
-	stage := NewStage(d.Provider)
-	j, err := NewJobs(Options{Dir: d.Dir, Key: d.Key, Provider: NewProvider(d.Provider, stage), Ledger: d.Ledger, Cost: d.Cost})
-	if err != nil {
-		stage.Close()
-		return nil, err
-	}
-	return &pipeline{j, stage}, nil
-}
-
-type pipeline struct {
-	Jobs
-	stage *Stage
-}
-
-// Close 先停任务，再停暂存，最后用完的画面才来得及删。
-func (p *pipeline) Close() error { return errors.Join(p.Jobs.Close(), p.stage.Close()) }

@@ -50,13 +50,11 @@ func video(t *testing.T) []byte {
 
 func order(id, user, request string, action Action, kinds ...Kind) Order {
 	o := Order{ID: id, RequestID: request, UserID: user, Action: action, Kinds: kinds, DurationUs: 4_000_000}
-	if action == Split {
-		o.Lines = []Line{{ID: "split", Micros: perKind * int64(len(kinds))}}
-	} else {
+	if action == Design {
 		o.Lines = []Line{{ID: "base", Micros: base}}
-		for _, k := range kinds {
-			o.Lines = append(o.Lines, Line{ID: string(k), Micros: perKind})
-		}
+	}
+	for _, k := range kinds {
+		o.Lines = append(o.Lines, Line{ID: string(k), Micros: perKind})
 	}
 	for _, l := range o.Lines {
 		o.TotalMicros += l.Micros
@@ -698,11 +696,8 @@ func TestEmptyTracks(t *testing.T) {
 		t.Fatal(err)
 	}
 	split := up(3*perKind, 85, 100)
-	if j = run("c", Split, full.Data, []Kind{FX, Music, Voice}, Voice); j.Status != Ready || kindsOf(j) != "fx,music" || j.ChargedMicros != up(split, up(3*perKind, 2, 3), 3*perKind) {
+	if j = run("c", Split, full.Data, []Kind{FX, Music, Voice}, Voice); j.Status != Ready || kindsOf(j) != "fx,music" || j.ChargedMicros != up(split, 2, 3) {
 		t.Fatal(j)
-	}
-	if len(j.Lines) != 1 || j.Lines[0].Micros != 3*perKind {
-		t.Fatal("报价明细被改了", j.Lines)
 	}
 	if j = run("d", Split, full.Data, []Kind{FX, Music}, FX, Music); j.Status != Failed || j.ChargedMicros != 0 {
 		t.Fatal(j)
