@@ -1406,7 +1406,8 @@
         accent-color: var(--workspace-accent);
     }
     ::selection {
-        background: color-mix(in srgb, var(--workspace-accent) 22%, transparent);
+        /* 花花主题用 --selection-background 换底色，不另写一条命中所有元素的规则（HC-25）。 */
+        background: var(--selection-background, color-mix(in srgb, var(--workspace-accent) 22%, transparent));
     }
     input,
     textarea,
