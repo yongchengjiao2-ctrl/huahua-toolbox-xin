@@ -57,7 +57,10 @@ const OTHER = ["RasterTask", "ImageDecodeTask", "Decode Image", "GPUTask"];
             for (let y = 90; y < 700; y += 10) for (let x = 90; x < 1300; x += 10) if (!document.elementFromPoint(x, y)?.closest("[data-node-id],button,[data-canvas-no-zoom],header")) return { x, y };
             return { x: 90, y: 90 };
         });
+        // 缩放菜单关闭后焦点留在"精确缩放"按钮上，此时 Ctrl+A 选中的是页面文字（两边相同），先取消焦点
+        await page.evaluate(() => document.activeElement?.blur());
         await page.mouse.click(blank.x, blank.y);
+        await page.waitForTimeout(300);
         await page.keyboard.press("Control+a");
         await page.getByRole("button", { name: /^批量连接 \d+ 个节点/ }).waitFor({ timeout: 20_000 });
         await page.waitForTimeout(1500);
