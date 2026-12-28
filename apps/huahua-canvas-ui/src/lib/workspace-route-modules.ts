@@ -50,8 +50,12 @@ export function preloadWorkspaceRoute(pathnameOrSlug: string) {
     // 根路径就是创作页，预加载时仍映射到其内部模块名。
     const segments = pathnameOrSlug.split(/[?#]/, 1)[0].split("/").filter(Boolean);
     const slug = segments[0] || "create";
-    // 具体画布项目由 /canvas/:id 自己加载；不要在认证恢复阶段额外预加载画布列表。
-    if (slug === "canvas" && segments.length > 1) return;
+    // 直接打开或刷新 /canvas/:id：提前取画布编辑页（不取画布列表）。等外层布局就绪后才开始取，
+    // 会让 Suspense 多揭示一次，被 React 的 300ms 节流多挡约 270ms 才出画面。
+    if (slug === "canvas" && segments.length > 1) {
+        warm("canvasProject");
+        return;
+    }
     if (slug === "projects" && segments.length > 1) {
         warm(segments[1] === "new" ? "projectCreate" : "projectDetail");
         return;

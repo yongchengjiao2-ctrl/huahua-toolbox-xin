@@ -92,6 +92,24 @@ describe("workspace route loading", () => {
         expect(canvasCard).toContain("正在打开");
     });
 
+    test("warms only the canvas editor when a canvas is opened directly", async () => {
+        const { preloadWorkspaceRoute, workspaceRoutePages } = await import("../src/lib/workspace-route-modules");
+        const { canvas, canvasProject } = workspaceRoutePages;
+        const original = { canvas: canvas.preload, canvasProject: canvasProject.preload };
+        const calls: string[] = [];
+        canvas.preload = async () => calls.push("canvas");
+        canvasProject.preload = async () => calls.push("canvasProject");
+        try {
+            preloadWorkspaceRoute("/canvas/abc?from=home");
+            expect(calls).toEqual(["canvasProject"]);
+            preloadWorkspaceRoute("/canvas");
+            expect(calls).toEqual(["canvasProject", "canvas"]);
+        } finally {
+            canvas.preload = original.canvas;
+            canvasProject.preload = original.canvasProject;
+        }
+    });
+
     test("keeps the drama studio views in-page and canvas-only state out of the global layout", () => {
         const detail = source("../src/pages/projects/detail.tsx");
         const layout = source("../src/layouts/user-layout.tsx");
