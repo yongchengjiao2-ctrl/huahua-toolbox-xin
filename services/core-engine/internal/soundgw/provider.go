@@ -13,12 +13,6 @@ import (
 	"huahua-toolbox/core-engine/internal/sfxseed"
 )
 
-// ProviderConfig 来自后台配置，每次调用时读取，改了立即生效。
-type ProviderConfig struct {
-	Model, APIKey string
-	Storage       StorageConfig
-}
-
 type seedProvider struct {
 	config func() ProviderConfig
 	stage  *Stage
@@ -30,36 +24,8 @@ func NewProvider(config func() ProviderConfig, stage *Stage) Provider {
 	return &seedProvider{config: config, stage: stage, submit: sfxseed.Submit}
 }
 
-var (
-	modelID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	apiKey  = regexp.MustCompile(`^[!-~]{16,512}$`)
-)
-
-// CheckResult 给后台「检测」用，都是中文短句，不含密钥和地址。
-type CheckResult struct {
-	OK      bool     `json:"ok"`
-	Checked []string `json:"checked"`
-	Skipped []string `json:"skipped"`
-	Message string   `json:"message"`
-}
-
-// CheckSeed 只看格式：这个接口没有免费的验证方法，真调用会产生费用。
-func CheckSeed(c ProviderConfig) CheckResult {
-	r := CheckResult{Checked: []string{"密钥格式", "模型名格式"}, Skipped: []string{"密钥是否有效", "模型是否已开通"}}
-	switch {
-	case c.APIKey == "":
-		r.Message = "还没填 API 密钥"
-	case !apiKey.MatchString(c.APIKey):
-		r.Message = "API 密钥格式不对，检查有没有多余的空格或换行"
-	case c.Model == "":
-		r.Message = "还没填模型名"
-	case !modelID.MatchString(c.Model):
-		r.Message = "模型名格式不对"
-	default:
-		r.OK, r.Message = true, "只检查了格式；密钥是否有效要到第一次生成才知道"
-	}
-	return r
-}
+// 比后台允许的更严：供应商适配器不接受带点的模型名。
+var modelID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 type kindText struct{ name, want string }
 
@@ -129,7 +95,7 @@ func (p *seedProvider) Generate(ctx context.Context, in GenerateInput) (Audio, e
 		return Audio{}, ErrRejected
 	}
 	upload := sfxseed.StageVideo // 旧的环境变量方式
-	if p.stage != nil && c.Storage.filled() {
+	if p.stage != nil && c.storage().filled() {
 		upload = func(ctx context.Context, b []byte) (string, error) {
 			uri, release, err := p.stage.Put(ctx, b, in.DurationUs)
 			if err == nil {

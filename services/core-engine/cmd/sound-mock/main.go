@@ -27,6 +27,7 @@ func main() {
 	split := flag.Duration("split", 5*time.Second, "拆分用时")
 	genMode := flag.String("generate-result", "ok", "ok / reject / uncertain")
 	splitMode := flag.String("split-result", "ok", "ok / reject / reject-once / uncertain")
+	silent := flag.String("silent", "", "拆出来全静音的类，逗号分隔，例如 voice")
 	balance := flag.Float64("balance", 1280, "每个账号的初始积分")
 	discount := flag.Int64("discount-ppm", 1_000_000, "会员折扣，900000 表示九折")
 	closed := flag.String("closed", "", "没开放的类，逗号分隔，例如 music,voice")
@@ -43,16 +44,19 @@ func main() {
 	} else if err := os.MkdirAll(data, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	var kinds []soundgw.Kind
-	for _, k := range strings.Split(*closed, ",") {
-		if k = strings.TrimSpace(k); k != "" {
-			kinds = append(kinds, soundgw.Kind(k))
-		}
-	}
-	if err := serve(*port, soundmock.Options{Dir: data, Balance: int64(*balance * 1e6), DiscountPpm: *discount, ClosedKinds: kinds,
-		Faults: soundmock.Faults{GenerateMs: gen.Milliseconds(), SplitMs: split.Milliseconds(), Generate: *genMode, Split: *splitMode}}); err != nil {
+	if err := serve(*port, soundmock.Options{Dir: data, Balance: int64(*balance * 1e6), DiscountPpm: *discount, ClosedKinds: kindList(*closed),
+		Faults: soundmock.Faults{GenerateMs: gen.Milliseconds(), SplitMs: split.Milliseconds(), Generate: *genMode, Split: *splitMode, Silent: kindList(*silent)}}); err != nil {
 		log.Print(err)
 	}
+}
+
+func kindList(s string) (out []soundgw.Kind) {
+	for _, k := range strings.Split(s, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			out = append(out, soundgw.Kind(k))
+		}
+	}
+	return out
 }
 
 func serve(port int, o soundmock.Options) error {

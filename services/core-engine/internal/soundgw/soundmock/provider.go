@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,14 +18,20 @@ import (
 
 // Faults 可以随时改，下一次调用生效。
 type Faults struct {
-	GenerateMs int64  `json:"generateMs"`
-	SplitMs    int64  `json:"splitMs"`
-	Generate   string `json:"generate"` // ok / reject / uncertain
-	Split      string `json:"split"`    // ok / reject（两次都拒绝）/ reject-once / uncertain
+	GenerateMs int64          `json:"generateMs"`
+	SplitMs    int64          `json:"splitMs"`
+	Generate   string         `json:"generate"` // ok / reject / uncertain
+	Split      string         `json:"split"`    // ok / reject（两次都拒绝）/ reject-once / uncertain
+	Silent     []soundgw.Kind `json:"silent"`   // 拆出来全静音的类
 }
 
 func (f Faults) valid() bool {
 	g, s := f.Generate, f.Split
+	for _, k := range f.Silent {
+		if !slices.Contains(soundgw.Kinds, k) {
+			return false
+		}
+	}
 	return f.GenerateMs >= 0 && f.SplitMs >= 0 && f.GenerateMs <= 600_000 && f.SplitMs <= 600_000 &&
 		(g == "ok" || g == "reject" || g == "uncertain") && (s == "ok" || s == "reject" || s == "reject-once" || s == "uncertain")
 }
@@ -105,9 +112,19 @@ func (p *Provider) Separate(ctx context.Context, in soundgw.SeparateInput) ([]so
 		for _, k := range in.Kinds {
 			out = append(out, soundgw.Audio{Kind: k, Data: wav(stem(k, in.DurationUs), rate, 2), DurationUs: in.DurationUs})
 		}
-		return out, nil
+		return mute(out, f.Silent), nil
 	}
-	return bands(in)
+	list, err := bands(in)
+	return mute(list, f.Silent), err
+}
+
+func mute(list []soundgw.Audio, kinds []soundgw.Kind) []soundgw.Audio {
+	for _, a := range list {
+		if slices.Contains(kinds, a.Kind) {
+			clear(a.Data[44:])
+		}
+	}
+	return list
 }
 
 const rate = 44100

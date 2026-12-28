@@ -10,10 +10,14 @@ import (
 	"time"
 )
 
-// StorageConfig 是站长在后台填的对象存储，必须是北京地域的私有专用桶。
-type StorageConfig struct{ Bucket, AccessKey, SecretKey string }
+// storageConfig 是站长在后台填的对象存储，必须是北京地域的私有专用桶。
+type storageConfig struct{ Bucket, AccessKey, SecretKey string }
 
-func (c StorageConfig) filled() bool { return c.Bucket != "" && c.AccessKey != "" && c.SecretKey != "" }
+func (c ProviderConfig) storage() storageConfig {
+	return storageConfig{c.Bucket, c.AccessKey, c.SecretKey}
+}
+
+func (c storageConfig) filled() bool { return c.Bucket != "" && c.AccessKey != "" && c.SecretKey != "" }
 
 const (
 	stageTTL   = 15 * time.Minute
@@ -29,12 +33,12 @@ type staged struct {
 // Stage 临时存放要给供应商看的无声画面：私有、随机名、最多 15 分钟。
 // 到期时间写在对象名里，所以重启后能接着清理上次留下的。
 type Stage struct {
-	config func() StorageConfig
-	open   func(StorageConfig) (objectStore, error)
+	config func() storageConfig
+	open   func(storageConfig) (objectStore, error)
 	now    func() time.Time
 
 	mu      sync.Mutex
-	current StorageConfig
+	current storageConfig
 	store   objectStore
 	checked time.Time // 上次核对通过的时间
 	pending map[string]*staged
@@ -45,15 +49,15 @@ type Stage struct {
 }
 
 // NewStage 立即清理残留，之后在后台持续清理。config 每次使用时读取。
-func NewStage(config func() StorageConfig) *Stage {
-	s := newStage(config, openTOS, time.Now)
+func NewStage(config func() ProviderConfig) *Stage {
+	s := newStage(func() storageConfig { return config().storage() }, openTOS, time.Now)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	go s.loop(ctx)
 	return s
 }
 
-func newStage(config func() StorageConfig, open func(StorageConfig) (objectStore, error), now func() time.Time) *Stage {
+func newStage(config func() storageConfig, open func(storageConfig) (objectStore, error), now func() time.Time) *Stage {
 	return &Stage{config: config, open: open, now: now, pending: map[string]*staged{}, wake: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
@@ -226,11 +230,11 @@ func newStageKey(deadline int64) string {
 }
 
 // CheckStorage 给后台检测用：核对私有权限，写入一个很小的测试文件再删掉。不产生模型费用。
-func CheckStorage(ctx context.Context, c StorageConfig) CheckResult {
-	return checkStorage(ctx, c, openTOS)
+func CheckStorage(ctx context.Context, c ProviderConfig) CheckResult {
+	return checkStorage(ctx, c.storage(), openTOS)
 }
 
-func checkStorage(ctx context.Context, c StorageConfig, open func(StorageConfig) (objectStore, error)) CheckResult {
+func checkStorage(ctx context.Context, c storageConfig, open func(storageConfig) (objectStore, error)) CheckResult {
 	r := CheckResult{Checked: []string{}, Skipped: []string{"生成服务能否读取这个桶"}}
 	bad := func(err error) CheckResult {
 		r.Message = errStorage.Error()

@@ -16,6 +16,7 @@ go run ./cmd/sound-mock -data /tmp/sd-mock   # 指定目录：重启后任务和
 | `-generate` `-split` | 8s 5s | 各步耗时 |
 | `-generate-result` | ok | `reject` 拒绝全退；`uncertain` 不确定，全退并待核对 |
 | `-split-result` | ok | `reject-once` 重试后成功；`reject`、`uncertain` 只交付完整音轨、只扣基础价 |
+| `-silent` | 空 | 拆出来全静音的类，例如 `voice`：不交付、不收费，放进 `empty` |
 | `-balance` | 1280 | 每个账号的初始积分 |
 | `-discount-ppm` | 1000000 | 850000 是八五折 |
 | `-closed` | 空 | 没开放的类，例如 `music,voice` |
@@ -25,6 +26,7 @@ go run ./cmd/sound-mock -data /tmp/sd-mock   # 指定目录：重启后任务和
 ```sh
 curl localhost:8799/mock      # 当前设置、调用次数、账本
 curl localhost:8799/mock -d '{"split":"reject","generateMs":3000}'
+curl localhost:8799/mock -d '{"silent":["voice"]}'          # 恢复用 []
 curl localhost:8799/mock -d '{"user":"demo","balanceMicros":0}'
 curl localhost:8799/mock -d '{"closedKinds":["music"],"mode":"live"}'
 ```

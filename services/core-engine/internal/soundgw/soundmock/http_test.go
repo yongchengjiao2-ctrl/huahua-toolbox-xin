@@ -129,3 +129,28 @@ func TestStems(t *testing.T) {
 		t.Fatal(len(seen))
 	}
 }
+
+func TestRejectedConfigChangesNothing(t *testing.T) {
+	s, err := New(Options{Dir: t.TempDir(), Balance: 1, DiscountPpm: 1_000_000, Faults: Faults{Generate: "ok", Split: "ok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.cfg.TesterIDs = []string{"demo", "editor"}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	u := srv.URL + adminBase + "/config"
+	_, _, _, before := call(t, "GET", u, "admin", nil, "")
+	change := `"mode":"live","testerIds":["x"],"baseMicros":1,"splitMicros":2,"model":"y","kinds":{"fx":{"open":false,"micros":3}},"cost":{"generateYuanPerMin":9}`
+	for body, want := range map[string]int{`{"version":"99",` + change + `}`: 409, `{"version":"1",` + change + `,"kinds":{"fx":{"open":true,"micros":-1}}}`: 400, `{` + change + `,"splitOpen":"bad"}`: 400} {
+		if code, _, _, _ := call(t, "PUT", u, "admin", bytes.NewBufferString(body), "application/json"); code != want {
+			t.Fatal(code, want)
+		}
+		if _, _, _, after := call(t, "GET", u, "admin", nil, ""); !bytes.Equal(before, after) {
+			t.Fatalf("被拒绝后配置变了：%s", after)
+		}
+	}
+	if code, v, _, _ := call(t, "PUT", u, "admin", bytes.NewBufferString(`{"version":"1",`+change+`}`), "application/json"); code != 200 || v["baseMicros"].(float64) != 1 {
+		t.Fatal(code, v)
+	}
+}
