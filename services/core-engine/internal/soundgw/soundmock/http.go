@@ -79,7 +79,7 @@ func New(o Options) (*Server, error) {
 			return soundgw.NewJobs(soundgw.Options{Dir: d.Dir, Key: d.Key, Provider: s.Provider, Ledger: d.Ledger, Cost: d.Cost, Drain: time.Second,
 				ExpectGenerate: time.Duration(max(1, o.Faults.GenerateMs)) * time.Millisecond, ExpectSplit: time.Duration(max(1, o.Faults.SplitMs)) * time.Millisecond})
 		},
-		CheckStorage: func(context.Context, soundgw.StorageConfig) soundgw.CheckResult {
+		CheckStorage: func(context.Context, soundgw.ProviderConfig) soundgw.CheckResult {
 			return soundgw.CheckResult{OK: true, Checked: []string{"桶是私有的", "可以上传", "可以删除"}, Skipped: []string{"生成服务能否读取这个桶"}, Message: "模拟的存储桶，可以使用"}
 		},
 	})
