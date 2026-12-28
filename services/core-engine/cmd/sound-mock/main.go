@@ -1,4 +1,4 @@
-// sound-mock 是声音设计的联调服务：真实的任务库和流程，模拟的供应商和积分。
+// sound-mock 是声音设计的联调服务：正式的接口、积分和任务库，模拟的供应商、存储桶和登录。
 // 只监听 127.0.0.1，不连外网，不打进安装包。用法见 README.md。
 package main
 
@@ -29,7 +29,7 @@ func main() {
 	splitMode := flag.String("split-result", "ok", "ok / reject / reject-once / uncertain")
 	silent := flag.String("silent", "", "拆出来全静音的类，逗号分隔，例如 voice")
 	balance := flag.Float64("balance", 1280, "每个账号的初始积分")
-	discount := flag.Int64("discount-ppm", 1_000_000, "会员折扣，900000 表示九折")
+	member := flag.Bool("member", false, "新账号是会员，九折")
 	closed := flag.String("closed", "", "没开放的类，逗号分隔，例如 music,voice")
 	flag.Parse()
 
@@ -44,7 +44,7 @@ func main() {
 	} else if err := os.MkdirAll(data, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	if err := serve(*port, soundmock.Options{Dir: data, Balance: int64(*balance * 1e6), DiscountPpm: *discount, ClosedKinds: kindList(*closed),
+	if err := serve(*port, soundmock.Options{Dir: data, Balance: int64(*balance * 1e6), Member: *member, ClosedKinds: kindList(*closed),
 		Faults: soundmock.Faults{GenerateMs: gen.Milliseconds(), SplitMs: split.Milliseconds(), Generate: *genMode, Split: *splitMode, Silent: kindList(*silent)}}); err != nil {
 		log.Print(err)
 	}

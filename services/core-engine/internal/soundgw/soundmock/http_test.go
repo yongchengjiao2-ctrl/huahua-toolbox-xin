@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,14 +36,14 @@ func call(t *testing.T, method, url, user string, body io.Reader, kind string) (
 }
 
 func TestHTTPFlow(t *testing.T) {
-	s, err := New(Options{Dir: t.TempDir(), Balance: 100_000_000, DiscountPpm: 850_000, Faults: Faults{Generate: "ok", Split: "ok"}, ClosedKinds: []soundgw.Kind{soundgw.Voice}})
+	s, err := New(Options{Dir: t.TempDir(), Balance: 100_000_000, Member: true, Faults: Faults{Generate: "ok", Split: "ok"}, ClosedKinds: []soundgw.Kind{soundgw.Voice}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	srv := httptest.NewServer(s)
 	defer srv.Close()
-	u := srv.URL + userBase
+	u := strings.TrimSuffix(srv.URL+soundgw.UserPrefix, "/")
 	for user, want := range map[string]int{"": 401, "expired": 401, "demo": 200} {
 		if code, _, _, _ := call(t, "GET", u+"/config", user, nil, ""); code != want {
 			t.Fatal(user, code)
@@ -51,15 +52,16 @@ func TestHTTPFlow(t *testing.T) {
 	// 拆分 2 秒的声音：报价、下单、下载、确认。
 	media := wav(stem(soundgw.Music, 2_000_000), rate, 2)
 	sum := sha256.Sum256(media)
+	_, cfg, _, _ := call(t, "GET", u+"/config", "demo", nil, "")
 	quote := func(action, kinds string) (int, map[string]any) {
-		code, v, _, _ := call(t, "POST", u+"/quotes", "demo", bytes.NewBufferString(fmt.Sprintf(`{"action":%q,"kinds":%s,"durationUs":4000000,"configVersion":"1"}`, action, kinds)), "application/json")
+		code, v, _, _ := call(t, "POST", u+"/quotes", "demo", bytes.NewBufferString(fmt.Sprintf(`{"action":%q,"kinds":%s,"durationUs":4000000,"configVersion":%q}`, action, kinds, cfg["version"])), "application/json")
 		return code, v
 	}
-	if code, _ := quote("design", `["voice"]`); code != 403 {
+	if code, _ := quote("design", `["voice"]`); code != 409 {
 		t.Fatal("没开放的类能报价", code)
 	}
 	_, q := quote("split", `["fx","music"]`)
-	if q["totalMicros"].(float64) != 1_600_000 || q["payableMicros"].(float64) != 1_360_000 {
+	if q["totalMicros"].(float64) != 1_600_000 || q["payableMicros"].(float64) != 1_440_000 {
 		t.Fatal(q)
 	}
 	media = wav(stem(soundgw.Music, 4_000_000), rate, 2)
@@ -104,8 +106,8 @@ func TestHTTPFlow(t *testing.T) {
 	if code, _, _, _ = call(t, "GET", u+"/jobs/"+id+"/tracks/music", "demo", nil, ""); code != 410 {
 		t.Fatal(code)
 	}
-	if s.Ledger.Balance("demo") != 100_000_000-1_360_000 {
-		t.Fatal(s.Ledger.Balance("demo"))
+	if s.Balance("demo") != 100_000_000-1_440_000 {
+		t.Fatal(s.Balance("demo"))
 	}
 }
 
@@ -131,18 +133,18 @@ func TestStems(t *testing.T) {
 }
 
 func TestRejectedConfigChangesNothing(t *testing.T) {
-	s, err := New(Options{Dir: t.TempDir(), Balance: 1, DiscountPpm: 1_000_000, Faults: Faults{Generate: "ok", Split: "ok"}})
+	s, err := New(Options{Dir: t.TempDir(), Balance: 1, Faults: Faults{Generate: "ok", Split: "ok"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	s.cfg.TesterIDs = []string{"demo", "editor"}
 	srv := httptest.NewServer(s)
 	defer srv.Close()
-	u := srv.URL + adminBase + "/config"
-	_, _, _, before := call(t, "GET", u, "admin", nil, "")
-	change := `"mode":"live","testerIds":["x"],"baseMicros":1,"splitMicros":2,"model":"y","kinds":{"fx":{"open":false,"micros":3}},"cost":{"generateYuanPerMin":9}`
-	for body, want := range map[string]int{`{"version":"99",` + change + `}`: 409, `{"version":"1",` + change + `,"kinds":{"fx":{"open":true,"micros":-1}}}`: 400, `{` + change + `,"splitOpen":"bad"}`: 400} {
+	u := srv.URL + soundgw.AdminPrefix + "config"
+	_, cfg, _, before := call(t, "GET", u, "admin", nil, "")
+	version := fmt.Sprintf(`"version":%q,`, cfg["version"])
+	change := `"testerIds":["x"],"baseMicros":1,"splitMicros":2,"model":"y","kinds":{"fx":{"open":false,"micros":3}},"cost":{"generateYuanPerMin":9}`
+	for body, want := range map[string]int{`{"version":"99",` + change + `}`: 409, `{` + version + change + `,"kinds":{"fx":{"open":true,"micros":-1}}}`: 400, `{` + version + change + `,"splitOpen":"bad"}`: 400} {
 		if code, _, _, _ := call(t, "PUT", u, "admin", bytes.NewBufferString(body), "application/json"); code != want {
 			t.Fatal(code, want)
 		}
@@ -150,7 +152,35 @@ func TestRejectedConfigChangesNothing(t *testing.T) {
 			t.Fatalf("被拒绝后配置变了：%s", after)
 		}
 	}
-	if code, v, _, _ := call(t, "PUT", u, "admin", bytes.NewBufferString(`{"version":"1",`+change+`}`), "application/json"); code != 200 || v["baseMicros"].(float64) != 1 {
+	if code, v, _, _ := call(t, "PUT", u, "admin", bytes.NewBufferString(`{`+version+change+`}`), "application/json"); code != 200 || v["baseMicros"].(float64) != 1 {
 		t.Fatal(code, v)
+	}
+}
+
+// 重启后任务、余额和改过的配置都在；余额能精确改到任意数。
+func TestRestartKeepsState(t *testing.T) {
+	o := Options{Dir: t.TempDir(), Balance: 5_000_000, Faults: Faults{Generate: "ok", Split: "ok"}, ClosedKinds: []soundgw.Kind{soundgw.FX}}
+	for round, want := range []float64{5_000_000, 1_234_567} {
+		s, err := New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := httptest.NewServer(s)
+		_, v, _, _ := call(t, "GET", srv.URL+soundgw.UserPrefix+"config", "demo", nil, "")
+		fx := v["kinds"].([]any)[0].(map[string]any)
+		if v["open"] != true || v["balanceMicros"].(float64) != want || fx["open"] != false {
+			t.Fatal(round, v)
+		}
+		if code, _, _, b := call(t, "POST", srv.URL+"/mock", "", bytes.NewBufferString(`{"balanceMicros":1234567,"silent":["voice"]}`), ""); code != 200 {
+			t.Fatal(string(b))
+		}
+		if code, _, _, _ := call(t, "POST", srv.URL+"/mock", "", bytes.NewBufferString(`{"balence":1}`), ""); code != 400 {
+			t.Fatal("写错的字段没有报错")
+		}
+		srv.Close()
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		o.ClosedKinds = nil
 	}
 }
