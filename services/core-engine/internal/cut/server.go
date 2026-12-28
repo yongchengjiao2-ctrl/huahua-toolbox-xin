@@ -622,6 +622,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/edit-skills", s.editCatalog)
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
+	s.registerSound(api)
 	s.registerSFXCloud(api)
 	s.registerCloudRecharge(api)
 	s.registerCloudOrderActions(api)

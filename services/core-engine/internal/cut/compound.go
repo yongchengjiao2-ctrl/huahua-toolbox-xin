@@ -291,7 +291,7 @@ func opCreateCompound(p *Project, raw json.RawMessage) (*OpResult, error) {
 		found += len(take)
 		seen = seen || t.Kind != TrackEffect
 		onMain = onMain || t.Main
-		in := &Track{ID: newID("t"), Kind: t.Kind, Name: t.Name, AudioRole: t.AudioRole, Main: t.Main, Muted: t.Muted, Hidden: t.Hidden, Solo: t.Solo, VolumeDB: t.VolumeDB, Clips: take}
+		in := &Track{ID: newID("t"), Kind: t.Kind, Name: t.Name, AudioRole: t.AudioRole, SoundKind: t.SoundKind, Main: t.Main, Muted: t.Muted, Hidden: t.Hidden, Solo: t.Solo, VolumeDB: t.VolumeDB, Clips: take}
 		newIDs[t.ID], from[in] = in.ID, t
 		tracks = append(tracks, in)
 	}
@@ -525,7 +525,7 @@ func opDissolveCompound(p *Project, raw json.RawMessage) (*OpResult, error) {
 			continue
 		}
 		fits := func(o *Track) bool {
-			if o.Kind != t.Kind || o.Name != t.Name && !(o == host && t.Kind == TrackAudio) || o.AudioRole != t.AudioRole || o.Main || o.Locked || o.Muted != t.Muted || o.Hidden != t.Hidden || o.Solo != t.Solo || o.VolumeDB != t.VolumeDB {
+			if o.Kind != t.Kind || o.Name != t.Name && !(o == host && t.Kind == TrackAudio) || o.AudioRole != t.AudioRole || o.SoundKind != t.SoundKind || o.Main || o.Locked || o.Muted != t.Muted || o.Hidden != t.Hidden || o.Solo != t.Solo || o.VolumeDB != t.VolumeDB {
 				return false
 			}
 			return !slices.ContainsFunc(clips, func(x *Clip) bool { return overlaps(o, x.StartUs, x.DurationUs, "") })
@@ -537,7 +537,7 @@ func opDissolveCompound(p *Project, raw json.RawMessage) (*OpResult, error) {
 			remap[t.ID] = o.ID
 			continue
 		}
-		n := &Track{ID: newID("t"), Kind: t.Kind, Name: t.Name, AudioRole: t.AudioRole, Muted: t.Muted, Hidden: t.Hidden, Solo: t.Solo, VolumeDB: t.VolumeDB, Clips: clips}
+		n := &Track{ID: newID("t"), Kind: t.Kind, Name: t.Name, AudioRole: t.AudioRole, SoundKind: t.SoundKind, Muted: t.Muted, Hidden: t.Hidden, Solo: t.Solo, VolumeDB: t.VolumeDB, Clips: clips}
 		if t.Kind == TrackAudio {
 			k := slices.IndexFunc(p.Tracks, func(o *Track) bool { return o.Kind == TrackAudio })
 			if host.Kind == TrackAudio {

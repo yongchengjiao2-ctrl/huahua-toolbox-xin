@@ -1217,9 +1217,9 @@ func audioRange(clips []*audClip, fromSec, totalSec float64) string {
 			fo := float64(c.FadeOutUs) / 1e6
 			chain = append(chain, fmt.Sprintf("afade=t=out:st=%s:d=%s", ff(math.Max(0, dur-fo)), ff(fo)))
 		}
-		ms := int64(math.Round(float64(c.StartUs) / 1000))
-		if ms > 0 {
-			chain = append(chain, fmt.Sprintf("adelay=delays=%d:all=1", ms))
+		// 按采样数推迟：按毫秒取整时，起点不在整毫秒的声音会差几十个采样
+		if n := int64(math.Round(float64(c.StartUs) * 48000 / 1e6)); n > 0 {
+			chain = append(chain, fmt.Sprintf("adelay=delays=%dS:all=1", n))
 		}
 		l := g.lbl("a")
 		g.add(strings.Join(chain, ",") + "[" + l + "]")
