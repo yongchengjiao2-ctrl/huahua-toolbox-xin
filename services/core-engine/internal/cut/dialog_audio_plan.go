@@ -68,7 +68,7 @@ func (s *Server) previewDialogAudio(w http.ResponseWriter, r *http.Request, p *P
 	if in.Kind == "sfx" {
 		title = fmt.Sprintf("添加 %d 条音效", count)
 	}
-	plan := &EditPlan{ID: newID("plan"), ProjectID: p.ID, Title: title, Summary: msg, Source: "本机对话", Status: "pending", Manual: true, NeedsApproval: true, expectedRev: &p.Rev, audio: a, CreatedAt: time.Now()}
+	plan := &EditPlan{hurry: newHurry(), ID: newID("plan"), ProjectID: p.ID, Title: title, Summary: msg, Source: "本机对话", Status: "pending", Manual: true, NeedsApproval: true, expectedRev: &p.Rev, audio: a, CreatedAt: time.Now()}
 	scratch, err := s.E.audioScratch()
 	if err != nil {
 		reject("audio_unavailable", errAudioUnavailable.Error())

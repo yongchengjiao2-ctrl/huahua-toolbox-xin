@@ -23,7 +23,7 @@ func TestHH25Release(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir, web := t.TempDir(), resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +104,11 @@ func TestHH25Release(t *testing.T) {
 	if len(get(user, path, "", 200).Plans) != 2 {
 		t.Fatal("membership")
 	}
-	e := &cut.Engine{DataDir: t.TempDir(), Hub: cut.NewHub()}
-	h := cut.NewAIHub(e)
+	e, err := openCutEngine(t.TempDir(), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := e.AI
 	h.CloudURL, h.CloudTok = srv.URL, user
 	events, stop := e.Hub.Subscribe()
 	defer stop()

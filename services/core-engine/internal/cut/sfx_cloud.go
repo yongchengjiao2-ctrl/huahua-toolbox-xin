@@ -253,7 +253,7 @@ func validSFXKey(key string) bool {
 }
 
 func (e *Engine) sfxDispatch(ctx context.Context, a sfxInput, id string, quote bool, lookup string) (any, error) {
-	if mcpOnlyRelease {
+	if e.cloudLocked() {
 		return nil, errMCPOnly
 	}
 	ss := e.AI.sfxSession()

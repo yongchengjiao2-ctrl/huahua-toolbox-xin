@@ -229,7 +229,7 @@ func newAgentRigMode(t *testing.T, managed bool) *agentRig {
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()}, managed, managed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func (rig *agentRig) sound(_ context.Context, in sfxseed.Input) (sfxseed.Result,
 func (rig *agentRig) open() {
 	rig.t.Helper()
 	version, _ := cut.ClientProfile()
-	e, err := cut.NewEngine(rig.dataDir, version)
+	e, err := openCutEngine(rig.dataDir, version, true)
 	if err != nil {
 		rig.t.Fatal(err)
 	}

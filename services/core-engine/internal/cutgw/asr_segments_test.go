@@ -46,7 +46,7 @@ func TestASRSegmentsReachTimeline(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", cloud.URL)
 	t.Setenv("HUAHUA_CUT_CLOUD_TOKEN", "fixture")
 	t.Setenv("HUAHUA_AUDIO_INDEX_PATH", t.TempDir())
-	e, err := cut.NewEngine(t.TempDir(), "test")
+	e, err := openCutEngine(t.TempDir(), "test", true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func localEditRequest(t *testing.T, h http.Handler, path string, in any, want in
 }
 
 func TestLocalEditCaptionApproval(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	e.UpdateSettings(Settings{RequirePlanApproval: false})
 	p, _ := e.CreateProject("fixture", "16:9")
 	h := NewServer(e, "fixture", "").Handler()
@@ -83,7 +83,7 @@ func TestLocalEditCaptionApproval(t *testing.T) {
 }
 
 func TestLocalEditScenes(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	if !e.FFmpeg.Available {
 		t.Skip("ffmpeg required")
 	}
@@ -148,7 +148,7 @@ func TestLocalEditScenes(t *testing.T) {
 }
 
 func TestLocalEditCloudErrors(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	p := withMedia(t, e, 4)
 	p, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": "ma"})})
 	if err != nil {

@@ -48,7 +48,7 @@ func TestMode18Catalog(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	e := &Engine{DataDir: t.TempDir(), Hub: NewHub(), Version: cutClientVersion}
+	e := &Engine{cloudFixture: true, DataDir: t.TempDir(), Hub: NewHub(), Version: cutClientVersion}
 	h := NewAIHub(e)
 	e.AI = h
 	login := func(id string) {

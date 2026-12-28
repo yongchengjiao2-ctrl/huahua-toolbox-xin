@@ -160,7 +160,7 @@ func (e *Engine) StopChat(pid string) error {
 
 // SendChat 发一句话。立即返回；模型的回复和计划通过 chat 事件推送。
 func (e *Engine) SendChat(pid, text string, cc ChatContext) (*ChatState, error) {
-	if mcpOnlyRelease {
+	if e.cloudLocked() {
 		return nil, errMCPOnly
 	}
 	p, err := e.GetProject(pid)
