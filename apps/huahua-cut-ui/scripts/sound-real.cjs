@@ -43,5 +43,14 @@ const L = require('./sound-walk-lib.cjs'), only = process.env.ONLY?.split(',');
     await step('失败：全退', async () => { await mock({ generateMs: 500, generate: 'reject' }); await begin('真失败', '声音设计'); const b = await bal(); await go().click(); await c.locator('.snd-end.bad').waitFor({ timeout: 40000 }); await wait(900); await mock({ generate: 'ok' }); return ((await bal()) === b && /没有扣费/.test(await pay())) || [b, await pay()]; });
     await step('没登录：引导去工具箱登录', async () => { await w.api('POST', '/api/cut/sound/logout', {}); await wait(900); await begin('真没登录', '声音设计').catch(() => 0); const t = await pay(); return /请先在花花工具箱登录/.test(t) || t; });
   });
+  await part('重启', async () => {
+    await begin('真重启', '声音设计');
+    await step('引擎真的重启、页面没刷新：旧口令被拒后自动换新，请求号不变，只下一单，用户看不到失败', async () => {
+      const seen = []; c.on('response', async (r) => { if (r.request().method() === 'POST' && r.url().endsWith('/api/cut/sound/jobs')) seen.push([r.status(), r.request().postDataJSON().requestId, r.request().headers()['x-cut-ui-key']]); });
+      const b0 = await bal(), p = await point(); await w.engineRestart(); await wait(4000); let warned = ''; const watch = setInterval(() => c.locator('.snd-warn').allInnerTexts().then((t) => { if (t.length) warned = t.join(); }, () => 0), 60);
+      await go().click(); await c.locator('.snd-steps').waitFor({ timeout: 15000 }); await res(60000); await wait(900); clearInterval(watch);
+      const calls = (await mock()).calls, bad = seen.filter((x) => x[0] === 403), good = seen.filter((x) => x[0] === 200), jobs = (await w.api('GET', '/api/cut/sound/jobs?projectId=' + w.id)).items;
+      return (bad.length === 1 && good.length === 1 && bad[0][1] === good[0][1] && bad[0][2] !== good[0][2] && jobs.length === 1 && calls.generate === 1 && Math.abs(b0 - p - await bal()) < 0.011 && !warned) || [seen.map((x) => [x[0], x[1]]), jobs.length, calls, warned]; });
+  });
   await w.done();
 })();

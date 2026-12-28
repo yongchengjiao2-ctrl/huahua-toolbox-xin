@@ -27,7 +27,9 @@ module.exports = async (BIN, UI, M, OUT, MOCK) => {
   w0.cut = (v) => { off = v; if (v) for (const x of socks) x.destroy(); };
   w0.mock = (v) => fetch(`http://127.0.0.1:${port}/mock`, v && { method: 'POST', body: JSON.stringify(v) }).then((r) => r.json());
   if (MOCK) { await w0.mockStart(); await new Promise((ok) => wire.listen(0, '127.0.0.1', ok)); fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: 'demo', user: { id: 'demo', username: 'demo' } }), { mode: 0o600 }); }
-  const [E, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', '127.0.0.1:0']), token = JSON.parse(fs.readFileSync(data + '/engine.json')).token;
+  let [E, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', '127.0.0.1:0']), token = JSON.parse(fs.readFileSync(data + '/engine.json')).token;
+  /** 强杀引擎，在同一个端口用同一份数据再开；页面不刷新 */
+  w0.engineRestart = async () => { await new Promise((ok) => { eng.once('exit', ok); eng.kill('SIGKILL'); }); [, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', new URL(E).host]); };
   const [C, fake] = MOCK ? [E, { kill() { mockP.kill(); } }] : await start(process.execPath, [path.join(__dirname, 'sound-fake.mjs'), E, token]);
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: +(process.env.DPR || 1) }), c = await ctx.newPage(); c.setDefaultTimeout(5000);
   const errs = [], res = [], calls = []; c.on('pageerror', (e) => errs.push(e.message)); c.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/cut/sound/')) calls.push({ m: r.method(), p: u.pathname.slice(14), b: r.postDataJSON?.() }); });
