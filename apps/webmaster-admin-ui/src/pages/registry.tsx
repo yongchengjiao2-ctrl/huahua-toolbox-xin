@@ -7,6 +7,7 @@ import { ChannelsPage } from "@/pages/channels/Channels";
 import { FeaturesPage } from "@/pages/features/Features";
 import { ReportPage } from "@/pages/report/Report";
 import { RuntimePage } from "@/pages/runtime/Runtime";
+import { SoundPage } from "@/pages/sound/Sound";
 import { SupportPage } from "@/pages/support/Support";
 import { SystemPage } from "@/pages/system/System";
 import { WebsitePage } from "@/pages/website/Website";
@@ -15,6 +16,7 @@ export const UI06_PAGES: Partial<Record<PageKey, () => ReactNode>> = {
   runtime: () => <RuntimePage />,
   features: () => <FeaturesPage />,
   agents: () => <AgentsPage />,
+  sound: () => <SoundPage />,
   channels: () => <ChannelsPage />,
   support: () => <SupportPage />,
   website: () => <WebsitePage />,

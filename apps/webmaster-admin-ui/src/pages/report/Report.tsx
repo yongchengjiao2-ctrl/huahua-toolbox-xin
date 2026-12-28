@@ -7,6 +7,7 @@ import { download, request } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
 import { useSubTab } from "@/components/kit";
 import { bjDate } from "@/lib/format";
+import { UsageCard } from "@/pages/sound/Orders";
 import { CutOrders } from "./CutOrders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -78,6 +79,7 @@ export function ReportPage() {
         </details>
       </Card>
       <Summary q={applied} onTask={(id) => setOrders({ id })} />
+      <UsageCard title="声音设计" cost links />
       <Ledger q={applied} />
       <CutOrders open={!!orders} id={orders?.id} onClose={() => setOrders(null)} />
     </div>

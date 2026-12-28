@@ -12,6 +12,7 @@ import type { CutBillingRow, LedgerReport, LedgerRow } from "@/api/types";
 import { useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { WalletChangeDialog } from "@/components/WalletChangeDialog";
+import { UsageCard } from "@/pages/sound/Orders";
 import { cutOutcome, ROW_STATUS, signedPoints } from "@/lib/billing";
 import { addDays, bjDate, fmtTime, num, points, yuan } from "@/lib/format";
 import { displayName, useApp } from "@/store/app";
@@ -280,6 +281,7 @@ export function LedgerPage() {
           </>
         )}
       </Card>
+      <UsageCard title="声音设计结算" links />
       <CutBilling />
       {target && <WalletChangeDialog open={change} onClose={() => setChange(false)} userId={target.id} userLabel={`${displayName(target)} · @${target.username}`} />}
     </div>
@@ -331,7 +333,7 @@ function CutBilling() {
     <Card
       padding="none"
       title="剪辑结算与对账"
-      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个结算异常${lock ? " · 云端 AI 已关闭，历史账单只能查看" : ""}` : "正在读取"}
+      subtitle={rows ? `${rows.length} 个任务 · ${open.length} 个结算异常${lock ? " · 其他云端 AI 已关闭，历史账单只能查看" : ""}` : "正在读取"}
       actions={
         <Seg<"open" | "cost" | "all">
           size="sm"

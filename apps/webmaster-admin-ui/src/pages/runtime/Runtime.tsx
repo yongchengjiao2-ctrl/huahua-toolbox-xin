@@ -189,7 +189,7 @@ function Runtime() {
           </Button>
         }
       />
-      <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭，运行模式固定为「关闭」，不能在后台切换。</CutLockBanner>
+      <CutLockBanner>其他云端 AI 已关闭，这里固定为「关闭」，不能切换。</CutLockBanner>
       <Card
         padding="md"
         title="AI 运行模式"
