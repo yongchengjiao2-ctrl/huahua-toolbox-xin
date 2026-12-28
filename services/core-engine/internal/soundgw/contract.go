@@ -150,6 +150,7 @@ type Job struct {
 	StartedMs      int64      `json:"startedMs"`  // 当前阶段开始的时间
 	ExpectedMs     int64      `json:"expectedMs"` // 当前阶段预计用时，按历史估算
 	Tracks         []JobTrack `json:"tracks"`
+	Empty          []Kind     `json:"empty,omitempty"` // 拆出来全静音的类：不交付、不收费
 	Lines          []Line     `json:"lines"`
 	ReservedMicros int64      `json:"reservedMicros"`
 	ChargedMicros  int64      `json:"chargedMicros"`
