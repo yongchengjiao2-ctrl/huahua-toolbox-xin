@@ -51,6 +51,7 @@ type ExportJob struct {
 	Width       int           `json:"width"`
 	Height      int           `json:"height"`
 	FPS         int           `json:"fps"`
+	Ratio       string        `json:"ratio,omitempty"` // 实际的画面比例，声音没有
 	DurationUs  int64         `json:"durationUs"`
 	Status      string        `json:"status"` // queued | running | done | failed | canceled
 	Stage       string        `json:"stage,omitempty"`
@@ -291,6 +292,9 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		return nil, errors.New("时间线是空的")
 	}
 	normalizeOptions(&o, p)
+	if err := normalizeFrame(&o, p); err != nil {
+		return nil, err
+	}
 	if o.Format != "jianying" || !o.CopyMedia {
 		o.DraftRoot = ""
 	}
@@ -299,11 +303,7 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		return nil, err
 	}
 	o.DraftRoot = root
-	grid := o.FPS
-	if o.Format == "jianying" && p.FPS > 0 {
-		grid = p.FPS
-	}
-	if o.StartUs, o.EndUs, err = exportRegion(p, o.StartUs, o.EndUs, grid); err != nil {
+	if o.StartUs, o.EndUs, err = exportRegion(p, o.StartUs, o.EndUs, o.FPS); err != nil {
 		return nil, err
 	}
 	length := p.DurationUs()
@@ -328,11 +328,13 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		FPS: o.FPS, DurationUs: length, Status: "queued", By: by, CreatedAt: time.Now()}
 	if o.Format == "mp3" || o.Format == "wav" {
 		j.Width, j.Height = 0, 0
-	} else if o.Format == "jianying" {
-		j.Width, j.Height = p.Width, p.Height
-		j.FPS = p.FPS
 	} else {
-		j.Width, j.Height = outputDims(p, o.Resolution)
+		size := o
+		if o.Format == "jianying" { // 草稿没有分辨率这一项，按工程的大小
+			size.Resolution = "source"
+		}
+		j.Width, j.Height = exportDims(p, size)
+		j.Ratio = firstNonEmpty(o.Ratio, p.Ratio)
 	}
 	if err := os.MkdirAll(x.jobDir(j.ID), 0o755); err != nil {
 		return nil, err
@@ -401,6 +403,9 @@ func (x *Exporter) Retry(id string) (*ExportJob, error) {
 		return nil, errors.New("找不到这次导出的时间线快照")
 	}
 	o := j.Options
+	if o.Format == "jianying" { // 以前的草稿不管这里填多少都用工程的帧率，照当时实际的来
+		o.FPS = j.FPS
+	}
 	o.Name = strings.TrimSuffix(filepath.Base(j.Output), filepath.Ext(j.Output))
 	o.Name = regexp.MustCompile(` \(\d+\)$`).ReplaceAllString(o.Name, "")
 	return x.enqueueSnapshot(restore(b), j.By, o)
@@ -531,6 +536,12 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	totalSec := float64(total) / 1e6
 	spec := &RenderSpec{Project: p, W: j.Width, H: j.Height, FPS: o.FPS, WorkDir: work, FromUs: fromUs, ToUs: toUs}
 
+	if f := newReframe(p, o, j.Width, j.Height); f != nil && !audioOnly {
+		spec.Frame, spec.W, spec.H = f, f.SW, f.SH
+		if f.crop && bakedText(p) {
+			x.update(j, true, func(j *ExportJob) { j.Warnings = append(j.Warnings, bakedTextNote) })
+		}
+	}
 	if hasCompound(p.Tracks) {
 		err := e.flatten(ctx, spec, func(stage string, _ float64) {
 			x.update(j, false, func(j *ExportJob) { j.Stage = stage })
@@ -545,6 +556,10 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 			return err
 		}
 		p = spec.Project
+	}
+	if spec.Frame != nil {
+		p = reframeText(p, j.Width, j.Height)
+		spec.Project = p
 	}
 
 	// 阶段权重：准备 4%，字幕 6%，画面 78%，声音 8%，封装 4%
@@ -1112,7 +1127,7 @@ func (e *Engine) ExtractAudio(ctx context.Context, projectID, mediaID string, st
 // renderJianying：导出剪映草稿（不渲染，只转换时间线；倒放 / 定格 / 色块会生成少量素材文件）。
 func (x *Exporter) renderJianying(ctx context.Context, j *ExportJob, p *Project) error {
 	x.update(j, true, func(j *ExportJob) { j.Stage = "生成剪映草稿" })
-	res, err := x.e.writeJianying(ctx, p, j.Options.StartUs, j.Options.EndUs, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, j.Options.DraftRoot, func(stage string, f float64) {
+	res, err := x.e.writeJianying(ctx, p, j.Options.StartUs, j.Options.EndUs, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, j.Options.DraftRoot, jyShape{fps: j.FPS, frame: newReframe(p, j.Options, j.Width, j.Height)}, func(stage string, f float64) {
 		x.update(j, false, func(j *ExportJob) { j.Stage, j.Progress = stage, f })
 	})
 	if err != nil {

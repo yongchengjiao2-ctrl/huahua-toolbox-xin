@@ -6,6 +6,7 @@ import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import type { ExportJob } from "@/lib/types";
 import { shortDur } from "@/lib/util";
+import { ratioLabel } from "@/home/NewWizard";
 import { fmtBytes } from "./ExportModal";
 import { stamp } from "./region";
 
@@ -20,8 +21,9 @@ function eta(s?: number) {
 function spec(j: ExportJob) {
   const o = j.options;
   if (o.format === "mp3" || o.format === "wav") return `${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
-  if (o.format === "jianying") return `剪映草稿 · ${j.width}×${j.height} · ${shortDur(j.durationUs)}`;
-  return `${j.width}×${j.height} · ${j.fps}fps · ${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
+  const how = !o.ratio || !o.fit ? "" : o.fit === "crop" ? "裁切填满" : o.fill === "blur" ? "完整显示，模糊背景" : "完整显示，黑边";
+  const shape = j.ratio ? `${ratioLabel(j.ratio)}${how && ` ${how}`}` : "";
+  return [o.format === "jianying" ? "剪映草稿" : o.format.toUpperCase(), shape, `${j.width}×${j.height}`, `${j.fps} 帧`, shortDur(j.durationUs)].filter(Boolean).join(" · ");
 }
 
 function Row({ j }: { j: ExportJob }) {

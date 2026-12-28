@@ -185,7 +185,10 @@ func (s *stage) effect(cur string, c *Clip, do func(in string, w, h int) string)
 
 // finish 收尾，得到成片大小的画面。
 func (s *stage) finish(cur string) string {
-	if s.f == nil || !s.f.crop {
+	if s.f == nil {
+		return cur
+	}
+	if !s.f.crop {
 		return s.whole(cur)
 	}
 	nx := s.g.lbl("c")

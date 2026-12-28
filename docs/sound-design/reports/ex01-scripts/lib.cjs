@@ -10,6 +10,11 @@ exports.start = async (W, PORT, vw = 1600, vh = 1000, scale = 1) => {
   const open = async (id) => { await api('POST', `/api/cut/projects/${id}/open`, {}); await c.goto(`${C}/?token=${token}`); await c.waitForTimeout(900); if (!(await c.locator('.timeline').count())) await c.locator('.draft').first().click(); await c.locator('.tl-scroll canvas').waitFor(); await c.waitForTimeout(800); };
   return { b, c, api, open, errs };
 };
+/** 排队导出并等全部结束，返回和 list 同序的任务 */
+exports.run = async (api, id, list) => {
+  const ids = []; for (const o of list) ids.push((await api('POST', '/api/cut/exports', { projectId: id, options: o })).id);
+  for (;;) { const l = (await api('GET', '/api/cut/exports')).jobs.filter((j) => ids.includes(j.id)); if (l.length === ids.length && l.every((j) => ['done', 'failed', 'canceled'].includes(j.status))) return ids.map((i) => l.find((j) => j.id === i)); await new Promise((r) => setTimeout(r, 200)); }
+};
 exports.make = async (api, W, ratio = '16:9', name = '走查横屏') => {
   const made = await api('POST', '/api/cut/projects', { name, ratio, fps: 30 }), id = (made.project || made).id, U = '/api/cut/projects/' + id;
   await api('POST', U + '/media', { paths: ['横屏.mp4', '小窗.mp4'].map((n) => fs.realpathSync(W + '/media/' + n)) });
@@ -27,5 +32,13 @@ exports.make = async (api, W, ratio = '16:9', name = '走查横屏') => {
   const st = (await ops(['add_track', { kind: 'sticker', name: '贴纸' }])).results[0].trackId;
   await ops(['add_text', { text: '⭐', trackId: st, startUs: 0.2 * US, durationUs: 6.5 * US, y: 0.7, style: { size: 0.14, color: '#ffffff' } }]);
   p = await P(); for (const [t, x, y] of [['左上角标题', -0.75, 0.8], ['⭐', 0.85, 0.7]]) { const k = p.tracks.flatMap((v) => v.clips).find((v) => v.text === t); await ops(['set_clip', { clipId: k.id, patch: { transform: { ...k.transform, x, y } } }]); }
+  // 暗角（整幅）、局部马赛克（指定区域）、缩小摆在左下的复合片段（里面有字）
+  await ops(['add_effect', { effect: 'vignette', startUs: 3 * US, durationUs: 4 * US, strength: 0.8 }]);
+  await ops(['add_effect', { effect: 'mosaic', startUs: 3 * US, durationUs: 4 * US, strength: 0.6, mask: { shape: 'rect', x: -0.45, y: 0.1, w: 0.18, h: 0.3 } }]);
+  const v = (await ops(['add_track', { kind: 'video', name: '复合' }])).results[0].trackId;
+  const sol = (await ops(['add_solid', { color: '#C0392B', trackId: v, startUs: 2 * US, durationUs: 4 * US }])).results[0].clipIds[0];
+  const txt = (await ops(['add_text', { text: '复合片段', startUs: 2 * US, durationUs: 4 * US, y: 0, style: { size: 0.2, color: '#ffffff' } }])).results[0].clipIds[0];
+  const cid = (await ops(['create_compound', { clipIds: [sol, txt], name: '复合片段' }])).results[0].clipIds[0];
+  await ops(['set_clip', { clipId: cid, patch: { transform: { x: -0.2, y: -0.45, scale: 0.25, rotation: 0, opacity: 1 } } }]);
   return { id, U, P, ops, mid };
 };
