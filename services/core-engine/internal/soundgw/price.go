@@ -95,6 +95,14 @@ func label(a Action, us int64) string {
 	return name + " · " + strconv.FormatFloat(float64(hundredths)/100, 'f', -1, 64) + " 秒"
 }
 
+// feature 是后台账本和报表用的功能标识。
+func feature(a Action) string {
+	if a == Split {
+		return "cut.sound.split"
+	}
+	return "cut.sound.design"
+}
+
 // payer 是这笔钱由谁付、付多少。Team 为空表示个人积分。
 type payer struct {
 	Team                 string

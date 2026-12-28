@@ -10,6 +10,7 @@ const (
 	SoundCheck  = "/api/v1/cut/admin/sound/check"
 	SoundOrders = "/api/v1/cut/admin/sound/orders"
 	SoundUsage  = "/api/v1/cut/admin/sound/usage"
+	SoundUsers  = "/api/v1/cut/admin/sound/users"
 )
 
 // 改配置、换密钥和检测只有超级管理员能做；岗位只有查看权限。
@@ -17,6 +18,7 @@ func init() {
 	rules[SoundConfig] = rule{"ai finance", "GET"}
 	rules[SoundCheck] = rule{"super", "POST"}
 	rules[SoundOrders] = rule{"finance", "GET"}
+	rules[SoundUsers] = rule{"super", "GET"}
 	rules[SoundUsage] = rule{"finance", "GET"}
 }
 

@@ -52,7 +52,7 @@ func (l *ledger) find(column, value string) (e entry, err error) {
 
 func (l *ledger) insert(o Order, id string, reserved int64, state string) error {
 	now := timeNow().UnixMilli()
-	_, err := l.db.Exec("INSERT INTO ledger(order_id,reservation,user_id,team_id,label,reserved,charged,state,created_ms,updated_ms) VALUES(?,?,?,?,?,?,0,?,?,?)", o.ID, id, o.UserID, o.TeamID, label(o.Action, o.DurationUs), reserved, state, now, now)
+	_, err := l.db.Exec("INSERT INTO ledger(order_id,reservation,user_id,team_id,feature,label,reserved,charged,state,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,0,?,?,?)", o.ID, id, o.UserID, o.TeamID, feature(o.Action), label(o.Action, o.DurationUs), reserved, state, now, now)
 	return err
 }
 
@@ -194,16 +194,16 @@ func (s *Service) Receipts(uid string) []json.RawMessage {
 	if s == nil || uid == "" {
 		return nil
 	}
-	rows, err := s.store.db.Query("SELECT order_id,team_id,label,reserved,charged,state,updated_ms FROM ledger WHERE user_id=? ORDER BY updated_ms DESC LIMIT 500", uid)
+	rows, err := s.store.db.Query("SELECT order_id,team_id,feature,label,reserved,charged,state,updated_ms FROM ledger WHERE user_id=? ORDER BY updated_ms DESC LIMIT 500", uid)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
 	var out []json.RawMessage
 	for rows.Next() {
-		var id, team, name, state string
+		var id, team, feature, name, state string
 		var reserved, charged, at int64
-		if rows.Scan(&id, &team, &name, &reserved, &charged, &state, &at) != nil {
+		if rows.Scan(&id, &team, &feature, &name, &reserved, &charged, &state, &at) != nil {
 			return out
 		}
 		payer, bill, status := "personal", "pending", "进行中"
@@ -219,7 +219,7 @@ func (s *Service) Receipts(uid string) []json.RawMessage {
 			bill, status = "refunded", "已退款"
 		}
 		raw, _ := json.Marshal(map[string]any{
-			"userId": uid, "time": time.UnixMilli(at).UTC(), "receiptId": "sound:" + id, "product": "cut", "capability": "sound", "skillName": name, "payer": payer,
+			"userId": uid, "time": time.UnixMilli(at).UTC(), "receiptId": "sound:" + id, "product": "cut", "capability": feature, "skillName": name, "payer": payer,
 			"micros": charged, "reservedMicros": reserved, "billingStatus": bill, "status": status, "success": state == settled, "attempted": true, "simulated": false,
 		})
 		out = append(out, raw)
@@ -227,13 +227,13 @@ func (s *Service) Receipts(uid string) []json.RawMessage {
 	return out
 }
 
-// Labels 按冻结单号给出中文名，后台积分账本用它说明这笔钱花在哪。
-func (s *Service) Labels() map[string]string {
+// Features 按冻结单号给出功能标识，后台积分账本用它说明这笔钱花在哪。
+func (s *Service) Features() map[string]string {
 	out := map[string]string{}
 	if s == nil {
 		return out
 	}
-	rows, err := s.store.db.Query("SELECT reservation,label FROM ledger")
+	rows, err := s.store.db.Query("SELECT reservation,feature FROM ledger")
 	if err != nil {
 		return out
 	}

@@ -1,6 +1,7 @@
 package soundgw
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"slices"
@@ -34,6 +35,8 @@ func (s *Service) serveAdmin(w http.ResponseWriter, r *http.Request) {
 		v, err = s.orders(r)
 	case "GET usage":
 		v, err = s.usage(r)
+	case "GET users":
+		v, err = s.users(r, a)
 	default:
 		err = errNoRoute
 	}
@@ -44,9 +47,9 @@ func (s *Service) serveAdmin(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, v)
 }
 
-type person struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+type tester struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
 }
 
 type adminStorage struct {
@@ -59,8 +62,7 @@ type adminStorage struct {
 type adminConfig struct {
 	Version     string             `json:"version"`
 	Mode        Mode               `json:"mode"`
-	TesterIDs   []string           `json:"testerIds"`
-	Testers     []person           `json:"testers"`
+	Testers     []tester           `json:"testers"`
 	Model       string             `json:"model"`
 	HasKey      bool               `json:"hasKey"`
 	Storage     adminStorage       `json:"storage"`
@@ -69,8 +71,7 @@ type adminConfig struct {
 	SplitOpen   bool               `json:"splitOpen"`
 	Kinds       map[Kind]KindPrice `json:"kinds"`
 	Cost        Cost               `json:"cost"`
-	MissingTest []Missing          `json:"missingTest"`
-	MissingLive []Missing          `json:"missingLive"`
+	Missing     []Missing          `json:"missing"`
 	Warnings    []string           `json:"warnings"`
 	UpdatedMs   int64              `json:"updatedMs"`
 	UpdatedBy   string             `json:"updatedBy"`
@@ -78,8 +79,8 @@ type adminConfig struct {
 
 func (s *Service) name(id string) string {
 	if s.opt.FindUser != nil {
-		if name, _ := s.opt.FindUser(id); name != "" {
-			return name
+		if u, _ := s.opt.FindUser(id); u.Username != "" {
+			return u.Username
 		}
 	}
 	return id
@@ -87,16 +88,16 @@ func (s *Service) name(id string) string {
 
 func (s *Service) adminView(c *snapshot) adminConfig {
 	out := adminConfig{
-		Version: c.version(), Mode: c.Mode, TesterIDs: c.TesterIDs, Testers: []person{}, Model: c.Model, HasKey: c.APIKey != "",
+		Version: c.version(), Mode: c.Mode, Testers: []tester{}, Model: c.Model, HasKey: c.APIKey != "",
 		Storage:    adminStorage{Bucket: c.Bucket, HasKey: c.AccessKey != "" && c.SecretKey != "", External: s.opt.StorageReady != nil && s.opt.StorageReady()},
 		BaseMicros: c.BaseMicros, SplitMicros: c.SplitMicros, SplitOpen: c.SplitOpen, Kinds: c.Kinds, Cost: c.Cost,
-		MissingTest: s.missing(c, ModeTest), MissingLive: s.missing(c, ModeLive), Warnings: []string{}, UpdatedMs: c.at,
+		Missing: s.missing(c, ModeOff), Warnings: []string{}, UpdatedMs: c.at,
 	}
 	if c.actor != "" {
 		out.UpdatedBy = s.name(c.actor)
 	}
 	for _, id := range c.TesterIDs {
-		out.Testers = append(out.Testers, person{id, s.name(id)})
+		out.Testers = append(out.Testers, tester{id, s.name(id)})
 	}
 	if c.damaged {
 		out.Warnings = append(out.Warnings, "服务器主密钥变了，保存过的密钥解不开，请重新填写")
@@ -206,10 +207,10 @@ func (s *Service) saveConfig(w http.ResponseWriter, r *http.Request, a Account) 
 
 // CheckResult 如实写明检查了什么、没检查什么。
 type CheckResult struct {
-	OK         bool     `json:"ok"`
-	Message    string   `json:"message"`
-	Checked    []string `json:"checked"`
-	NotChecked []string `json:"notChecked"`
+	OK      bool     `json:"ok"`
+	Message string   `json:"message"`
+	Checked []string `json:"checked"`
+	Skipped []string `json:"skipped"`
 }
 
 func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any, error) {
@@ -225,21 +226,21 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any,
 	c := s.ProviderConfig()
 	switch in.Target {
 	case "seed":
-		out := CheckResult{Checked: []string{"密钥已保存且格式正确", "模型名已填写"}, NotChecked: []string{"密钥是否有效", "账号是否开通了这个模型", "余额是否够用"}}
+		out := CheckResult{Checked: []string{"密钥已保存且格式正确", "模型名已填写"}, Skipped: []string{"密钥是否有效", "账号是否开通了这个模型", "余额是否够用"}}
 		switch {
 		case c.APIKey == "":
-			return CheckResult{Message: "还没有填 API 密钥", Checked: []string{}, NotChecked: out.NotChecked}, nil
+			return CheckResult{Message: "还没有填 API 密钥", Checked: []string{}, Skipped: out.Skipped}, nil
 		case c.Model == "":
-			return CheckResult{Message: "还没有填模型名", Checked: out.Checked[:1], NotChecked: out.NotChecked}, nil
+			return CheckResult{Message: "还没有填模型名", Checked: out.Checked[:1], Skipped: out.Skipped}, nil
 		}
 		out.OK, out.Message = true, "只检查了密钥格式。供应商没有不收费的检测接口，要用测试账号生成一次才能确认"
 		return out, nil
 	case "storage":
 		if c.Bucket == "" || c.AccessKey == "" || c.SecretKey == "" {
-			return CheckResult{Message: "存储桶或访问密钥还没有填", Checked: []string{}, NotChecked: []string{"能否连接、上传和删除"}}, nil
+			return CheckResult{Message: "存储桶或访问密钥还没有填", Checked: []string{}, Skipped: []string{"能否连接、上传和删除"}}, nil
 		}
 		if s.opt.CheckStorage == nil {
-			return CheckResult{OK: true, Message: "只检查了格式，没有连接存储", Checked: []string{"存储桶名称和密钥格式"}, NotChecked: []string{"能否连接、上传和删除"}}, nil
+			return CheckResult{OK: true, Message: "只检查了格式，没有连接存储", Checked: []string{"存储桶名称和密钥格式"}, Skipped: []string{"能否连接、上传和删除"}}, nil
 		}
 		return s.opt.CheckStorage(r.Context(), c), nil
 	}
@@ -248,15 +249,14 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, a Account) (any,
 
 type orderRow struct {
 	AdminJob
-	Account        string `json:"account"`
-	RefundedMicros int64  `json:"refundedMicros"`
+	RefundedMicros int64 `json:"refundedMicros"`
 }
 
 func finished(st Status) bool { return st == Ready || st == Partial || st == Failed }
 
 func (s *Service) orders(r *http.Request) (any, error) {
 	q := r.URL.Query()
-	limit, before := 50, q.Get("before")
+	limit, before, state := 50, q.Get("before"), q.Get("state")
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 200 {
@@ -264,41 +264,39 @@ func (s *Service) orders(r *http.Request) (any, error) {
 		}
 		limit = n
 	}
-	if before != "" && !safeID.MatchString(before) {
+	if before != "" && !safeID.MatchString(before) || state != "" && state != "failed" && state != "review" {
 		return nil, errBadRequest
 	}
-	items, next := []orderRow{}, ""
+	items := []orderRow{}
 	if s.jobs != nil {
-		// 多取一条，用来判断还有没有下一页。
-		list, err := s.jobs.Recent(r.Context(), before, limit+1)
+		list, err := s.jobs.Recent(r.Context(), before, state, limit)
 		if err != nil {
 			return nil, err
 		}
-		if len(list) > limit {
-			list = list[:limit]
-			next = list[limit-1].ID
-		}
 		for _, j := range list {
-			j.Job = tidy(j.Job)
-			row := orderRow{AdminJob: j, Account: s.name(j.UserID)}
+			j.Job, j.Username = tidy(j.Job), s.name(j.UserID)
+			row := orderRow{AdminJob: j}
 			if finished(j.Status) {
 				row.RefundedMicros = j.ReservedMicros - j.ChargedMicros
 			}
 			items = append(items, row)
 		}
 	}
-	return map[string]any{"items": items, "next": next}, nil
+	return map[string]any{"items": items}, nil
 }
 
 type usageSum struct {
+	Days           int   `json:"days"`
 	Orders         int   `json:"orders"`
 	Ready          int   `json:"ready"`
 	Partial        int   `json:"partial"`
 	Failed         int   `json:"failed"`
-	NeedsReview    int   `json:"needsReview"`
+	Review         int   `json:"review"`
 	ChargedMicros  int64 `json:"chargedMicros"`
 	RefundedMicros int64 `json:"refundedMicros"`
 	CostYuanE6     int64 `json:"costYuanE6"`
+	// Truncated：单太多，只统计了最近的一部分。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 func (u *usageSum) add(j AdminJob) {
@@ -312,7 +310,7 @@ func (u *usageSum) add(j AdminJob) {
 		u.Failed++
 	}
 	if j.NeedsReview {
-		u.NeedsReview++
+		u.Review++
 	}
 	if finished(j.Status) {
 		u.ChargedMicros += j.ChargedMicros
@@ -321,55 +319,68 @@ func (u *usageSum) add(j AdminJob) {
 	u.CostYuanE6 += j.CostYuanE6
 }
 
-type usageDay struct {
-	Day string `json:"day"`
-	usageSum
-}
-
 const maxUsageRows = 20_000
 
 var beijing = time.FixedZone("CST", 8*3600)
 
-// usage 按北京时间的自然日汇总最近几天，含今天。成本是估算；不知道积分兑元的比例，所以不算毛利。
+// usage 汇总最近几个自然日（北京时间，含今天）。成本是估算；不知道积分兑元的比例，所以不算毛利。
 func (s *Service) usage(r *http.Request) (any, error) {
-	days := 30
+	sum := usageSum{Days: 30}
 	if v := r.URL.Query().Get("days"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 366 {
 			return nil, errBadRequest
 		}
-		days = n
+		sum.Days = n
 	}
 	y, m, d := timeNow().In(beijing).Date()
-	start := time.Date(y, m, d-days+1, 0, 0, 0, 0, beijing)
-	byDay := make([]usageDay, days)
-	index := map[string]*usageDay{}
-	for i := range byDay {
-		byDay[i].Day = start.AddDate(0, 0, i).Format(time.DateOnly)
-		index[byDay[i].Day] = &byDay[i]
-	}
-	var total usageSum
-	rows, before, more := 0, "", s.jobs != nil
-	for more && rows < maxUsageRows {
-		list, err := s.jobs.Recent(r.Context(), before, 200)
+	start := time.Date(y, m, d-sum.Days+1, 0, 0, 0, 0, beijing).UnixMilli()
+	before, more := "", s.jobs != nil
+	for more {
+		if sum.Orders >= maxUsageRows {
+			sum.Truncated = true
+			break
+		}
+		list, err := s.jobs.Recent(r.Context(), before, "", 200)
 		if err != nil {
 			return nil, err
 		}
 		more = len(list) == 200
 		for _, j := range list {
-			rows++
-			if j.CreatedMs < start.UnixMilli() {
+			if j.CreatedMs < start {
 				more = false
 				break
 			}
-			total.add(j)
-			if day := index[time.UnixMilli(j.CreatedMs).In(beijing).Format(time.DateOnly)]; day != nil {
-				day.add(j)
-			}
-		}
-		if len(list) > 0 {
-			before = list[len(list)-1].ID
+			sum.add(j)
+			before = j.ID
 		}
 	}
-	return map[string]any{"days": days, "total": total, "byDay": byDay, "truncated": more}, nil
+	return sum, nil
+}
+
+// users 给「选测试账号」用，只列启用的账号，完全匹配的排最前。
+func (s *Service) users(r *http.Request, a Account) (any, error) {
+	if !a.Super {
+		return nil, fail(403, "forbidden", "只有超级管理员能选测试账号")
+	}
+	items := []User{}
+	if s.opt.ListUsers != nil {
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		for _, u := range s.opt.ListUsers() {
+			if strings.Contains(strings.ToLower(u.Username+" "+u.ID+" "+u.DisplayName), q) {
+				items = append(items, u)
+			}
+		}
+		exact := func(u User) int {
+			if strings.EqualFold(u.Username, q) || strings.EqualFold(u.ID, q) {
+				return 0
+			}
+			return 1
+		}
+		slices.SortFunc(items, func(a, b User) int {
+			return cmp.Or(cmp.Compare(exact(a), exact(b)), strings.Compare(a.Username, b.Username), strings.Compare(a.ID, b.ID))
+		})
+		items = items[:min(30, len(items))]
+	}
+	return map[string]any{"items": items}, nil
 }

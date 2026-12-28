@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS settings_history(rev INTEGER PRIMARY KEY, mode_before
 CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, team_id TEXT NOT NULL, action TEXT NOT NULL, kinds TEXT NOT NULL, duration_us INTEGER NOT NULL, lines TEXT NOT NULL, total INTEGER NOT NULL, payable INTEGER NOT NULL, version TEXT NOT NULL, expires_ms INTEGER NOT NULL, request_id TEXT, order_id TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS quotes_order ON quotes(order_id);
 CREATE INDEX IF NOT EXISTS quotes_expires ON quotes(expires_ms) WHERE order_id IS NULL;
-CREATE TABLE IF NOT EXISTS ledger(order_id TEXT PRIMARY KEY, reservation TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, team_id TEXT NOT NULL, label TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER NOT NULL, state TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ledger(order_id TEXT PRIMARY KEY, reservation TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, team_id TEXT NOT NULL, feature TEXT NOT NULL, label TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER NOT NULL, state TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id);`
 
 func openStore(dir, master string) (*store, error) {
@@ -288,13 +288,13 @@ func (s secrets) validate() error {
 	return nil
 }
 
-// Missing 是还缺的一个条件；Field 对应配置字段，后台点了能跳过去。
+// Missing 是还缺的一个条件；Code 对应配置字段，后台点了能跳过去。
 type Missing struct {
-	Field   string `json:"field"`
+	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-// missing 列出开放给 mode 还缺什么。
+// missing 列出切到 mode 还缺什么；mode 为 ModeOff 时把测试和正式的条件都列出来。
 func (s *Service) missing(c *snapshot, mode Mode) []Missing {
 	out := []Missing{}
 	need := func(ok bool, field, msg string) {
@@ -309,8 +309,8 @@ func (s *Service) missing(c *snapshot, mode Mode) []Missing {
 		need(c.Bucket != "" && c.AccessKey != "" && c.SecretKey != "", "storage", "视频临时存放没有配好")
 	}
 	need(c.BaseMicros != nil, "baseMicros", "没有填基础价")
-	if mode == ModeTest {
-		need(len(c.TesterIDs) > 0, "testerIds", "没有选测试账号")
+	if mode != ModeLive {
+		need(len(c.TesterIDs) > 0, "testerIds", "没有选测试账号（只影响管理员测试）")
 	}
 	return out
 }

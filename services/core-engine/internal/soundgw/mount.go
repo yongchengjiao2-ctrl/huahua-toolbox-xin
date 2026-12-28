@@ -28,13 +28,20 @@ type Account struct {
 	Admin, Super bool
 }
 
+type User struct {
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+}
+
 // Options 由调用方接好依赖。cmd/sound-mock 和正式服务用同一个 New。
 type Options struct {
 	Dir       string // 本功能自己的数据目录
 	MasterKey string // 为空时在 Dir 生成本机密钥
 	Members   *membership.Engine
 	User      func(*http.Request) (Account, bool)
-	FindUser  func(id string) (name string, active bool)
+	FindUser  func(id string) (u User, active bool)
+	ListUsers func() []User // 启用的账号
 	// OpenJobs 建立任务库。为 nil 表示生成服务还没接入，此时不能开放。
 	// provider 每次调用供应商前现取，换密钥立即生效。
 	OpenJobs func(dir string, ledger Ledger, provider func() ProviderConfig) (Jobs, error)
@@ -97,7 +104,8 @@ func (s *Service) Close() error {
 }
 
 // Mount 接到正式服务。没有任何环境变量或参数能在这里换成模拟供应商。
-func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *membership.Engine) (*Service, error) {
+// pipeline 正常为 nil；只有测试代码会传入，用来接内存里的任务库。
+func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *membership.Engine, pipeline func(*Options)) (*Service, error) {
 	opt := Options{
 		Dir: filepath.Join(dataDir, "sound-design"), MasterKey: os.Getenv("HUAHUA_MASTER_KEY"), Members: members, StorageReady: sfxseed.VideoEnabled,
 		User: func(r *http.Request) (Account, bool) {
@@ -112,19 +120,26 @@ func Mount(mux *http.ServeMux, dataDir string, users *auth.Service, members *mem
 			super := u.Role == auth.RoleAdmin
 			return Account{ID: u.ID, Super: super, Admin: super || adminaccess.Granted(r, u.ID)}, true
 		},
-		FindUser: func(id string) (string, bool) {
+		FindUser: func(id string) (User, bool) {
 			u, ok := users.FindUser(id)
 			if !ok || u.ID != id {
-				return "", false
+				return User{}, false
 			}
-			name := u.DisplayName
-			if name == "" {
-				name = u.Username
+			return User{u.ID, u.Username, u.DisplayName}, u.Status == auth.StatusActive
+		},
+		ListUsers: func() (out []User) {
+			for _, u := range users.ListUsers() {
+				if u.Status == auth.StatusActive {
+					out = append(out, User{u.ID, u.Username, u.DisplayName})
+				}
 			}
-			return name, u.Status == auth.StatusActive
+			return out
 		},
 	}
-	connectPipeline(&opt)
+	if pipeline == nil {
+		pipeline = connectPipeline
+	}
+	pipeline(&opt)
 	s, err := New(opt)
 	if err != nil {
 		return nil, err
