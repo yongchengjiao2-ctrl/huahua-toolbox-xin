@@ -129,7 +129,8 @@ type Jobs interface {
 	// Ack：客户端已存好全部声音，服务端可以删除音频。
 	Ack(ctx context.Context, userID, jobID string) error
 	// Recent 给后台看，新的在前。
-	Recent(ctx context.Context, before string, limit int) ([]AdminJob, error)
+	// state 为空、"failed" 或 "review"。
+	Recent(ctx context.Context, before, state string, limit int) ([]AdminJob, error)
 	Close() error
 }
 
@@ -173,6 +174,7 @@ type JobError struct {
 type AdminJob struct {
 	Job
 	UserID      string `json:"userId"`
+	Username    string `json:"username"` // 由 HTTP 层补上
 	CostYuanE6  int64  `json:"costYuanE6"`  // 供应商成本估算，百万分之一元
 	NeedsReview bool   `json:"needsReview"` // 出现过 ErrUncertain，要和供应商账单核对
 }
