@@ -127,6 +127,23 @@ type rawNICCandidate struct {
 // ListPrivateLANInterfaces enumerates all real active private RFC1918 IPv4 LAN NICs on this host,
 // excluding loopback (127.0.0.1), down interfaces, link-local, and virtual adapters when physical NICs exist.
 func ListPrivateLANInterfaces() []LANInterfaceInfo {
+	return listPrivateLANInterfaces(hostNICs)
+}
+
+// listPrivateLANInterfaces 的网卡来源可替换，测试用固定数据走完整流程。
+func listPrivateLANInterfaces(nics func() []rawNICCandidate) []LANInterfaceInfo {
+	return filterPrivateLANInterfaces(nics())
+}
+
+func (s *Service) lanInterfaces() []LANInterfaceInfo {
+	if s.nics != nil {
+		return listPrivateLANInterfaces(s.nics)
+	}
+	return ListPrivateLANInterfaces()
+}
+
+// hostNICs 读出这台机器的全部网卡地址，不做筛选。
+func hostNICs() []rawNICCandidate {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -158,7 +175,7 @@ func ListPrivateLANInterfaces() []LANInterfaceInfo {
 			})
 		}
 	}
-	return filterPrivateLANInterfaces(cands)
+	return cands
 }
 
 func filterPrivateLANInterfaces(cands []rawNICCandidate) []LANInterfaceInfo {
@@ -256,7 +273,7 @@ func (s *Service) BuildPiikLANLaunchSpec(lanAddress string, port int) (*PiikLANL
 
 	chosen := strings.TrimSpace(lanAddress)
 	if chosen == "" {
-		ifaces := ListPrivateLANInterfaces()
+		ifaces := s.lanInterfaces()
 		if len(ifaces) == 0 {
 			return nil, fmt.Errorf("%w: 未检测到可用的局域网私网 IPv4 网卡（192.168.x.x / 10.x.x.x / 172.16-31.x.x），请检查网络连接", ErrEcoBadInput)
 		}
@@ -283,7 +300,7 @@ func (s *Service) BuildPiikLANLaunchSpec(lanAddress string, port int) (*PiikLANL
 // GetPiikLANStatus returns detected piik-app.exe info, all real private IPv4 LAN interfaces, and live process status.
 func (s *Service) GetPiikLANStatus() PiikLANStatus {
 	exe := s.DiscoverPiikExe()
-	ifaces := ListPrivateLANInterfaces()
+	ifaces := s.lanInterfaces()
 	pref := ""
 	if len(ifaces) > 0 {
 		pref = ifaces[0].IP

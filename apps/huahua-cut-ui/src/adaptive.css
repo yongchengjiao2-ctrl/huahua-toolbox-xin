@@ -33,7 +33,7 @@
 .method-prompt .btn {white-space:normal;overflow-wrap:anywhere}
 .method-prompt .bd .btn {width:100%;margin-bottom:9px;height:auto;min-height:42px}
 @media(max-width:940px){.panel-body{padding:7px}.panel-head{padding:6px}.setc-bd{padding:6px 14px 20px}.tl-tools{overflow-x:auto}.rail button{width:45px}}
-@media(max-width:720px){.ex-body{grid-template-columns:minmax(0,1fr)}.ex-cover{display:none}.setc{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.setc aside{flex-direction:row;flex-wrap:wrap;padding:6px}.setc-title{display:none}.setc aside button{height:30px;padding:0 7px;gap:5px}}
+@media(max-width:720px){.ex-body{grid-template-columns:minmax(0,1fr)}.setc{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.setc aside{flex-direction:row;flex-wrap:wrap;padding:6px}.setc-title{display:none}.setc aside button{height:30px;padding:0 7px;gap:5px}}
 
 .titlebar .drag {min-width:0}
 @media(max-width:1000px){.titlebar .winbtns button{width:33px}.titlebar .btn{padding:0 7px}.titlebar .chip{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}

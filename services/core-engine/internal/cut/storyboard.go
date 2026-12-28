@@ -942,7 +942,7 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 		sbMu.Unlock()
 		return nil, nil, errors.New("分镜表是空的，先拆分剧本")
 	}
-	if mcpOnlyRelease && (sb.Voice || sb.SoundMode == "cloud") {
+	if e.cloudLocked() && (sb.Voice || sb.SoundMode == "cloud") {
 		sbMu.Unlock()
 		return nil, nil, errMCPOnly
 	}

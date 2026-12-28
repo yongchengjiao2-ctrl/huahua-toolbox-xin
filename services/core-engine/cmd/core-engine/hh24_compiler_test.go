@@ -23,7 +23,7 @@ func TestHH24Compiler(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	web := resolveCanonicalWebDir()
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,7 @@ func TestCloudEditOfflineFlow(t *testing.T) {
 	}))
 	defer svc.Close()
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", svc.URL)
-	e := testEngine(t)
+	e := openTestEngine(t)
 	e.Settings.Pace = 50
 	p, _ := e.CreateProject("云端模拟", "16:9")
 	video := filepath.Join(t.TempDir(), "shots.mp4")

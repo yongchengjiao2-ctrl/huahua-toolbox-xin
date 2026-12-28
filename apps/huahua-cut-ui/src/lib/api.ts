@@ -1,6 +1,6 @@
 import { reducedMotion } from "@/editor/crew/state";
 import type { ImportDone } from "./imports";
-import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportFrame, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 import type { SpeechStatus } from "./speech";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
@@ -225,6 +225,8 @@ export const api = {
   cloudOrderAction: (id: string, action: "report" | "cancel" | "confirm") => req<CloudOrderReply>("POST", `/api/cut/cloud/orders/${encodeURIComponent(id)}/${action}`),
   exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
   exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
+  exportFrame: (projectId: string, options: Partial<ExportOptions>) => req<ExportFrame>("POST", "/api/cut/exports/frame", { projectId, options }),
+  sourceFps: (projectId: string) => req<{ fps: number }>("GET", `/api/cut/projects/${projectId}/source-fps`),
   exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),
   exportRetry: (id: string) => req<ExportJob>("POST", `/api/cut/exports/${id}/retry`),
   exportRemove: (id: string) => req("DELETE", `/api/cut/exports/${id}`),

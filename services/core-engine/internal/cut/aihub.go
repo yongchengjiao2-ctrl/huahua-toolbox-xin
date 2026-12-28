@@ -135,7 +135,7 @@ func NewAIHub(e *Engine) *AIHub {
 		cloudRun: map[string]CloudRunner{}, client: &http.Client{Timeout: 6 * time.Second}, cloudClient: &http.Client{Timeout: 15 * time.Minute}}
 	// The packaged desktop can receive MCP reads before the WebView subscribes.
 	h.requireRelease = e.Version == cutClientVersion
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		h.toolboxIdentity()
 		h.client.Transport = disabledCutTransport{}
 		h.cloudClient.Transport = disabledCutTransport{}
@@ -157,7 +157,7 @@ func (h *AIHub) cachePath() string { return filepath.Join(h.e.DataDir, "ai-catal
 // Catalog：内置目录 + 云端开通的服务（云端目录在后台刷新并缓存，不阻塞界面）。
 // 本机服务按是否已实现标注可用；云端服务未登录时置灰。
 func (h *AIHub) Catalog(refresh bool) *AICatalog {
-	if mcpOnlyRelease {
+	if h.e.cloudLocked() {
 		return h.localCatalog()
 	}
 	return h.syncedCatalog(refresh)
@@ -197,10 +197,7 @@ func (h *AIHub) syncedCatalog(refresh bool) *AICatalog {
 }
 
 func (h *AIHub) watchCatalog(ctx context.Context, interval time.Duration) {
-	if mcpOnlyRelease {
-		return
-	}
-	if h == nil {
+	if h == nil || h.e.cloudLocked() {
 		return
 	}
 	h.refreshRelease()
@@ -470,7 +467,7 @@ func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage)
 		return nil, errors.New("请通过音效面板确认报价后生成")
 	}
 	svc, err := h.findService(capID, svcID)
-	if mcpOnlyRelease && (err != nil || !svc.Local || svc.Cloud || svc.Skill != "") {
+	if h.e.cloudLocked() && (err != nil || !svc.Local || svc.Cloud || svc.Skill != "") {
 		return nil, errMCPOnly
 	}
 	if err != nil {
@@ -521,9 +518,10 @@ func (h *AIHub) launch(t *AITask) {
 
 // update 只在 run 仍是当前那次执行时生效。
 func (h *AIHub) update(t *AITask, run int, fn func(*AITask)) bool {
-	h.mu.Lock()
+	unlock := holdLock(&h.mu)
+	defer unlock()
 	if t.Runs != run || h.tasks[t.ID] != t {
-		h.mu.Unlock()
+		unlock()
 		return false
 	}
 	fn(t)
@@ -531,7 +529,7 @@ func (h *AIHub) update(t *AITask, run int, fn func(*AITask)) bool {
 	h.seq++
 	t.Seq = h.seq
 	b, _ := json.Marshal(t)
-	h.mu.Unlock()
+	unlock()
 	h.e.Hub.Publish(Event{Type: "ai.task", ProjectID: t.ProjectID, Data: json.RawMessage(b)})
 	return true
 }

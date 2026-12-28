@@ -385,6 +385,7 @@ func cssFilters(ops []cssOp, g *Grade, dir string) []string {
 type RenderSpec struct {
 	Project *Project
 	W, H    int
+	Frame   *reframe // 换了画面比例时怎么放进成片；这时 W、H 是按工程画幅合成的大小
 	FPS     int
 	WorkDir string
 	// FromUs、ToUs：只导出这一段时，用不到的片段不去读素材、不做倒放。ToUs = 0 表示整条
@@ -684,10 +685,15 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		floor = "black@0"
 	}
 	g.add(fmt.Sprintf("color=c=%s:s=%dx%d:r=%d:d=%s,format=rgba[%s]", floor, W, H, fps, ff(lenSec+1), cur))
+	st := &stage{g: g, f: spec.Frame, fps: fps}
 	for _, l := range layers {
 		if l.textOnly {
 			list := spriteLists[l.textKey]
 			if list == "" {
+				continue
+			}
+			if spec.Frame != nil {
+				cur = st.text(cur, list)
 				continue
 			}
 			t := g.lbl("t")
@@ -699,7 +705,16 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		}
 		if l.fx != nil {
 			// 整幅画面特效：做在已经叠好的画面上，只在自己的时间和区域里生效。复合片段里面的底是透明的
-			cur = applyFX(g, spec, caps, cur, l.fx, W, H, frameOf(l.startUs, fps)-seg.a, frameOf(l.endUs, fps)-seg.a, seg.b-seg.a, aSec, spec.clear)
+			do := func(in string, w, h int) string {
+				return applyFX(g, spec, caps, in, l.fx, w, h, frameOf(l.startUs, fps)-seg.a, frameOf(l.endUs, fps)-seg.a, seg.b-seg.a, aSec, spec.clear)
+			}
+			if spec.Frame != nil {
+				if frameOf(l.startUs, fps) < seg.b && frameOf(l.endUs, fps) > seg.a {
+					cur = st.effect(cur, l.fx, do)
+				}
+				continue
+			}
+			cur = do(cur, W, H)
 			continue
 		}
 		v := l.vis
@@ -710,6 +725,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if fb <= fa {
 			continue
 		}
+		cur = st.picture(cur)
 		from := float64(fa) / fpsF               // 全局时间
 		localFrom := float64(fa-f0) / fpsF       // 片段内时间
 		span := float64(fb-fa) / fpsF            // 画多久
@@ -990,6 +1006,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		cur = composite(g, cur, src, ovl, c.Blend, caps)
 		finish()
 	}
+	cur = st.finish(cur)
 	if seg.skip > 0 {
 		nx := g.lbl("c")
 		g.add(fmt.Sprintf("[%s]trim=start_frame=%d,setpts=PTS-STARTPTS[%s]", cur, seg.skip, nx))
@@ -1217,9 +1234,9 @@ func audioRange(clips []*audClip, fromSec, totalSec float64) string {
 			fo := float64(c.FadeOutUs) / 1e6
 			chain = append(chain, fmt.Sprintf("afade=t=out:st=%s:d=%s", ff(math.Max(0, dur-fo)), ff(fo)))
 		}
-		ms := int64(math.Round(float64(c.StartUs) / 1000))
-		if ms > 0 {
-			chain = append(chain, fmt.Sprintf("adelay=delays=%d:all=1", ms))
+		// 按采样数推迟：按毫秒取整时，起点不在整毫秒的声音会差几十个采样
+		if n := int64(math.Round(float64(c.StartUs) * 48000 / 1e6)); n > 0 {
+			chain = append(chain, fmt.Sprintf("adelay=delays=%dS:all=1", n))
 		}
 		l := g.lbl("a")
 		g.add(strings.Join(chain, ",") + "[" + l + "]")

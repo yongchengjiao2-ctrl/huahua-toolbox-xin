@@ -70,7 +70,7 @@ func TestR17WatchReceipt(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	e := &Engine{DataDir: t.TempDir(), Hub: NewHub()}
+	e := &Engine{cloudFixture: true, DataDir: t.TempDir(), Hub: NewHub()}
 	h := NewAIHub(e)
 	h.CloudURL, h.CloudTok, h.cloudUser = srv.URL, "local", &CloudUser{ID: "a"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -201,7 +201,7 @@ func TestR17PollReconnect(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	e := &Engine{DataDir: t.TempDir(), Hub: NewHub()}
+	e := &Engine{cloudFixture: true, DataDir: t.TempDir(), Hub: NewHub()}
 	h := NewAIHub(e)
 	h.CloudURL, h.CloudTok = srv.URL, "local"
 	h.requireRelease = true

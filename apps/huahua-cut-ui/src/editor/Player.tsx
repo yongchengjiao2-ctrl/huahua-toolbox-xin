@@ -257,6 +257,18 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
   return tr.kind === "audio" ? undefined : cv;
 }
 
+/** 画静止的一帧，给导出页的预览用。自己一套媒体元素，不碰播放器正在放的。paint 返回假表示视频还没解出来，等会儿再画 */
+export function stillPainter() {
+  const pool = new Pool();
+  let seen: Seen = { live: new Set(), alive: new Set(), pending: false };
+  return {
+    begin() { seen = { live: new Set(), alive: new Set(), pending: false }; },
+    tracks(ctx: CanvasRenderingContext2D, p: Project, t: number, W: number, H: number) { paintTracks(ctx, pool, p, t, false, W, H, () => [], seen, TOP); },
+    end() { pool.pauseExcept(seen.live); pool.sweep(seen.alive); return !seen.pending; },
+    drop() { pool.sweep(new Set()); pool.trim(0); },
+  };
+}
+
 export function Player() {
   const project = useCut(shownProject)!; // 批量执行时跟着临时时间线看画面
   const playheadUs = useCut((s) => s.playheadUs);

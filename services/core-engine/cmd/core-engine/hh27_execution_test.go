@@ -32,7 +32,7 @@ func TestHH27Execution(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0")
 	dir, web := t.TempDir(), resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestHH27Execution(t *testing.T) {
 	// Real authenticated desktop bridge: quote, hold, rejected primary, backup,
 	// preview, explicit timeline commit and repeat application acknowledgement.
 	hash := publish(title)
-	e, err := cut.NewEngine(t.TempDir(), "test")
+	e, err := openCutEngine(t.TempDir(), "test", true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 func TestR17Rough(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9")
 	t.Setenv("HUAHUA_CUT_CLOUD_TOKEN", "fixture")
-	e := testEngine(t)
+	e := openTestEngine(t)
 	p, err := e.CreateProjectWith(ProjectOptions{Name: "fixture", Script: "三色画面"})
 	if err != nil {
 		t.Fatal(err)

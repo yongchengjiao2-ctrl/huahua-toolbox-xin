@@ -207,10 +207,11 @@ func (e *Engine) saveAgentLocked(s *agentSession) error {
 }
 
 func (e *Engine) updateAgent(s *agentSession, fn func()) {
-	s.mu.Lock()
+	unlock := holdLock(&s.mu)
+	defer unlock()
 	fn()
 	_ = e.saveAgentLocked(s)
-	s.mu.Unlock()
+	unlock()
 	e.pushAgent(s)
 }
 
@@ -1113,6 +1114,7 @@ func (e *Engine) loadAgents() {
 			if s.Plan != nil && (s.Status == agentDone || s.Status == agentStopped) {
 				plan := *s.Plan
 				plan.NeedsApproval = false
+				plan.hurry = newHurry()
 				if s.Status == agentStopped && plan.Status != "failed" {
 					plan.Status, plan.Error = "stopped", s.Error
 				}
@@ -1146,6 +1148,7 @@ func (e *Engine) reopenAgent(s *agentSession, p *Project) {
 			}
 			plan := *s.Plan
 			plan.Status, plan.NeedsApproval, plan.digest, plan.base = "pending", true, s.Digest, s.Base
+			plan.hurry = newHurry() // 不写进文件，重新打开要补上，否则一点执行就崩溃
 			e.plans[plan.ID] = &plan
 		}
 		_ = e.saveAgentLocked(s)

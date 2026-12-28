@@ -86,7 +86,7 @@ func (e *Engine) planAutoSound(ctx context.Context, p *Project, a autoSoundReque
 	switch a.Mode {
 	case "local":
 	case "vision":
-		if mcpOnlyRelease {
+		if e.cloudLocked() {
 			return nil, errMCPOnly
 		}
 		if strings.TrimSpace(a.QuoteID) == "" {

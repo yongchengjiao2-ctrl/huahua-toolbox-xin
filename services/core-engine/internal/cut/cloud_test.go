@@ -218,7 +218,7 @@ func newCloudEnv(t *testing.T) *cloudEnv {
 	t.Cleanup(cloud.Close)
 
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", cloud.URL)
-	ce.e = testEngine(t)
+	ce.e = openTestEngine(t)
 	ce.e.AI.mu.Lock()
 	ce.e.AI.CloudTok = "tok-u1"
 	ce.e.AI.mu.Unlock()
@@ -306,7 +306,7 @@ func TestCloudCatalogMerge(t *testing.T) {
 }
 
 func TestCloudGenerateEditPause(t *testing.T) {
-	if !testEngine(t).FFmpeg.Available {
+	if !openTestEngine(t).FFmpeg.Available {
 		t.Skip("需要 FFmpeg")
 	}
 	ce := newCloudEnv(t)
@@ -337,14 +337,14 @@ func TestCloudGenerateEditPause(t *testing.T) {
 	}
 	audioID := tk2.Applied[0]
 
-	// 识别字幕：两句，挂在配音片段上
+	// 识别字幕：两句，挂在配音片段上。配音从 0 秒就有声音，识别给的 0.2 秒偏晚，写入时提前到开口（9fc2e4c），结尾不变
 	tk = ce.run(t, "asr", map[string]any{"clipIds": []string{audioID}})
 	if tk.Status != "done" || len(tk.Applied) != 2 {
 		t.Fatalf("识别字幕: %+v", tk)
 	}
 	p, _ = ce.e.GetProject(ce.p.ID)
 	_, _, cap1 := p.FindClip(tk.Applied[0])
-	if cap1 == nil || cap1.Kind != "caption" || cap1.Text != "第一句" || cap1.StartUs != 200*1000 || cap1.LinkedTo != audioID {
+	if cap1 == nil || cap1.Kind != "caption" || cap1.Text != "第一句" || cap1.StartUs != 0 || cap1.EndUs() != 1400*1000 || cap1.LinkedTo != audioID {
 		t.Fatalf("字幕: %+v", cap1)
 	}
 
@@ -462,7 +462,7 @@ func TestCloudCatalogWatchRename(t *testing.T) {
 	gw := cutgw.New(st, cutgw.RouteOptions{})
 	srv := httptest.NewServer(gw)
 	defer srv.Close()
-	e := &Engine{DataDir: dir, Hub: NewHub()}
+	e := &Engine{cloudFixture: true, DataDir: dir, Hub: NewHub()}
 	h := NewAIHub(e)
 	h.CloudURL, h.CloudTok = srv.URL, "local-test"
 	events, unsubscribe := e.Hub.Subscribe()
