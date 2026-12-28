@@ -91,7 +91,7 @@ var (
 	ErrUncertain = errors.New("供应商结果不确定")
 )
 
-// Line 是报价明细的一行。ID 为 "base"、"split" 或一个 Kind。
+// Line 是报价明细的一行。ID 为 "base" 或一个 Kind；拆分也按类各一行，这样静音的类能单独不收。
 type Line struct {
 	ID     string `json:"id"`
 	Micros int64  `json:"micros"`
@@ -150,6 +150,7 @@ type Job struct {
 	StartedMs      int64      `json:"startedMs"`  // 当前阶段开始的时间
 	ExpectedMs     int64      `json:"expectedMs"` // 当前阶段预计用时，按历史估算
 	Tracks         []JobTrack `json:"tracks"`
+	Empty          []Kind     `json:"empty,omitempty"` // 拆出来全静音的类：不交付、不收费
 	Lines          []Line     `json:"lines"`
 	ReservedMicros int64      `json:"reservedMicros"`
 	ChargedMicros  int64      `json:"chargedMicros"`
