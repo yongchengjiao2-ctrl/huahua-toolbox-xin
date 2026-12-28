@@ -516,6 +516,7 @@
   }
   .snd-mode .hh-seg__item {
     flex: 1;
+    justify-content: center;
   }
   .snd-testers small {
     margin-left: 0;
@@ -530,7 +531,7 @@
   }
   .snd-rates tr {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.8fr) minmax(0, 1fr);
     gap: 8px 12px;
     padding: 12px 0;
     border-bottom: 1px solid var(--hh-border);

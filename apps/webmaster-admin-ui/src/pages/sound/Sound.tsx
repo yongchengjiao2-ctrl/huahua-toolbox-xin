@@ -7,10 +7,10 @@ import { useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, useConfirm } from "@/components/kit";
 import {
-  applyDraft, changesOf, costOf, credits, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, previewOf, rateOf, RATES, soundApi,
-  type Action, type Draft, type Kind, type Mode, type RateId, type SoundCheck, type SoundConfig, type SoundSecrets,
+  applyDraft, changesOf, costOf, credits, creditsShort, draftOf, isConflict, isOpen, KINDS, LIMITS, lineMicros, MODE_LABEL, needsOf, previewOf, rateOf, RATES, soundApi,
+  type Action, type Draft, type Kind, type Mode, type RateId, type SoundCheck, type SoundConfig, type SoundSecrets, type Tester,
 } from "@/lib/sound";
-import { displayName, useApp } from "@/store/app";
+import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
 import { KeyDialog, StorageDialog, TesterDialog } from "./Dialogs";
 import { RecentOrders, SoundOrders } from "./Orders";
@@ -238,7 +238,7 @@ function Settings() {
         </div>
       )}
 
-      {draft.mode === "test" && <Testers ids={draft.testerIds} onChange={(testerIds) => set({ testerIds })} onAdd={() => setDialog("testers")} />}
+      {draft.mode === "test" && <Testers list={draft.testers} onChange={(testers) => set({ testers })} onAdd={() => setDialog("testers")} />}
 
       <div className="snd-top">
         <Card title="Seed Audio 1.5">
@@ -317,7 +317,7 @@ function Settings() {
           toast.show({ tone: "success", title: "已保存", description: "点「检测」确认能不能用" });
         }}
       />
-      <TesterDialog open={dialog === "testers"} ids={draft.testerIds} onClose={() => setDialog("")} onSave={(testerIds) => (set({ testerIds }), setDialog(""))} />
+      <TesterDialog open={dialog === "testers"} selected={draft.testers} onClose={() => setDialog("")} onSave={(testers) => (set({ testers }), setDialog(""))} />
       {confirmNode}
     </div>
   );
@@ -333,8 +333,8 @@ const MODE_CONFIRM: Record<Mode, (c: SoundConfig, k: Checks) => Parameters<Retur
     title: "切到管理员测试？",
     body: (
       <>
-        <p>只有选中的 {c.testerIds.length} 个账号能用，其他人看到的是未开放。</p>
-        <p>会真实调用接口，供应商会收费。</p>
+        <p>只有选中的 {c.testers.length} 个账号能用，其他人看到的是未开放。</p>
+        <p>会真实调用接口并产生费用，测试账号照常扣积分。</p>
       </>
     ),
     confirm: "开始测试",
@@ -422,29 +422,24 @@ function OtherAI() {
   );
 }
 
-function Testers({ ids, onChange, onAdd }: { ids: string[]; onChange: (v: string[]) => void; onAdd: () => void }) {
-  const { users, loadUsers } = useApp();
-  useEffect(() => {
-    loadUsers().catch(() => undefined);
-  }, [loadUsers]);
-  const name = (id: string) => displayName(users?.find((u) => u.id === id)) || id;
+function Testers({ list, onChange, onAdd }: { list: Tester[]; onChange: (v: Tester[]) => void; onAdd: () => void }) {
   return (
     <Card padding="sm" className="snd-testers">
       <b>测试账号</b>
       <span className="snd-people">
-        {ids.map((id) => (
-          <Chip key={id} title={id}>
-            {name(id)}
-            <button type="button" aria-label={`移除 ${name(id)}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
+        {list.map((t) => (
+          <Chip key={t.id} title={t.id}>
+            {t.username || t.id}
+            <button type="button" aria-label={`移除 ${t.username || t.id}`} onClick={() => onChange(list.filter((x) => x.id !== t.id))}>
               <X />
             </button>
           </Chip>
         ))}
         <Button id="snd-testers" size="sm" icon={<Plus />} onClick={onAdd}>
-          {ids.length ? "添加" : "选账号"}
+          {list.length ? "添加" : "选账号"}
         </Button>
       </span>
-      <small>只有这些账号能用，其他人看到的是未开放</small>
+      <small>只有这些账号能用，照常扣积分</small>
     </Card>
   );
 }
@@ -601,7 +596,7 @@ function PreviewCard({ draft, dirty }: { draft: Draft; dirty: boolean }) {
       </div>
       {p ? (
         <>
-          <div className="snd-total">{p.totalMicros ? `${credits(p.totalMicros)} 积分` : "免费"}</div>
+          <div className="snd-total">{p.totalMicros ? `${creditsShort(p.totalMicros)} 积分` : "免费"}</div>
           <p className="snd-note" title={p.lines.map((l) => `${l.name} ${credits(l.micros)}`).join(" + ")}>
             这一单接口成本约 {p.costYuan.toFixed(2)} 元{action === "design" && kinds.length === 1 && "，只选一类不用拆分"}
           </p>

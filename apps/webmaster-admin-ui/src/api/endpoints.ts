@@ -132,6 +132,7 @@ export const ENDPOINTS: EndpointInfo[] = [
   { path: "/api/v1/cut/admin/route-health", methods: "GET", use: "路由健康", page: "渠道、模型与成本", owner: "UI-06" },
   { path: "/api/v1/cut/admin/sound/config", methods: "GET PUT", use: "声音设计的模式、接口、单价；密钥只写不读", page: "声音设计", owner: "SD-03", typed: true },
   { path: "/api/v1/cut/admin/sound/check", methods: "POST", use: "检测接口密钥、临时存放（不产生模型费用）", page: "声音设计", owner: "SD-03", typed: true },
+  { path: "/api/v1/cut/admin/sound/users", methods: "GET", use: "搜索测试账号", page: "声音设计", owner: "SD-03", typed: true },
   { path: "/api/v1/cut/admin/sound/orders", methods: "GET", use: "声音设计订单", page: "声音设计", owner: "SD-03", typed: true },
   { path: "/api/v1/cut/admin/sound/usage", methods: "GET", use: "声音设计用量与估算成本", page: "声音设计、经营报表、积分账本", owner: "SD-03", typed: true },
   { path: "/api/v1/cut/admin/workflows", methods: "GET", use: "剪辑方案（按功能）", page: "功能与剪辑方案", owner: "UI-06" },

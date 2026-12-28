@@ -1,9 +1,8 @@
 /* 密钥、存储、测试账号弹窗。密钥输入框只在弹窗打开时存在，保存或关闭后清空；已保存的密钥不会回显。 */
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Users } from "lucide-react";
 import { Avatar, Button, Checkbox, Dialog, EmptyState, Field, Input, SearchInput } from "@hh/ui";
-import { isConflict, type SoundConfig } from "@/lib/sound";
-import { displayName, useApp } from "@/store/app";
+import { isConflict, soundApi, type SoundConfig, type Tester } from "@/lib/sound";
 
 interface FormProps {
   title: string;
@@ -125,22 +124,34 @@ function StorageForm({ config, onClose, onSave }: { config: SoundConfig; onClose
   );
 }
 
-export function TesterDialog({ open, ...p }: { open: boolean; ids: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
+export function TesterDialog({ open, ...p }: { open: boolean; selected: Tester[]; onClose: () => void; onSave: (v: Tester[]) => void }) {
   return open ? <TesterForm {...p} /> : null;
 }
-function TesterForm({ ids, onClose, onSave }: { ids: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
-  const { users, loadUsers } = useApp();
+function TesterForm({ selected, onClose, onSave }: { selected: Tester[]; onClose: () => void; onSave: (v: Tester[]) => void }) {
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState(ids);
+  const [sel, setSel] = useState(selected);
+  const [found, setFound] = useState<Tester[] | null>(null);
   const [error, setError] = useState("");
+  const term = q.trim();
   useEffect(() => {
-    loadUsers().catch((e) => setError((e as Error).message));
-  }, [loadUsers]);
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const hit = (users || []).filter((u) => !s || [u.username, u.displayName, u.id, u.email].join(" ").toLowerCase().includes(s));
-    return hit.sort((a, b) => Number(ids.includes(b.id)) - Number(ids.includes(a.id))).slice(0, 50);
-  }, [users, q, ids]);
+    let live = true;
+    setError("");
+    const t = setTimeout(
+      () =>
+        soundApi.users(term).then(
+          (r) => live && setFound(r),
+          (e) => live && (setFound([]), setError((e as Error).message)),
+        ),
+      term ? 250 : 0,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [term]);
+  // 没搜索时，已选的排在最前面
+  const rows = term || !found ? found || [] : [...selected, ...found.filter((u) => !selected.some((s) => s.id === u.id))];
+  const name = (u: Tester) => u.displayName || u.username || u.id;
   return (
     <Dialog
       open
@@ -159,17 +170,17 @@ function TesterForm({ ids, onClose, onSave }: { ids: string[]; onClose: () => vo
         </>
       }
     >
-      <SearchInput value={q} onChange={setQ} placeholder="账号、昵称、邮箱或 ID" aria-label="搜索账号" />
+      <SearchInput value={q} onChange={setQ} placeholder="账号、昵称或 ID" aria-label="搜索账号" />
       <div className="snd-userlist">
         {rows.map((u) => (
           <div key={u.id} className="snd-user">
             <Checkbox
-              checked={sel.includes(u.id)}
-              onChange={(on) => setSel(on ? [...sel, u.id] : sel.filter((x) => x !== u.id))}
+              checked={sel.some((x) => x.id === u.id)}
+              onChange={(on) => setSel(on ? [...sel, u] : sel.filter((x) => x.id !== u.id))}
               label={
                 <span className="snd-user__who">
-                  <Avatar name={displayName(u)} size={26} />
-                  {displayName(u)}
+                  <Avatar name={name(u)} size={26} />
+                  {name(u)}
                 </span>
               }
             />
@@ -177,7 +188,7 @@ function TesterForm({ ids, onClose, onSave }: { ids: string[]; onClose: () => vo
           </div>
         ))}
         {!rows.length &&
-          (error || users ? (
+          (found ? (
             <EmptyState size="sm" icon={<Users />} title={error ? "账号读取失败" : "没有找到"} reason={error || "换个关键词试试。"} actions={null} />
           ) : (
             <p className="hh-muted">正在读取…</p>

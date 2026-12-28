@@ -7,20 +7,14 @@ import { ApiError } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
 import { KV } from "@/components/kit";
 import { fmtTime, num } from "@/lib/format";
-import { credits, isFinished, kindName, kindsText, ORDER_STATUS, refunded, seconds, soundApi, yuanE6, type OrderFilter, type SoundOrder, type SoundUsage } from "@/lib/sound";
-import { displayName, useApp } from "@/store/app";
+import { credits, creditsShort, isFinished, kindName, kindsText, ORDER_STATUS, refunded, seconds, soundApi, yuanE6, type OrderFilter, type SoundOrder, type SoundUsage } from "@/lib/sound";
+import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
 import "./sound.css";
 
 const PAGE = 20;
 
-function useNames() {
-  const { users, loadUsers } = useApp();
-  useEffect(() => {
-    loadUsers().catch(() => undefined);
-  }, [loadUsers]);
-  return (id: string) => displayName(users?.find((u) => u.id === id)) || id;
-}
+const name = (o: SoundOrder) => o.username || o.userId;
 
 const Status = ({ o }: { o: SoundOrder }) => (
   <span className="snd-status">
@@ -68,7 +62,7 @@ export function RecentOrders() {
                 <span>
                   {kindsText(o)} · {seconds(o.durationUs)}
                 </span>
-                <small>{!isFinished(o) ? `冻结 ${credits(o.reservedMicros)}` : o.status === "failed" ? `退回 ${credits(refunded(o))}` : `已扣 ${credits(o.chargedMicros)}`}</small>
+                <small>{!isFinished(o) ? `冻结 ${creditsShort(o.reservedMicros)}` : o.status === "failed" ? `退回 ${creditsShort(refunded(o))}` : `已扣 ${creditsShort(o.chargedMicros)}`}</small>
                 <b className={`hh-text--${o.needsReview ? "warning" : s?.tone}`}>{o.needsReview ? "待核对" : s?.label || o.status}</b>
               </button>
             );
@@ -83,7 +77,6 @@ export function RecentOrders() {
 /* ---------------- 全部订单 ---------------- */
 export function SoundOrders({ filter: raw }: { filter?: string }) {
   const goSub = useApp((s) => s.goSub);
-  const name = useNames();
   const filter: OrderFilter = raw === "failed" || raw === "review" ? raw : "all";
   /** 每一页的起点；最后一个是当前页 */
   const [trail, setTrail] = useState<string[]>([""]);
@@ -107,13 +100,13 @@ export function SoundOrders({ filter: raw }: { filter?: string }) {
 
   const cols: Column<SoundOrder>[] = [
     { key: "at", title: "时间", muted: true, render: (o) => fmtTime(new Date(o.createdMs).toISOString()) },
-    { key: "user", title: "用户", render: (o) => <span title={o.userId}>{name(o.userId)}</span> },
+    { key: "user", title: "用户", render: (o) => <span title={o.userId}>{name(o)}</span> },
     { key: "kinds", title: "类别", render: (o) => kindsText(o) },
     { key: "sec", title: "时长", align: "right", render: (o) => seconds(o.durationUs) },
     { key: "status", title: "状态", render: (o) => <Status o={o} /> },
-    { key: "held", title: "冻结", align: "right", render: (o) => credits(o.reservedMicros) },
-    { key: "paid", title: "实扣", align: "right", render: (o) => (isFinished(o) ? <b>{credits(o.chargedMicros)}</b> : "—") },
-    { key: "back", title: "退回", align: "right", render: (o) => (isFinished(o) ? credits(refunded(o)) : "—") },
+    { key: "held", title: "冻结", align: "right", render: (o) => creditsShort(o.reservedMicros) },
+    { key: "paid", title: "实扣", align: "right", render: (o) => (isFinished(o) ? <b>{creditsShort(o.chargedMicros)}</b> : "—") },
+    { key: "back", title: "退回", align: "right", render: (o) => (isFinished(o) ? creditsShort(refunded(o)) : "—") },
     { key: "cost", title: "成本（约）", align: "right", render: (o) => yuanE6(o.costYuanE6) },
   ];
   const pickFilter = (f: OrderFilter) => {
@@ -153,7 +146,7 @@ export function SoundOrders({ filter: raw }: { filter?: string }) {
           />
         }
       >
-        {filter === "review" && <p className="snd-tip">接口超时或回应不完整的单。积分已全退，但供应商可能已收费，请对照火山引擎账单核对。</p>}
+        {filter === "review" && <p className="snd-tip">接口超时或回应不完整的单。没交付的部分已退积分，但供应商可能已收费，请对照火山引擎账单。</p>}
         {error ? (
           <EmptyState icon={<AlertTriangle />} tone="danger" title="订单读取失败" reason={error} actions={<Button onClick={() => setTick(tick + 1)}>重试</Button>} />
         ) : (
@@ -195,12 +188,11 @@ export function SoundOrders({ filter: raw }: { filter?: string }) {
 
 /* ---------------- 明细 ---------------- */
 function OrderDetail({ o, onClose }: { o: SoundOrder | null; onClose: () => void }) {
-  const name = useNames();
   const go = useApp((s) => s.go);
   if (!o) return null;
   const list = o.lines.reduce((n, l) => n + l.micros, 0);
   const rows: [ReactNode, ReactNode][] = [
-    ["用户", <button type="button" className="adm-linkbtn" onClick={() => go("users", o.userId)}>{name(o.userId)}</button>],
+    ["用户", <button type="button" className="adm-linkbtn" onClick={() => go("users", o.userId)}>{name(o)}</button>],
     ["下单时间", fmtTime(new Date(o.createdMs).toISOString())],
     ["时长", seconds(o.durationUs)],
   ];
@@ -259,8 +251,8 @@ export function UsageCard({ cost, title = "用量", links }: { cost?: boolean; t
         ["没拆开", num(u.partial)],
         ["失败", num(u.failed)],
         ["待核对", num(u.review), u.review ? "is-warn" : ""],
-        ["实扣积分", credits(u.chargedMicros)],
-        ["退回积分", credits(u.refundedMicros)],
+        ["实扣积分", creditsShort(u.chargedMicros)],
+        ["退回积分", creditsShort(u.refundedMicros)],
         ...(cost ? ([["接口成本（约）", yuanE6(u.costYuanE6)]] as [string, string][]) : []),
       ]
     : [];

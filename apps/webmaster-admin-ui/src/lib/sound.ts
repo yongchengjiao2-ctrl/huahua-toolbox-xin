@@ -25,10 +25,15 @@ export const RATES: { id: RateId; name: string; desc: string }[] = [
 export const MODE_LABEL: Record<Mode, string> = { off: "关闭", test: "管理员测试", live: "正式运营" };
 export const LIMITS: Record<Action, { min: number; max: number }> = { design: { min: 4, max: 60 }, split: { min: 2, max: 60 } };
 
+export interface Tester {
+  id: string;
+  username: string;
+  displayName?: string;
+}
 export interface SoundConfig {
   version: string;
   mode: Mode;
-  testerIds: string[];
+  testers: Tester[];
   model: string;
   hasKey: boolean;
   storage: { bucket: string; hasKey: boolean };
@@ -55,6 +60,7 @@ export interface SoundOrder {
   jobId: string;
   requestId: string;
   userId: string;
+  username: string;
   action: Action;
   kinds: Kind[];
   durationUs: number;
@@ -90,7 +96,7 @@ function normalize(c: SoundConfig): SoundConfig {
     ...c,
     version: String(c.version ?? ""),
     mode: c.mode || "off",
-    testerIds: c.testerIds || [],
+    testers: c.testers || [],
     model: c.model || "",
     hasKey: !!c.hasKey,
     storage: { bucket: c.storage?.bucket || "", hasKey: !!c.storage?.hasKey },
@@ -108,11 +114,12 @@ export const soundApi = {
   config: () => request<SoundConfig>(BASE + "/config").then(normalize),
   /** 密钥留空 = 保留原来的；version 对不上时服务端返回 409，不会覆盖别人的修改 */
   save: (c: SoundConfig, secrets: SoundSecrets = {}, confirmLive = false) => {
-    const { hasKey: _k, storage, ...rest } = c;
+    const { hasKey: _k, storage, testers, ...rest } = c;
     return request<SoundConfig>(BASE + "/config", {
       method: "PUT",
       json: {
         ...rest,
+        testerIds: testers.map((t) => t.id),
         storage: { bucket: storage.bucket, ...(secrets.accessKey ? { accessKey: secrets.accessKey } : {}), ...(secrets.secretKey ? { secretKey: secrets.secretKey } : {}) },
         ...(secrets.apiKey ? { apiKey: secrets.apiKey } : {}),
         ...(confirmLive ? { confirmLive: true } : {}),
@@ -121,6 +128,8 @@ export const soundApi = {
   },
   check: (target: "seed" | "storage") =>
     request<SoundCheck>(BASE + "/check", { json: { target } }).then((r) => ({ ok: !!r.ok, checked: r.checked || [], skipped: r.skipped || [], message: r.message || "" })),
+  /** 选测试账号：按账号、昵称或 ID 搜，最多 30 个 */
+  users: (q: string) => request<{ items: Tester[] | null }>(BASE + "/users", { query: { q } }).then((r) => r.items || []),
   usage: (days: number) => request<SoundUsage>(BASE + "/usage", { query: { days } }),
   orders: async (before: string, filter: OrderFilter, limit: number) => {
     const hit = (o: SoundOrder) => filter === "all" || (filter === "failed" ? o.status === "failed" : o.needsReview);
@@ -143,7 +152,7 @@ export const isConflict = (e: unknown) => e instanceof ApiError && e.status === 
 /* ---------------- 编辑中的配置 ---------------- */
 export interface Draft {
   mode: Mode;
-  testerIds: string[];
+  testers: Tester[];
   /** 输入框原文；空 = 没填 */
   price: Record<RateId, string>;
   open: Record<Kind | "split", boolean>;
@@ -154,7 +163,7 @@ const show = (m: number | null) => (m == null ? "" : String(m / 1e6));
 export function draftOf(c: SoundConfig): Draft {
   return {
     mode: c.mode,
-    testerIds: c.testerIds,
+    testers: c.testers,
     price: { base: show(c.baseMicros), split: show(c.splitMicros), ...(Object.fromEntries(KINDS.map(({ id }) => [id, show(c.kinds[id].micros)])) as Record<Kind, string>) },
     open: { split: c.splitOpen, ...(Object.fromEntries(KINDS.map(({ id }) => [id, c.kinds[id].open])) as Record<Kind, boolean>) },
     cost: { generate: String(c.cost.generateYuanPerMin), split: String(c.cost.splitYuanPerMin) },
@@ -182,7 +191,7 @@ export function applyDraft(c: SoundConfig, d: Draft): SoundConfig | null {
   return {
     ...c,
     mode: d.mode,
-    testerIds: d.testerIds,
+    testers: d.testers,
     baseMicros: r.base!,
     splitMicros: r.split!,
     splitOpen: isOpen(d, "split"),
@@ -196,7 +205,8 @@ export function changesOf(c: SoundConfig, d: Draft): string[] {
   const b = draftOf(c);
   const out: string[] = [];
   if (b.mode !== d.mode) out.push(`模式改为${MODE_LABEL[d.mode]}`);
-  if ([...b.testerIds].sort().join() !== [...d.testerIds].sort().join()) out.push("测试账号");
+  const ids = (x: Draft) => x.testers.map((t) => t.id).sort().join();
+  if (ids(b) !== ids(d)) out.push("测试账号");
   for (const { id, name } of RATES) {
     const [x, y] = [rateOf(b.price[id]), rateOf(d.price[id])];
     if (x !== y) out.push(`${name}单价`);
@@ -224,7 +234,7 @@ export function needsOf(c: SoundConfig, d: Draft): Need[] {
     const priced = KINDS.find(({ id }) => rateOf(d.price[id]) != null);
     out.push({ key: "kinds", label: "至少开放一类声音", target: priced ? `snd-open-${priced.id}` : "snd-rate-fx" });
   }
-  if (d.mode === "test" && !d.testerIds.length) out.push({ key: "testers", label: "选测试账号", target: "snd-testers" });
+  if (d.mode === "test" && !d.testers.length) out.push({ key: "testers", label: "选测试账号", target: "snd-testers" });
   return out;
 }
 
@@ -260,6 +270,8 @@ export function previewOf(d: Draft, action: Action, kinds: Kind[], durationUs: n
 
 /** 至少两位、最多六位小数的积分数 */
 export const credits = (m: number) => (m / 1e6).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+/** 列表和大数字用：两位小数；不到 0.01 的照实显示 */
+export const creditsShort = (m: number) => (m > 0 && m < 10_000 ? credits(m) : (m / 1e6).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const yuanE6 = (v: number) => (v / 1e6).toFixed(2) + " 元";
 export const seconds = (us: number) => (us / 1e6).toFixed(2) + " 秒";
 
