@@ -142,14 +142,19 @@ func (tm *TaskManager) QuoteForTask(in SubmitTaskInput) (TaskQuotePlan, error) {
 		AccountScope:          acctScope,
 	})
 	if noPoints && !q.Waived {
-		// core-engine 未开启积分计费（HUAHUA_ENABLE_POINTS_BILLING!=true，首月全开放）：membership 冻结 0 积分，报价同样显示免扣。
-		q.Waived = true
-		q.WaivedReason = "当前处于首月全开放体验期，本次生成不扣花花积分"
-		q.PayableMicros = 0
-		q.PayablePoints = 0
-		q.RuleSummary = "本次免扣 0 " + defaultStr(ps.GetConfig().CurrencyUnitName, "积分")
+		// core-engine 未开启积分计费（站长后台「积分收费」关闭，首月全开放）：membership 冻结 0 积分，报价同样显示免扣。
+		waiveQuote(&q, defaultStr(ps.GetConfig().CurrencyUnitName, "积分"))
 	}
 	plan.Quote = &q
 	plan.ChargeMicros = q.FormalMicros
 	return plan, nil
+}
+
+// waiveQuote 把报价改成首月全开放的免扣报价。
+func waiveQuote(q *PriceQuote, unit string) {
+	q.Waived = true
+	q.WaivedReason = "当前处于首月全开放体验期，本次生成不扣花花积分"
+	q.PayableMicros = 0
+	q.PayablePoints = 0
+	q.RuleSummary = "本次免扣 0 " + unit
 }

@@ -108,7 +108,7 @@ docker compose --env-file .env.server -f docker-compose.server.yml up -d
 画布引擎（`yingce-engine`）和 Agent 运行时（Node）都在 `huahua-server` 镜像里，由 `core-engine` 拉起并保持运行。引擎只监听容器内的本机地址，浏览器的所有请求（含多人协作 WebSocket）都经 `core-engine` 转发。
 
 - **账号**：只认花花工具箱的登录。没登录只能打开只读分享链接。
-- **计费**：每次生成按任务所属账号扣积分，团队空间里的生成扣该团队的积分池。`HUAHUA_ENABLE_POINTS_BILLING` 留空时是「首月全开放」，不扣积分；要收费请设为 `true`。
+- **计费**：每次生成按任务所属账号扣积分，团队空间里的生成扣该团队的积分池。默认「首月全开放」，不扣积分。要收费，在站长后台「价格中心 → 积分收费」打开，立即生效，不用重启。`HUAHUA_ENABLE_POINTS_BILLING` 只在后台从没切换过时起作用；切换过后以后台为准（存在 `/data/points_billing.json`）。
 - **数据库**：默认 SQLite，存在 `/data`。要用 PostgreSQL：
   ```bash
   ./install-server.sh --canvas-db postgres

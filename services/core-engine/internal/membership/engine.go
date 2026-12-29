@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 )
 
 // runtimeIsTesting indirection allows unit tests to deterministically verify non-test production behavior.
@@ -296,30 +298,47 @@ func defaultScenePricingPoints() map[string]int64 {
 }
 
 type Engine struct {
-	mu                     sync.Mutex
-	storageFile            string
-	plans                  map[PlanTier]MembershipPlan
-	products               map[string]TopupProduct
-	scenePricing           map[string]int64 // base points per invocation in microcredits
-	leasePrivKey           ed25519.PrivateKey
-	leasePubKey            ed25519.PublicKey
-	trustedLeasePubKey     ed25519.PublicKey
-	trustedLeasePubKeys    map[string]ed25519.PublicKey
-	envPinnedPubKey        bool
-	leaseSharedSecret      []byte
-	localMachineID         string
-	firstMonthFreeNoPoints bool
-	spendObserver          SpendObserver
-	now                    func() time.Time
-	data                   persistentSnapshot
+	mu                  sync.Mutex
+	storageFile         string
+	plans               map[PlanTier]MembershipPlan
+	products            map[string]TopupProduct
+	scenePricing        map[string]int64 // base points per invocation in microcredits
+	leasePrivKey        ed25519.PrivateKey
+	leasePubKey         ed25519.PublicKey
+	trustedLeasePubKey  ed25519.PublicKey
+	trustedLeasePubKeys map[string]ed25519.PublicKey
+	envPinnedPubKey     bool
+	leaseSharedSecret   []byte
+	localMachineID      string
+	freeFlag            *billingpolicy.Flag
+	spendObserver       SpendObserver
+	now                 func() time.Time
+	data                persistentSnapshot
 }
 
 // SetFirstMonthFreeNoPoints enables the "First-Month All-Access Free & Zero-Points" policy:
 // all tools waive credit charges (0 points deducted) and accounts within their 30-day launch window receive full access.
 func (e *Engine) SetFirstMonthFreeNoPoints(enabled bool) {
 	e.mu.Lock()
-	e.firstMonthFreeNoPoints = enabled
+	if e.freeFlag == nil {
+		e.freeFlag = new(billingpolicy.Flag)
+	}
+	e.freeFlag.SetFree(enabled)
 	e.mu.Unlock()
+}
+
+// ShareFirstMonthFree 改用共享标志。会员、授权、权益共用同一份，改任意一处三处一起变（HC-28）。
+func (e *Engine) ShareFirstMonthFree(flag *billingpolicy.Flag) {
+	e.mu.Lock()
+	e.freeFlag = flag
+	e.mu.Unlock()
+}
+
+// FirstMonthFreeNoPoints 返回当前是否「首月全开放、不扣积分」。
+func (e *Engine) FirstMonthFreeNoPoints() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.freeFlag.Free()
 }
 
 func NewEngine(dataDir string) (*Engine, error) {
@@ -1518,7 +1537,7 @@ func (e *Engine) UpdateScenePricing(updates map[string]int64) error {
 }
 
 func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
-	if e.firstMonthFreeNoPoints {
+	if e.freeFlag.Free() {
 		return 0, 0, 10000
 	}
 	base := customBaseMicros

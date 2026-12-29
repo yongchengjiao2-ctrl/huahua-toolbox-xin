@@ -467,6 +467,10 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 		resTeamID = res.TeamID
 		resTeamName = res.TeamName
 		reservedMicros = res.ReservedMicros
+		if reservedMicros == 0 && quotePtr != nil && quotePtr.PayableMicros > 0 && tm.membership.FirstMonthFreeNoPoints() {
+			// 报价之后、冻结之前站长关掉了收费：实际没有冻结，任务里的报价跟着改成免扣（HC-28）。
+			waiveQuote(quotePtr, defaultStr(tm.PricingStore().GetConfig().CurrencyUnitName, "积分"))
+		}
 	}
 
 	now := time.Now()
@@ -737,6 +741,13 @@ func (tm *TaskManager) loadPersistedTasks() {
 		if t.Status == "generating" || t.Status == "pending" {
 			t.Status = "failed"
 			t.ErrorMessage = "服务重启导致运行中任务中断"
+			// HC-28：中断的任务要退回冻结，否则积分一直冻着。已结算或已退回的不会重复退；
+			// 任务文件没来得及保存也没关系，下次启动再退一次是空操作。
+			if t.ReservationID != "" && tm.membership != nil {
+				if res, _, err := tm.membership.RefundReservation(t.ReservationID, t.ErrorMessage); err == nil && res != nil {
+					t.RefundedMicros = res.RefundedMicros
+				}
+			}
 			t.CompletedAt = &now
 		}
 		tm.tasks[t.ID] = t

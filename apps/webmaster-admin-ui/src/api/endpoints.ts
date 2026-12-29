@@ -21,6 +21,7 @@ import type {
   ManualReview,
   PaymentNotification,
   PaymentProvidersResponse,
+  PointsBillingState,
   PriceConfig,
   PriceRule,
   ReviewResult,
@@ -223,6 +224,9 @@ export const finance = {
   applications: () => request<{ items: ApplicationItem[] | null }>("/api/v1/webmaster/applications").then((r) => r.items || []),
   features: (appId: string) => request<{ items: FeatureItem[] | null }>("/api/v1/webmaster/features", { query: { appId } }).then((r) => r.items || []),
   price: (appId: string, featureId: string) => request<PriceConfig>("/api/v1/webmaster/feature-prices", { query: { appId, featureId } }),
+  /** 积分收费开关（HC-28）：rev 不符时 409（他人已改） */
+  pointsBilling: () => request<PointsBillingState>("/api/v1/webmaster/points-billing"),
+  setPointsBilling: (enabled: boolean, rev: number) => request<PointsBillingState>("/api/v1/webmaster/points-billing", { method: "PUT", json: { enabled, rev, confirm: true } }),
   /** 保存价格草稿：revision 不符时 409（他人已改） */
   savePrice: (rule: PriceRule) =>
     request<{ revision: number; draft: boolean }>("/api/v1/webmaster/feature-prices", {

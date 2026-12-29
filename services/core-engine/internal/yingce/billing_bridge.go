@@ -41,6 +41,11 @@ func (b *BillingBridge) SetUsageObserver(fn UsageObserver) {
 	b.mu.Unlock()
 }
 
+// enforcing：站长关掉积分收费时，预检也不拦（HC-28）。
+func (b *BillingBridge) enforcing() bool {
+	return b.enforce && (b.membership == nil || !b.membership.FirstMonthFreeNoPoints())
+}
+
 func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *http.Request) (userID, username, role string, ok bool)) {
 	if mux == nil {
 		return
@@ -71,7 +76,7 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":              true,
 			"bridgeReady":     true,
-			"enforceBilling":  b.enforce,
+			"enforceBilling":  b.enforcing(),
 			"userId":          uid,
 			"username":        uname,
 			"role":            role,
@@ -107,14 +112,14 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 
 		allowed := true
 		reason := "当前处于全功能开放阶段，已通过画布计费预检（支付口子已联动预留）"
-		if b.enforce && req.EstimatedUnits > 0 && balancePoints < req.EstimatedUnits {
+		if b.enforcing() && req.EstimatedUnits > 0 && balancePoints < req.EstimatedUnits {
 			allowed = false
 			reason = "花花积分余额不足，请前往统一收银台充值后继续生成"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":             true,
 			"allowed":        allowed,
-			"enforceBilling": b.enforce,
+			"enforceBilling": b.enforcing(),
 			"balancePoints":  balancePoints,
 			"estimatedUnits": req.EstimatedUnits,
 			"reservationId":  "yc_res_" + strings.ReplaceAll(time.Now().Format("20060102150405.000"), ".", ""),
@@ -153,8 +158,8 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":             true,
 			"settled":        true,
-			"chargedUnits":   func() int64 { if b.enforce { return req.UsedUnits }; return 0 }(),
-			"enforceBilling": b.enforce,
+			"chargedUnits":   func() int64 { if b.enforcing() { return req.UsedUnits }; return 0 }(),
+			"enforceBilling": b.enforcing(),
 			"reservationId":  req.ReservationID,
 			"settledAt":      time.Now().Format(time.RFC3339),
 		})
