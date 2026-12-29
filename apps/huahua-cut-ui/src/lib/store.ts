@@ -1,5 +1,6 @@
 import { tellKept } from "./keptSound";
 import { landings, line } from "./landings";
+import { lookAt } from "@/editor/crew/lookAt";
 import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
@@ -537,7 +538,7 @@ export const useCut = create<State>((put, get) => {
       } catch {
         /* 一条处理不了，不连累后面的 */
       }
-    }, (ev) => get().view === "editor" && ev.projectId === get().project?.id);
+    }, (ev) => get().view === "editor" && ev.projectId === get().project?.id, lookAt);
     es.onmessage = (m) => {
       try {
         flow.push(JSON.parse(m.data));
@@ -1040,7 +1041,7 @@ export const useCut = create<State>((put, get) => {
       }
       case "plan.patch": {
         if (!cur || ev.projectId !== cur.id || !ev.rev || ev.rev <= cur.rev) return;
-        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string; markers?: Project["markers"] };
+        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string; markers?: Project["markers"]; /** 导入素材 */ bin?: Pick<Project, "media" | "folders" | "width" | "height"> };
         if (cur.rev !== patch.base) {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
@@ -1051,7 +1052,7 @@ export const useCut = create<State>((put, get) => {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
         }
-        const project = { ...base, tracks, markers: patch.markers ?? base.markers, rev: ev.rev, updatedAt: patch.updatedAt };
+        const project = { ...base, ...patch.bin, tracks, markers: patch.markers ?? base.markers, rev: ev.rev, updatedAt: patch.updatedAt };
         const view = descend(project, st.inside).project;
         const selection = st.selection.filter(id => findClip(view, id));
         if (!st.settings.followOff && !st.inside.length) crewFollow.to = landedAt(base, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;

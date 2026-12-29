@@ -798,7 +798,8 @@ export function Timeline() {
       ctx.fill();
       if (drag?.kind === "sound" && drag.d.on) drawSay(ctx, drag.d.say, drag.x, drag.y, W);
       loadThumbs();
-      if (batch === st().mcpPreview || st().inside.length) putOn.drawn = true;
+      // 刚滚动过、还没按新位置画的不算
+      if ((batch === st().mcpPreview || st().inside.length) && el && Math.abs(el.scrollTop - view.st) < 1 && Math.abs(el.scrollLeft - view.sl) < 1) putOn.drawn = true;
     };
     dirty.current = true;
     // Render temporary tracks in the same frame as their preview badge.

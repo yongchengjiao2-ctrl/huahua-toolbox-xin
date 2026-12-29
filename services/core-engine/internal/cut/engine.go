@@ -877,6 +877,11 @@ func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, f
 		h.imports = append(h.imports, mark)
 	}
 	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: p.Rev, Actor: &actor, Label: "import_media"})
+	if e.Hub.Count() > 0 { // 边剪边导入时，界面不用整份重读就能接上后面的几段
+		patch := trackDelta(p, p)
+		patch.Base, patch.Bin = p.Rev-1, &binPatch{Media: p.Media, Folders: p.Folders, Width: p.Width, Height: p.Height}
+		e.Hub.Publish(Event{Type: "plan.patch", ProjectID: projectID, Rev: p.Rev, Data: patch})
+	}
 	return cloneProject(p), nil
 }
 

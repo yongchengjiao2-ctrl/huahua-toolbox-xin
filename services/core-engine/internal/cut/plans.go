@@ -423,6 +423,16 @@ type planPatch struct {
 	UpdatedAt time.Time         `json:"updatedAt"`
 	// Markers：标记变了才带。不带的话界面版本会断档，只能整份重读，后面几段就会一次全冒出来
 	Markers *[]*Marker `json:"markers,omitempty"`
+	// Bin：导入素材时带上素材面板的内容，同样是为了不断档
+	Bin *binPatch `json:"bin,omitempty"`
+}
+
+// binPatch 导入素材会改到的全部内容，字段名和 Project 一样，界面直接盖上去。
+type binPatch struct {
+	Media   []*Media `json:"media"`
+	Folders []string `json:"folders"`
+	Width   int      `json:"width"`
+	Height  int      `json:"height"`
 }
 
 func trackPatch(prev, next *Project) *planPatch {

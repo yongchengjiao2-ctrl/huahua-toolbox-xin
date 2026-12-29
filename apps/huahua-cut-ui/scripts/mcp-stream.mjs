@@ -71,6 +71,8 @@ async function check(title, id, t0, returned) {
   if (process.env.TRACE) console.log("细账：\n", (await ui.page.evaluate(() => window.vt || [])).filter(([t]) => t >= t0 && t < t0 + 4500).map(([t, ...r]) => `${t - t0} ${r.join(" ")}`).join("\n"));
   assert.ok(most >= 3 && three > 1500, "应有三个以上光标同时在动");
   assert.equal(burst(rec), 1, "不能有两段在同一帧冒出来");
+  assert.equal(burst(rec, "seen"), 1, "轨道滚进视野时，不能有两段一起露出来");
+  assert.deepEqual(ALL.filter((n) => rec.seen[n] === undefined), [], "每一段都要落在看得见的地方");
   assert.ok(rec.lands.length >= 30 && closest(rec) >= 45, `引擎要一段一段地写：写了 ${rec.lands.length} 次，最近的两次只隔 ${closest(rec)} 毫秒`);
   assert.deepEqual(ALL.filter((n) => !rec.paints[n]), [], "每一段都要在时间线上出现过");
   // 播放器跟着看得到画面：第一个镜头落下后 1 秒内出现它的颜色，之后陆续换成别的镜头
@@ -170,7 +172,7 @@ try {
   assert.equal((await ui.record()).stage.at(-1)[1], "0,0,0", "撤回后播放器一起恢复");
 
   // ---- 5. 执行中自己滚动：停止跟随，一键恢复；再断线重连、调速度、立即完成 ----
-  const slow = await http.call("batch_edit", { projectId: d.id, async: true, ops: toOps(d.steps.镜头) });
+  const slow = await http.call("batch_edit", { projectId: d.id, async: true, ops: toOps([...d.steps.镜头, ...d.steps.字幕]) }); // 够长：机器忙时点得慢，断线那一刻也还没写完
   assert.equal(slow.status, "running");
   await landed(2);
   const canvas = await ui.page.locator(".tl-scroll canvas").boundingBox();

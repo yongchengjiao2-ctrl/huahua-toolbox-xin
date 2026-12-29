@@ -1,7 +1,7 @@
 // 多光标的纯计算与混音对照：node scripts/crew.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ease, fadeIn, FollowGate, placeLabels } from "../src/editor/crew/motion.ts";
+import { ease, fadeIn, FollowGate, placeLabels, scrollFor } from "../src/editor/crew/motion.ts";
 import { mixGain } from "../src/editor/mix.ts";
 
 assert.equal(ease(0), 0);
@@ -32,4 +32,16 @@ for (const v of vectors) for (const t of v.project.tracks) for (const c of t.cli
   assert.ok(Math.abs(got - want) < 1e-5, `${v.name} ${c.id} @${i / 20}s 预览 ${got} 导出 ${want}`);
   n++;
 });
+{ // 落下的那一行看不见才滚，只滚刚好够的距离；按着鼠标不放时一直不抢
+  const see = (y, top, h = 46) => scrollFor({ y, h }, top, 224, 27);
+  assert.deepEqual([see(27, 0), see(150, 0), see(220, 0), see(73, 60), see(27, 60)], [0, 0, 48, 46, 0]);
+  assert.equal(see(220, 48), 48, "滚过去以后就不再动");
+  assert.equal(scrollFor({ y: 27, h: 56 }, 0, 60, 27), 0, "时间线很矮、整行放不下时对齐行顶，不来回滚");
+  const g = new FollowGate();
+  g.userScrolled(0); g.pressed = true;
+  assert.ok(!g.free(60_000) && !g.allow(60_000));
+  g.pressed = false;
+  assert.ok(g.free(60_000) && g.allow(60_000));
+  g.moved(61_000); assert.ok(!g.allow(61_100) && g.free(61_100) && g.allow(61_300));
+}
 console.log(`光标计算通过；混音 ${n} 项与引擎一致`);
