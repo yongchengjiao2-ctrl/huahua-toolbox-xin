@@ -59,6 +59,7 @@ type scannedEpisode struct {
 	// Direct marks a plain media address that is saved as-is instead of going through the downloader.
 	PlayURL       string `json:"playUrl,omitempty"`
 	DramaPage     string `json:"dramaPage,omitempty"`
+	dramaFallback []string
 	MediaPlatform string `json:"mediaPlatform,omitempty"`
 	Direct        bool   `json:"direct,omitempty"`
 }

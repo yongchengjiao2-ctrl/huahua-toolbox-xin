@@ -19,3 +19,10 @@ test("解锁和超时不影响后面的分集", () => {
   assert.equal(["login_required", "login_expired", "region"].every(stopsQueue), true);
   assert.equal(["locked", "unavailable", "timeout", "login_apply", ""].some(stopsQueue), false);
 });
+
+test("TikTok 目录无地址时可重登，视频服务器错误可单独重试", () => {
+  assert.deepEqual(failActions("drama_access"), ["login", "proxy", "retry"]);
+  assert.deepEqual(failActions("drama_media"), ["retry", "proxy", "login"]);
+  assert.ok(isLoginFail("drama_access") && isLoginFail("drama_media"));
+  assert.equal(stopsQueue("drama_media"), false);
+});

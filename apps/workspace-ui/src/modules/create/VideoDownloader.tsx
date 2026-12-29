@@ -214,7 +214,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const resumeBlocked = async (plat: LoginPlatform) => {
     const blocked = itemsRef.current.filter((it) => isLoginFail(it.errorCode) && detectPlatform(it.ep.url) === plat);
     if (blocked.length) await runDownload(blocked.map((it) => it.ep));
-    else if (links.length && !episodes.length) await scan();
+    else if (links.length && (!episodes.length || scanFailPlat === plat)) await scan();
   };
 
   /** 客户端里直接弹登录窗口，网页版展开导入框 */
@@ -227,7 +227,8 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const loginInApp = async (plat: LoginPlatform) => {
     setLoggingIn(true);
     try {
-      const blocked = itemsRef.current.some((it) => it.errorCode === "login_expired" && detectPlatform(it.ep.url) === plat);
+      const renew = (code?: string) => code === "login_expired" || code === "drama_access" || code === "drama_media";
+      const blocked = (scanFailPlat === plat && renew(scanCode)) || itemsRef.current.some((it) => renew(it.errorCode) && detectPlatform(it.ep.url) === plat);
       const res = await openPlatformLogin(plat, undefined, isExpired(plat) || blocked);
       if (!res) return;
       if (!res.ok) {
@@ -297,6 +298,8 @@ export default function VideoDownloader(_props: ToolPageProps) {
     }
     setScanError("");
     setScanCode("");
+    setScanFailPlat("");
+    setLoginFor(null);
     setScanning(true);
     setEpisodes([]);
     setPicked(new Set());
@@ -363,7 +366,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const pickNone = () => setPicked(new Set());
   const applyRange = () => {
     const range = parseRange(rangeText, Math.max(...episodes.map((ep) => ep.index)));
-    const r = new Set(episodes.map((ep) => ep.index).filter((i) => range.has(i)));
+    const r = new Set(episodes.filter(ep => !(ep.dramaPage && ep.unavailableReason) && range.has(ep.index)).map(ep => ep.index));
     if (!r.size) return toast.warning("范围写法如：1-10, 15, 20-22");
     setPicked(r);
   };
@@ -684,11 +687,12 @@ export default function VideoDownloader(_props: ToolPageProps) {
                       key={ep.index}
                       type="button"
                       className={clsx(s.ep, picked.has(ep.index) && s.epOn)}
+                      disabled={Boolean(ep.dramaPage && ep.unavailableReason)}
                       onClick={() => toggle(ep.index)}
                       title={ep.unavailableReason || ep.title || ep.url}
                     >
                       <span className={s.epNo}>第 {pad2(ep.index)} 集</span>
-                      <span className={s.epTitle}>{ep.title || "未命名"}</span>
+                      <span className={s.epTitle}>{(ep.dramaPage && ep.unavailableReason) || ep.title || "未命名"}</span>
                       {fmtDur(ep.durationSec) && <span className={s.epDur}>{fmtDur(ep.durationSec)}</span>}
                     </button>
                   ))}

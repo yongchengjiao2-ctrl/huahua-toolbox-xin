@@ -191,3 +191,89 @@ func TestVideoDouyinPlayback(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoDramaMetadataOnlyLoginAndResume(t *testing.T) {
+	_, account := accountsAPI(t)
+	const video = "https://www.tiktok.com/@test/video/7709884180855460872"
+	withFakeSites(t, func(w http.ResponseWriter, r *http.Request) {
+		addr := ""
+		if cookie, err := r.Cookie("sessionid"); err == nil && cookie.Value == "active" {
+			addr = "https://v.tiktok.com/full"
+		}
+		fmt.Fprintf(w, `{"itemList":[{"id":"7709884180855460872","author":{"uniqueId":"test"},"video":{"duration":77,"playAddr":"%s"},"dramaInfo":{"dramaID":"7709884180855460871","dramaVideoData":{"episodeNumber":1}}}]}`, addr)
+	})
+	// Use the normal account jar while routing only to the local test server.
+	fake := videoHTTPClient
+	videoHTTPClient = func(platform string) *http.Client {
+		c := fake(platform)
+		c.Jar, _ = cookiejar.New(nil)
+		u, _ := url.Parse(sampleDrama)
+		for _, cookie := range loadVideoCookies(platform) {
+			c.Jar.SetCookies(u, []*http.Cookie{{Name: cookie.Name, Value: cookie.Value, Path: "/"}})
+		}
+		return c
+	}
+	mux := http.NewServeMux()
+	registerVideoScanRoutes(mux, "local")
+	scan := func(code, need string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/creation/video/scan", strings.NewReader(`{"urls":["`+sampleDrama+`"]}`)))
+		var res struct {
+			NeedLogin string
+			Episodes  []scannedEpisode
+			Links     []struct{ ErrorCode, Error string }
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &res) != nil || len(res.Links) != 1 || res.NeedLogin != need || res.Links[0].ErrorCode != code {
+			t.Fatal(rec.Body.String())
+		}
+		if code == "" {
+			if len(res.Episodes) != 1 || res.Episodes[0].PlayURL != "https://v.tiktok.com/full" {
+				t.Fatal(rec.Body.String())
+			}
+		} else if len(res.Episodes) != 0 || strings.Contains(res.Links[0].Error, "下架") {
+			t.Fatal(rec.Body.String())
+		}
+	}
+	scan(failLoginRequired, "tiktok")
+	if _, err := saveDramaEpisode(context.Background(), sampleDrama, video, "", filepath.Join(t.TempDir(), "one.mp4")); videoFailCode(err) != failLoginRequired {
+		t.Fatal(err)
+	}
+	saveTestLogin(t, "old", 1500000000)
+	scan(failLoginExpired, "tiktok")
+	saveTestLogin(t, "limited", 0)
+	scan(failDramaAccess, "")
+	if videoLoginState("tiktok") != loginValid {
+		t.Fatal("mistook a restricted title for an expired account")
+	}
+	if status, body := account("POST", map[string]any{"platform": "tiktok", "cookies": []videoCookie{{Name: "sessionid", Value: "active", Domain: ".tiktok.com"}}}); status != 200 {
+		t.Fatal(body)
+	}
+	scan("", "")
+}
+
+func TestVideoDramaFallbackSameEpisode(t *testing.T) {
+	accountsAPI(t)
+	const video = "https://www.tiktok.com/@test/video/7709884180855460872"
+	clip := []byte("\x00\x00\x00\x18ftypisom0000")
+	withFakeSites(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/drama/episode/item_list/":
+			fmt.Fprint(w, `{"itemList":[{"id":"7709884180855460872","author":{"uniqueId":"test"},"video":{"bitrateInfo":[{"Format":"mp4","PlayAddr":{"Width":1080,"Height":1920,"UrlList":["https://v.tiktok.com/denied","https://untrusted.example/media","https://v.tiktok.com/mirror"]}}]},"dramaInfo":{"dramaID":"7709884180855460871","dramaVideoData":{"episodeNumber":1}}}]}`)
+		case "/denied":
+			w.WriteHeader(http.StatusForbidden)
+		case "/mirror":
+			w.Write(clip)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	dst := filepath.Join(t.TempDir(), "episode.mp4")
+	if n, err := saveDramaEpisode(context.Background(), sampleDrama, video, "https://v.tiktok.com/denied", dst); err != nil || n != int64(len(clip)) {
+		t.Fatal(n, err)
+	}
+	if _, err := downloadURLToFile(context.Background(), "https://v.tiktok.com/denied", dst, true); videoFailCode(err) != failDramaMedia || !strings.Contains(err.Error(), "403") {
+		t.Fatal(err)
+	}
+}

@@ -108,7 +108,7 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama boo
 	}
 	defer resp.Body.Close()
 	if drama && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 410) {
-		return 0, newVideoFailure(failUnavailable, "tiktok")
+		return 0, &videoFailure{code: failDramaMedia, platform: "tiktok", msg: fmt.Sprintf("TikTok 视频服务器返回 HTTP %d，请检查本机登录和代理后重试", resp.StatusCode)}
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return 0, fmt.Errorf("视频流下载返回 HTTP %d", resp.StatusCode)
