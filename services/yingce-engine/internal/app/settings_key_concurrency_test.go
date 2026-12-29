@@ -20,10 +20,7 @@ func TestSettingsEncryptionKeyPublication(t *testing.T) {
 		if err != nil || !bytes.Equal(data, key) {
 			t.Fatalf("incomplete temporary key: %v", err)
 		}
-		info, err := os.Stat(temp)
-		if err != nil || info.Mode().Perm() != 0600 {
-			t.Fatalf("temporary permissions: %v", err)
-		}
+		checkPrivateSettingsKey(t, temp)
 		if _, err := os.Stat(target); !os.IsNotExist(err) {
 			t.Fatalf("key visible before publication: %v", err)
 		}
@@ -64,10 +61,7 @@ func TestSettingsEncryptionKeyLinkFallback(t *testing.T) {
 			if err != nil || !bytes.Equal(got, key) {
 				t.Fatalf("key changed: %v", err)
 			}
-			info, err := os.Stat(path)
-			if err != nil || info.Mode().Perm() != 0600 {
-				t.Fatalf("permissions: %v", err)
-			}
+			checkPrivateSettingsKey(t, path)
 		})
 	}
 }
@@ -101,13 +95,7 @@ func TestSettingsEncryptionKeyConcurrentFirstUse(t *testing.T) {
 	if len(entries) != 1 || entries[0].Name() != ".settings-key" {
 		t.Fatalf("temporary keys leaked: %v", entries)
 	}
-	info, err := entries[0].Info()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatalf("key permissions = %o", info.Mode().Perm())
-	}
+	checkPrivateSettingsKey(t, filepath.Join(dir, entries[0].Name()))
 }
 
 func TestSettingsEncryptionKeyWaitsForLegacyWriter(t *testing.T) {

@@ -458,7 +458,7 @@ func readExistingSettingsKey(path string) ([]byte, error) {
 }
 
 func publishSettingsKey(path string, key []byte, link func(string, string) error) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".settings-key-*")
+	file, err := createSettingsKeyFile(path, true)
 	if err != nil {
 		return err
 	}
@@ -480,7 +480,7 @@ func publishSettingsKey(path string, key []byte, link func(string, string) error
 		}
 		// Some filesystems prohibit hard links. O_EXCL still prevents replacement,
 		// but readers may see an incomplete file and a crash may leave it invalid.
-		fallback, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		fallback, err := createSettingsKeyFile(path, false)
 		if err != nil {
 			return err
 		}
