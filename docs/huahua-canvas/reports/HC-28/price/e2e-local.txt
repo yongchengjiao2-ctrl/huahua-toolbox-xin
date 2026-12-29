@@ -1,17 +1,17 @@
-  ✓  1 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:84:5 › P1 刚打开收费，页面还显示 0：点生成不扣、不生成，确认后再点才扣 (8.9s)
+  ✓  1 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:84:5 › P1 刚打开收费，页面还显示 0：点生成不扣、不生成，确认后再点才扣 (8.8s)
    改价前显示「6 积分」
    改价后显示「4 积分」
-   降价后 2.8 秒页面显示新价格，没有弹窗
+   降价后 3.3 秒页面显示新价格，没有弹窗
    涨价后 10.0 秒弹出提示
    切回页面时 0.1 秒显示新价格
-  ✓  2 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:106:5 › P2 已打开的页面多久看到新价格；涨价弹窗、降价不打扰 (19.5s)
-  ✓  3 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:133:5 › P3 没刷新的页面遇到降价：照常生成，按新价扣 (5.8s)
+  ✓  2 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:106:5 › P2 已打开的页面多久看到新价格；涨价弹窗、降价不打扰 (19.8s)
+  ✓  3 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:133:5 › P3 没刷新的页面遇到降价：照常生成，按新价扣 (5.9s)
    创作页显示 5 积分
-  ✓  4 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:147:5 › P4 一次出 4 张：涨价后全部不扣，只弹一次；确认后再点扣 4 张 (7.7s)
+  ✓  4 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:147:5 › P4 一次出 4 张：涨价后全部不扣，只弹一次；确认后再点扣 4 张 (8.1s)
    确认后再批准，扣 13
-  ✓  5 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:192:5 › P5 画布助手：确认前发消息不扣；等待审批时涨价，批准也不扣 (16.9s)
-   涨价前扣了 6；涨价后 12 秒没有再扣，有 4 个工序停在「价格已更新」
+  ✓  5 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:192:5 › P5 画布助手：确认前发消息不扣；等待审批时涨价，批准也不扣 (17.9s)
+   涨价前扣了 8；涨价后 12 秒没有再扣，有 4 个工序停在「价格已更新」
    确认后重试：HTTP 200
-  ✓  6 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:237:5 › P6 短剧流水线：制作途中涨价，后面的工序不再扣；确认后重试才继续 (14.1s)
-  ✓  7 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:269:5 › P7 素材解析、站长关掉收费：不需要确认；页面没有脚本错误 (12.6s)
+  ✓  6 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:237:5 › P6 短剧流水线：制作途中涨价，后面的工序不再扣；确认后重试才继续 (14.0s)
+  ✓  7 apps/huahua-canvas-ui/e2e/huahua/HC-28-price.spec.ts:269:5 › P7 素材解析、站长关掉收费：不需要确认；页面没有脚本错误 (13.6s)
   7 passed (1.8m)
