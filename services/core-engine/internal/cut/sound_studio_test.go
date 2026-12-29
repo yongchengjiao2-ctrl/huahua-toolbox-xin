@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -737,7 +738,7 @@ func TestSoundLinkOnly(t *testing.T) {
 			t.Error("输出里有", bad)
 		}
 	}
-	if st, err := os.Stat(l.path); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(l.path); err != nil || !ownFile(l.path) || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatal("会话文件权限", err)
 	}
 	// 退出、工具箱说没登录、别人能写的交接文件
@@ -752,9 +753,16 @@ func TestSoundLinkOnly(t *testing.T) {
 	}
 	b, _ := json.Marshal(map[string]any{"mode": "remote", "url": f.srv.URL, "token": token})
 	_ = os.WriteFile(e.AI.toolboxSessionPath(), b, 0o600)
-	_ = os.Chmod(e.AI.toolboxSessionPath(), 0o666)
-	if e.Sound.Config().LoggedIn {
-		t.Fatal("别人能写的交接文件不能信")
+	if runtime.GOOS == "windows" {
+		// Windows 使用所有者检查和 DPAPI，POSIX 写权限位在这里无效。
+		if !ownFile(e.AI.toolboxSessionPath()) || ownFile(filepath.Dir(e.AI.toolboxSessionPath())) {
+			t.Fatal("Windows 交接文件所有者或文件类型检查异常")
+		}
+	} else {
+		_ = os.Chmod(e.AI.toolboxSessionPath(), 0o666)
+		if e.Sound.Config().LoggedIn {
+			t.Fatal("别人能写的交接文件不能信")
+		}
 	}
 	for in, want := range map[string]string{"http://example.com": "", "https://Example.com/": "https://example.com", "https://a@b.com": "", "ftp://x": "", "http://127.0.0.1:8": "http://127.0.0.1:8"} {
 		if got := soundBase(in); got != want {
