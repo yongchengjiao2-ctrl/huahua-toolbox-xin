@@ -49,11 +49,11 @@ func TestDramaDailyStops(t *testing.T) {
 	}
 	one, first := open()
 	two, second := open()
-	stopOne, stopTwo := startDramaDailyCollector(one, first), startDramaDailyCollector(two, second)
+	stopOne, stopTwo := startDramaDailyCollector(t.Context(), one, first), startDramaDailyCollector(t.Context(), two, second)
 	file := func(dir string) string { return filepath.Join(dir, "drama-daily-collect.json") }
 	exists := func(dir string) bool { _, err := os.Stat(file(dir)); return err == nil }
 
-	runDramaDailyCollect(t.Context(), file(one), first, loc)
+	runDramaDailyCollect(t.Context(), first, loc, file(one))
 	if !exists(one) || exists(two) {
 		t.Fatal("写到了别的应用的目录")
 	}
@@ -65,7 +65,7 @@ func TestDramaDailyStops(t *testing.T) {
 	dramaDailyMu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	runDramaDailyCollect(ctx, file(two), second, loc)
+	runDramaDailyCollect(ctx, second, loc, file(two))
 	dramaDailyMu.Lock()
 	st := dramaDailyStat
 	dramaDailyMu.Unlock()
