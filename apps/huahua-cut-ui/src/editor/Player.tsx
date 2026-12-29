@@ -30,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, playInfo, stopSources, waitsPreview, yieldWhileBusy } from "./play/source";
+import { askSources, stopSources, waitsPreview, yieldWhileBusy } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -146,18 +146,18 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
 /** 从外面的复合片段带进来的：声音倍数、快放倍数、能不能边放边走（定格时不走） */
 interface Outer { gain: number; rate: number; runs: boolean; muted: boolean; /** 里面的时间正在往回走 */ back: boolean }
 const TOP: Outer = { gain: 1, rate: 1, runs: true, muted: false, back: false };
-interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string; /** 视频没解出来先垫引擎抽的画面 */ patch: boolean; /** 垫过了 */ patched: boolean; /** 播放中主画面来晚了、正垫着的素材 */ late: string; /** 播着播着在等，马上接着播 */ resting: boolean }
+interface Seen { /** 这一次要不要真的画；不画时只对时钟 */ paint: boolean; live: Set<string>; /** 有画面还没解出来，等一等 */ pending: string; /** 这一刻没有东西可画，屏幕上留着上一帧 */ hold: boolean; /** 放不了的素材 */ bad: string; /** 视频没解出来先垫引擎抽的画面 */ patch: boolean; /** 垫过了 */ patched: boolean; /** 播放中主画面来晚了、正垫着的素材 */ late: string; /** 播着播着在等，马上接着播 */ resting: boolean; /** 刚按下播放：等画面声音一起开始 */ starting: boolean }
 
-function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, patch: boolean, resting: boolean, W: number, H: number, saved: Project) {
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, ahead: boolean, draw: boolean, patch: boolean, resting: boolean, starting: boolean, W: number, H: number, saved: Project) {
   if (draw) {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
   }
-  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "", patch, patched: false, late: "", resting };
+  const seen: Seen = { paint: draw, live: new Set(), pending: "", hold: false, bad: "", patch, patched: false, late: "", resting, starting };
   const needs = planNeeds(p, t, ahead, useCut.getState().playing);
   paintTracks(ctx, pool, p, t, playing, W, H, duckSpans(saved), seen, TOP); // 人声区间由引擎按工程算，临时时间线沿用
   for (const n of needs) if (!seen.live.has(n.clip.id)) {
-    if (playing && n.lead > 0 && !(n.kind === "video" && waitsPreview(n.p, n.clip.mediaId)) && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
+    if (playing && n.lead > 0 && !(n.kind === "video" && waitsPreview(n.p, n.clip)) && n.lead <= ROLL && !n.back) { // 马上轮到：先悄悄播起来
       const s = pool.get(n.p, n.clip, n.kind, n.back, false);
       if (!s.bad) {
         s.el.muted = true;
@@ -165,8 +165,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         continue;
       }
     }
-    if (playing && n.kind === "video" && !n.back && waitsPreview(n.p, n.clip.mediaId)) { pool.still(n.p, n.clip, n.from); continue; }
-    if (playing && n.kind === "video" && !n.back && n.lead < 2.5 && playInfo(n.p, n.clip.mediaId)?.picture?.some((f) => f.status === "working")) pool.still(n.p, n.clip, n.from); // 可能来不及的，垫的画面也先备着
+    if (playing && n.kind === "video" && !n.back && waitsPreview(n.p, n.clip)) { pool.still(n.p, n.clip, n.from); continue; }
     pool.prime(n);
   }
   pool.sweep(new Set(needs.map((n) => n.clip.id)), playing, p);
@@ -201,7 +200,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
     // 画面放不了、或原片太慢：垫引擎抽的画面，抽不出来就留着上一帧；自带的声音照常放
     const standIn = (c: Clip) => {
       const im = pool.still(p, c, t), tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs, info = p.media.find((x) => x.id === c.mediaId);
-      seen.bad ||= c.mediaId!;
+      if (!seen.late) seen.bad ||= c.mediaId!;
       if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
       else if (tr.main) seen.hold = true;
       const gain = tail || tr.muted || outer.muted || c.kind === "freeze" || !info?.hasAudio || outer.back !== !!c.reversed ? 0 : mixGain(p, tr, c, t, spans(c)) * outer.gain * levelAt(c, t - c.startUs);
@@ -221,7 +220,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting ? 0.3 : 0.02);
         else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
-        if ((runs || seen.resting) && !back && waitsPreview(p, c.mediaId)) { // 原片太慢、预览还没做好
+        if ((runs || seen.resting) && !back && waitsPreview(p, c)) { // 原片太慢、预览还没做好
           standIn(c);
           continue;
         }
@@ -239,12 +238,20 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         }
         else if (runs && performance.now() - s.drawn < 500) seen.hold = true; // 播着播着差一口气：画面停一下就接上，声音不停
         else {
-          const late = outer === TOP && (runs || seen.resting) && performance.now() - Math.max(s.asked, s.drawn) > 250; // 来晚了：先垫这一段的画面，声音照常走，不让整条片子停下来等。画中画没有可垫的就先不画
-          const im = late || (seen.patch && !runs) ? pool.still(p, c, t, late ? 1e6 : 250_000) : undefined;
-          if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
-          if (im && !late) seen.patched = true;
-          else if (im && tr.main) seen.late = c.mediaId!;
-          else if (!late || tr.main) seen.pending ||= c.mediaId!;
+          const on = outer === TOP && (runs || seen.resting) && !seen.starting, wait = performance.now() - Math.max(s.asked, s.drawn);
+          const voice = tr.main && !tail && !tr.muted && !!m?.hasAudio && levelAt(c, t - c.startUs) > 0; // 声音就在这个视频里
+          if (on && !tr.main) { // 画中画来晚了：垫一张，没有可垫的先不画
+            const im = wait > 250 ? pool.still(p, c, t) : undefined;
+            if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
+            else if (wait <= 250) seen.hold = true;
+          } else if (on && (!voice || wait > 250)) { // 主画面来晚了：只停画面，时钟和声音照走。先留着上一帧，再晚就垫这一段的画面
+            if (wait > 250) { seen.late = c.mediaId!; standIn(c); }
+            else seen.hold = true;
+          } else {
+            const im = seen.patch && !runs ? pool.still(p, c, t, 250_000) : undefined;
+            if (im) { paint(im, im.naturalWidth, im.naturalHeight, c); seen.patched = true; }
+            else seen.pending ||= c.mediaId!;
+          }
         } // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
@@ -281,7 +288,7 @@ function paintInside(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, tr: 
 /** 画静止的一帧，给导出页的预览用。自己一套媒体元素，不碰播放器正在放的。paint 返回假表示视频还没解出来，等会儿再画 */
 export function stillPainter() {
   const pool = new Pool();
-  const blank = (): Seen => ({ paint: true, live: new Set(), pending: "", hold: false, bad: "", patch: false, patched: false, late: "", resting: false });
+  const blank = (): Seen => ({ paint: true, live: new Set(), pending: "", hold: false, bad: "", patch: false, patched: false, late: "", resting: false, starting: false });
   let seen = blank();
   return {
     begin() { seen = blank(); },
@@ -409,7 +416,7 @@ export function Player() {
         // 有新画面才画：24 帧的片子没必要每秒画 60 遍。播放时跟着视频出帧走，没有视频在动就按工程帧率；停着时每秒看几次就够
         const gone = now - drawnAt, step = 1000 / (p.fps || 30);
         const draw = owed || p !== drawnP || (st.playing ? (gone > step * 0.3 && pool.fresh()) || gone > step * 1.25 : t !== drawnT || gone > 120);
-        const { pending, hold, bad, patched, late } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, blankFor !== p.id || (!st.playing && stuckAt > 0 && now - calmAt > 150), buffering, W, H, st.project!);
+        const { pending, hold, bad, patched, late } = render(bctx, pool, p, at, st.playing && !(buffering && now - waitingAt > 80), early, draw, blankFor !== p.id || (!st.playing && stuckAt > 0 && now - calmAt > 150), buffering, now - playedAt < 600, W, H, st.project!);
         patchedNow = patched && !pending;
         if (pending) stuckAt ||= now;
         else if (!patched) stuckAt = 0;

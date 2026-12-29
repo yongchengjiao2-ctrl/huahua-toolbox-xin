@@ -641,7 +641,7 @@ var reSceneScore = regexp.MustCompile(`pts_time:([\d.]+)`)
 func (e *Engine) detectCuts(ctx context.Context, m *Media) ([]int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, scanTime(20*time.Minute, m.DurationUs))
 	defer cancel()
-	log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-i", m.Path, "-an", "-vf", "scale=160:-2,format=rgb24,select='gt(scene,0.3)',showinfo", "-f", "null", "-")
+	log, err := e.quietOutput(ctx, "-hide_banner", "-nostats", "-i", m.Path, "-an", "-vf", "scale=160:-2,format=rgb24,select='gt(scene,0.3)',showinfo", "-f", "null", "-")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

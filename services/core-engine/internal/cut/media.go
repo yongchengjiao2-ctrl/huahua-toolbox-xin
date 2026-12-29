@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/binary"
@@ -77,7 +78,17 @@ func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs 
 		cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", float64(max(0, atUs-back))/1e6), "-i", m.Path,
 			"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d", height), "-q:v", "4", "-y", tmp)
 		hideWindow(cmd)
-		if b, err := cmd.CombinedOutput(); err != nil {
+		var log bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &log, &log
+		start := startQuiet
+		if height >= 720 { // 播放器等着垫的画面
+			start = startOwned
+		}
+		err := start(cmd)
+		if err == nil {
+			err = cmd.Wait()
+		}
+		if b := log.Bytes(); err != nil {
 			return "", fmt.Errorf("抽帧失败: %s", strings.TrimSpace(string(b)))
 		}
 		if _, err := os.Stat(tmp); err == nil {

@@ -179,7 +179,16 @@ function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 9
 }
 
 /** 浏览器对引擎最多同时开 6 条连接。执行剪辑计划时缩略图和波形最多占 3 条，给正要看的视频留位置 */
-const crowded = () => loading + waving >= (livePlan(useCut.getState()) ? 3 : 6);
+const crowded = () => loading + waving >= (useCut.getState().playing ? 0 : livePlan(useCut.getState()) ? 3 : 6); // 播放时先不现抽，停下来再补
+
+/** 正在抽的 */
+const flying = new Map<string, HTMLImageElement>();
+/** 开始播放：没抽完的先放弃，停下来再抽，不和播放抢 */
+useCut.subscribe((s, old) => {
+  if (!s.playing || old.playing) return;
+  for (const [k, im] of flying) { im.onload = im.onerror = null; im.src = ""; thumbs.delete(k); loading--; }
+  flying.clear();
+});
 
 function loadThumbs() {
   for (const [k, url] of wanted) {
@@ -187,7 +196,9 @@ function loadThumbs() {
     wanted.delete(k);
     loading++;
     const im = new Image();
+    flying.set(k, im);
     im.onload = im.onerror = () => {
+      flying.delete(k);
       loading--;
       onAsset();
       loadThumbs();
@@ -202,7 +213,7 @@ function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
   const w = waves.get(key);
   if (w === "loading" || w instanceof Float32Array) return w;
   if (w && Date.now() < w.retry) return "failed";
-  if (livePlan(useCut.getState()) && crowded()) return "loading"; // 等空出来，画下一遍时再读
+  if ((useCut.getState().playing || livePlan(useCut.getState())) && crowded()) return "loading"; // 等空出来，画下一遍时再读
   waves.set(key, "loading");
   waving++;
   fetch(waveUrl(pid, mid))
