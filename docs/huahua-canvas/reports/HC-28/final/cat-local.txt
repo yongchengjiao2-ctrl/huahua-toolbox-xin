@@ -1,0 +1,29 @@
+✅ 浅色主题已生效
+✅ 浅色：没改过形象的账号，右下角直接是花花小猫，没有视频
+✅ 浅色：沿用已有的呼吸动画
+📸 cat-01-light-canvas
+📸 cat-02-light-launcher
+✅ 浅色：收起到最小 48px 仍是小猫
+📸 cat-03-light-min
+✅ 浅色：助手面板标题和欢迎页都是小猫
+📸 cat-04-light-panel
+✅ 可选形象 5 个，花花小猫排第一并默认选中
+📸 cat-05-settings
+✅ 还能换成别的形象
+✅ 深色主题已生效
+✅ 深色：没改过形象的账号，右下角直接是花花小猫，没有视频
+✅ 深色：沿用已有的呼吸动画
+📸 cat-01-dark-canvas
+📸 cat-02-dark-launcher
+✅ 深色：收起到最小 48px 仍是小猫
+📸 cat-03-dark-min
+✅ 深色：助手面板标题和欢迎页都是小猫
+📸 cat-04-dark-panel
+✅ 选过白狐的升级后显示 whitefox
+✅ 选过上游默认小人的升级后显示 bluefox
+请求过的形象文件 presets/bluefox.webp, presets/huahua-cat.webp, presets/orangecat.webp, presets/robot.webp, presets/whitefox.webp
+✅ 全程没有请求蓝发小人的视频、占位图和清单
+✅ 产物里没有 mascot-idle.mp4（200 text/html; charset=utf-8）
+✅ 产物里没有 mascot-idle.webp（200 text/html; charset=utf-8）
+✅ 产物里没有 avatar.json（200 text/html; charset=utf-8）
+✅ 页面报错 0 个 

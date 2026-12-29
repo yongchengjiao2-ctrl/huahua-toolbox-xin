@@ -1,0 +1,32 @@
+http://127.0.0.1:18961/yingce-canvas/doll/presets/huahua-cat.webp
+✅ 后台外观编辑器：默认预览是花花小猫
+✅ 后台默认选中「花花小猫（默认）」
+📸 cat-06-admin-editor
+外观与语言
+
+只影响本设备上的显示。
+
+主题
+浅色
+深色
+界面主题
+跟随站点
+助手形象
+花花小猫
+自定义上传
+界面语言
+切换后立即生效，并记住在本设备上。
+简体中文
+Chinese (Simplified)
+English
+English
+Français
+French
+Deutsch
+German
+日本語
+Japanese
+한국어
+Korean
+📸 cat-07-preferences
+📸 cat-08-create
