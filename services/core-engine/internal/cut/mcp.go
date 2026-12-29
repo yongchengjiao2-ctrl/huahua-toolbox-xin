@@ -94,7 +94,7 @@ func opTool(name, title, desc string, props map[string]any, required ...string) 
 }
 
 // offCentreAsk：字幕挪到侧边的唯一放行办法。
-const offCentreAsk = "仅当用户亲口要求把字幕放到侧边时才传 true。不传时字幕保持水平居中，左右位置不生效；标题、花字、贴纸不受影响"
+const offCentreAsk = "仅当用户亲口要求把字幕放到侧边或左右滑动时才传 true。不传时字幕保持水平居中，左右位置不生效，左右滑动的动画换成淡入淡出；标题、花字、贴纸不受影响"
 
 var styleSchema = anyObj("文字样式 {size(相对画布高, 0.055 常规), color, stroke, strokeWidth, background, bold, align, animation(pop|typewriter|fade|bounce|karaoke), highlight}")
 
@@ -285,7 +285,7 @@ func mcpTools() []mcpTool {
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
-			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：对字幕改 x、align 或打 x 关键帧都不生效，返回里会说明，上下和大小照改）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
+			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：对字幕改 x、align 或打 x 关键帧都不生效，slide_left / slide_right / pan_left / pan_right 会换成淡入淡出，返回里会说明；上下和大小照改）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
 			"shadows|midtones|highlights 三段明暗 -1..1，shadowWheel|midtoneWheel|highlightWheel 三段偏色 {x,y}（圆内位置，x 向右 y 向下，红 0° 绿 120° 蓝 240°，null = 归零）}、"+
 			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
 			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
@@ -569,7 +569,7 @@ func mcpTools() []mcpTool {
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				skill, mode, pending := e.mcpMethod()
-				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，对字幕改 transform.x、align 或打 x 关键帧都不生效，返回里会说明，要避让画面就上下挪；只有用户亲口要求字幕放到侧边时，才在 args 里带 keepOffCenter=true"}, nil
+				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，对字幕改 transform.x、align 或打 x 关键帧都不生效，左右滑动的动画会换成淡入淡出，返回里会说明，要避让画面就上下挪；只有用户亲口要求字幕放到侧边时，才在 args 里带 keepOffCenter=true"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),

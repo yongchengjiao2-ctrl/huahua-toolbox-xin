@@ -29,6 +29,8 @@ type OpResult struct {
 	Info    string   `json:"info,omitempty"`
 	// Kept：有几处字幕的左右位置没有照改，见 caption_center.go
 	Kept int `json:"keptCentered,omitempty"`
+	// Faded：有几处字幕的左右滑动换成了淡入淡出
+	Faded int `json:"fadedInstead,omitempty"`
 }
 
 var ErrUnknownOp = errors.New("未知操作")

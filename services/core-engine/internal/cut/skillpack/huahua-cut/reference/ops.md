@@ -51,7 +51,7 @@
 | `set_project` | `{name?, ratio?, fps?}` |
 | `add_marker` / `delete_markers` | `{atUs, label?, color?}` / `{markerIds}` |
 
-字幕保持水平居中，除非用户明确要求换位置；中英两行同一中线。`set_clip`、`add_keyframe` 改字幕的左右位置不生效，除非带 `keepOffCenter: true`（仅当用户亲口要求）。
+字幕保持水平居中，除非用户明确要求换位置；中英两行同一中线。`set_clip`、`add_keyframe` 改字幕的左右位置不生效，左右滑动的动画换成淡入淡出，除非带 `keepOffCenter: true`（仅当用户亲口要求）。
 
 字幕样式 `style`：`{size（相对画布高，0.05 常规）, color, stroke, strokeWidth, background, bold, align, animation: pop|typewriter|fade|bounce|karaoke, highlight}`。
 
