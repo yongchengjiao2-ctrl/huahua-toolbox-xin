@@ -143,6 +143,15 @@ func TestPlayMedia(t *testing.T) {
 	if m[a.ID].Why != "big" || m[b.ID].Why != "" || len(m[b.ID].Picture) != 0 {
 		t.Fatalf("该做的没做，或做了不该做的：%+v %+v", m[a.ID], m[b.ID])
 	}
+	// 播起来卡的补做一份；重新打开软件后不用再卡一次
+	if _, err := e.PlayMedia(p.ID, 0, nil, []string{b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	wait("补做", func(m map[string]*PlayMedia) bool { return ready(m[b.ID].Picture) })
+	e.play.slow = map[string]bool{}
+	if v, _ := e.PlayMedia(p.ID, 0, nil, nil); v[b.ID].Why != "slow" || !ready(v[b.ID].Picture) {
+		t.Errorf("重新打开后没有用做好的：%+v", v[b.ID])
+	}
 	pic, snd := filepath.Join(e.playDir(p.ID), m[a.ID].Picture[0].File), filepath.Join(e.playDir(p.ID), m[b.ID].Sound[0].File)
 	out, _ := exec.Command("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0", pic).Output()
 	if got := strings.TrimSpace(string(out)); got != "1280,720,96" {

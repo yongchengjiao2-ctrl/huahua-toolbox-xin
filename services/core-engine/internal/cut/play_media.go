@@ -214,7 +214,8 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 		}
 		v.Bad, v.Codec = pr.bad, pr.codec
 		if m.Kind == "video" {
-			v.Why = playWhy(m, pr, e.play.broken[key], e.play.slow[key], mode)
+			made := slices.ContainsFunc(have, func(n string) bool { return strings.HasPrefix(n, key+"_") && strings.HasSuffix(n, ".mp4") }) // 以前播起来卡、已经做好的：重新打开软件后接着用
+			v.Why = playWhy(m, pr, e.play.broken[key], e.play.slow[key] || made, mode)
 		} else if networkPath(m.Path) && mode != "off" {
 			v.Why = "network"
 		}
