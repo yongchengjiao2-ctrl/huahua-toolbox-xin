@@ -382,3 +382,50 @@ func TestStopQuiet(t *testing.T) {
 		t.Error("正在退出，不该再起新的")
 	}
 }
+
+// 做到一半原片被挪走：要说找不到，文件回来以后接着做好，不能一直停在失败。
+func TestPlayFileComesBack(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	f := filepath.Join(t.TempDir(), "a.mp4")
+	if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=6:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+		t.Fatal(string(b))
+	}
+	p, _ := e.CreateProject("回来", "16:9")
+	_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID})}); err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, ok func(*PlayMedia) bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+			m, err := e.PlayMedia(p.ID, 0, nil, nil)
+			if err != nil || time.Now().After(end) {
+				t.Fatalf("没等到%s：%+v %v", what, m[ms[0].ID], err)
+			}
+			if ok(m[ms[0].ID]) {
+				return
+			}
+		}
+	}
+	key := playKey(ms[0], false)
+	_ = os.Rename(f, f+".away")
+	e.play.mu.Lock() // 格式早就看过了，轮到做的时候文件刚好不在
+	if e.play.jobs == nil {
+		e.play.mu.Unlock()
+		_, _ = e.PlayMedia(p.ID, 0, nil, nil)
+		e.play.mu.Lock()
+	}
+	e.play.probes[key] = &playProbe{done: true, ok: true, at: time.Now(), hasVideo: true, codec: "h264", pix: "yuv420p", wrap: "mp4", w: 640, h: 360, fps: 24, keyGap: 6}
+	e.play.mu.Unlock()
+	until("找不到", func(v *PlayMedia) bool { return v.Bad == "missing" })
+	_ = os.Rename(f+".away", f)
+	until("重新做好", func(v *PlayMedia) bool {
+		return v.Bad == "" && len(v.Picture) > 0 && v.Picture[0].Status == "ready"
+	})
+}

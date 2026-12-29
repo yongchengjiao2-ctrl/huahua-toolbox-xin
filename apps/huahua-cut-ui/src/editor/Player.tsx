@@ -30,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, cooking, stopSources, useSources, waitsPreview, yieldWhileBusy } from "./play/source";
+import { askSources, cooking, playInfo, stopSources, useSources, waitsPreview, yieldWhileBusy } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -236,6 +236,7 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (!el.seeking && el.readyState >= 2 && el.videoWidth > 0) {
           paint(el, el.videoWidth, el.videoHeight, c);
           if (seen.paint) drew(s);
+          if (playInfo(p, c.mediaId)?.bad) seen.bad ||= c.mediaId!; // 放的是预览文件，原片却读不到了：照常放，但要说，不然到导出才发现
         }
         else if (runs && performance.now() - s.drawn < 500) seen.hold = true; // 播着播着差一口气：画面停一下就接上，声音不停
         else {

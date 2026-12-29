@@ -750,6 +750,9 @@ func (e *Engine) makePlayFile(ctx context.Context, j *playJob, lane int) {
 	set(func() {
 		if err != nil && ctx.Err() == nil {
 			j.Status = "failed"
+			if _, gone := os.Stat(j.media.Path); gone != nil { // 不是做不了，是原片被挪走、网络盘断了：重新看一眼，文件回来再做
+				delete(e.play.probes, playKey(&j.media, false))
+			}
 			return
 		}
 		if j.piece && err == nil {
