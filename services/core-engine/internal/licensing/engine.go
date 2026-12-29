@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/membership"
 )
 
@@ -62,7 +63,7 @@ type Engine struct {
 	remote                 *RemoteAdapter
 	membership             *membership.Engine
 	multiSeatChecker       func(userID, machineID string) bool
-	firstMonthFreeNoPoints bool
+	freeFlag               *billingpolicy.Flag
 	now                    func() time.Time
 	data                   persistedLicenseState
 }
@@ -70,8 +71,25 @@ type Engine struct {
 // SetFirstMonthFreeNoPoints grants 30-day full access on every machine without trial exhaustion or points gates.
 func (e *Engine) SetFirstMonthFreeNoPoints(enabled bool) {
 	e.mu.Lock()
-	e.firstMonthFreeNoPoints = enabled
+	if e.freeFlag == nil {
+		e.freeFlag = new(billingpolicy.Flag)
+	}
+	e.freeFlag.SetFree(enabled)
 	e.mu.Unlock()
+}
+
+// ShareFirstMonthFree 改用共享标志。会员、授权、权益共用同一份，改任意一处三处一起变（HC-28）。
+func (e *Engine) ShareFirstMonthFree(flag *billingpolicy.Flag) {
+	e.mu.Lock()
+	e.freeFlag = flag
+	e.mu.Unlock()
+}
+
+// FirstMonthFreeNoPoints 返回当前是否「首月全开放、不扣积分」。
+func (e *Engine) FirstMonthFreeNoPoints() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.freeFlag.Free()
 }
 
 // SetMultiSeatChecker registers a callback (used by Team Mode) that authorizes multiple

@@ -25,6 +25,7 @@ import (
 	"huahua-toolbox/core-engine/internal/assethub"
 	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/chat"
 	"huahua-toolbox/core-engine/internal/collab"
@@ -72,7 +73,7 @@ type AppConfig struct {
 	PluginsDir             string
 	PublicURL              string
 	YingceOnly             bool
-	FirstMonthFreeNoPoints bool
+	FirstMonthFreeNoPoints bool // 后台没有设置过积分收费开关时的默认值（来自环境变量）
 	HTTPClient             *http.Client
 }
 
@@ -672,10 +673,17 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	if err != nil {
 		return nil, fmt.Errorf("init entitlement service: %w", err)
 	}
-	if cfg.FirstMonthFreeNoPoints {
-		memberEngine.SetFirstMonthFreeNoPoints(true)
-		licEng.SetFirstMonthFreeNoPoints(true)
-		entSvc.SetFirstMonthFreeNoPoints(true)
+	// HC-28 积分收费开关：三处共用一个标志；切换时经会员引擎的锁写入，不会插在一次冻结或结算中间。
+	freeFlag := new(billingpolicy.Flag)
+	memberEngine.ShareFirstMonthFree(freeFlag)
+	licEng.ShareFirstMonthFree(freeFlag)
+	entSvc.ShareFirstMonthFree(freeFlag)
+	pointsBilling, err := billingpolicy.Open(cfg.DataDir, !cfg.FirstMonthFreeNoPoints, memberEngine.SetFirstMonthFreeNoPoints)
+	if err != nil {
+		return nil, fmt.Errorf("init points billing switch: %w", err)
+	}
+	if pointsBilling.State().Source == billingpolicy.SourceDamaged {
+		log.Printf("积分收费设置文件 %s 已损坏，先按不扣积分运行，请站长在后台重新设置", billingpolicy.FileName)
 	}
 	// U1: Real In-App Update Checker, Streaming Downloader & PE/SHA-256 Verifier
 	defaultUpdateServer := ""
@@ -3771,6 +3779,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		return nil, fmt.Errorf("init admin access: %w", err)
 	}
 	access.CutReadOnly = cutGateway.MCPOnly()
+	registerPointsBilling(mux, mode, pointsBilling, !cfg.FirstMonthFreeNoPoints, func() string { return resolveRemoteOfficialServerURL(licEng) })
 	registerCanvasOpsRoutes(mux, cfg.WebDir, authSvc, access.RecordOperation) // HC-18：站长后台里的画布运维
 	apps, err := catalog.OpenRegistry(cfg.DataDir)
 	if err != nil {

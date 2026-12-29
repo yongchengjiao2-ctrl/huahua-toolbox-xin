@@ -144,7 +144,7 @@ func registerV64Routes(
 				writeErr(w, http.StatusInternalServerError, "AI 初审积分结算失败: "+sErr.Error())
 				return
 			}
-			pointsDeducted = costPoints
+			pointsDeducted = resv.ReservedMicros / membership.MicrocreditScale // 首月全开放时实扣为 0
 			if settledUser != nil {
 				remainingPoints = settledUser.TotalAvailableMicros() / membership.MicrocreditScale
 			}

@@ -367,7 +367,8 @@ func (c *charge) settle(ratio float64) {
 		return
 	}
 	c.paid = actual
-	if ratio > 1 {
+	// HC-28：冻结额为 0 说明开始时不收费，中途打开收费也不补扣。
+	if ratio > 1 && c.reserved > 0 {
 		extra := int64(math.Round(float64(c.base) * (ratio - 1)))
 		if extra > 0 {
 			id, got, payer, err := reservePayer(c.g.opt.Billing, c.uid, c.team, c.scene, extra)

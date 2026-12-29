@@ -1180,21 +1180,26 @@ func (e *Engine) tryReserveFromTeamLocked(u *UserMembershipState, team *TeamGrou
 		discountBps = team.DiscountBps
 	}
 	required := (base * discountBps) / 10000
+	free := e.freeFlag.Free()
+	if free {
+		// HC-28：首月全开放时小组积分池同样不扣，也不受成员额度限制（以前只免了个人钱包）。
+		base, required, discountBps = 0, 0, 10000
+	}
 
 	// Enforce per-member Daily / Monthly / Total quota caps (including in-flight reservations to prevent concurrent burst bypass!)
-	if mem.DailyLimitMicros > 0 && mem.DailyUsedMicros+mem.DailyReservedMicros+required > mem.DailyLimitMicros {
+	if !free && mem.DailyLimitMicros > 0 && mem.DailyUsedMicros+mem.DailyReservedMicros+required > mem.DailyLimitMicros {
 		return nil, fmt.Errorf("已达小组【%s】负责人设定的今日配额上限（今日已用/冻结 %.2f，上限 %.2f 积分）",
 			team.Name,
 			float64(mem.DailyUsedMicros+mem.DailyReservedMicros)/float64(MicrocreditScale),
 			float64(mem.DailyLimitMicros)/float64(MicrocreditScale))
 	}
-	if mem.MonthlyLimitMicros > 0 && mem.MonthlyUsedMicros+mem.MonthlyReservedMicros+required > mem.MonthlyLimitMicros {
+	if !free && mem.MonthlyLimitMicros > 0 && mem.MonthlyUsedMicros+mem.MonthlyReservedMicros+required > mem.MonthlyLimitMicros {
 		return nil, fmt.Errorf("已达小组【%s】负责人设定的本月配额上限（本月已用/冻结 %.2f，上限 %.2f 积分）",
 			team.Name,
 			float64(mem.MonthlyUsedMicros+mem.MonthlyReservedMicros)/float64(MicrocreditScale),
 			float64(mem.MonthlyLimitMicros)/float64(MicrocreditScale))
 	}
-	if mem.TotalLimitMicros > 0 && mem.TotalUsedMicros+mem.TotalReservedMicros+required > mem.TotalLimitMicros {
+	if !free && mem.TotalLimitMicros > 0 && mem.TotalUsedMicros+mem.TotalReservedMicros+required > mem.TotalLimitMicros {
 		return nil, fmt.Errorf("已达小组【%s】负责人设定的累计总配额上限（累计已用/冻结 %.2f，上限 %.2f 积分）",
 			team.Name,
 			float64(mem.TotalUsedMicros+mem.TotalReservedMicros)/float64(MicrocreditScale),
