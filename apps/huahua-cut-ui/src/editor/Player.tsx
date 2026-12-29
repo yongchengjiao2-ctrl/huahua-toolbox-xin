@@ -30,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, stopSources, waitsPreview, yieldWhileBusy } from "./play/source";
+import { askSources, stopSources, useSources, waitsPreview, yieldWhileBusy } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -198,8 +198,8 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
       else drawTransition(ctx, c.transitionIn!.kind, k, draw, clear);
     };
     // 画面放不了、或原片太慢：垫引擎抽的画面，抽不出来就留着上一帧；自带的声音照常放
-    const standIn = (c: Clip) => {
-      const im = pool.still(p, c, t), tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs, info = p.media.find((x) => x.id === c.mediaId);
+    const standIn = (c: Clip, once = false) => {
+      const im = pool.still(p, c, once ? Math.max(c.startUs, t - ((t - c.startUs) % 4e6)) : t), tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs, info = p.media.find((x) => x.id === c.mediaId);
       if (!seen.late) seen.bad ||= c.mediaId!;
       if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
       else if (tr.main) seen.hold = true;
@@ -220,8 +220,8 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting ? 0.3 : 0.02);
         else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
-        if ((runs || seen.resting) && !back && waitsPreview(p, c)) { // 原片太慢、预览还没做好
-          standIn(c);
+        if ((runs || seen.resting) && !back && waitsPreview(p, c)) { // 原片太慢、预览还没做好。一段只垫一张：每抽一张都要从关键帧解起，多抽了预览反而更晚
+          standIn(c, true);
           continue;
         }
         const s = pool.get(p, c, "video", back, true), el = s.el as HTMLVideoElement;
@@ -328,7 +328,7 @@ export function Player() {
   const end = timelineEnd(project);
   useEffect(() => void askReverse(project), [project]);
   const reversing = reverseSay(project, useReverse());
-  useEffect(() => askSources(project.id, 300), [project]);
+  useEffect(() => askSources(project.id, useSources.getState().id === project.id ? 300 : 0), [project]);
   useEffect(() => stopSources, []);
   useEffect(yieldWhileBusy, []);
   /** 屏幕上现在这一帧：改大小时画布会被清空，马上用它补上 */

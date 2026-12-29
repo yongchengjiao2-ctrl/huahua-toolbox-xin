@@ -3,6 +3,7 @@ package cut
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,7 +33,8 @@ const (
 	playWhole  = 5 * 60 * Second      // 素材不长于这么多就整份做，剪辑时怎么拖都盖得住
 	pieceHead  = 600 * Second / 1000  // 先做的一小段：前面多留的，够提前起播
 	pieceTail  = 1200 * Second / 1000 // 后面多留的，够垫在转场底下
-	pieceSoon  = 700 * Second / 1000  // 播放中，这么快就轮到的来不及做，让给后面的
+	pieceNear  = 4 * Second           // 这么近的先单独做，不等整份
+	pieceFull  = 60 * Second          // 素材不超过这么长，才考虑一口气做整份小的
 	soundWhole = 30 * 60 * Second     // 抽声音快得多
 	playMargin = 5 * Second           // 只做用到的一段时，两头多做一点
 	playRetry  = 3 * time.Second      // 找不到文件的，隔这么久再看一眼
@@ -72,6 +74,33 @@ type playProbe struct {
 	hasVideo, hasAudio, ok bool
 }
 
+// work 解这一段要花的力气：换算成多少秒 1080P 24 帧。要先从前一个关键帧解过来。
+func (p *playProbe) work(r playRange) float64 {
+	return (float64(r.to-r.from)/1e6 + min(float64(r.from)/1e6, p.keyGap*0.4)) * float64(p.w*p.h) * max(24, p.fps) / (1920 * 1080 * 24)
+}
+
+// playPace 这台电脑做小段有多快：按刚做完的几段估，做得慢就少接来不及的。
+type playPace struct{ perWork float64 }
+
+func (p *playPace) need(work float64) int64 {
+	per := p.perWork
+	if per == 0 {
+		per = 0.4 / float64(runtime.NumCPU())
+	}
+	return int64(work * per * float64(Second))
+}
+
+func (p *playPace) saw(work float64, took time.Duration) {
+	if work <= 0 {
+		return
+	}
+	per := took.Seconds() / work
+	if p.perWork > 0 {
+		per = (per + p.perWork) / 2
+	}
+	p.perWork = per
+}
+
 type playJob struct {
 	PlayFile
 	project, path string
@@ -79,6 +108,7 @@ type playJob struct {
 	sound         bool
 	copySound     bool
 	piece         bool // 只做一个片段用到的那一小段，先顶上
+	work          float64
 	ctx           context.Context
 	rank          int64 // 离播放头多远，近的先做
 	started       bool
@@ -97,9 +127,11 @@ type playJobs struct {
 	slow   map[string]bool       // 播放器说读不动的
 	stop   map[string]context.CancelFunc
 	ctx    map[string]context.Context
+	at     map[string]int64    // 草稿 → 播放头最近在哪
 	unseen map[string]playWait // 草稿 → 还没看过格式的素材里，离播放头最近的有多远
 	active [3]bool             // 小段画面、声音、整份画面，各一次只做一个，不和播放抢
-	busy   int                 // 还在做的有几个
+	pace   playPace
+	busy   int // 还在做的有几个
 	// playing：界面正在播放，编码要让出 CPU
 	playing atomic.Bool
 }
@@ -111,6 +143,9 @@ func playKey(m *Media, sound bool) string {
 	}
 	return cacheKey(m.cacheID(), m.Stamp, kind)
 }
+
+// pieceKey 先顶上的小段。和整份分开放，不会被当成做好的整份。
+func pieceKey(m *Media) string { return cacheKey(m.cacheID(), m.Stamp, "piece1") }
 
 func (e *Engine) playDir(projectID string) string {
 	return filepath.Join(e.cacheDir(projectID), "play")
@@ -185,7 +220,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 	defer e.play.mu.Unlock()
 	if e.play.jobs == nil {
 		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
-		e.play.slow, e.play.unseen = map[string]bool{}, map[string]playWait{}
+		e.play.slow, e.play.unseen, e.play.at = map[string]bool{}, map[string]playWait{}, map[string]int64{}
 		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
 	}
 	for _, id := range broken {
@@ -207,7 +242,9 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 		ctx, e.play.stop[projectID] = context.WithCancel(context.Background())
 		e.play.ctx[projectID] = ctx
 	}
+	e.play.at[projectID] = atUs
 	dir := e.playDir(projectID)
+	var probes []func()
 	var have []string
 	if ents, err := os.ReadDir(dir); err == nil {
 		for _, x := range ents {
@@ -215,6 +252,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 		}
 	}
 	unseen := int64(math.MaxInt64)
+	slices.SortStableFunc(order, func(a, b *Media) int { return cmp.Compare(rank[a.ID], rank[b.ID]) }) // 马上要播的先看格式
 	for _, m := range order {
 		v, key := out[m.ID], playKey(m, false)
 		pr := e.play.probes[key]
@@ -225,7 +263,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 			}
 			pr.done = false
 			e.play.busy++
-			go e.probePlay(ctx, projectID, *m, pr)
+			probes = append(probes, func() { e.probePlay(ctx, projectID, *m, pr) })
 		}
 		if pr.at.IsZero() { // 还没看过格式，看完会再通知界面来问
 			unseen = min(unseen, rank[m.ID])
@@ -233,7 +271,9 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 		}
 		v.Bad, v.Codec = pr.bad, pr.codec
 		if m.Kind == "video" {
-			made := slices.ContainsFunc(have, func(n string) bool { return strings.HasPrefix(n, key+"_") && strings.HasSuffix(n, ".mp4") }) // 以前播起来卡、已经做好的：重新打开软件后接着用
+			made := slices.ContainsFunc(have, func(n string) bool {
+				return (strings.HasPrefix(n, key+"_") || strings.HasPrefix(n, pieceKey(m)+"_")) && strings.HasSuffix(n, ".mp4")
+			}) // 以前播起来卡、已经做好的：重新打开软件后接着用
 			v.Why = playWhy(m, pr, e.play.broken[key], e.play.slow[key] || made, mode)
 		} else if networkPath(m.Path) && mode != "off" {
 			v.Why = "network"
@@ -241,11 +281,25 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 		if v.Why != "" && len(picture[m.ID]) > 0 {
 			v.Picture = e.playFilesLocked(ctx, projectID, dir, have, m, picture[m.ID], false, pr.ok, false)
 			if pr.ok {
-				v.Picture = append(v.Picture, e.playPiecesLocked(ctx, projectID, dir, have, m, pieces[m.ID], v.Picture)...)
+				v.Picture = append(v.Picture, e.playPiecesLocked(ctx, projectID, dir, have, m, pieces[m.ID], v.Picture, pr)...)
 			}
 		}
 		if len(sound[m.ID]) > 0 && mode != "off" && (m.Kind == "video" || v.Why != "") {
 			v.Sound = e.playFilesLocked(ctx, projectID, dir, have, m, sound[m.ID], true, pr.ok, pr.audioCodec == "aac" && math.Abs(pr.audioStart) < 0.002 && strings.Contains(pr.wrap, "mp4"))
+		}
+	}
+	if len(probes) > 0 { // 一次只看 3 个：刚导入几十个素材时一起看，会把电脑占满
+		next := make(chan func(), len(probes))
+		for _, f := range probes {
+			next <- f
+		}
+		close(next)
+		for range 3 {
+			go func() {
+				for f := range next {
+					f()
+				}
+			}()
 		}
 	}
 	for _, j := range e.play.jobs {
@@ -328,38 +382,69 @@ func (e *Engine) piecesLeftLocked() bool {
 }
 
 // playPiecesLocked 整份要做好几秒到几分钟，等不及：先按片段一小段一小段做，做好一段用一段；整份好了小段就不要了。
-func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, have []string, m *Media, need []playPiece, whole []PlayFile) (out []PlayFile) {
+func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, have []string, m *Media, need []playPiece, whole []PlayFile, pr *playProbe) (out []PlayFile) {
 	const ext = ".mp4"
-	prefix := playKey(m, false) + "_"
+	prefix := pieceKey(m) + "_"
+	full := playRange{0, m.DurationUs}
 	covered := func(list []PlayFile, r playRange) bool {
 		return slices.ContainsFunc(list, func(f PlayFile) bool { return f.Status == "ready" && f.FromUs <= r.from+1000 && f.ToUs >= r.to-1000 })
 	}
+	for _, name := range have {
+		if a, b, ok := playSpan(name, prefix, ext); ok {
+			out = append(out, PlayFile{Status: "ready", Progress: 1, File: name, FromUs: a, ToUs: b})
+		}
+	}
 	wanted := map[string]bool{}
+	playing := e.play.playing.Load()
+	fast := e.play.jobs[filepath.Join(dir, playFileName(prefix, full, ext))]
+	var todo []playPiece
+	var sum float64
 	for _, n := range need {
-		if covered(whole, n.playRange) {
+		if covered(whole, n.playRange) || covered(out, n.playRange) {
 			continue
 		}
-		r := playRange{max(0, n.from-pieceHead), min(m.DurationUs, n.to+pieceTail)}
-		if 3*(r.to-r.from) > m.DurationUs || r.to-r.from > 20*Second { // 省不了多少，直接等整份
+		n.playRange = playRange{max(0, n.from-pieceHead), min(m.DurationUs, n.to+pieceTail)}
+		if n.to-n.from > 20*Second && m.DurationUs > pieceFull { // 省不了多少，直接等整份
 			continue
 		}
-		file := playFileName(prefix, r, ext)
-		path := filepath.Join(dir, file)
+		todo = append(todo, n)
+		sum += pr.work(n.playRange)
+	}
+	late := func(n playPiece, r playRange) int64 { // 播放中，轮到时肯定做不完的，让给后面的
+		if playing && n.rank < e.play.pace.need(pr.work(r)) {
+			return n.rank + 1800*Second
+		}
+		return n.rank
+	}
+	begun := fast != nil && fast.started
+	if len(todo) > 0 && m.DurationUs <= pieceFull && (begun || sum > 0.8*pr.work(full)) {
+		// 关键帧隔得久、又用了好几处：一段段做，每段都要重新解一大截，不如一口气做完整份小的。还没开始播时，马上要用的先单独做
+		one, rest := playPiece{full, math.MaxInt64}, todo
+		todo = nil
+		for _, n := range rest {
+			if !playing && !begun && n.rank < pieceNear {
+				todo = append(todo, n)
+			} else {
+				one.rank = min(one.rank, late(n, full))
+			}
+		}
+		if len(todo) < len(rest) {
+			todo = append(todo, one)
+		}
+	} else {
+		for i := range todo {
+			todo[i].rank = late(todo[i], todo[i].playRange)
+		}
+	}
+	for _, n := range todo {
+		path := filepath.Join(dir, playFileName(prefix, n.playRange, ext))
 		wanted[path] = true
-		if slices.Contains(have, file) {
-			out = append(out, PlayFile{Status: "ready", Progress: 1, File: file, FromUs: r.from, ToUs: r.to})
-			continue
-		}
-		rank := n.rank
-		if e.play.playing.Load() && rank < pieceSoon {
-			rank += 1800 * Second
-		}
 		j := e.play.jobs[path]
 		if j == nil {
-			j = &playJob{PlayFile: PlayFile{Status: "working", FromUs: r.from, ToUs: r.to}, project: projectID, media: *m, piece: true, ctx: ctx, path: path, rank: rank}
+			j = &playJob{PlayFile: PlayFile{Status: "working", FromUs: n.from, ToUs: n.to}, project: projectID, media: *m, piece: true, work: pr.work(n.playRange), ctx: ctx, path: path, rank: n.rank}
 			e.play.jobs[path] = j
 		} else if !j.started {
-			j.rank = rank
+			j.rank = n.rank
 		}
 		out = append(out, j.PlayFile)
 	}
@@ -370,7 +455,7 @@ func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, ha
 	}
 	if len(whole) == 1 && whole[0].Status == "ready" && whole[0].FromUs == 0 && whole[0].ToUs == m.DurationUs {
 		for _, name := range have { // 正在播的在 Windows 上删不掉，下次再删
-			if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ext) && name != whole[0].File {
+			if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ext) {
 				_ = os.Remove(filepath.Join(dir, name))
 			}
 		}
@@ -390,9 +475,6 @@ func (e *Engine) nearerUnseenLocked(j *playJob) bool {
 
 // SetPlaying 界面开始或停下播放。
 func (e *Engine) SetPlaying(on bool) { e.play.playing.Store(on) }
-
-// playProbing 同时最多看几个素材的格式。
-var playProbing = make(chan struct{}, 3)
 
 type playRange struct{ from, to int64 }
 
@@ -505,11 +587,6 @@ func (e *Engine) sayPlay(projectID string) {
 
 func (e *Engine) probePlay(ctx context.Context, projectID string, m Media, pr *playProbe) {
 	defer e.playDone()
-	select { // 刚导入几十个素材时一起看，会把电脑占满
-	case playProbing <- struct{}{}:
-		defer func() { <-playProbing }()
-	case <-ctx.Done():
-	}
 	v := playProbe{done: true, at: time.Now()}
 	if _, err := os.Stat(m.Path); err != nil {
 		v.bad = "damaged"
@@ -543,7 +620,9 @@ func (e *Engine) probePlay(ctx context.Context, projectID string, m Media, pr *p
 			}
 		}
 	}
+	at := e.play.at[projectID]
 	e.play.mu.Unlock()
+	_, _ = e.PlayMedia(projectID, at, nil, nil) // 看完就接着排队，不等界面来问
 	e.sayPlay(projectID)
 }
 
@@ -655,11 +734,15 @@ func (e *Engine) makePlayFile(ctx context.Context, j *playJob, lane int) {
 			e.sayPlay(j.project)
 		}
 	}
+	began := time.Now()
 	err := e.encodePlay(ctx, j, func(v float64) { set(func() { j.Progress = v }) })
 	set(func() {
 		if err != nil && ctx.Err() == nil {
 			j.Status = "failed"
 			return
+		}
+		if j.piece && err == nil {
+			e.play.pace.saw(j.work, time.Since(began))
 		}
 		if e.play.jobs[j.path] == j {
 			delete(e.play.jobs, j.path)

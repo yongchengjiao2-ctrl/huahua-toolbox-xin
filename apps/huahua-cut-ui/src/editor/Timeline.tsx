@@ -178,8 +178,8 @@ function thumb(pid: string, mid: string, tUs: number, stepUs: number, height = 9
   return im?.complete && im.naturalWidth ? im : null;
 }
 
-/** 浏览器对引擎最多同时开 6 条连接。执行剪辑计划时缩略图和波形最多占 3 条，给正要看的视频留位置 */
-const crowded = () => loading + waving >= (useCut.getState().playing ? 0 : livePlan(useCut.getState()) ? 3 : 6); // 播放时先不现抽，停下来再补
+/** 浏览器对引擎最多同时开 6 条连接。缩略图和波形最多占 3 条，给预览清单和别的请求留位置 */
+const crowded = () => loading + waving >= (useCut.getState().playing ? 0 : 3); // 播放时先不现抽，停下来再补
 
 /** 正在抽的 */
 const flying = new Map<string, HTMLImageElement>();
@@ -213,7 +213,7 @@ function wave(pid: string, mid: string): Float32Array | "loading" | "failed" {
   const w = waves.get(key);
   if (w === "loading" || w instanceof Float32Array) return w;
   if (w && Date.now() < w.retry) return "failed";
-  if ((useCut.getState().playing || livePlan(useCut.getState())) && crowded()) return "loading"; // 等空出来，画下一遍时再读
+  if (crowded()) return "loading"; // 等空出来，画下一遍时再读
   waves.set(key, "loading");
   waving++;
   fetch(waveUrl(pid, mid))
