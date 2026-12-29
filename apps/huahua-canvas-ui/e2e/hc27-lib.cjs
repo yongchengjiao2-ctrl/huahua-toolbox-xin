@@ -80,7 +80,7 @@ async function waitServer(f, id, ok, ms = 25000) {
 async function choose(p, target = 'new') {
   const f = await waitFrame(p);
   const box = f.getByTestId('huahua-incoming');
-  await box.waitFor({ timeout: 25000 });
+  await box.waitFor({ timeout: 70000 }); // 全新数据目录第一次打开画布，引擎要先灌内置数据
   const before = canvasId(f);
   const items = box.locator('button');
   if (target === 'new') await items.first().click(); else await items.filter({ hasText: target }).first().click();
