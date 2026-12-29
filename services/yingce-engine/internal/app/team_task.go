@@ -113,6 +113,7 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 	}
 	if external {
 		input[externalTaskActorField] = actorID
+		input[TaskMaxChargeField] = *req.MaxChargeMicrocredits // HC-28：用户在确认框里看到的上限
 	}
 	if err := s.protectTaskSecrets(input); err != nil {
 		return nil, err

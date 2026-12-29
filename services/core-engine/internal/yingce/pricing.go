@@ -174,6 +174,7 @@ type PricingStore struct {
 	mu          sync.RWMutex
 	storageFile string
 	config      PricingConfig
+	onRaise     func()
 }
 
 func DefaultPricingConfig() PricingConfig {
@@ -564,6 +565,7 @@ type UpdatePricingInput struct {
 func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (PricingConfig, error) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
+	before := clonePricingConfig(ps.config)
 
 	if strings.TrimSpace(actor) == "" {
 		actor = "admin"
@@ -578,6 +580,7 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 		if err := ps.saveLocked(); err != nil {
 			return PricingConfig{}, err
 		}
+		ps.notifyRaiseLocked(before)
 		return clonePricingConfig(ps.config), nil
 	}
 
@@ -659,6 +662,7 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 	if err := ps.saveLocked(); err != nil {
 		return PricingConfig{}, err
 	}
+	ps.notifyRaiseLocked(before)
 	return clonePricingConfig(ps.config), nil
 }
 

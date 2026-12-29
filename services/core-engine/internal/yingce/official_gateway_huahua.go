@@ -257,10 +257,14 @@ func (g *OfficialGateway) handleVideoGenerations(w http.ResponseWriter, r *http.
 	req.ActorName = actorName
 	req.NodeKind = "video"
 	req.Async = true
+	req.Seen = PriceSeenFrom(r.Header)
 	if idx := strings.LastIndex(req.SelectedModel, "::"); idx >= 0 {
 		req.SelectedModel = req.SelectedModel[idx+2:]
 	}
 	task, err := g.tasks.Submit(context.Background(), req)
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		writeOpenAIError(w, gatewayErrorStatus(err), "video_generation_failed", err.Error())
 		return
@@ -457,10 +461,13 @@ func (g *OfficialGateway) handleHuahuaQuote(w http.ResponseWriter, r *http.Reque
 	if plan.Quote != nil {
 		payable = plan.Quote.PayableMicros
 	}
+	price := g.priceState(userID)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":              true,
+		"priceAcked":      price["acked"],
+		"priceEpoch":      price["epoch"],
 		"quote":           plan.Quote,
 		"payableMicros":   payable,
 		"availableMicros": available,
@@ -534,13 +541,16 @@ func (g *OfficialGateway) imageItemsFor(r *http.Request, task *GenerationTask, s
 }
 
 // reserveTextCredits 文本对话按与 /pricing/estimate 相同的规则冻结（QuoteForTask）；免扣时返回空冻结单（结算/退回对空单号无操作）。
-func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqID string) (*membership.BillingReservation, error) {
+func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqID string, seen PriceSeen) (*membership.BillingReservation, error) {
 	base := g.priceForTextModel(model, len([]rune(prompt)))
 	if g.tasks != nil {
 		plan, err := g.tasks.QuoteForTask(SubmitTaskInput{UserID: userID, TeamID: teamID, NodeKind: "text", SelectedModel: model, Prompt: prompt})
 		if err == nil && plan.Quote != nil {
 			if plan.Quote.Waived || plan.ChargeMicros <= 0 {
 				return &membership.BillingReservation{AccountScope: plan.Quote.AccountScope}, nil
+			}
+			if err := g.tasks.checkPriceSeen(userID, plan.Quote.PayableMicros, seen); err != nil {
+				return nil, err
 			}
 			base = plan.ChargeMicros
 		}
@@ -637,7 +647,11 @@ func (g *OfficialGateway) handleImageEdits(w http.ResponseWriter, r *http.Reques
 		Quality:       field("quality"),
 		ImageCount:    n,
 		Images:        images,
+		Seen:          PriceSeenFrom(r.Header),
 	})
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {

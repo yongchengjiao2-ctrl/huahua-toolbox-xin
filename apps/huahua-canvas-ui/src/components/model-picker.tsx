@@ -17,6 +17,7 @@ import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
 import { ModelLogo } from "@/components/model-logo";
 import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
+import { useHuahuaPriceVersion } from "@/huahua/price";
 import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
 
 type ModelPickerProps = {
@@ -116,6 +117,7 @@ export function ModelPicker({
     const currentPrice = modelMenuPrice(config, current, capability, false, requirements);
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
+    const huahuaPriceVersion = useHuahuaPriceVersion();
     const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
@@ -150,7 +152,7 @@ export function ModelPicker({
                 if (!controller.signal.aborted) setRouteQuote(undefined);
             });
         return () => controller.abort();
-    }, [creditsEnabled, quoteRequest, showSelectedPrice, userId]);
+    }, [creditsEnabled, huahuaPriceVersion, quoteRequest, showSelectedPrice, userId]);
 
     useEffect(() => {
         const closeOtherPicker = (event: Event) => {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"yingce/backend/internal/model"
@@ -25,6 +26,7 @@ func (b *Bridge) signGatewayActor(req *http.Request, actor service.GatewayActor)
 	// 先清掉可能由渠道自定义头带进来的同名头。
 	req.Header.Del(HeaderActingUser)
 	req.Header.Del(HeaderActingTeam)
+	req.Header.Del(headerMaxCharge)
 	if isSignedMediaURL(req.URL) { // 签名下载地址不看身份
 		return nil
 	}
@@ -40,6 +42,10 @@ func (b *Bridge) signGatewayActor(req *http.Request, actor service.GatewayActor)
 		req.Header.Set(HeaderActingTeam, team)
 	}
 	req.Header.Set(HeaderActingUser, subject)
+	req.Header.Set(headerPriceConfirm, "explicit") // HC-28：画布有确认按钮，网关必须等用户点
+	if actor.MaxCharge != nil {
+		req.Header.Set(headerMaxCharge, strconv.FormatInt(*actor.MaxCharge, 10))
+	}
 	return nil
 }
 

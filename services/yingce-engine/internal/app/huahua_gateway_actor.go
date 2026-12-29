@@ -22,6 +22,8 @@ import (
 type GatewayActor struct {
 	UserID string
 	TeamID string
+	// MaxCharge 是用户提交时看到的价格，网关实际要扣的更多就拒绝；nil 表示这次没有逐次报价（HC-28）。
+	MaxCharge *int64
 }
 
 // GatewayActorSigner 给发往官方网关的请求写上归属头；不是官方网关的请求原样返回 nil。
@@ -59,8 +61,22 @@ func (s *Service) withTaskGatewayActor(ctx context.Context, task *model.Task) co
 		if teamID, team := model.TeamIDFromContentKey(task.UserID); team {
 			actor.TeamID = teamID
 		}
+		actor.MaxCharge = taskMaxCharge(task)
 	}
 	return s.withGatewayActor(ctx, actor)
+}
+
+// TaskMaxChargeField 是任务输入里记录「用户看到的价格」的字段，由花花对接层在提交时写入。
+const TaskMaxChargeField = "huahuaMaxCharge"
+
+func taskMaxCharge(task *model.Task) *int64 {
+	var input struct {
+		Max *int64 `json:"huahuaMaxCharge"`
+	}
+	if json.Unmarshal([]byte(task.InputJSON), &input) != nil || input.Max == nil || *input.Max < 0 {
+		return nil
+	}
+	return input.Max
 }
 
 func applyGatewayActor(req *http.Request) error {

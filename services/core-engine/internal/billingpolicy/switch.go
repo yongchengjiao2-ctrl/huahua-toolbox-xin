@@ -61,6 +61,8 @@ type Switch struct {
 	file  string
 	state State
 	apply func(free bool)
+	// notice 不为空时，打开收费要先让用户确认再扣（见 notice.go）。
+	notice *Notice
 }
 
 // Open 读取后台设置；没有设置过时用 envEnabled。apply 在打开时和每次切换时调用，必须让所有计费入口立即生效。
@@ -93,6 +95,14 @@ func parse(raw []byte) (stored, bool) {
 	return v, true
 }
 
+// BindNotice 让开关切换时更新用户确认状态，并把当前状态记下来（用来发现改环境变量后重启）。
+func (s *Switch) BindNotice(n *Notice) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notice = n
+	return n.Observe(s.state.Enabled)
+}
+
 func (s *Switch) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -115,6 +125,12 @@ func (s *Switch) Set(enabled bool, rev int64, actor string) (before, after State
 	raw, err := json.MarshalIndent(stored{Enabled: &enabled, Rev: before.Rev + 1, UpdatedBy: actor, UpdatedAt: now}, "", "  ")
 	if err != nil {
 		return before, before, err
+	}
+	if s.notice != nil {
+		// 先进入新的一期，再开始收费：看得到新价格的请求一定也看得到新的一期。
+		if err = s.notice.Observe(enabled); err != nil {
+			return before, before, err
+		}
 	}
 	if before.Source == SourceDamaged {
 		if err = os.Rename(s.file, s.file+".damaged"); err != nil && !errors.Is(err, fs.ErrNotExist) {

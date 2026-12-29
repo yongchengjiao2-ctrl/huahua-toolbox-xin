@@ -144,7 +144,21 @@ func withProviderRequestKind(ctx context.Context, requestKind string) context.Co
 	return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 }
 
+// huahuaPriceChangedMessage 原样返回官方网关的「价格已更新」提示，不归类成参数或额度错误（HC-28）。
+func huahuaPriceChangedMessage(e providerHTTPError) string {
+	var body struct {
+		Error struct{ Code, Message string }
+	}
+	if e.StatusCode != http.StatusConflict || json.Unmarshal([]byte(e.Body), &body) != nil || body.Error.Code != "huahua_price_changed" {
+		return ""
+	}
+	return body.Error.Message
+}
+
 func (e providerHTTPError) Error() string {
+	if message := huahuaPriceChangedMessage(e); message != "" {
+		return message
+	}
 	if e.StatusCode == http.StatusBadRequest || e.StatusCode == http.StatusUnprocessableEntity {
 		return providerErrorWithDetail(e.summary(), e.Body)
 	}

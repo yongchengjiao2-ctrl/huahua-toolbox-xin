@@ -344,6 +344,7 @@ func (ps *PricingStore) SetCanvasModelPrice(catalog []CanvasCatalogModel, modelK
 	}
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
+	before := clonePricingConfig(ps.config)
 	found := false
 	for i := range ps.config.ModelRules {
 		if strings.EqualFold(ps.config.ModelRules[i].ModelID, m.ModelKey) {
@@ -361,5 +362,9 @@ func (ps *PricingStore) SetCanvasModelPrice(catalog []CanvasCatalogModel, modelK
 			BasePoints: basePoints,
 		}))
 	}
-	return ps.touchLocked(actor)
+	if err := ps.touchLocked(actor); err != nil {
+		return err
+	}
+	ps.notifyRaiseLocked(before)
+	return nil
 }

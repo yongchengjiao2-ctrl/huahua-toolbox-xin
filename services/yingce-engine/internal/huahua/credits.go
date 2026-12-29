@@ -157,6 +157,7 @@ type LedgerQuote struct {
 	PayableMicros   int64 `json:"payableMicros"`
 	AvailableMicros int64 `json:"availableMicros"`
 	Sufficient      bool  `json:"sufficient"`
+	PriceAcked      *bool `json:"priceAcked"` // 旧版账本没有这个字段
 	Quote           struct {
 		Waived       bool   `json:"waived"`
 		WaivedReason string `json:"waivedReason"`
@@ -191,6 +192,14 @@ func (b *Bridge) handleCredits(c *gin.Context, ident Identity) bool {
 		return b.serveLogicalQuote(c, ident, strings.TrimSuffix(strings.TrimPrefix(path, "/api/models/"), "/quote"))
 	case method == http.MethodPost && path == "/api/tasks":
 		return b.precheckTask(c, ident)
+	case method == http.MethodPost && taskRetryPath.MatchString(path):
+		return b.precheckRetry(c, ident, taskRetryPath.FindStringSubmatch(path)[1])
+	case method == http.MethodGet && path == "/api/huahua/price-state":
+		b.servePriceState(c, ident)
+	case method == http.MethodPost && path == "/api/huahua/price-ack":
+		b.servePriceAck(c, ident)
+	case method == http.MethodPost && isGenerationStart(path):
+		return b.precheckStart(c, ident)
 	default:
 		return false
 	}
@@ -373,6 +382,7 @@ func (b *Bridge) quoteResponse(c *gin.Context, ident Identity, logicalID, billin
 		"huahuaWaived":                q.Quote.Waived,
 		"huahuaWaivedReason":          q.Quote.WaivedReason,
 		"huahuaRuleSummary":           q.Quote.RuleSummary,
+		"huahuaQuoteKey":              quoteKey(ident.UserID, req),
 	}})
 }
 
@@ -500,7 +510,7 @@ func (b *Bridge) taskQuoteRequest(raw []byte) (QuoteRequest, bool) {
 	return q, true
 }
 
-// precheckTask：提交生成前按花花报价检查余额。余额不足直接 402（不进队列、不调用网关）；读不到账本时放行，由网关最终把关。
+// precheckTask：提交生成前核对用户看到的价格（HC-28，见 price_guard.go）和余额。不通过就不进队列、不调用网关；读不到账本时放行，由网关最终把关。
 func (b *Bridge) precheckTask(c *gin.Context, ident Identity) bool {
 	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 32<<20))
 	if err != nil {
@@ -508,7 +518,7 @@ func (b *Bridge) precheckTask(c *gin.Context, ident Identity) bool {
 	}
 	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
 	req, isOfficial := b.taskQuoteRequest(raw)
-	if !isOfficial || req.Kind == "text" {
+	if !isOfficial {
 		return false
 	}
 	l, ready := b.ledger()
@@ -516,7 +526,17 @@ func (b *Bridge) precheckTask(c *gin.Context, ident Identity) bool {
 		return false
 	}
 	var q LedgerQuote
-	if err := l.do(c.Request.Context(), http.MethodPost, "/huahua/quote", ident.UserID, req, &q); err != nil || q.Sufficient {
+	if err := l.do(c.Request.Context(), http.MethodPost, "/huahua/quote", ident.UserID, req, &q); err != nil {
+		return false
+	}
+	cap, rejected := b.checkSeenPrice(c, ident.UserID, req, q)
+	if rejected {
+		return true
+	}
+	if err := setTaskMaxCharge(c, raw, cap); err != nil {
+		return false
+	}
+	if q.Sufficient || req.Kind == "text" {
 		return false
 	}
 	c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{

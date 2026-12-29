@@ -1,5 +1,6 @@
 import { mediaSettingIssues } from "@/lib/media-settings";
 import { HuahuaQuoteShortfall } from "@/huahua/wallet";
+import { useHuahuaPriceVersion } from "@/huahua/price";
 import { modelCapabilityConfigFor, videoDraftCapabilityFor, videoProfileForOperation } from "@/lib/model-capabilities";
 import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -287,6 +288,7 @@ export function CanvasNodePromptPanel({
     const quoteRequest = modelQuoteRequest(config, config.model, mode, quoteRequirements);
     const quoteRequestKey = JSON.stringify(quoteRequest || null);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
+    const huahuaPriceVersion = useHuahuaPriceVersion();
     const credits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, mode === "image" ? generationCount : 1) : configuredCredits;
     const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool").length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);
@@ -396,7 +398,7 @@ export function CanvasNodePromptPanel({
         return () => controller.abort();
         // quoteRequestKey captures the full normalized request without retriggering on object identity.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [creditsEnabled, quoteRequestKey]);
+    }, [creditsEnabled, quoteRequestKey, huahuaPriceVersion]);
 
     // 后台关闭当前模型的分层能力后，旧节点配置自动退回普通生成，避免提交时才失败。
     useEffect(() => {

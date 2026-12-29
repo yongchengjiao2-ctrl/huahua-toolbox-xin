@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getWallet, type WalletHistoryType, type WalletSummary } from "@/services/api/wallet";
 import { HUAHUA_BRAND } from "./brand";
+import { HuahuaPriceNoticeHost } from "./price-notice";
 import { HUAHUA_INSUFFICIENT_EVENT, HUAHUA_WALLET_OPEN_EVENT, openHuahuaRecharge, type HuahuaInsufficientDetail } from "./wallet-events";
 
 type HuahuaWalletExtra = { planName?: string; billingEnabled?: boolean; teams?: Array<{ id: string; name: string; poolAvailableMicros: number }> };
@@ -174,6 +175,7 @@ export function HuahuaWalletHost() {
     return (
         <>
             {open ? <HuahuaWalletModal open={open} onClose={() => setOpen(false)} /> : null}
+            <HuahuaPriceNoticeHost />
             <HuahuaInsufficientModal detail={insufficient} onClose={() => setInsufficient(null)} />
         </>
     );

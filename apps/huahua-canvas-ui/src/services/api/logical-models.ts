@@ -1,3 +1,4 @@
+import { rememberHuahuaQuote } from "@/huahua/price";
 import { http } from "@/services/api/request";
 import type { ModelTag } from "@/lib/model-tags";
 import type { ImageResolutionOption } from "@/lib/image-resolution-tiers";
@@ -265,7 +266,13 @@ export function quoteLogicalModel(id: string, intent: ModelRequestIntent, signal
     return http.post<{ quote: LogicalModelQuote }>(`/models/${encodeURIComponent(id)}/quote`, intent, { signal });
 }
 
-export function quoteModel(request: ModelQuoteRequest, signal?: AbortSignal) {
+export async function quoteModel(request: ModelQuoteRequest, signal?: AbortSignal) {
+    const result = await requestModelQuote(request, signal);
+    rememberHuahuaQuote(result?.quote); // HC-28：提交时带上用户看到的报价
+    return result;
+}
+
+function requestModelQuote(request: ModelQuoteRequest, signal?: AbortSignal) {
     if (request.logicalModelID) return quoteLogicalModel(request.logicalModelID, request.intent, signal);
     if (!request.channelId || !request.modelKey) return Promise.reject(new Error("请选择需要报价的系统模型"));
     return http.post<{ quote: LogicalModelQuote }>("/model-catalog/quote", { channelId: request.channelId, modelKey: request.modelKey, intent: request.intent }, { signal });

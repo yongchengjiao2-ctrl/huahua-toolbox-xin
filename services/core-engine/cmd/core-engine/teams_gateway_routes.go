@@ -627,6 +627,11 @@ func registerTeamAndOfficialGatewayRoutes(
 			if teamID != "" {
 				upReq.Header.Set("X-Huahua-Team-Id", teamID)
 			}
+			for _, h := range []string{yingce.HeaderMaxCharge, yingce.HeaderPriceConfirm} { // HC-28：用户看到的价格
+				if v := r.Header.Get(h); v != "" {
+					upReq.Header.Set(h, v)
+				}
+			}
 			if mID := r.Header.Get(licensing.HeaderMachineID); mID != "" {
 				upReq.Header.Set(licensing.HeaderMachineID, mID)
 			}

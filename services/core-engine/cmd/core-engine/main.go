@@ -682,6 +682,28 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	if err != nil {
 		return nil, fmt.Errorf("init points billing switch: %w", err)
 	}
+	priceNotice, err := billingpolicy.OpenNotice(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init price notice: %w", err)
+	}
+	priceNotice.SetAccountCreated(func(uid string) time.Time {
+		if u, ok := authSvc.FindUser(uid); ok && u != nil && u.ID == uid {
+			return u.CreatedAt
+		}
+		return time.Time{}
+	})
+	if err := pointsBilling.BindNotice(priceNotice); err != nil {
+		return nil, fmt.Errorf("init price notice: %w", err)
+	}
+	yingceTasks.SetPriceNotice(priceNotice)
+	yingceTasks.PricingStore().SetRaiseObserver(func() {
+		if freeFlag.Free() {
+			return
+		}
+		if err := priceNotice.Raise(); err != nil {
+			log.Printf("记录画布涨价失败：%v", err)
+		}
+	})
 	if pointsBilling.State().Source == billingpolicy.SourceDamaged {
 		log.Printf("积分收费设置文件 %s 已损坏，先按不扣积分运行，请站长在后台重新设置", billingpolicy.FileName)
 	}
@@ -4198,6 +4220,8 @@ func writeYingceErr(w http.ResponseWriter, err error, task *yingce.GenerationTas
 		code = http.StatusForbidden
 	case errors.Is(err, yingce.ErrChannelNotFound), errors.Is(err, yingce.ErrTaskNotFound):
 		code = http.StatusNotFound
+	case errors.As(err, new(*yingce.PriceChangedError)):
+		code = http.StatusConflict
 	case strings.Contains(err.Error(), "积分余额不足"):
 		code = http.StatusPaymentRequired
 	}
