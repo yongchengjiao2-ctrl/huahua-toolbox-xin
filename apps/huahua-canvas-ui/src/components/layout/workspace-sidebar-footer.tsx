@@ -40,7 +40,7 @@ export function WorkspaceSidebarFooter({ expandedClassName, collapsedClassName, 
     const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled);
     const balance = availableMicrocredits === null
         ? "--"
-        : (availableMicrocredits / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 2 });
+        : (availableMicrocredits / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 6 });
 
     const handleLogout = async () => {
         try {

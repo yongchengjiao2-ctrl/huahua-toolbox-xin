@@ -74,8 +74,7 @@ export function Shell() {
     launch: launch && launch.ready < 7 ? 7 - launch.ready : undefined,
   };
   const version = dashboard?.runtime.version;
-  // 其他云端 AI 锁定时，真正在变的是声音设计的开关
-  const mode = cutReadOnly ? (sound && sound !== "off" ? `声音设计 · ${MODE[sound].label}` : "云端 AI 已关闭") : runtime ? MODE[runtime.mode]?.label ?? runtime.mode : "";
+  const mode = runtime?.dialogOnly ? `改片 · ${MODE[runtime.mode]?.label ?? runtime.mode}` : cutReadOnly ? (sound && sound !== "off" ? `声音设计 · ${MODE[sound].label}` : "剪辑服务分项管理") : runtime ? MODE[runtime.mode]?.label ?? runtime.mode : "";
   const name = user?.displayName?.replace(/\s*\(.*\)$/, "") || user?.username || "站长";
   const current = pageOf(page)!;
 

@@ -77,6 +77,7 @@ var lockedReads = map[string]bool{
 
 type Gateway struct {
 	mcpOnly    bool
+	dialogOnly bool
 	runtime    *runtimeGate
 	releases   *catalog.Registry
 	skillUsage func(context.Context) ([]skillUsageItem, error)
@@ -187,21 +188,31 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.MCPOnly() {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Huahua-Billing", "uncharged")
+		if g.dialogOnly && (p == "/admin/runtime-mode" || p == "/admin/runtime-users") {
+			g.serveAdmin(w, r, strings.TrimPrefix(p, "/admin"))
+			return
+		}
 		if r.Method == "GET" {
 			switch p {
 			case "/ai/catalog":
-				writeJSON(w, 200, map[string]any{"version": "mcp-only", "source": "cloud", "agentTurns": false, "billingLocked": true, "runtimeMode": "off", "testAccess": false, "capabilities": []any{}, "groups": []any{}})
+				uid, _, ok := g.user(r)
+				if !ok {
+					uid = ""
+				}
+				stamp, allowed := g.DialogRuntime(uid)
+				w.Header().Add("Vary", "Authorization")
+				writeJSON(w, 200, map[string]any{"version": "mcp-only", "source": "cloud", "agentTurns": false, "billingLocked": true, "runtimeMode": stamp.Mode, "runtimeRev": stamp.Rev, "dialogOnly": g.dialogOnly, "testAccess": stamp.Mode == "test" && allowed, "capabilities": []any{}, "groups": []any{}})
 				return
 			case "/v1/balance", "/v1/models", "/v1/receipts", "/admin/operations", "/admin/runtime-mode":
 			// Continue through the original authorization checks.
 			default:
 				if !lockedReads[p] {
-					apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，云端服务已关闭")
+					apiError(w, 403, "billing_locked", "旧版云端剪辑通道已关闭")
 					return
 				}
 			}
 		} else {
-			apiError(w, 403, "billing_locked", "剪辑 AI 仅开放本机 MCP，本次未扣费")
+			apiError(w, 403, "billing_locked", "旧版云端剪辑通道已关闭，本次未扣费")
 			return
 		}
 	}

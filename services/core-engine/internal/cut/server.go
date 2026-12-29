@@ -571,6 +571,8 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// 对话改片
+	api("GET /api/cut/dialog", s.dialogStatus)
+	api("POST /api/cut/projects/{id}/dialog", s.sendDialog)
 	api("GET /api/cut/projects/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
 		st, err := s.E.GetChat(r.PathValue("id"))
 		reply(w, st, err)

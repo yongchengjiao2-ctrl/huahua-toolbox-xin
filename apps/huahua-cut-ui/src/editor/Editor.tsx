@@ -71,7 +71,7 @@ export function Editor() {
       if (plan.projectId !== p.id || plan.status !== "pending" ||
           !(plan as {needsApproval?: boolean}).needsApproval || focused.current.has(plan.id)) continue;
       focused.current.add(plan.id);
-      useCut.getState().setAgentTab("chat");
+      useCut.getState().setAgentTab(plan.source === "对话改片" ? "chat" : "mcp");
     }
   }, [p.id, s.plans]);
 
@@ -223,8 +223,8 @@ export function Editor() {
   return (
     <div className={`studio${phone ? " is-phone" : ""}${floating ? " is-floating" : ""}`}>
       <AppBar>
-        <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起MCP 计划和任务" : "打开MCP 计划和任务"}
-          onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>计划</span></button>
+        <button type="button" className="pill w tb-agent" data-cut-entry="top.agent" aria-pressed={s.agentOpen} title={s.agentOpen ? "收起对话改片、MCP 和任务" : "打开对话改片、MCP 和任务"}
+          onClick={() => useCut.getState().setAgentOpen(!s.agentOpen)}><span><span className="tb-long">{s.agentOpen ? "收起 " : "打开 "}</span>对话</span></button>
         <button type="button" className="pill tb-export" data-cut-entry="top.export" title={keys.tip("导出成片", "export")} onClick={() => { useCut.getState().leave(0); setExporting(true); }}>导出</button>
       </AppBar>
       <div className="studio-body">

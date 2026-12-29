@@ -126,7 +126,7 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
   {
     title: "AI 服务",
     pages: [
-      { key: "runtime", label: "运行模式", subtitle: "关闭 · 管理员测试 · 正式运营", icon: Bot, owner: "UI-06", legacy: [{ hash: "channels", label: "渠道与模型 · 运行模式" }], keywords: ["yxms"] },
+      { key: "runtime", label: "AI 运行模式", subtitle: "对话改片 · 开放范围", icon: Bot, owner: "UI-06", legacy: [{ hash: "channels", label: "渠道与模型 · 运行模式" }], keywords: ["yxms", "对话改片", "测试改片", "A6"] },
       {
         key: "features",
         label: "功能与剪辑方案",

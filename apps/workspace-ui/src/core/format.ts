@@ -1,6 +1,6 @@
-/** 积分：micros → 点数字符串（与旧版 fmtPoints 一致） */
+/** 与画布相同的微积分精度，小数部分不补零。 */
 export function fmtPoints(micros: number | null | undefined, scale = 1000000): string {
-  return (Number(micros || 0) / scale).toFixed(2).replace(/\.00$/, "");
+  return (Number(micros || 0) / scale).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
 }
 
 export function fmtBytes(bytes: number | null | undefined): string {

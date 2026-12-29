@@ -2,7 +2,7 @@
 // 充值统一跳花花工具箱「充值中心」；上游的兑换码、签到、支付不在花花画布里出现（花花有自己的卡密）。
 import { Button, Segmented, Skeleton } from "antd";
 import { CircleAlert, Coins, RefreshCw, WalletCards } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getWallet, type WalletHistoryType, type WalletSummary } from "@/services/api/wallet";
@@ -13,7 +13,7 @@ import { HUAHUA_INSUFFICIENT_EVENT, HUAHUA_WALLET_OPEN_EVENT, openHuahuaRecharge
 type HuahuaWalletExtra = { planName?: string; billingEnabled?: boolean; teams?: Array<{ id: string; name: string; poolAvailableMicros: number }> };
 
 export function formatHuahuaCredits(micros: number | undefined | null) {
-    return ((micros || 0) / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+    return ((micros || 0) / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
 }
 
 function formatTime(value: string) {
@@ -37,20 +37,33 @@ function HuahuaWalletModal({ open, onClose }: { open: boolean; onClose: () => vo
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
+    const requestId = useRef(0);
     const load = useCallback(async (nextType: WalletHistoryType) => {
+        const id = ++requestId.current;
         setLoading(true);
         setError("");
         try {
-            setData(await getWallet(1, 20, nextType));
+            const next = await getWallet(1, 20, nextType);
+            if (id === requestId.current) setData(next);
         } catch (e) {
+            if (id !== requestId.current) return;
+            setData(null);
             setError(e instanceof Error ? e.message : "读取花花积分失败");
         } finally {
-            setLoading(false);
+            if (id === requestId.current) setLoading(false);
         }
     }, []);
 
     useEffect(() => {
-        if (open) void load(type);
+        if (!open) return;
+        const refresh = () => void load(type);
+        refresh();
+        window.addEventListener("wallet:updated", refresh);
+        return () => {
+            requestId.current++;
+            setData(null);
+            window.removeEventListener("wallet:updated", refresh);
+        };
     }, [open, type, load]);
 
     const extra = (data as (WalletSummary & { huahua?: HuahuaWalletExtra }) | null)?.huahua;

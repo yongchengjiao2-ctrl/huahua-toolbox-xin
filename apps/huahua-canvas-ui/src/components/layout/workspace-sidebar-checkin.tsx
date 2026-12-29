@@ -28,7 +28,7 @@ export function WorkspaceSidebarCheckin({ collapsed }: { collapsed: boolean }) {
     });
     if (!user || !visible || !policy) return null;
 
-    const amount = formatCredits(policy.checkinBonusMicrocredits, 2);
+    const amount = formatCredits(policy.checkinBonusMicrocredits);
     const title = sidebarCheckinTitle(brandName);
     const summary = t("account.layout.checkin.summary", { title, amount });
 

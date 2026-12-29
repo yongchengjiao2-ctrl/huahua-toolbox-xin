@@ -472,6 +472,9 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 		if err != nil {
 			return nil, err
 		}
+		if err := tm.verifyCanvasCharge(res, quotePtr); err != nil {
+			return nil, err
+		}
 		resID = res.ID
 		resScope = res.AccountScope
 		resTeamID = res.TeamID

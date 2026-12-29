@@ -75,6 +75,28 @@ func callCanvasA6(ctx context.Context, client *http.Client, key, model string, o
 		})
 		method, path, body = http.MethodPost, "/chat/completions", bytes.NewReader(raw)
 	}
+	return requestCanvasA6(ctx, client, key, method, path, body, out)
+}
+
+var errA6CheckIn = errors.New("请站长先在 A6 完成今天的打卡，或更换不需要打卡的密钥")
+
+// Never copy the upstream message into a response. It may include a token.
+func a6NeedsCheckIn(status int, raw []byte) bool {
+	if status != http.StatusForbidden {
+		return false
+	}
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	msg := body.Error.Message + " " + body.Message
+	return strings.Contains(msg, "打卡") && (strings.Contains(msg, "今天") || strings.Contains(msg, "当天") || strings.Contains(msg, "今日"))
+}
+
+func requestCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, CanvasA6BaseURL+path, body)
 	if err != nil {
 		return errors.New("无法创建 A6 请求")
@@ -92,6 +114,10 @@ func callCanvasA6(ctx context.Context, client *http.Client, key, model string, o
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		if a6NeedsCheckIn(resp.StatusCode, raw) {
+			return errA6CheckIn
+		}
 		return errors.New("A6 拒绝了请求，请核对密钥和模型权限")
 	case http.StatusTooManyRequests:
 		return errors.New("A6 请求过于频繁或额度不足，请检查上游配额")

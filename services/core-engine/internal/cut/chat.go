@@ -25,7 +25,8 @@ import (
 
 type ChatMsg struct {
 	ID        string    `json:"id"`
-	Role      string    `json:"role"` // user | assistant
+	Owner     string    `json:"owner,omitempty"` // 本地隔离不同工具箱账号的对话，不发给模型。
+	Role      string    `json:"role"`            // user | assistant
 	Text      string    `json:"text"`
 	PlanID    string    `json:"planId,omitempty"`
 	Looked    []string  `json:"looked,omitempty"` // 这一轮模型查看了什么（「看了 2 个片段的参数」）
@@ -107,6 +108,19 @@ func (e *Engine) chatView(s *chatSession) *ChatState {
 	chatMu.Unlock()
 	var cp ChatState
 	_ = json.Unmarshal(b, &cp)
+	if e.cloudLocked() {
+		login, err := e.AI.currentDialogLogin()
+		cp.LoggedIn = err == nil
+		own := cp.Messages[:0]
+		for _, m := range cp.Messages {
+			if m != nil && (m.Owner == "" || err == nil && m.Owner == login.owner()) {
+				m.Owner = ""
+				own = append(own, m)
+			}
+		}
+		cp.Messages = own
+		return &cp
+	}
 	cp.LoggedIn = e.AI.loggedIn()
 	cp.Service = e.AI.cloudService("agent")
 	return &cp
@@ -181,14 +195,25 @@ func (e *Engine) SendChat(pid, text string, cc ChatContext) (*ChatState, error) 
 	if svc == nil {
 		return nil, errNoSvc
 	}
+	return e.startChat(p, text, cc, "", func(ctx context.Context, history []*ChatMsg, user *ChatMsg, stage func(string)) *ChatMsg {
+		return e.runChatTurn(ctx, p.ID, svc.ID, history, user, cc, stage)
+	})
+}
+
+func (e *Engine) startChat(p *Project, text string, cc ChatContext, owner string, run func(context.Context, []*ChatMsg, *ChatMsg, func(string)) *ChatMsg) (*ChatState, error) {
 	chatMu.Lock()
 	s := e.chatLocked(p.ID)
 	if s.st.Busy {
 		chatMu.Unlock()
 		return nil, errBusy
 	}
-	history := append([]*ChatMsg(nil), s.st.Messages...)
-	user := &ChatMsg{ID: newID("msg"), Role: "user", Text: text, Selection: cc.Selection, At: time.Now()}
+	history := make([]*ChatMsg, 0, len(s.st.Messages))
+	for _, m := range s.st.Messages {
+		if m != nil && m.Owner == owner {
+			history = append(history, m)
+		}
+	}
+	user := &ChatMsg{Owner: owner, ID: newID("msg"), Role: "user", Text: text, Selection: cc.Selection, At: time.Now()}
 	s.st.Messages = append(s.st.Messages, user)
 	s.st.Busy, s.st.Stage = true, "思考中"
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -197,23 +222,31 @@ func (e *Engine) SendChat(pid, text string, cc ChatContext) (*ChatState, error) 
 	chatMu.Unlock()
 	e.publishChat(s)
 
-	// 之前几轮还没应用的计划作废：时间线已经变了，免得误点
-	for _, m := range history {
-		if m.PlanID != "" {
-			if pl, err := e.GetPlan(m.PlanID); err == nil && pl.Status == "pending" {
-				_ = e.DiscardPlan(m.PlanID)
+	// A follow-up question or failed request must not drop a pending preview.
+	discardOlderPlans := func() {
+		for _, m := range history {
+			if m.PlanID != "" {
+				if pl, err := e.GetPlan(m.PlanID); err == nil && pl.Status == "pending" {
+					_ = e.DiscardPlan(m.PlanID)
+				}
 			}
 		}
 	}
-
+	if owner == "" {
+		discardOlderPlans()
+	}
 	go func() {
 		defer cancel()
-		reply := e.runChatTurn(ctx, p.ID, svc.ID, history, user, cc, func(stage string) {
+		reply := run(ctx, history, user, func(stage string) {
 			chatMu.Lock()
 			s.st.Stage = stage
 			chatMu.Unlock()
 			e.publishChat(s)
 		})
+		reply.Owner = owner
+		if owner != "" && reply.PlanID != "" {
+			discardOlderPlans()
+		}
 		chatMu.Lock()
 		s.st.Messages = append(s.st.Messages, reply)
 		s.st.Cost += reply.Cost

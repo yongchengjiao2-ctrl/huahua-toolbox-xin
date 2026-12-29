@@ -56,7 +56,7 @@ export function Home() {
           <div className="hm-empty">
             <CatFace size={132} />
             <b>还没有项目</b>
-            <span>新建一个，把视频、图片和音频拖进来就能剪；AI 剪辑仅通过 MCP 连接。</span>
+            <span>把素材拖到时间线，在右侧对话中输入改片要求，也可以连接 MCP。</span>
             <div><Button variant="primary" onClick={() => setWizard("create")}>新建项目</Button><Button onClick={() => useCut.getState().openSettings("mcp")}>MCP 连接</Button></div>
           </div>
         ) : (

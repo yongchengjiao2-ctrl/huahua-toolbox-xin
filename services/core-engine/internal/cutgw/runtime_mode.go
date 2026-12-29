@@ -29,6 +29,7 @@ type runtimeState struct {
 	TesterID   string `json:"testerId"`
 	Managed    bool   `json:"managed"`
 	HardLocked bool   `json:"hardLocked"`
+	DialogOnly bool   `json:"dialogOnly,omitempty"`
 }
 type runtimeGate struct {
 	sync.RWMutex
@@ -42,7 +43,7 @@ type runtimeGate struct {
 func (g *Gateway) initRuntime(dir string, users *auth.Service, managed bool) error {
 	r := &runtimeGate{users: users}
 	g.runtime = r
-	r.state = runtimeState{RuntimeStamp: RuntimeStamp{Mode: "off"}, Managed: managed, HardLocked: g.opt.Locked || g.opt.Preview}
+	r.state = runtimeState{RuntimeStamp: RuntimeStamp{Mode: "off"}, Managed: managed, DialogOnly: g.dialogOnly, HardLocked: (g.opt.Locked && !g.dialogOnly) || g.opt.Preview}
 	// A deployment that once opted in must not fall back to fixed live if
 	// the management variable disappears during a restart.
 	path := filepath.Join(dir, "cut-runtime.db")
@@ -108,6 +109,31 @@ func (g *Gateway) BindRuntime(allowed func(string) bool, changed func()) {
 }
 func (g *Gateway) managedRuntime() bool { return g.runtime != nil && g.runtime.db != nil }
 func (g *Gateway) legacyLocked() bool   { return g.opt.Locked || g.managedRuntime() }
+
+// DialogRuntime authorizes only the uncharged dialog endpoint. A mode change
+// invalidates previously issued stamps, even when the same mode is reselected.
+func (g *Gateway) DialogRuntime(uid string) (RuntimeStamp, bool) {
+	if g == nil || !g.dialogOnly || !g.managedRuntime() {
+		return RuntimeStamp{Mode: "off"}, false
+	}
+	r := g.runtime
+	r.RLock()
+	s, allowed := r.state, r.allowed
+	r.RUnlock()
+	if !s.Managed || s.HardLocked || uid == "" || s.Mode == "off" || allowed == nil {
+		return s.RuntimeStamp, false
+	}
+	if s.Mode == "test" && uid != s.TesterID {
+		if r.users == nil {
+			return s.RuntimeStamp, false
+		}
+		u, ok := r.users.FindUser(uid)
+		if !ok || u.ID != uid || u.Role != auth.RoleAdmin || u.Status != auth.StatusActive {
+			return s.RuntimeStamp, false
+		}
+	}
+	return s.RuntimeStamp, (s.Mode == "test" || s.Mode == "live") && allowed(uid)
+}
 
 // PinRuntime serializes the short wallet/ack commit with mode changes. Never
 // hold a lease over an upstream call. The cancellation hook stops running jobs.

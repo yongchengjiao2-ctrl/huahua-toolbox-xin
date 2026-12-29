@@ -14,10 +14,10 @@ if (fromUrl) {
 export const token = sessionStorage.getItem("cut-token") || localStorage.getItem("cut-token") || "";
 
 const localService=(cap:string,id:string)=>cap==="scenes"&&id==="scenes.local";
-const disabled="当前版本 AI 仅开放 MCP，请在账号设置中连接";
+const disabled="该云端功能未开放，请使用对话改片或本机 MCP";
 
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  if(/^\/api\/cut\/(?:agent\/|task-|ai\/write|cloud\/(orders|login|logout))|\/chat(?:\/|$)|\/ai\/tasks\/[^/]+\/rerun/.test(path))throw Error(disabled);
+  if(/^\/api\/cut\/(?:agent\/|task-|ai\/write|cloud\/(orders|login|logout))|\/ai\/tasks\/[^/]+\/rerun/.test(path))throw Error(disabled);
   if(method==="POST"&&path==="/api/cut/ai/tasks"){
     const input=body as {capability:string;serviceId:string};
     if(!localService(input.capability,input.serviceId))throw Error(disabled);
@@ -193,7 +193,8 @@ export const api = {
   stream: (id: string, action: "pause" | "resume" | "stop" | "finish" | "pace" | "approve" | "undo", body?: { cursors?: number; pace?: number }) => req("POST", `/api/cut/streams/${id}/${action}`, { ...body, still: action === "approve" && reducedMotion() }),
   planUndo: (id: string) => req("POST", `/api/cut/plans/${id}/undo`),
   chat: (pid: string) => req<ChatState>("GET", `/api/cut/projects/${pid}/chat`),
-  chatSend: (pid: string, text: string, selection: string[], playheadUs: number) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat`, { text, selection, playheadUs }),
+  dialogStatus: (signal?: AbortSignal) => req<{ready:boolean;model?:string;message?:string}>("GET","/api/cut/dialog",undefined,signal),
+  chatSend: (pid: string, rev: number, text: string, selection: string[], playheadUs: number) => req<ChatState>("POST", `/api/cut/projects/${pid}/dialog`, { rev, text, selection, playheadUs }),
   chatStop: (pid: string) => req("POST", `/api/cut/projects/${pid}/chat/stop`),
   chatReset: (pid: string) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat/reset`),
   settings: () => req<Settings>("GET", "/api/cut/settings"),

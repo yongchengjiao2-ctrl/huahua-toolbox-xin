@@ -2691,9 +2691,9 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                             {estimate === null ? (
                                 <strong className="is-pending">待报价</strong>
                             ) : (
-                                <strong title={`预估消耗 ${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 }).format(estimate)} 积分`}>
+                                <strong title={`预估消耗 ${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(estimate)} 积分`}>
                                     <CreditStar />
-                                    <RollingCreditAmount value={estimate} maximumFractionDigits={3} />
+                                    <RollingCreditAmount value={estimate} />
                                     <span>积分</span>
                                 </strong>
                             )}
@@ -2786,7 +2786,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                 </label>
                 <div className="commerce-confirm-footer">
                     <span>
-                        预估消耗 <strong>{estimate === null ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 }).format(agentEstimate) : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 }).format(estimate)}</strong> 积分
+                        预估消耗 <strong>{estimate === null ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(agentEstimate) : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(estimate)}</strong> 积分
                         {estimate === null ? "起 · 图片费用按识别屏数另行报价" : ""}
                     </span>
                     <Button onClick={() => setConfirmOpen(false)}>取消</Button>

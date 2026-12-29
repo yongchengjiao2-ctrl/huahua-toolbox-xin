@@ -1,0 +1,214 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/adminaccess"
+	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/configdraft"
+	"huahua-toolbox/core-engine/internal/cutgw"
+	"huahua-toolbox/core-engine/internal/cutjob"
+	"huahua-toolbox/core-engine/internal/pricing"
+	"huahua-toolbox/core-engine/internal/yingce"
+)
+
+// Independent of the retired, paid editor gateway. No historical routing
+// configuration, automatic fallback, wallet reservation or charge is involved.
+type dialogSwitch struct {
+	Enabled bool  `json:"enabled"`
+	Rev     int64 `json:"rev"`
+}
+
+func persistDialogSwitch(path string, state dialogSwitch) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".dialog-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(state)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, channels *yingce.ChannelStore, pricingStore *yingce.PricingStore) {
+	path := filepath.Join(dir, "cut-gateway", "dialog.json")
+	var mu sync.Mutex
+	var state dialogSwitch
+	if raw, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(raw, &state) != nil || state.Rev < 1 {
+			state = dialogSwitch{}
+		}
+	}
+	busy := make(map[string]bool)
+	svc := configdraft.Service{Prices: prices}
+	if prices.Gateway.MCPOnly() {
+		prices.Gateway.BindRuntime(svc.DialogAllowed, nil)
+	}
+	decode := func(w http.ResponseWriter, r *http.Request, size int64, dest any) bool {
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, size))
+		d.DisallowUnknownFields()
+		return d.Decode(dest) == nil && d.Decode(new(any)) == io.EOF
+	}
+	availability := func(s dialogSwitch, uid string) (cutgw.RuntimeStamp, string, string) {
+		model := channels.CutDialogModel(pricingStore)
+		runtime, allowed := prices.Gateway.DialogRuntime(uid)
+		switch {
+		case !s.Enabled:
+			return runtime, model, "站长尚未开启对话改片"
+		case model == "":
+			return runtime, model, "尚未绑定可用的 A6 文本模型"
+		case runtime.Mode == "off":
+			return runtime, model, "AI 运行模式已关闭"
+		case runtime.Mode == "test" && !allowed:
+			return runtime, model, "当前仅限站长和指定账号测试"
+		case !allowed:
+			return runtime, model, "当前账号没有花花剪辑权限"
+		}
+		return runtime, model, ""
+	}
+	status := func(w http.ResponseWriter, s dialogSwitch, uid string) {
+		runtime, model, message := availability(s, uid)
+		writeJSON(w, 200, map[string]any{"enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0})
+	}
+	mux.HandleFunc(adminaccess.CutDialog, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !requireAdmin(w, r) {
+			return
+		}
+		if who := currentPrincipal(r); who.Role != auth.RoleAdmin || adminaccess.Granted(r, who.ID) {
+			writeErr(w, 403, "仅站长可操作")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			mu.Lock()
+			s := state
+			mu.Unlock()
+			status(w, s, currentPrincipal(r).ID)
+		case http.MethodPut:
+			var req struct {
+				Enabled *bool  `json:"enabled"`
+				Rev     *int64 `json:"rev"`
+			}
+			if !decode(w, r, 4096, &req) || req.Enabled == nil || req.Rev == nil {
+				writeErr(w, 400, "请确认对话改片开关和版本")
+				return
+			}
+			if *req.Enabled && channels.CutDialogModel(pricingStore) == "" {
+				writeErr(w, 409, "请先在画布后台绑定并上架 A6 文本模型")
+				return
+			}
+			mu.Lock()
+			if *req.Rev != state.Rev {
+				mu.Unlock()
+				writeErr(w, 409, "开关已变更，请刷新后再试")
+				return
+			}
+			next := dialogSwitch{Enabled: *req.Enabled, Rev: state.Rev + 1}
+			if persistDialogSwitch(path, next) != nil {
+				mu.Unlock()
+				writeErr(w, 503, "保存对话改片开关失败")
+				return
+			}
+			state = next
+			mu.Unlock()
+			adminaccess.RevisionDiff(r, *req.Rev, next.Rev)
+			status(w, next, currentPrincipal(r).ID)
+		default:
+			writeErr(w, 405, "仅支持 GET、PUT")
+		}
+	})
+	mux.HandleFunc("/api/v1/cut/dialog", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		user := currentPrincipal(r)
+		if user == nil {
+			writeErr(w, 401, "请登录花花工具箱")
+			return
+		}
+		if !svc.DialogAllowed(user.ID) {
+			writeErr(w, 403, "当前账号没有花花剪辑权限")
+			return
+		}
+		mu.Lock()
+		s := state
+		mu.Unlock()
+		if r.Method == http.MethodGet {
+			status(w, s, user.ID)
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, 405, "仅支持 GET、POST")
+			return
+		}
+		stamp, model, message := availability(s, user.ID)
+		if message != "" {
+			code := http.StatusServiceUnavailable
+			if stamp.Mode == "test" && s.Enabled && model != "" {
+				code = http.StatusForbidden
+			}
+			writeErr(w, code, message)
+			return
+		}
+		var turn cutjob.DialogTurn
+		if !decode(w, r, 1<<20, &turn) || !turn.Valid() {
+			writeErr(w, 400, "请检查当前时间线、选区和改片指令")
+			return
+		}
+		if err := cutgw.CheckAgentTurn(turn.Input()); err != nil {
+			writeErr(w, 422, err.Error())
+			return
+		}
+		mu.Lock()
+		if busy[user.ID] || s != state {
+			mu.Unlock()
+			writeErr(w, 409, "上一轮未完成或服务刚刚变更，请稍后再试")
+			return
+		}
+		busy[user.ID] = true
+		mu.Unlock()
+		defer func() { mu.Lock(); delete(busy, user.ID); mu.Unlock() }()
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		if now, ok := prices.Gateway.DialogRuntime(user.ID); !ok || now != stamp {
+			writeErr(w, 409, "AI 运行模式已变更，请刷新")
+			return
+		}
+		system, input := cutgw.DialogMessages(turn)
+		raw, err := channels.CompleteCutDialog(ctx, pricingStore, model, system, input)
+		if err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		result, err := cutgw.ParseDialogResult(raw, turn)
+		if err != nil {
+			writeErr(w, 422, err.Error())
+			return
+		}
+		mu.Lock()
+		same := state == s
+		mu.Unlock()
+		if now, ok := prices.Gateway.DialogRuntime(user.ID); !same || !ok || now != stamp {
+			writeErr(w, 409, "对话改片权限已变更，请刷新")
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+}

@@ -1,4 +1,4 @@
-/* 运行模式：逐条照搬旧版 runtime-mode.js（createRuntimeControls 的运行模式部分）。
+/* AI 运行模式按站长保存的范围生效。
  * 读取 GET cut/admin/runtime-mode；切换 PUT {mode, testerId, rev}（正式运营加 confirmLive:true）；测试会员 GET runtime-users?q= */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, FlaskConical, Lock, Power, RefreshCw, Rocket, Search, UserCheck } from "lucide-react";
@@ -17,6 +17,7 @@ interface RuntimeState {
   testerId: string;
   managed: boolean;
   hardLocked: boolean;
+  dialogOnly?: boolean;
 }
 interface Member {
   id: string;
@@ -30,6 +31,12 @@ const WARNINGS: Record<Mode, string> = {
   off: "关闭后禁止付费调用。已保存的配置会保留。",
   test: "仅指定且有权限的会员可真实调用。用户不扣积分，供应商可能收费。",
   live: "有权限的用户将真实调用模型，按发布价扣除积分，供应商可能收费。",
+};
+const DIALOG_SHORT: Record<Mode, string> = { off: "暂停对话改片", test: "站长和指定测试账号", live: "所有有剪辑权限的用户" };
+const DIALOG_WARNINGS: Record<Mode, string> = {
+  off: "暂停对话改片，保留模型配置。本机 MCP 可继续使用。",
+  test: "站长和指定账号可以测试改片。使用 A6 渠道额度，不扣用户积分。",
+  live: "对话改片开启后，所有有剪辑权限的登录用户均可调用 A6。调用消耗渠道额度，不扣用户积分。",
 };
 const ICONS: Record<Mode, typeof Power> = { off: Power, test: FlaskConical, live: Rocket };
 const TONE: Record<Mode, "neutral" | "warning" | "success"> = { off: "neutral", test: "warning", live: "success" };
@@ -51,14 +58,16 @@ export function RuntimePage() {
 function NoAccessPage() {
   return (
     <div className="adm-page">
-      <PageHeader title="运行模式" subtitle="关闭 · 管理员测试 · 正式运营" />
+      <PageHeader title="AI 运行模式" subtitle="关闭 · 管理员测试 · 正式运营" />
       <NoAccess page="runtime" label="运行模式" />
     </div>
   );
 }
 
 function Runtime() {
+  const me = useAuth((s) => s.user);
   const loadBadges = useApp((s) => s.loadBadges);
+  const [dialogRevision, setDialogRevision] = useState(0);
   const [active, setActive] = useState<RuntimeState | null>(null);
   const [draft, setDraft] = useState<Mode | null>(null);
   const [member, setMember] = useState<Member | null>(null);
@@ -114,6 +123,7 @@ function Runtime() {
   }, [read]);
 
   const locked = !!active && (!active.managed || active.hardLocked);
+  const warnings = active?.dialogOnly ? DIALOG_WARNINGS : WARNINGS;
   const editable = !!active && !locked && !waiting;
   const changed = !!active && !!draft && (active.mode !== draft || (draft === "test" && member?.id !== active.testerId));
   const canApply = editable && changed && !(draft === "test" && !member);
@@ -142,7 +152,7 @@ function Runtime() {
     if (!editable || draft === m || !active) return;
     setQuery("");
     setDraft(m);
-    setMember(m === "test" && active.mode === "test" ? tester || { id: active.testerId } : null);
+    setMember(m !== "test" ? null : active.mode === "test" ? tester || { id: active.testerId } : active.dialogOnly ? me : null);
   };
 
   const apply = async () => {
@@ -154,12 +164,12 @@ function Runtime() {
       body: (
         <>
           {testerId && <p>指定会员：{memberLabel(member!)}。</p>}
-          <p>{WARNINGS[mode]}</p>
+          <p>{warnings[mode]}</p>
         </>
       ),
       confirm: mode === "live" ? "确认正式运营" : "确认切换",
       tone: mode === "live" ? "danger" : "primary",
-      consent: mode === "live" ? "我确认开启真实调用和积分扣费" : undefined,
+      consent: mode === "live" ? (active.dialogOnly ? "我确认向有剪辑权限的用户开放真实模型调用" : "我确认开启真实调用和积分扣费") : undefined,
     });
     if (!ok) return;
     setWaiting(true);
@@ -168,7 +178,8 @@ function Runtime() {
       const json: Record<string, unknown> = { mode, testerId, rev: active.rev };
       if (mode === "live") json.confirmLive = true;
       await request(PATH, { method: "PUT", json });
-      await read();
+      await read(`已切换到「${LABELS[mode]}」。`);
+      setDialogRevision(v => v + 1);
       loadBadges();
     } catch (e) {
       const err = e as ApiError;
@@ -181,18 +192,18 @@ function Runtime() {
   return (
     <div className="adm-page">
       <PageHeader
-        title="运行模式"
-        subtitle="AI 调用是否真实发生、是否扣积分，由这里决定"
+        title="AI 运行模式"
+        subtitle="选择谁能使用花花剪辑的对话改片，保存后立即生效"
         actions={
-          <Button variant="secondary" icon={<RefreshCw />} onClick={() => read()} disabled={waiting}>
+          <Button variant="secondary" icon={<RefreshCw />} onClick={() => { setDialogRevision(v => v + 1); void read(); }} disabled={waiting}>
             刷新运行模式
           </Button>
         }
       />
-      <CutLockBanner>其他云端 AI 已关闭，这里固定为「关闭」，不能切换。</CutLockBanner>
+      {locked && <CutLockBanner>旧版云端剪辑通道已关闭，历史配置仅供查看。</CutLockBanner>}
       <Card
         padding="md"
-        title="AI 运行模式"
+        title={active?.dialogOnly ? "对话改片的开放范围" : "运行模式"}
         icon={<Bot />}
         actions={
           <Chip tone={active ? TONE[active.mode] : "neutral"} dot role="status">
@@ -221,7 +232,7 @@ function Runtime() {
                   <button key={m} type="button" className={"u6-mode is-" + m} aria-pressed={draft === m} disabled={!editable} onClick={() => pick(m)}>
                     <Icon />
                     <b>{LABELS[m]}</b>
-                    <small>{SHORT[m]}</small>
+                    <small>{active?.dialogOnly ? DIALOG_SHORT[m] : SHORT[m]}</small>
                     {active?.mode === m && <span className="u6-mode__now">当前</span>}
                   </button>
                 );
@@ -240,6 +251,8 @@ function Runtime() {
                 </label>
                 <p className="u6-picker__sel">
                   <UserCheck /> {member ? "已选 " + ([...new Set([member.displayName, member.username].filter(Boolean))].join(" · ") || member.id) : "请选择一名会员"}
+                  {me && active?.dialogOnly && <button type="button" className="adm-linkbtn" disabled={!editable || member?.id === me.id}
+                    onClick={() => { setMember(me); setQuery(""); }}>使用我的账号</button>}
                 </p>
                 <div aria-live="polite" className="u6-picker__list">
                   {typeof results === "string" ? (
@@ -264,7 +277,7 @@ function Runtime() {
             )}
             <div className="u6-mode-foot">
               <span role="status" className="u6-mode-foot__note">
-                {[note, draft ? WARNINGS[draft] : ""].filter(Boolean).join(" ")}
+                {[note, draft ? warnings[draft] : ""].filter(Boolean).join(" ")}
               </span>
               <Button variant="primary" disabled={!canApply} onClick={apply}>
                 应用模式
@@ -273,6 +286,7 @@ function Runtime() {
           </>
         )}
       </Card>
+      <DialogControl refresh={dialogRevision} />
       <Card padding="md" title="三种模式的区别">
         <ul className="u6-modes-help">
           {(Object.keys(LABELS) as Mode[]).map((m) => (
@@ -280,13 +294,104 @@ function Runtime() {
               <Chip tone={TONE[m]} size="sm">
                 {LABELS[m]}
               </Chip>
-              <span>{WARNINGS[m]}</span>
+              <span>{warnings[m]}</span>
             </li>
           ))}
         </ul>
-        <p className="hh-muted">旧配置的查看、换绑与删除在「功能与剪辑方案 → 功能管理」的「旧配置」里。</p>
+        <p className="hh-muted">{active?.dialogOnly ? "本机 MCP、声音设计和画布的服务设置保持不变。" : "旧配置可在「功能与剪辑方案 → 功能管理」中查看。"}</p>
       </Card>
       {confirmNode}
     </div>
   );
+}
+
+type DialogConfig = { enabled: boolean; rev: number; model: string; ready: boolean; message?: string };
+const DIALOG = "/api/v1/cut/admin/dialog";
+
+function DialogControl({ refresh }: { refresh: number }) {
+  const [current, setCurrent] = useState<DialogConfig | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState("");
+  const [confirmation, ask] = useConfirm();
+  const version = useRef(0);
+  const read = useCallback(async () => {
+    const seq = ++version.current;
+    setBusy("read");
+    setNote("");
+    try {
+      const data = await request<DialogConfig>(DIALOG);
+      if (seq === version.current) setCurrent(data);
+    } catch (e) {
+      if (seq === version.current) {
+        setCurrent(null);
+        setNote("读取改片开关失败。" + (e as Error).message);
+      }
+    } finally {
+      if (seq === version.current) setBusy("");
+    }
+  }, []);
+  useEffect(() => { void read(); }, [read, refresh]);
+
+  const change = async () => {
+    if (!current || busy) return;
+    const enabled = !current.enabled;
+    if (!(await ask({
+      title: enabled ? "开启对话改片？" : "关闭对话改片？",
+      body: enabled ? "开放范围由上方的 AI 运行模式决定。调用消耗 A6 渠道额度，不扣用户积分。" : "关闭后停止接受新的改片指令，已保存的草稿不受影响。",
+      confirm: enabled ? "确认开启" : "确认关闭",
+      tone: enabled ? "primary" : "danger",
+    }))) return;
+    setBusy("save");
+    setNote("");
+    try {
+      const next = await request<DialogConfig>(DIALOG, { method: "PUT", json: { enabled, rev: current.rev } });
+      setCurrent(next);
+      setNote(next.enabled ? (next.ready ? "已开启，可以测试改片。" : "开关已保存。") : "已关闭。");
+    } catch (e) {
+      await read();
+      setNote("没有保存。" + (e as Error).message);
+    } finally { setBusy(""); }
+  };
+
+  const test = async () => {
+    if (busy || !current?.ready) return;
+    setBusy("test");
+    setNote("正在用示例片段测试音量调整…");
+    try {
+      const data = await request<{ actions?: { kind: string; clipId: string; volume: number }[] }>("/api/v1/cut/dialog", {
+        method: "POST",
+        json: {
+          instruction: "把选中片段的音量调到50%，只改音量。",
+          selected: ["clip-a"], playheadUs: 1200000,
+          clips: [
+            { id: "clip-a", kind: "video", startUs: 0, durationUs: 5000000 },
+            { id: "clip-b", kind: "video", startUs: 5000000, durationUs: 3000000 },
+          ],
+        },
+      });
+      const step = data.actions?.[0];
+      setNote(data.actions?.length === 1 && step?.kind === "volume" && step.clipId === "clip-a" && step.volume === 0.5
+        ? "测试成功。模型只调整了选中片段的音量，目标值为 50%。"
+        : "测试未通过。返回的操作与示例指令不一致。");
+    } catch (e) { setNote("测试失败。" + (e as Error).message); }
+    finally { setBusy(""); }
+  };
+  return <Card padding="md" title="花花剪辑 · 对话改片" icon={<Bot />}
+    actions={<Chip tone={current?.ready ? "success" : current?.enabled ? "warning" : "neutral"} dot>
+      {!current ? busy ? "读取中" : "状态未知" : !current.enabled ? "已关闭" : current.ready ? "已开启" : current.model ? "已暂停" : "缺少模型"}
+    </Chip>}>
+    <p>使用画布后台绑定的 A6 文本模型 <b>{current?.model || "尚未绑定"}</b>。此服务不扣用户积分，真实调用可能产生上游费用。</p>
+    {current?.enabled && !current.ready && <p role="status">{current.message || "请检查 AI 运行模式和模型绑定。"}</p>}
+    <p>测试会提交两个示例片段的参数，检查模型能否只把选中片段的音量调到 50%。不会读取用户草稿。</p>
+    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      <Button variant={current?.enabled ? "secondary" : "primary"} disabled={!!busy || !current || (!current.enabled && !current.model)} onClick={change}>
+        {current?.enabled ? "关闭对话改片" : "开启对话改片"}
+      </Button>
+      <Button variant="secondary" icon={<FlaskConical />} disabled={!!busy || !current?.ready} onClick={test}>
+        {busy === "test" ? "测试中…" : "测试改片"}
+      </Button>
+      {note && <span role="status">{note}</span>}
+    </div>
+    {confirmation}
+  </Card>;
 }

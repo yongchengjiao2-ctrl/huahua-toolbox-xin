@@ -140,17 +140,22 @@ export function EmbeddedYingceCanvasHost({ initialRoomId, onReady }: { initialRo
           break;
       }
     };
-    // HC-06：从充值中心回到画布时，让画布重新读取花花积分（画布内收到后触发 wallet:updated）。
+    // 独立窗口切回前台时同步其他窗口产生的充值、扣费、退款。
+    let lastRefresh = 0;
     const onFocus = () => {
-      if (!rechargePendingRef.current) return;
+      if (document.hidden || !frameReadyRef.current) return;
+      if (!rechargePendingRef.current && Date.now() - lastRefresh < 1500) return;
+      lastRefresh = Date.now();
       rechargePendingRef.current = false;
       iframeRef.current?.contentWindow?.postMessage({ type: "huahua:wallet-changed" }, window.location.origin);
     };
     window.addEventListener("message", onMessage);
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
       window.removeEventListener("message", onMessage);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, [sendUseRequest, onReady]);
 

@@ -297,6 +297,11 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 	return result, err
 }
 
+// DialogAllowed uses the same live account and feature permissions as an edit task.
+func (s Service) DialogAllowed(uid string) bool {
+	return s.cutAccess(uid, s.Prices.Members.PricingAccount(uid, time.Now())).Allowed
+}
+
 func (s Service) cutAccess(uid string, a membership.PricingAccount) entitlement.AccessDecision {
 	reg := s.Prices.Registry
 	apps, err := reg.List("cut", true)

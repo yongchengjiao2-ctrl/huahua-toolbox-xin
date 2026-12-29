@@ -21,7 +21,7 @@ export function WorkspaceAccountCard({ onWallet, onNavigate, onSpaceCredits }: {
     if (!user) return null;
     const name = user.displayName || user.username;
     const accountLabel = user.email || `@${user.username}`;
-    const formatCompact = (value: number) => (value / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 2 });
+    const formatCompact = (value: number) => (value / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 6 });
     const balance = availableMicrocredits === null ? null : formatCompact(availableMicrocredits);
     const loadingBalance = balance === null && refreshing;
     const poolParts: string[] = [];

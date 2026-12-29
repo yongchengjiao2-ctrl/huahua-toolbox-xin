@@ -14,6 +14,12 @@ Dockerfile text eol=lf
 *.dll binary
 *.zip binary
 services/core-engine/internal/cutgw/agentskills/* -text
+# Keep the checked-in editing presets byte-identical to their recorded hashes.
+services/core-engine/internal/cut/skillpack/huahua-cut/modules/*/SKILL.md text eol=lf
+# Vite injects LF-only chunks into this template. Keep Windows builds deterministic.
+apps/huahua-canvas-ui/index.html text eol=lf
+apps/workspace-ui/public/yingce-canvas/index.html text eol=lf
+apps/workspace-web/yingce-canvas/index.html text eol=lf
 
 # 花花画布上游源码（open-ai-canvas，HC-01 引入）：保持与上游提交逐字节一致
 # 上游没有 *.ps1/*.bat/*.cmd 的 CRLF 规则，这里撤销根规则对新目录的 eol 设置

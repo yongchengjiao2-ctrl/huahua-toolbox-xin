@@ -63,6 +63,7 @@ export function onWorkspaceReady(fn: BootHook) {
 }
 
 let licenseRefreshTimer: number | null = null;
+let membershipRequest = 0;
 
 export const useSession = create<SessionStore>((set, get) => ({
   phase: "booting",
@@ -143,6 +144,7 @@ export const useSession = create<SessionStore>((set, get) => ({
   },
 
   refreshMembership: async (history = false) => {
+    const request = ++membershipRequest;
     const cloud = cloudChatRoute();
     const token = useConn.getState().token;
     let data;
@@ -157,7 +159,7 @@ export const useSession = create<SessionStore>((set, get) => ({
     } else {
       data = await api("/api/v1/membership/state?userId=" + encodeURIComponent(effectiveUserId()) + (history ? "&history=1" : ""));
     }
-    if (token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) return null;
+    if (request !== membershipRequest || token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) return null;
     set({ membership: data });
     return data;
   },

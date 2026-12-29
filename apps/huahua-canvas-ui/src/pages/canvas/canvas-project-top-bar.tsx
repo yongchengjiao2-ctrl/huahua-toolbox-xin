@@ -294,7 +294,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                         onClick={() => openWorkspaceWallet()}
                                     >
                                         {refreshing && availableMicrocredits === null ? <LoaderCircle className="size-3.5 animate-spin opacity-60" style={{ color: theme.accent.primary }} /> : <WorkspaceCreditGiftMark className="is-compact" />}
-                                        <span>{availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 3 })}</span>
+                                        <span>{availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 6 })}</span>
                                     </button>
                                 </CanvasTopBarTooltip>
                             ) : null}

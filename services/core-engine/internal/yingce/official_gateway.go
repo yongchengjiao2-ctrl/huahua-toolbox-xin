@@ -293,6 +293,10 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 
 	reqID := "ogw_" + randHex(8)
 	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID, PriceSeenFrom(r.Header))
+	if err == errTextQuoteUnavailable {
+		writeOpenAIError(w, http.StatusServiceUnavailable, "quote_failed", err.Error())
+		return
+	}
 	if err != nil {
 		if writePriceChanged(w, err) {
 			return
@@ -415,6 +419,10 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		_, _, _ = g.membership.RefundReservation(res.ID, fmt.Sprintf("上游返回 HTTP %d", upResp.StatusCode))
 		// Sanitize upstream error so raw URLs or keys can never leak
 		safeMsg := fmt.Sprintf("官方模型节点响应异常 (HTTP %d)，预扣积分已全额退回", upResp.StatusCode)
+		if chRec.CanvasA6 && a6NeedsCheckIn(upResp.StatusCode, errBody) {
+			writeOpenAIError(w, http.StatusBadGateway, "provider_checkin_required", "模型渠道今天还未打卡，请联系站长。本次未扣积分。")
+			return
+		}
 		var parsedErr map[string]any
 		if !chRec.CanvasA6 && json.Unmarshal(errBody, &parsedErr) == nil {
 			if em, ok := parsedErr["error"].(map[string]any); ok {

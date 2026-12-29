@@ -23,7 +23,7 @@ function LocalStatus() {
  */
 export function AgentDrawer({ open, over, width, full, onWidth, onFull }: { open: boolean; over: boolean; width: number; full: boolean; onWidth: (w: number) => void; onFull: (v: boolean) => void }) {
   const tab = useCut((s) => s.agentTab);
-  const pending = useCut((s) => s.plans.filter((p) => p.projectId === s.project?.id && p.status === "pending").length);
+  const pending = useCut((s) => s.plans.filter((p) => p.projectId === s.project?.id && p.status === "pending" && p.source !== "对话改片").length);
   const { setAgentTab } = useCut.getState();
   const [drag, setDrag] = useState(false);
   const cb = useRef(onWidth);
@@ -64,7 +64,8 @@ export function AgentDrawer({ open, over, width, full, onWidth, onFull }: { open
         value={tab}
         onChange={setAgentTab}
         items={[
-          { value: "chat", label: AGENT_TAB_LABELS.chat, count: pending || undefined },
+          { value: "chat", label: AGENT_TAB_LABELS.chat },
+          { value: "mcp", label: AGENT_TAB_LABELS.mcp, count: pending || undefined },
           { value: "rough", label: AGENT_TAB_LABELS.rough },
           { value: "tasks", label: AGENT_TAB_LABELS.tasks },
         ]}

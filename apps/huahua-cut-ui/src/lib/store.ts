@@ -22,12 +22,12 @@ export const accountHint = (cloud: { signIn?: boolean }) => (cloud.signIn ? "在
 export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
 
 /** Agent 抽屉的三个标签：对话 / 粗剪向导 / 任务。属性栏固定显示，不在这里 */
-export type DockTab = "chat" | "rough" | "tasks";
+export type DockTab = "chat" | "mcp" | "rough" | "tasks";
 const DOCK_COLLAPSED = "cut-dock-collapsed";
 const DOCK_TAB = "cut-dock-tab";
 const storedDockTab = (): DockTab => {
   const v = localStorage.getItem(DOCK_TAB);
-  return v === "rough" || v === "tasks" ? v : "chat"; // 旧值 props（属性）归到对话
+  return v === "mcp" || v === "rough" || v === "tasks" ? v : "chat"; // 旧值 props（属性）归到对话
 };
 
 /** 顶栏的草稿标签 */
@@ -442,18 +442,13 @@ export const useCut = create<State>((put, get) => {
     const st = get();
     const p = st.project;
     if (!p) return false;
-    if (!st.cloud.loggedIn) {
-      st.setLoginOpen(true);
-      return false;
-    }
     try {
-      const chat = await api.chatSend(p.id, text, st.selection, Math.round(st.playheadUs));
+      const chat = await api.chatSend(p.id, p.rev, text, st.selection, Math.round(st.playheadUs));
       // 模型很快时，这一轮的结果事件可能比这个回包先到：不要用旧状态覆盖
       const cur = get().chat;
       if (get().project?.id === p.id && (!cur || cur.messages.length <= chat.messages.length)) set({ chat });
       return true;
     } catch (e: any) {
-      if (/登录/.test(e.message)) get().setLoginOpen(true);
       st.toast(e.message, "err");
       return false;
     }
@@ -468,7 +463,8 @@ export const useCut = create<State>((put, get) => {
     const p = get().project;
     if (!p) return;
     try {
-      set({ chat: await api.chatReset(p.id) });
+      const chat = await api.chatReset(p.id);
+      if (get().project?.id === p.id) set({ chat });
     } catch (e: any) {
       get().toast(e.message, "err");
     }
@@ -526,7 +522,12 @@ export const useCut = create<State>((put, get) => {
     es.onopen = () => {
       const p = get().project;
       // 断线期间引擎可能重启过：草稿以引擎为准（版本号可能更小），执行中的计划也可能已经没了
-      if (disconnected && p) set({ project: { ...get().whole!, rev: -1 } });
+      if (disconnected && p) {
+        set({ project: { ...get().whole!, rev: -1 } });
+        void api.chat(p.id).then(chat => {
+          if (get().project?.id === p.id) set({ chat });
+        }).catch(() => undefined);
+      }
       disconnected = false;
       if (p) {
         get().reloadProject().catch(() => undefined);

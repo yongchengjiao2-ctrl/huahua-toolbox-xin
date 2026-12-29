@@ -8,6 +8,11 @@
     test:'仅指定且有权限的会员可真实调用。用户不扣积分，供应商可能收费。',
     live:'有权限的用户将真实调用模型，按发布价扣除积分，供应商可能收费。'
   };
+  const dialogWarnings = {
+    off:'暂停对话改片，保留模型配置。本机 MCP 可继续使用。',
+    test:'站长和指定账号可以测试改片。使用 A6 渠道额度，不扣用户积分。',
+    live:'对话改片开启后，所有有剪辑权限的登录用户均可调用 A6。调用消耗渠道额度，不扣用户积分。'
+  };
   const byId = id => document.getElementById(id);
   const make = (tag,text,cls) => {
     const el=document.createElement(tag);
@@ -51,6 +56,7 @@
       byId('decisionTitle').textContent=title;
       byId('decisionBody').textContent=body;
       byId('runtimeConsent').hidden=!live;
+      byId('runtimeConsent').lastChild.textContent=active?.dialogOnly?'我确认向有剪辑权限的用户开放真实模型调用':'我确认开启真实调用和积分扣费';
       consent.checked=false;
       confirmMode.hidden=remove;confirmDelete.hidden=!remove;
       confirmMode.disabled=live;
@@ -75,6 +81,11 @@
       current.textContent=active?'当前 · '+labels[active.mode]+(active.mode==='test'?' · '+active.testerId:'') : waiting?'正在读取…':'状态未知';
       current.dataset.active=active?.mode||'';
       for(const b of choices){
+        const small=b.querySelector('small');
+        if(small) {
+          small.dataset.original??=small.textContent;
+          small.textContent=active?.dialogOnly?({off:'暂停对话改片',test:'站长和指定测试账号',live:'所有有剪辑权限的用户'})[b.dataset.mode]:small.dataset.original;
+        }
         b.disabled=!editable();
         b.setAttribute('aria-pressed',String(draft===b.dataset.mode));
       }
@@ -85,7 +96,7 @@
       apply.disabled=!editable()||!changed||draft==='test'&&!member;
       byId('runtimeReload').disabled=waiting;
       const fixed=locked?'部署策略固定，后台不可切换。':'';
-      byId('runtimeNotice').textContent=[note,fixed,warnings[draft]].filter(Boolean).join(' ');
+      byId('runtimeNotice').textContent=[note,fixed,(active?.dialogOnly?dialogWarnings:warnings)[draft]].filter(Boolean).join(' ');
     }
     async function read(note=''){
       if(!superUser())return;
@@ -124,7 +135,7 @@
     for(const b of choices)b.onclick=()=>{
       if(!editable()||draft===b.dataset.mode)return;
       clearSearch();draft=b.dataset.mode;
-      member=draft==='test'&&active.mode==='test'?{id:active.testerId}:null;
+      member=draft!=='test'?null:active.mode==='test'?{id:active.testerId}:active.dialogOnly?state.adminUser:null;
       render();
       if(draft==='test')query.focus();
     };
@@ -156,7 +167,7 @@
     apply.onclick=async()=>{
       if(!editable()||apply.disabled)return;
       const ticket=epoch, mode=draft, testerId=mode==='test'?member.id:'';
-      const body=(testerId?'指定会员：'+memberLabel(member)+'。':'')+warnings[mode];
+      const body=(testerId?'指定会员：'+memberLabel(member)+'。':'')+(active?.dialogOnly?dialogWarnings:warnings)[mode];
       if(!await ask('切换到「'+labels[mode]+'」？',body,false,mode==='live'))return;
       if(ticket!==epoch||!editable()||mode!==draft||testerId!==(member?.id||''))return;
       waiting=true;render('正在保存…');

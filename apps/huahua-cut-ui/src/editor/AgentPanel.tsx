@@ -1,3 +1,4 @@
+import "./agent.css";
 import { AudioCandidates, LocalExamples } from "./LocalAudio";
 import { parseLocalEdit } from "@/lib/localEdit";
 import { useLocalRounds, LocalSend } from "./LocalChat";
@@ -14,7 +15,7 @@ import { skillName, useAgentSkill } from "@/lib/agentSkill";
 import { testPlan } from "./releasePrice";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Square, Trash2 } from "lucide-react";
+import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, RefreshCw, Square, Trash2 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@hh/ui";
 import { api, planSoundUrl } from "@/lib/api";
@@ -418,23 +419,113 @@ function TasksTab({ capName }: { capName: (id: string) => string }) {
   );
 }
 
-/** Agent 抽屉三个标签的名称。data-cut-entry 是后台功能目录登记的入口（catalog/features.go：right.chat / right.rough） */
 export const AGENT_TAB_LABELS = {
-  chat: <span data-cut-entry="right.chat" >MCP</span>,
-  rough: <span data-cut-entry="right.rough">剪辑方法</span>,
+  chat: <span data-cut-entry="right.chat">对话改片</span>,
+  mcp: <span>MCP</span>,
+  rough: <span data-cut-entry="right.rough">方法</span>,
   tasks: <span>任务</span>,
 };
 
-/** 对话改片、粗剪向导、任务（对话、分镜表、外接编程工具提交的计划都在这里） */
-export function AgentPanel() {
-  const {project,plans,agentTab,catalog,openSettings}=useCut();
-  const mine=plans.filter(p=>p.projectId===project?.id&&!p.taskId&&p.status!=="discarded");
-  if(agentTab==="tasks")return <TasksTab capName={id=>catalog?.capabilities.find(c=>c.id===id)?.name||id}/>;
-  return <div className="panel-body tasks">
-    <section><h4>AI 仅开放 MCP</h4>
-      <p style={{fontSize:13,lineHeight:1.7,marginBlock:12}}>在已连接的编程工具中输入剪辑要求，在这里查看剪辑计划。花花云端生成与云识别已关闭。</p>
-      <button className="btn plan-apply" onClick={()=>openSettings("mcp")}>MCP 连接设置</button>
-    </section>
-    {agentTab==="rough"?<SkillsCard/>:groupPlans(mine).map(g=>g[0].streamId?<StreamCard key={g[0].streamId} plans={g}/>:<PlanCard key={g[0].id} plan={g[0]}/>)}
+const examples = ["把选中片段的音量调到 50%", "在第 2 秒分割选中片段", "在开头添加 2 秒字幕“你好”"];
+const sentFields = "发送改片指令、选区、时间线参数和本草稿最近的对话。提及剧本时会附上已保存的剧本，素材文件留在本机。";
+
+function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
+  const project = useCut(s => s.project);
+  const chat = useCut(s => s.chat?.projectId === pid ? s.chat : undefined);
+  const plans = useCut(s => s.plans);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof api.dialogStatus>>>();
+  const [reload, setReload] = useState(0);
+  const scroll = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
+  const busy = sending || !!chat?.busy;
+  const entries = chat?.messages || [];
+  const hasClip = !!project?.tracks.some(track => track.clips.length > 0);
+  useEffect(() => {
+    if (!visible) return;
+    const c = new AbortController();
+    let seq = 0;
+    const check = () => {
+      const current = ++seq;
+      void api.dialogStatus(c.signal).then(result => {
+        if (!c.signal.aborted && current === seq) setStatus(result);
+      }).catch(() => {
+        if (!c.signal.aborted && current === seq) setStatus({ ready: false, message: "未能读取对话服务，请重试" });
+      });
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => { c.abort(); window.removeEventListener("focus", check); };
+  }, [pid, visible, reload]);
+  useLayoutEffect(() => {
+    if (visible && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [entries.length, busy, visible]);
+  const reason = busy ? "上一条指令正在处理" : !status ? "正在检查对话服务" : !status.ready ? status.message || "对话服务暂不可用" :
+    !hasClip ? "请先把素材添加到时间线" : !text.trim() ? "请输入改片指令" : "";
+  const send = async () => {
+    if (reason || sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      if (await useCut.getState().sendChat(text.trim())) setText("");
+    } finally {
+      setSending(false);
+      sendingRef.current = false;
+    }
+  };
+  const reset = async () => {
+    if (busy || !(await ask({ title: "清空当前草稿的对话记录？", ok: "清空", danger: true }))) return;
+    if (useCut.getState().project?.id === pid) await useCut.getState().resetChat();
+  };
+  const chatPlans = plans.filter(p => p.projectId === pid && p.source === "对话改片");
+  return <div className="agent cut-dialog" hidden={!visible}>
+    <div className="chat-body" ref={scroll} role="log" aria-label="改片对话记录">
+      {!entries.length && <div className="chat-hello">
+        <img src="/brand/huahua-face-cut-256.png" alt="" />
+        <b>想怎么改这段视频？</b>
+        <span>{hasClip ? "选中片段，告诉我你的想法。先看改片方案，确认后再应用。" : "先把素材拖到时间线，再输入改片要求。可以从下面的例子开始。"}</span>
+        <div className="ex">{examples.map(t => <button type="button" key={t} onClick={() => setText(t)}>{t}</button>)}</div>
+      </div>}
+      {entries.map((m, i) => {
+        const plan = chatPlans.find(p => p.id === m.planId);
+        return <Fragment key={m.id}>
+          <Bubble m={m} plan={plan} />
+          {m.planId && !plan && <small className="dialog-hint">本次方案已结束，当前草稿以时间线为准。</small>}
+          {m.error && entries[i-1]?.role === "user" && <button className="btn ghost dialog-retry" disabled={busy} onClick={() => setText(entries[i-1].text)}>重新编辑指令</button>}
+        </Fragment>;
+      })}
+      {chatPlans.filter(p => !entries.some(m => m.planId === p.id) && p.status !== "discarded").map(p => <PlanCard key={p.id} plan={p} compact />)}
+      {busy && <div role="status" className="dialog-hint">{chat?.stage || "正在准备改片方案…"}</div>}
+    </div>
+    {status && !status.ready && <div className="dialog-warning" role="status">
+      <span>{status.message}</span>
+      <button className="btn ghost" onClick={() => { setStatus(undefined); setReload(n => n + 1); }}><RefreshCw size={13} /> 重试</button>
+    </div>}
+    <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"
+      skill={<span className="dialog-model" title={status?.model}>{status?.model || "对话改片"}</span>}
+      send={busy ? <button type="button" className="btn ic" title="停止生成" aria-label="停止生成" onClick={() => void useCut.getState().stopChat()}><Square /></button>
+        : <ChatSend scope={sentFields} reason={reason} price="不扣积分" onSend={() => void send()} />}
+      foot={<><span>{hasClip ? "Enter 发送，Shift + Enter 换行" : "先添加时间线片段"}</span><i />
+        <button className="btn icon" type="button" title="新对话" aria-label="新对话" disabled={busy || !entries.length} onClick={reset}><MessageSquarePlus /></button></>}
+    />
   </div>;
+}
+
+/** 对话改片和 MCP 计划各自展示，切换时保留正在编辑的指令。 */
+export function AgentPanel() {
+  const { project, plans, agentTab, catalog, openSettings, agentOpen } = useCut();
+  const mine = plans.filter(p => p.projectId === project?.id && p.source !== "对话改片" && !p.taskId && p.status !== "discarded");
+  return <>
+    {project && <DialogPanel key={project.id} pid={project.id} visible={agentTab === "chat" && agentOpen} />}
+    {agentTab === "tasks" && <TasksTab capName={id => catalog?.capabilities.find(c => c.id === id)?.name || id} />}
+    {agentTab === "rough" && <div className="panel-body tasks"><SkillsCard /></div>}
+    {agentTab === "mcp" && <div className="panel-body tasks">
+      <section><h4>本机 MCP 剪辑</h4>
+        <p className="dialog-hint">在已连接的编程工具中输入要求，在这里查看剪辑计划。</p>
+        <button className="btn plan-apply" onClick={() => openSettings("mcp")}>MCP 连接设置</button>
+      </section>
+      {groupPlans(mine).map(g => g[0].streamId ? <StreamCard key={g[0].streamId} plans={g} /> : <PlanCard key={g[0].id} plan={g[0]} />)}
+    </div>}
+  </>;
 }

@@ -153,12 +153,13 @@ func TestR17PublishedSound(t *testing.T) {
 	var cat *cut.AICatalog
 	for i := 0; i < 100; i++ {
 		cat = e.AI.Catalog(false)
-		if cat.Release != nil && cat.ConfigOwner == uid && !cat.BillingLocked && len(cat.Release.Plans) == 2 {
+		// The manifest and live catalog arrive independently. Quote only on a stable cloud catalog.
+		if cat.Source == "cloud" && cat.Release != nil && cat.ConfigOwner == uid && !cat.BillingLocked && len(cat.Release.Plans) == 2 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if cat.Release == nil || len(cat.Release.Plans) != 2 || cat.BillingLocked {
+	if cat.Source != "cloud" || cat.Release == nil || len(cat.Release.Plans) != 2 || cat.BillingLocked {
 		t.Fatalf("release %+v locked %v", cat.Release, cat.BillingLocked)
 	}
 	p, err := e.CreateProject("合成声音", "16:9")

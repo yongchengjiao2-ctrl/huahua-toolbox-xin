@@ -74,6 +74,18 @@ func (tm *TaskManager) checkPriceSeen(userID string, payable int64, seen PriceSe
 	return nil
 }
 
+// A team discount or the payment source can change after quoting. A more
+// expensive reservation must be released before starting any generation.
+func (tm *TaskManager) verifyCanvasCharge(res *membership.BillingReservation, quote *PriceQuote) error {
+	if quote == nil || res.ReservedMicros <= quote.PayableMicros {
+		return nil
+	}
+	if _, _, err := tm.membership.RefundReservation(res.ID, "画布冻结超过报价，未发起生成"); err != nil {
+		return errors.New("积分冻结状态异常，生成已停止，请联系站长核对账本")
+	}
+	return &PriceChangedError{Required: res.ReservedMicros}
+}
+
 // writePriceChanged 处理价格变化的拒绝；不是这类错误时返回 false。
 func writePriceChanged(w http.ResponseWriter, err error) bool {
 	var changed *PriceChangedError

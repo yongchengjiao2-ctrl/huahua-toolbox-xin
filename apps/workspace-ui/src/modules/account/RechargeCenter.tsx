@@ -21,6 +21,7 @@ import { effectiveUserId, isAdmin } from "@/core/conn";
 import { clsx, copyText, fmtPoints } from "@/core/format";
 import { navigate, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
+import { useBalanceRefresh } from "./useBalanceRefresh";
 import {
   Alert,
   Badge,
@@ -120,11 +121,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     }
   }, []);
 
+  useBalanceRefresh(reload);
   useEffect(() => {
     reload(Boolean(useSession.getState().membership));
-    const reconnect = () => void reload(true);
-    window.addEventListener("online", reconnect);
-    return () => window.removeEventListener("online", reconnect);
   }, [reload]);
 
   const providers = membership?.providers || [];
@@ -379,7 +378,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           membership ? (
             <span className="hh-row hh-gap-1">
               <Badge tone="accent" size="lg" icon={<Wallet />}>
-                可用 {totalMicros / scale} 积分 · 冻结 {(membership.user.reservedMicros || 0) / scale}
+                {error ? "余额同步失败，请刷新" : <>可用 {fmtPoints(totalMicros, scale)} 积分 · 冻结 {fmtPoints(membership.user.reservedMicros, scale)}</>}
               </Badge>
               {membership.plan?.name && <Badge tone="neutral">{membership.plan.name}</Badge>}
             </span>

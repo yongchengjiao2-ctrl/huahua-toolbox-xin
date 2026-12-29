@@ -121,8 +121,9 @@ type AIHub struct {
 	CloudURL       string                 // 云端网关地址
 	CloudTok       string                 // 花花账号令牌
 	cloudUser      *CloudUser
-	toolboxUser    *CloudUser // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
-	synced         bool       // 本次运行收到过工具箱同步
+	dialogSession  soundSession // 仅工具箱本次登录交接，供独立对话改片接口使用
+	toolboxUser    *CloudUser   // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
+	synced         bool         // 本次运行收到过工具箱同步
 	syncErr        string
 	fetching       bool
 	seq            int64

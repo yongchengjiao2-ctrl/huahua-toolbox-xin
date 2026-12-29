@@ -265,3 +265,15 @@ details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX
 /* 计划面板收起时，时间线工具栏里的进度 */
 .tl-run { display: inline-flex; align-items: center; gap: 8px; margin-right: 10px; padding: 2px 3px 2px 12px; border-radius: 8px; background: var(--hh-info-soft); color: var(--hh-info-text); font-size: var(--hh-fs-12); white-space: nowrap; }
 .tl-run .btn { height: 24px; padding: 0 9px; font-size: var(--hh-fs-12); }
+
+.cut-dialog[hidden] { display: none; }
+.cut-dialog .chat-hello img { width: 42px; height: 42px; margin-bottom: 6px; object-fit: contain; }
+.cut-dialog .chat-hello .ex { flex-direction: column; align-items: flex-start; }
+.cut-dialog .chat-hello .ex button { text-align: left; height: auto; padding: 7px 12px; line-height: 1.5; white-space: normal; }
+.dialog-hint, .dialog-model { font-size: var(--hh-fs-12); color: var(--hh-text-3); line-height: 1.6; }
+.dialog-model { order: 1; min-width: 0; max-width: 43%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dialog-warning { display: flex; align-items: center; gap: 6px; margin: 0 16px 10px; line-height: 1.5; color: var(--hh-warning-text); font-size: var(--hh-fs-12); }
+.dialog-warning span { flex: 1; }
+.dialog-warning button { flex: none; }
+.dialog-retry { align-self: flex-start; }
+.cut-dialog .cm.bot .plan { width: 100%; min-width: 0; }

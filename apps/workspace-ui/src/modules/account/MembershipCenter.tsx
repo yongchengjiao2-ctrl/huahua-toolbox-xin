@@ -25,6 +25,7 @@ import { effectiveUserId, STORAGE_CLOUD_LEASE_KEY } from "@/core/conn";
 import { clsx, copyText, fmtDate, fmtDateTime, fmtPoints } from "@/core/format";
 import { navigate, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
+import { useBalanceRefresh } from "./useBalanceRefresh";
 import {
   Alert,
   Badge,
@@ -142,6 +143,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
     }
   }, []);
 
+  useBalanceRefresh(reload);
   useEffect(() => {
     reload(Boolean(useSession.getState().membership));
   }, [reload]);

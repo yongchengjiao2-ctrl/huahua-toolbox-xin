@@ -57,7 +57,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.30"
+var buildVersion = "6.9.31"
 
 type ctxKey int
 
@@ -3823,7 +3823,11 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
 	registerOpsBoard(mux, apps, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
  registerResources(mux,apps,portalSvc,cutGateway)
-	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway, SoundFeatures: sound.Features})
+	prices := pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway, SoundFeatures: sound.Features}
+ registerPricing(mux, prices)
+ if mode=="server" {
+  registerCutDialog(mux, cfg.DataDir, prices, yingceChannels, yingcePricing)
+ }
 	addSoundReceipts(cutGateway, sound)
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {

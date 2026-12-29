@@ -540,22 +540,33 @@ func (g *OfficialGateway) imageItemsFor(r *http.Request, task *GenerationTask, s
 	return items
 }
 
-// reserveTextCredits 文本对话按与 /pricing/estimate 相同的规则冻结（QuoteForTask）；免扣时返回空冻结单（结算/退回对空单号无操作）。
+var errTextQuoteUnavailable = errors.New("暂时无法确认文本报价，请刷新后重试，本次未扣费")
+
+// reserveTextCredits follows /pricing/estimate. Once site pricing is enabled,
+// never substitute the old flat rate for an unavailable or withdrawn quote.
 func (g *OfficialGateway) reserveTextCredits(userID, teamID, model, prompt, reqID string, seen PriceSeen) (*membership.BillingReservation, error) {
-	base := g.priceForTextModel(model, len([]rune(prompt)))
-	if g.tasks != nil {
-		plan, err := g.tasks.QuoteForTask(SubmitTaskInput{UserID: userID, TeamID: teamID, NodeKind: "text", SelectedModel: model, Prompt: prompt})
-		if err == nil && plan.Quote != nil {
-			if plan.Quote.Waived || plan.ChargeMicros <= 0 {
-				return &membership.BillingReservation{AccountScope: plan.Quote.AccountScope}, nil
-			}
-			if err := g.tasks.checkPriceSeen(userID, plan.Quote.PayableMicros, seen); err != nil {
-				return nil, err
-			}
-			base = plan.ChargeMicros
-		}
+	if g.tasks == nil || g.tasks.PricingStore() == nil {
+		base := g.priceForTextModel(model, len([]rune(prompt)))
+		return g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, base, false)
 	}
-	return g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, base, false)
+	plan, err := g.tasks.QuoteForTask(SubmitTaskInput{UserID: userID, TeamID: teamID, NodeKind: "text", SelectedModel: model, Prompt: prompt})
+	if err != nil || plan.Quote == nil {
+		return nil, errTextQuoteUnavailable
+	}
+	if plan.Quote.Waived || plan.ChargeMicros <= 0 {
+		return &membership.BillingReservation{AccountScope: plan.Quote.AccountScope}, nil
+	}
+	if err := g.tasks.checkPriceSeen(userID, plan.Quote.PayableMicros, seen); err != nil {
+		return nil, err
+	}
+	res, err := g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, plan.ChargeMicros, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.tasks.verifyCanvasCharge(res, plan.Quote); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // HC-11 · POST /v1/images/edits：OpenAI Images 编辑协议（multipart/form-data）。

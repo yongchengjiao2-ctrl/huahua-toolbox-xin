@@ -44,7 +44,9 @@ func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem
 		},
 	})
 	g.mcpOnly = !mock
-	if err := g.initRuntime(dataDir, authSvc, false); err != nil {
+	// Control only the dialog audience. Keep legacy billing and workers locked.
+	g.dialogOnly = !mock && os.Getenv("HUAHUA_CUT_AI_RUNTIME") == "dialog"
+	if err := g.initRuntime(dataDir, authSvc, g.dialogOnly); err != nil {
 		return nil, err
 	}
 	if g.legacyLocked() {

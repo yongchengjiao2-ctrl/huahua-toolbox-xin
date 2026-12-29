@@ -116,6 +116,7 @@ COPY --chown=huahua:huahua third_party/open-ai-canvas/LICENSE third_party/open-a
 
 ENV TZ=Asia/Shanghai \
     HUAHUA_MODE=server \
+    HUAHUA_CUT_AI_RUNTIME=dialog \
     HUAHUA_ADDR=0.0.0.0:8080 \
     HUAHUA_DATA_DIR=/data \
     HUAHUA_WEB_DIR=/app/ui \

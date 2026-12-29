@@ -286,6 +286,9 @@ func (m *yingceSidecarManager) serveHuahuaTeamAPI(w http.ResponseWriter, r *http
 	if r.Method != http.MethodGet || m == nil || m.memberEngine == nil || strings.TrimSpace(uid) == "" {
 		return false
 	}
+	if m.serveCloudCanvasWallet(w, r, apiSub, uid) {
+		return true
+	}
 	if apiSub == "/teams/credit-overview" {
 		st, _, _, _ := m.memberEngine.GetState(uid)
 		personal := map[string]any{"availableMicrocredits": int64(0), "reservedMicrocredits": int64(0)}

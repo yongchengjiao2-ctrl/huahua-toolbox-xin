@@ -414,3 +414,95 @@ func TestHC06WalletEndpoint(t *testing.T) {
 		t.Fatalf("newest entry should be the settle of the generation: %v", entries[0])
 	}
 }
+
+func TestCanvasTextLedgerMatchesQuote(t *testing.T) {
+	env := newHC06Env(t, BillingModeEnforced)
+	const uid, model = "canvas-balance-text", "gpt-4.1"
+	env.mem.EnsureUserAccount(uid, "测试员")
+	fail := false
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if fail {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"好的"},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+	ch, err := env.ch.SaveChannel("local-admin", true, SaveChannelInput{
+		Scope: ScopeSystem, Name: "测试文本", ProviderID: "chat-completion", BaseURL: server.URL,
+		ExecutionMode: "upstream", Enabled: true, Models: []string{model}, RateMultiplier: 1.125,
+		Credentials: map[string]string{"apiKey": "fixture-not-secret"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "测试文本报价"
+	quote := func() int64 { return env.quote(uid, map[string]any{"kind": "text", "model": model, "prompt": prompt}) }
+	call := func() int {
+		code, _, _ := env.call("POST", "/v1/chat/completions", uid, map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": prompt}}})
+		return code
+	}
+	before, _ := env.balance(uid)
+	amount := quote()
+	if amount <= 0 {
+		t.Fatal("missing quote")
+	}
+	lower := amount - 1
+	if _, err := env.gw.reserveTextCredits(uid, "", model, prompt, "low-ceiling", PriceSeen{Max: &lower}); err == nil {
+		t.Fatal("charge above displayed price")
+	}
+	if code := call(); code != 200 || calls != 1 {
+		t.Fatalf("status=%d calls=%d", code, calls)
+	}
+	after, locked := env.balance(uid)
+	if before-after != amount || locked != 0 {
+		t.Fatalf("quote=%d charged=%d held=%d", amount, before-after, locked)
+	}
+	fail = true
+	if code := call(); code < 400 || calls != 2 {
+		t.Fatalf("expected upstream error %d", code)
+	}
+	if current, held := env.balance(uid); current != after || held != 0 {
+		t.Fatal("failed text generation did not refund")
+	}
+	fail = false
+	env.mem.SetFirstMonthFreeNoPoints(true)
+	if quote() != 0 || call() != 200 || calls != 3 {
+		t.Fatal("waiver broken")
+	}
+	if current, held := env.balance(uid); current != after || held != 0 {
+		t.Fatal("charged during waiver")
+	}
+	env.mem.SetFirstMonthFreeNoPoints(false)
+	// Simulate a managed model being withdrawn between selection and reservation.
+	env.ch.mu.Lock()
+	env.ch.channels[ch.ID].CanvasA6 = true
+	env.ch.channels[ch.ID].Enabled = false
+	env.ch.mu.Unlock()
+	if _, err := env.gw.reserveTextCredits(uid, "", model, prompt, "withdrawn", PriceSeen{}); err == nil {
+		t.Fatal("charged fallback without a valid quote")
+	}
+	if current, held := env.balance(uid); current != after || held != 0 {
+		t.Fatal("invalid quote touched ledger")
+	}
+}
+
+func TestCanvasReservationAboveQuoteIsReleased(t *testing.T) {
+	env := newHC06Env(t, BillingModeEnforced)
+	const uid = "canvas-quote-limit"
+	env.mem.EnsureUserAccount(uid, "测试员")
+	before, _ := env.balance(uid)
+	res, err := env.mem.ReserveCreditsWithTeam(uid, "", "llm_prompt", "price-rise", 1234567, false)
+	if err != nil || res.ReservedMicros <= 0 {
+		t.Fatal("reserve failed", err)
+	}
+	if err = env.tm.verifyCanvasCharge(res, &PriceQuote{PayableMicros: res.ReservedMicros - 1}); err == nil {
+		t.Fatal("accepted increased charge")
+	}
+	if after, held := env.balance(uid); after != before || held != 0 || env.upCalls.Load() != 0 {
+		t.Fatal("reservation did not unwind")
+	}
+}

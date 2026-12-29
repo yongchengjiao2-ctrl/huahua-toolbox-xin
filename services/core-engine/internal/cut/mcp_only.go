@@ -89,16 +89,18 @@ func (h *AIHub) localCatalog() *AICatalog {
 	return h.decorate(out)
 }
 
-// Consume the existing one-shot desktop handoff. This hub keeps the name only; the credential
-// goes to the sound design link (sound_link.go), which can reach nothing but its own endpoints.
+// Consume the existing one-shot desktop handoff. The sound design link
+// and the independent dialog client each accept a verified handoff only for their own endpoints.
 // The toolbox remains the only authority for login, logout and account state.
 func (h *AIHub) toolboxIdentity() CloudState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	path := h.toolboxSessionPath()
 	if _, err := os.Lstat(path); err == nil && !ownFile(path) {
+		h.dialogSession = soundSession{}
 		_ = os.Remove(path)
 	} else if raw, err := os.ReadFile(path); err == nil {
+		h.dialogSession = parseToolboxLogin(raw)
 		if h.e.Sound != nil {
 			h.e.Sound.link.handoff(raw)
 		}

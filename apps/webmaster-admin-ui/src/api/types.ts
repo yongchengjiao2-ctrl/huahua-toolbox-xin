@@ -307,6 +307,7 @@ export interface RuntimeMode {
   testerId: string;
   managed: boolean;
   hardLocked: boolean;
+  dialogOnly?: boolean;
 }
 
 /* ---------------- 用户与会员 ---------------- */

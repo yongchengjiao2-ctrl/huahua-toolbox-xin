@@ -50,8 +50,8 @@ export function useWalletBalance(userId?: string, enabled = true) {
     }, [query.error]);
 
     return {
-        availableMicrocredits: query.data?.availableMicrocredits ?? null,
-        account: query.data?.account ?? null,
+        availableMicrocredits: query.isError ? null : (query.data?.availableMicrocredits ?? null),
+        account: query.isError ? null : (query.data?.account ?? null),
         policy: query.data?.policy ?? null,
         refreshing: query.isFetching,
         refresh: query.refetch,

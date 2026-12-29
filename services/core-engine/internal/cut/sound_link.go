@@ -97,18 +97,26 @@ func soundBase(raw string) string {
 }
 
 // handoff 收下工具箱交来的登录。没登录、只有本机账号、地址不对，都立即清掉旧会话。
-func (l *soundLink) handoff(raw []byte) {
+func parseToolboxLogin(raw []byte) soundSession {
 	var in struct {
 		Mode, URL, Token string
 		User             *struct{ ID, Username string }
 	}
 	if json.Unmarshal(raw, &in) != nil || in.Mode != "remote" || strings.TrimSpace(in.Token) == "" || soundBase(in.URL) == "" {
-		l.clear(errSoundLogin)
-		return
+		return soundSession{}
 	}
 	s := soundSession{Base: soundBase(in.URL), Token: strings.TrimSpace(in.Token)}
 	if in.User != nil {
 		s.User = firstNonEmpty(in.User.ID, strings.ToLower(in.User.Username))
+	}
+	return s
+}
+
+func (l *soundLink) handoff(raw []byte) {
+	s := parseToolboxLogin(raw)
+	if s.Token == "" {
+		l.clear(errSoundLogin)
+		return
 	}
 	l.mu.Lock()
 	l.sess, l.why = s, nil
