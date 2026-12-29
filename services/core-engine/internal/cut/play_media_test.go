@@ -378,4 +378,7 @@ func TestStopQuiet(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("被暂停的进程没有结束")
 	}
+	if _, err := e.quietOutput(context.Background(), "-version"); err == nil {
+		t.Error("正在退出，不该再起新的")
+	}
 }
