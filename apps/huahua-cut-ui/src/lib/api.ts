@@ -253,8 +253,10 @@ export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/
 export const playUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/play/${encodeURIComponent(file)}?${q("")}`;
 /** 只读素材的另外几个端口：同一个地址浏览器最多开 6 条连接，不够播放器用 */
 let lanes: string[] = [];
+/** 最后一个端口专门给首页封面：要现抽帧，慢，不能挡住视频 */
+let coverLane = "";
 const laneOf = new Map<string, number>();
-export const setLanes = (list?: string[]) => { lanes = list || []; laneOf.clear(); };
+export const setLanes = (list?: string[]) => { lanes = (list || []).slice(0, -1); coverLane = list?.at(-1) || ""; laneOf.clear(); };
 /** 同一份素材固定走一个端口，读过的能接着用 */
 export function laneUrl(mid: string, path: string) {
   if (!lanes.length) return path;
@@ -266,8 +268,8 @@ export const laneless = (src: string) => { const l = lanes.find((x) => src.start
 export const laneFailed = () => { lanes = []; };
 /** 倒放片段的预览文件 */
 export const reverseUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/reversed/${encodeURIComponent(file)}?${q("")}`;
-/** 首页一次要十几张，占住主端口的话点开草稿要排队，所以也走素材端口 */
-export const coverUrl = (id:string,stamp:string) => laneUrl("cover:"+id, "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp)));
+/** 首页一次要十几张，占住主端口的话点开草稿要排队，所以单独走一个端口 */
+export const coverUrl = (id:string,stamp:string) => coverLane + "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;

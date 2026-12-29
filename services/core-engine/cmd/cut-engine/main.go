@@ -135,7 +135,7 @@ func main() {
 // openLanes 多开几个只读素材的端口。开不了不影响使用，界面会退回主端口。
 func openLanes(srv *cut.Server) []*http.Server {
 	var out []*http.Server
-	for range 3 {
+	for range 4 { // 三个给视频和声音，一个给首页封面
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			break

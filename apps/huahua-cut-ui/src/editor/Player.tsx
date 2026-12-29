@@ -424,7 +424,7 @@ export function Player() {
         const moved = pending ? pool.progress(pending) : -1;
         if (moved !== lastMoved) { lastMoved = moved; reopenAt = now; }
         else if (now - reopenAt > 5000) { pool.reopen(pending); reopenAt = now; } // 断过网、端口卡住：浏览器不报错也不再读，关了重开
-        sayPlaying(!!pending && now - stuckAt > 300, bad);
+        sayPlaying((!!pending || patched) && now - stuckAt > 300, bad);
         owed = !!pending || hold || patched || (!draw && owed);
         if (draw && !pending && !hold && !patched) blankFor = p.id;
         if (draw && !pending && !hold) {

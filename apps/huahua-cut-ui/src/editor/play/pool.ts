@@ -188,6 +188,7 @@ export class Pool {
       if (this.stills.size > 12) this.stills.delete(this.stills.keys().next().value!);
     }
     if (im.complete && im.naturalWidth) return im;
+    if (step < 1e6) return; // 停着看的是这一刻，不能拿别的时刻顶
     for (const [u, x] of [...this.stills].reverse()) if (u.includes(`/media/${c.mediaId}/`) && x.complete && x.naturalWidth) return x; // 新的还没到，先用同一份素材的上一张
   }
 
