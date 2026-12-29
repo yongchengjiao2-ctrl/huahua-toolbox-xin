@@ -32,6 +32,7 @@ const (
 	soundWhole = 30 * 60 * Second // 抽声音快得多
 	playMargin = 5 * Second       // 只做用到的一段时，两头多做一点
 	playRetry  = 3 * time.Second  // 找不到文件的，隔这么久再看一眼
+	playLook   = 3 * time.Second  // 等离播放头近的素材看完格式，最多这么久
 	playKeyGap = 2.5              // 关键帧隔得比这久（秒）的，原片直接播会一顿一顿
 )
 
@@ -75,6 +76,11 @@ type playJob struct {
 	started       bool
 }
 
+type playWait struct {
+	rank  int64
+	until time.Time // 最多等到这时
+}
+
 type playJobs struct {
 	mu     sync.Mutex
 	probes map[string]*playProbe // 素材内容 → 看到的格式
@@ -83,8 +89,9 @@ type playJobs struct {
 	slow   map[string]bool       // 播放器说读不动的
 	stop   map[string]context.CancelFunc
 	ctx    map[string]context.Context
-	active [2]bool // 画面、声音各一次只做一个，不和播放抢
-	busy   int     // 还在做的有几个
+	unseen map[string]playWait // 草稿 → 还没看过格式的素材里，离播放头最近的有多远
+	active [2]bool             // 画面、声音各一次只做一个，不和播放抢
+	busy   int                 // 还在做的有几个
 	// playing：界面正在播放，编码要让出 CPU
 	playing atomic.Bool
 }
@@ -168,7 +175,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 	defer e.play.mu.Unlock()
 	if e.play.jobs == nil {
 		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
-		e.play.slow = map[string]bool{}
+		e.play.slow, e.play.unseen = map[string]bool{}, map[string]playWait{}
 		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
 	}
 	for _, id := range broken {
@@ -197,6 +204,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 			have = append(have, x.Name())
 		}
 	}
+	unseen := int64(math.MaxInt64)
 	for _, m := range order {
 		v, key := out[m.ID], playKey(m, false)
 		pr := e.play.probes[key]
@@ -210,6 +218,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 			go e.probePlay(ctx, projectID, *m, pr)
 		}
 		if pr.at.IsZero() { // 还没看过格式，看完会再通知界面来问
+			unseen = min(unseen, rank[m.ID])
 			continue
 		}
 		v.Bad, v.Codec = pr.bad, pr.codec
@@ -231,6 +240,20 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 			j.rank = d
 		}
 	}
+	if w, ok := e.play.unseen[projectID]; unseen == math.MaxInt64 {
+		delete(e.play.unseen, projectID)
+	} else {
+		if !ok {
+			w.until = time.Now().Add(playLook)
+			time.AfterFunc(playLook, func() {
+				e.play.mu.Lock()
+				defer e.play.mu.Unlock()
+				e.pumpPlayLocked()
+			})
+		}
+		w.rank = unseen
+		e.play.unseen[projectID] = w
+	}
 	e.pumpPlayLocked()
 	return out, nil
 }
@@ -243,7 +266,7 @@ func (e *Engine) pumpPlayLocked() {
 		}
 		var next *playJob
 		for _, j := range e.play.jobs {
-			if j.sound == sound && !j.started && j.ctx.Err() == nil && (next == nil || j.rank < next.rank) {
+			if j.sound == sound && !j.started && j.ctx.Err() == nil && !e.nearerUnseenLocked(j) && (next == nil || j.rank < next.rank) {
 				next = j
 			}
 		}
@@ -254,6 +277,12 @@ func (e *Engine) pumpPlayLocked() {
 			go e.makePlayFile(next.ctx, next, lane)
 		}
 	}
+}
+
+// nearerUnseenLocked 还有离播放头更近的素材没看完格式：先等一下它，别拿远的开工。网络盘断开时看不完，最多等 playLook。
+func (e *Engine) nearerUnseenLocked(j *playJob) bool {
+	w, ok := e.play.unseen[j.project]
+	return ok && w.rank < j.rank && time.Now().Before(w.until)
 }
 
 // SetPlaying 界面开始或停下播放。
