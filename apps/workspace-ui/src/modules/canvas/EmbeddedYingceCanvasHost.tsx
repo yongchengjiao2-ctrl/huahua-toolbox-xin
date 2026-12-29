@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConn } from "@/core/conn";
 import { openDetachedTool, openStandaloneCanvas } from "@/core/desktop";
-import { navigate } from "@/core/router";
+import { navigate, useRoute } from "@/core/router";
+import { loadCanvasUseRequest, recordCanvasUse, takeCanvasUseParams, type CanvasUseRequest } from "@/core/canvasHandoff";
 import { useUi } from "@/core/ui-store";
+import { toast } from "@/ui";
 import { LegacyDataPrompt } from "./LegacyDataPrompt";
 
 /** 画布（iframe）发给宿主的消息。约定见 docs/huahua-canvas/reports/HC-04.md「需要宿主配合」。 */
@@ -11,7 +13,10 @@ export type HuahuaCanvasHostMessage =
   | { type: "huahua:open-recharge"; category?: "all" | "credits" | "storage" }
   | { type: "huahua:request-login"; next?: string }
   /** HC-09：画布里的建团队、邀请、退出、成员与积分管理，统一跳到工具箱「会员中心 → 团队」。teamId 是花花团队 ID。 */
-  | { type: "huahua:open-team"; teamId?: string };
+  | { type: "huahua:open-team"; teamId?: string }
+  /** HC-27：画布页面加载好了，可以接收「入画布」的内容；放好（或取消、失败）以后回一条结果。 */
+  | { type: "huahua:canvas-ready"; path?: string }
+  | { type: "huahua:use-in-canvas-result"; id: string; status: "inserted" | "cancelled" | "failed"; inserted: number; total: number };
 
 /** 只认同源（宿主和画布都由 core-engine 托管）、并且来自本宿主 iframe 的消息。 */
 export function isTrustedCanvasMessage(
@@ -28,7 +33,6 @@ export function isTrustedCanvasMessage(
 export interface EmbeddedYingceCanvasHostProps {
   mode: "embedded" | "standalone";
   initialRoomId?: string;
-  importedBannerText?: string;
 }
 
 /**
@@ -37,7 +41,6 @@ export interface EmbeddedYingceCanvasHostProps {
 export function EmbeddedYingceCanvasHost({
   mode,
   initialRoomId,
-  importedBannerText,
 }: EmbeddedYingceCanvasHostProps) {
   const token = useConn((st) => st.token);
   const user = useConn((st) => st.user);
@@ -54,6 +57,25 @@ export function EmbeddedYingceCanvasHost({
   const [reloadSeq, setReloadSeq] = useState(0);
   // HC-20：画布加载完（身份 Cookie 已写好）再查旧版数据；没登录时不提示，免得把旧数据迁到访客名下。
   const [frameLoadedFor, setFrameLoadedFor] = useState("");
+  // HC-27：等画布回了结果才从队列里去掉；画布中途重新加载（例如登录后）会再发一次，画布按编号去重。
+  const frameReadyRef = useRef(false);
+  const useQueueRef = useRef<CanvasUseRequest[]>([]);
+  const sendUseRequest = useCallback((request: CanvasUseRequest) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "huahua:use-in-canvas", request }, window.location.origin);
+  }, []);
+  const routeSub = useRoute((st) => st.sub);
+  useEffect(() => {
+    // 没登录时先不取：登录后画布重新加载，再用新账号读取。
+    if (!uid) return;
+    const params = takeCanvasUseParams();
+    if (!params) return;
+    void loadCanvasUseRequest(params)
+      .then((request) => {
+        useQueueRef.current.push(request);
+        if (frameReadyRef.current) sendUseRequest(request);
+      })
+      .catch((e: unknown) => toast.error(e instanceof Error ? e.message : "没有放进画布，请重试"));
+  }, [routeSub, sendUseRequest, uid]);
   const reloadFrame = useCallback(() => setReloadSeq((n) => n + 1), []);
   useEffect(() => {
     if (!loginRequestedRef.current || !token) return;
@@ -120,6 +142,16 @@ export function EmbeddedYingceCanvasHost({
           else navigate("membership-center", { sub });
           break;
         }
+        case "huahua:canvas-ready":
+          frameReadyRef.current = true;
+          useQueueRef.current.forEach(sendUseRequest);
+          break;
+        case "huahua:use-in-canvas-result": {
+          const request = useQueueRef.current.find((item) => item.id === data.id);
+          useQueueRef.current = useQueueRef.current.filter((item) => item.id !== data.id);
+          if (request && data.status === "inserted" && data.inserted > 0) void recordCanvasUse(request);
+          break;
+        }
         case "huahua:request-login":
           loginRequestedRef.current = true;
           useUi.getState().openLogin("请先登录花花工具箱，登录后花花画布会自动刷新");
@@ -140,7 +172,7 @@ export function EmbeddedYingceCanvasHost({
       window.removeEventListener("message", onMessage);
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [sendUseRequest]);
 
   return (
     <div
@@ -156,28 +188,6 @@ export function EmbeddedYingceCanvasHost({
         contain: "strict",
       }}
     >
-      {importedBannerText ? (
-        <div
-          style={{
-            position: "absolute",
-            left: "50%",
-            top: 12,
-            transform: "translateX(-50%)",
-            zIndex: 30,
-            padding: "5px 14px",
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            background: "rgba(20, 19, 26, 0.88)",
-            color: "#F5C26B",
-            border: "1px solid rgba(245, 194, 107, 0.35)",
-            pointerEvents: "none",
-          }}
-        >
-          ✦ {importedBannerText}
-        </div>
-      ) : null}
-
       <iframe
         ref={iframeRef}
         key={`${mode}:${uid || "local"}:${reloadSeq}`}

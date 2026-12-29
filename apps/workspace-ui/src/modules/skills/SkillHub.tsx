@@ -47,6 +47,7 @@ import { api, downloadFile, errMsg } from "@/core/api";
 import { authMediaUrl, effectiveUserId, isAdmin } from "@/core/conn";
 import { isInDesktopShell, openInExplorer } from "@/core/desktop";
 import { useAsync, useDebounced } from "@/core/hooks";
+import { openAssetInCanvas, openCanvas, openSkillInCanvas } from "@/core/canvasHandoff";
 import { navigate } from "@/core/router";
 import {
   Badge,
@@ -78,7 +79,6 @@ import {
   assetKindLabel,
   videoPosterSrc,
   visibilityLabel,
-  type AssetCanvasImportResult,
   type AssetLocalSaveResult,
   type AssetScopeFilter,
   type AssetVisibility,
@@ -88,12 +88,9 @@ import {
 } from "./mediaTypes";
 import {
   DEFAULT_SKILL_CATEGORIES,
-  type CanvasImportResult,
-  type CollabRoomSummary,
   type SkillCategorySummary,
   type SkillItem,
   type SkillViewMode,
-  type YingceSyncStatus,
 } from "./types";
 import { CuratedCreativeVault, type VaultTabId } from "./CuratedCreativeVault";
 import s from "./SkillHub.module.css";
@@ -181,8 +178,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const debouncedQuery = useDebounced(query, 240);
   const [viewMode, setViewMode] = useState<SkillViewMode>("grid");
 
-  const [selectedRoomId, setSelectedRoomId] = useState("room-main-studio");
-  const [targetCanvasMode, setTargetCanvasMode] = useState<"native" | "collab">("collab");
 
   // Skill dialogs
   const [editorOpen, setEditorOpen] = useState(false);
@@ -202,7 +197,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
   // Action busy states
   const [uploadingPkg, setUploadingPkg] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [importingId, setImportingId] = useState("");
   const [savingLocalId, setSavingLocalId] = useState("");
   const [changingVisId, setChangingVisId] = useState("");
   const [likingId, setLikingId] = useState("");
@@ -264,17 +258,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
   );
 
   const { data, error, loading, reload } = useAsync(async () => {
-    const [allSkillRes, allAssetRes, catRes, roomRes, yingceRes] = await Promise.all([
+    const [allSkillRes, allAssetRes, catRes] = await Promise.all([
       api<{ items?: SkillItem[] }>("/api/v1/skills").catch(() => null),
       api<{ items?: MediaAsset[]; localVault?: LocalVaultInfo }>("/api/v1/assets").catch(() => null),
       api<{ categories?: SkillCategorySummary[] }>("/api/v1/skills/categories").catch(() => ({
         categories: [] as SkillCategorySummary[],
-      })),
-      api<{ rooms?: CollabRoomSummary[] }>("/api/v1/collab/rooms").catch(() => ({
-        rooms: [] as CollabRoomSummary[],
-      })),
-      api<{ yingce?: YingceSyncStatus }>("/api/v1/skills/yingce-status").catch(() => ({
-        yingce: undefined as YingceSyncStatus | undefined,
       })),
     ]);
 
@@ -290,8 +278,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
       allAssets: safeAllAssets,
       localVault: allAssetRes?.localVault,
       skillCategories: Array.isArray(catRes.categories) ? catRes.categories : [],
-      rooms: Array.isArray(roomRes.rooms) ? roomRes.rooms : [],
-      yingce: yingceRes.yingce,
     };
   }, []);
 
@@ -302,8 +288,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const allSkills = data?.allSkills || [];
   const allAssets = data?.allAssets || [];
   const localVault = data?.localVault;
-  const rooms = data?.rooms || [];
-  const yingceStatus = data?.yingce;
   const inShell = isInDesktopShell();
 
   const normalizedQuery = debouncedQuery.trim().toLowerCase();
@@ -532,12 +516,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
   }, [allAssets, allSkills, collection]);
 
   useEffect(() => {
-    if (rooms.length > 0 && !rooms.some((r) => r.id === selectedRoomId)) {
-      setSelectedRoomId(rooms[0].id);
-    }
-  }, [rooms, selectedRoomId]);
-
-  useEffect(() => {
     if (!detailSkill) return;
     const fresh = allSkills.find((x) => x.id === detailSkill.id);
     if (fresh) setDetailSkill(fresh);
@@ -645,48 +623,10 @@ export default function SkillHub({ tool }: ToolPageProps) {
   };
 
   // ==================== Skill Actions ====================
-  const handleImportSkillCanvas = useCallback(
-    async (item: SkillItem) => {
-      const targetRoomId = selectedRoomId || "room-main-studio";
-      setImportingId(item.id);
-      try {
-        const res = await api<{ import?: CanvasImportResult }>("/api/v1/skills/import-canvas", {
-          method: "POST",
-          body: {
-            skillId: item.id,
-            targetRoomId,
-            anchorX: 160,
-            anchorY: 160,
-            syncYingce: true,
-          },
-        });
-        const imp = res?.import || {};
-        const nCnt = Array.isArray(imp.nodes) ? imp.nodes.length : 0;
-        const eCnt = Array.isArray(imp.edges) ? imp.edges.length : 0;
-        const syncNote = imp.syncedToYingce ? "，并已同步至花花画布本地目录" : "";
-        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在前往画布…`);
-        setDetailSkill(null);
-        reload({ silent: true });
-        navigate("yingce-collab-canvas", {
-          sub: {
-            mode: targetCanvasMode,
-            roomId: targetRoomId,
-            importedSkillId: item.id,
-            importedSkillName: item.name,
-            importedNodes: String(nCnt),
-            importedEdges: String(eCnt),
-            syncedPath: String(imp.yingcePackagePath || ""),
-            importNonce: String(Date.now()),
-          },
-        });
-      } catch (e) {
-        toast.error("导入画布失败：" + errMsg(e));
-      } finally {
-        setImportingId("");
-      }
-    },
-    [selectedRoomId, targetCanvasMode, reload]
-  );
+  const handleImportSkillCanvas = useCallback((item: SkillItem) => {
+    setDetailSkill(null);
+    openSkillInCanvas(item.id);
+  }, []);
 
   const handleDownloadSkill = useCallback(
     async (item: SkillItem, fmt: "zip" | "md" | "json") => {
@@ -744,51 +684,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
   );
 
   // ==================== Media Asset (Image / Voice) Actions ====================
-  const handleImportAssetCanvas = useCallback(
-    async (asset: MediaAsset, nodeKind?: string) => {
-      const targetRoomId = selectedRoomId || "room-main-studio";
-      setImportingId(asset.id);
-      try {
-        const res = await api<{ import?: AssetCanvasImportResult }>("/api/v1/assets/import-canvas", {
-          method: "POST",
-          body: {
-            assetId: asset.id,
-            targetRoomId,
-            canvasNodeKind: nodeKind || asset.canvasNodeKind,
-            anchorX: 180,
-            anchorY: 160,
-            syncYingce: true,
-          },
-        });
-        const imp = res?.import;
-        const nCnt = imp?.nodes?.length || 1;
-        const eCnt = imp?.edges?.length || 0;
-        const syncNote = imp?.syncedToYingce ? "，并已同步原文件至花花画布本地资产目录" : "";
-        toast.success(
-          `已将${asset.kind === "voice" ? "声音" : "资产图"}「${asset.name}」连入画布（${nCnt} 节点${syncNote}）`
-        );
-        setDetailAsset(null);
-        reload({ silent: true });
-        navigate("yingce-collab-canvas", {
-          sub: {
-            mode: targetCanvasMode,
-            roomId: targetRoomId,
-            importedSkillId: asset.id,
-            importedSkillName: `${asset.kind === "voice" ? "🎙 声音" : "🖼 资产图"} · ${asset.name}`,
-            importedNodes: String(nCnt),
-            importedEdges: String(eCnt),
-            syncedPath: String(imp?.yingceAssetPath || ""),
-            importNonce: String(Date.now()),
-          },
-        });
-      } catch (e) {
-        toast.error("连入画布失败：" + errMsg(e));
-      } finally {
-        setImportingId("");
-      }
-    },
-    [selectedRoomId, targetCanvasMode, reload]
-  );
+  const handleImportAssetCanvas = useCallback((asset: MediaAsset, fileId?: string) => {
+    setDetailAsset(null);
+    setLightboxAsset(null);
+    openAssetInCanvas(asset.id, fileId);
+  }, []);
 
   const handleSaveAssetLocal = useCallback(
     async (asset: MediaAsset) => {
@@ -887,11 +787,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
     },
     [reload]
   );
-
-  const roomOptions =
-    rooms.length > 0
-      ? rooms.map((r) => ({ value: r.id, label: `${r.name || r.id} (${r.id})` }))
-      : [{ value: "room-main-studio", label: "默认画布主房间 (room-main-studio)" }];
 
   const hasFilters = Boolean(collection !== "all" || scopeFilter !== "all" || filterCategory || filterTag || query.trim());
 
@@ -1199,13 +1094,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
             </div>
           )}
 
-          {/* 底部本地留存库 & 花花画布连通状态 */}
+          {/* 底部：打开花花画布、本地留存库 */}
           <div className={s.railFooter}>
-            <Badge tone={yingceStatus?.detected || localVault?.yingceDetected ? "success" : "neutral"} dot>
-              {yingceStatus?.detected || localVault?.yingceDetected
-                ? `花花画布已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
-                : "随时一键连接花花画布"}
-            </Badge>
+            <Button size="sm" variant="soft" block icon={<Waypoints size={13} />} onClick={openCanvas}>
+              打开花花画布
+            </Button>
             {localVault?.dir && (
               <div className="hh-row hh-between hh-gap-1">
                 <span className="hh-xs hh-subtle hh-ellipsis" title={localVault.dir}>
@@ -1595,7 +1488,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           <p className={s.voiceScriptQuote}>“{asset.voiceMeta.sampleText}”</p>
                         ) : (
                           <p className={s.cardPurpose}>
-                            {asset.description || asset.prompt || "可直接连入画布复用或留存到本地目录"}
+                            {asset.description || asset.prompt || "可直接放进画布复用或留存到本地目录"}
                           </p>
                         )}
 
@@ -1635,8 +1528,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                         <div className={s.cardFooter}>
                           <div className={s.primaryActionRow}>
-                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
-                              入画布（暂不支持）
+                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} onClick={() => handleImportAssetCanvas(asset)}>
+                              入画布
                             </Button>
                             <Button
                               size="sm"
@@ -1812,11 +1705,9 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             variant="soft"
                             block
                             icon={<Zap size={13} />}
-                            disabled
-                            title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用"
                             onClick={() => handleImportSkillCanvas(item)}
                           >
-                            入花花画布（暂不支持）
+                            入花花画布
                           </Button>
                         </div>
 
@@ -1912,14 +1803,14 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             </div>
                             <span className="hh-xs hh-muted hh-ellipsis">
                               {isVoice
-                                ? asset.voiceMeta?.sampleText || asset.description || "可试听并一键连入画布"
-                                : asset.description || asset.prompt || "可一键连入画布或留存本地"}
+                                ? asset.voiceMeta?.sampleText || asset.description || "可试听并一键放进画布"
+                                : asset.description || asset.prompt || "可一键放进画布或留存本地"}
                             </span>
                           </div>
                         </div>
                         <div className="hh-row-wrap hh-gap-1">
-                          <Button size="sm" variant="soft" icon={<Zap size={12} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
-                            入画布（暂不支持）
+                          <Button size="sm" variant="soft" icon={<Zap size={12} />} onClick={() => handleImportAssetCanvas(asset)}>
+                            入画布
                           </Button>
                           <Button
                             size="sm"
@@ -1963,8 +1854,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           size="sm"
                           variant="soft"
                           icon={<Zap size={12} />}
-                          disabled
-                          title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用"
                           onClick={() => handleImportSkillCanvas(item)}
                         >
                           入画布
@@ -2009,8 +1898,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 {lightboxAsset.width}×{lightboxAsset.height}
               </Badge>
             )}
-            <Button size="sm" variant="soft" icon={<Zap size={13} />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
-              入画布（暂不支持）
+            <Button size="sm" variant="soft" icon={<Zap size={13} />} onClick={() => handleImportAssetCanvas(lightboxAsset)}>
+              入画布
             </Button>
             <Button
               size="sm"
@@ -2044,11 +1933,10 @@ export default function SkillHub({ tool }: ToolPageProps) {
       {/* 资产图 / 声音 详情抽屉 */}
       <MediaAssetDetailSheet
         asset={detailAsset}
-        importing={Boolean(detailAsset && importingId === detailAsset.id)}
         savingLocal={Boolean(detailAsset && savingLocalId === detailAsset.id)}
         changingVis={Boolean(detailAsset && changingVisId === detailAsset.id)}
         onClose={() => setDetailAsset(null)}
-        onImportCanvas={(a, nk) => void handleImportAssetCanvas(a, nk)}
+        onImportCanvas={handleImportAssetCanvas}
         onSaveLocal={(a) => void handleSaveAssetLocal(a)}
         onChangeVisibility={(a, v) => void handleChangeAssetVisibility(a, v)}
         onDownload={(a, fid) => void handleDownloadAsset(a, fid)}
@@ -2076,7 +1964,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
       <SkillDetailSheet
         skill={detailSkill}
-        importing={Boolean(detailSkill && importingId === detailSkill.id)}
         onClose={() => setDetailSkill(null)}
         onImport={handleImportSkillCanvas}
         onOpenAIInstall={(sk) => setAiInstallSkill(sk)}
@@ -2180,7 +2067,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
               }}
             >
               <strong className="hh-small">🌐 共享给所有人 (public)</strong>
-              <span className="hh-xs hh-muted">全员共享技能库可见，支持所有人浏览、下载与一键连入画布</span>
+              <span className="hh-xs hh-muted">全员共享技能库可见，支持所有人浏览、下载与一键放进画布</span>
             </button>
             <button
               type="button"

@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, agentAvatarPreset, type AgentAvatarState, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
+import { LEGACY_CLASSIC_CHOICE, isBuiltinSiteAvatar, withHuahuaDefaultAvatar } from "@/huahua/cat-avatar";
 import { DEFAULT_CLASSIC_SKIN } from "@/lib/skin-themes";
 import { themePackFor } from "@/themes/registry";
 import { useAppearanceStore } from "./use-appearance-store";
@@ -48,7 +49,7 @@ function normalizePreferences(value: unknown): PersonalAppearancePreferences {
     const preset = candidate.avatar?.startsWith("preset:") ? agentAvatarPreset(candidate.avatar.slice("preset:".length)) : undefined;
     return {
         skinId: typeof candidate.skinId === "string" && candidate.skinId.length <= 128 ? candidate.skinId : "",
-        avatar: candidate.avatar === "custom" && customAvatar ? "custom" : candidate.avatar === "classic" || candidate.avatar === "orb" ? candidate.avatar : preset ? candidate.avatar! : "site",
+        avatar: candidate.avatar === "custom" && customAvatar ? "custom" : candidate.avatar === "classic" ? LEGACY_CLASSIC_CHOICE : candidate.avatar === "orb" ? "orb" : preset ? candidate.avatar! : "site",
         ...(customAvatar ? { customAvatar } : {}),
     };
 }
@@ -114,11 +115,17 @@ export function resolvePersonalCanvasAppearance(site: CanvasAppearance, avatar: 
         if (!preset) return site;
         return { ...site, avatarType: "image", avatarImage: preset.image, avatarBundleResourceId: "", live2dResourceId: "", live2dEntry: "" };
     }
-    return { ...site, avatarType: "bundle", avatarBundleResourceId: "", avatarImage: "", avatarClipStates: DEFAULT_CANVAS_APPEARANCE.avatarClipStates };
+    // HC-27：只剩旧的 classic（上游默认小人），按同一角色的静态形象处理。
+    return resolvePersonalCanvasAppearance(site, LEGACY_CLASSIC_CHOICE);
 }
 
 export function useEffectiveCanvasAppearance() {
     const site = useAppearanceStore((state) => state.appearance.canvas) ?? DEFAULT_CANVAS_APPEARANCE;
     const { avatar, customAvatar } = usePersonalAppearancePreferences();
-    return useMemo(() => resolvePersonalCanvasAppearance(site, avatar, customAvatar), [site, avatar, customAvatar]);
+    return useMemo(() => withHuahuaDefaultAvatar(resolvePersonalCanvasAppearance(site, avatar, customAvatar)), [site, avatar, customAvatar]);
+}
+
+/** 站点没有上传自己的形象时，「跟随站点」看到的就是花花小猫。 */
+export function useSiteUsesHuahuaCat() {
+    return useAppearanceStore((state) => isBuiltinSiteAvatar(state.appearance.canvas ?? DEFAULT_CANVAS_APPEARANCE));
 }

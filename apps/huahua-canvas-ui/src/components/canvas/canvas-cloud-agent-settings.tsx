@@ -4,6 +4,7 @@ import { Button, Checkbox, Input } from "antd";
 import { ArrowLeft, BookMarked, Check, ChevronRight, Cpu, Gauge, LockKeyhole, Search, ShieldCheck, Sparkles, UserRound, Wrench, Blocks, CirclePlay, X } from "lucide-react";
 
 import { AGENT_AVATAR_PRESETS } from "@/lib/canvas/agent-appearance";
+import { HUAHUA_CAT_CHOICE } from "@/huahua/cat-avatar";
 import { ModelPicker } from "@/components/model-picker";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -11,7 +12,7 @@ import { LEGACY_TEXT_THINKING_CONFIG, resolveThinkingLevel, thinkingLevelsFor } 
 import { Switch } from "@/components/ui/base/switch";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import AgentMemoryPane from "@/components/settings/agent-memory-pane";
-import { useAppearancePreferencesStore, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
+import { useAppearancePreferencesStore, usePersonalAppearancePreferences, useSiteUsesHuahuaCat } from "@/stores/use-appearance-preferences-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { AgentPermissionMode, AgentProfileLayer, AgentProfileScope, AgentProfileView, AgentReasoningMode } from "@/services/api/agent";
 import type { Skill, SkillAgentMode } from "@/services/api/skills";
@@ -131,7 +132,8 @@ function SettingsHome({ props, theme, onOpen }: { props: AgentSettingsProps; the
     const canUseSkills = useSkillLibraryAccess();
     const thinking = modelCapabilityConfigFor(props.config, props.selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG;
     const prefs = usePersonalAppearancePreferences();
-    const avatarSummary = prefs.avatar === "site" ? "跟随站点" : prefs.avatar === "classic" ? "默认小人" : prefs.avatar === "orb" ? "动态球" : prefs.avatar.startsWith("preset:") ? "内置卡通形象" : "自定义形象";
+    const siteUsesCat = useSiteUsesHuahuaCat();
+    const avatarSummary = prefs.avatar === HUAHUA_CAT_CHOICE || (prefs.avatar === "site" && siteUsesCat) ? "花花小猫" : prefs.avatar === "site" ? "跟随站点" : prefs.avatar === "orb" ? "动态球" : prefs.avatar.startsWith("preset:") ? "内置卡通形象" : "自定义形象";
     return (
         <div className="canvas-agent-settings-scroll thin-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
             <section>
@@ -189,7 +191,7 @@ function SettingsHome({ props, theme, onOpen }: { props: AgentSettingsProps; the
             <section>
                 <SettingLabel label="助手形象" hint="仅影响你的界面" />
                 <div className="space-y-1">
-                    <SettingRow theme={theme} icon={<UserRound className="size-4" />} title="Agent 小人" summary={`${avatarSummary} · 可切换默认、动态球、内置卡通或自定义`} onClick={() => onOpen("appearance")} />
+                    <SettingRow theme={theme} icon={<UserRound className="size-4" />} title="助手形象" summary={`${avatarSummary} · 可切换内置卡通、动态球或自定义`} onClick={() => onOpen("appearance")} />
                 </div>
             </section>
             <section>
@@ -561,13 +563,14 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
     const userId = useUserStore((state) => state.user?.id);
     const prefs = usePersonalAppearancePreferences();
     const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
-    const options: Array<{ value: "site" | "classic" | "orb" | "custom"; title: string; description: string }> = [
-        { value: "site", title: "跟随站点", description: "使用后台配置的站点 Agent 形象" },
-        { value: "classic", title: "默认小人", description: "内置的 3D 小人，带完整状态动画" },
+    // 站点没有自己的形象时，「跟随站点」就是花花小猫，合成一项，免得同一个形象出现两次。
+    const siteUsesCat = useSiteUsesHuahuaCat();
+    const options: Array<{ value: "site" | "orb" | "custom"; title: string; description: string }> = [
+        ...(siteUsesCat ? [] : [{ value: "site" as const, title: "跟随站点", description: "使用后台配置的站点 Agent 形象" }]),
         { value: "orb", title: "动态球", description: "轻量的主题动态球，占用最低" },
         { value: "custom", title: "自定义", description: "上传自己的动画包或 Live2D 模型" },
     ];
-    const choose = (value: "site" | "classic" | "orb" | "custom" | `preset:${string}`) => {
+    const choose = (value: "site" | "orb" | "custom" | `preset:${string}`) => {
         if (!userId) return;
         if (value === "custom" && !prefs.customAvatar) {
             setAvatarDialogOpen(true);
@@ -587,14 +590,15 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {AGENT_AVATAR_PRESETS.map((preset) => {
                         const value = `preset:${preset.id}` as const;
-                        const active = prefs.avatar === value;
+                        const followsSite = siteUsesCat && value === HUAHUA_CAT_CHOICE;
+                        const active = prefs.avatar === value || (followsSite && prefs.avatar === "site");
                         return (
                             <button
                                 key={preset.id}
                                 type="button"
                                 className="relative flex min-h-32 flex-col items-center gap-2 rounded-xl p-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
                                 style={{ background: theme.node.fill, color: theme.node.text, boxShadow: active ? `inset 0 0 0 2px ${preset.accent}` : "none" }}
-                                onClick={() => choose(value)}
+                                onClick={() => choose(followsSite ? "site" : value)}
                                 aria-pressed={active}
                             >
                                 <img src={preset.image} alt="" className="size-20 object-contain" draggable={false} />
@@ -647,7 +651,7 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                             if (userId) useAppearancePreferencesStore.getState().update(userId, { avatar: "site" });
                         }}
                     >
-                        恢复跟随站点
+                        {siteUsesCat ? "恢复花花小猫" : "恢复跟随站点"}
                     </Button>
                 ) : null}
             </div>

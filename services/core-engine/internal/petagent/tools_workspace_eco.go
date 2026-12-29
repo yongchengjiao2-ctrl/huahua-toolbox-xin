@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -496,7 +497,7 @@ func (s *Service) buildWorkspaceAndEcoTools() []AgentToolSpec {
 			Title:          "Skill 创作技能中心检索、创建与一键导入画布",
 			Category:       "workspace_studio",
 			CatalogToolIDs: []string{"skill-hub"},
-			Description:    "搜索团队 Skill 技能与标准制作 SOP、创建新技能，或将技能工作流节点图一键导入花花画布。",
+			Description:    "搜索团队 Skill 技能与标准制作 SOP、创建新技能，或打开花花画布使用某个技能。",
 			ExamplePrompts: []string{
 				"搜索 Skill 技能库里的分镜或打戏工作流",
 			},
@@ -799,19 +800,11 @@ func (s *Service) execCollabCanvas(ctx context.Context, actor Actor, args map[st
 
 	switch act {
 	case "create_room":
-		name := strArg(args, "name", "title")
-		if name == "" {
-			name = "花花智能体协作画布"
-		}
-		_, resp, err := s.DispatchInternal(ctx, actor, "POST", "/api/v1/collab/rooms", map[string]any{"name": name})
-		if err != nil {
-			return nil, err
-		}
+		// HC-27：旧协作房间在现在的花花画布里看不到，不能说"已创建"；直接打开画布，在里面新建。
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "yingce-collab-canvas",
-			Summary:       fmt.Sprintf("已创建花花画布多人协作房间「%s」", name),
-			Data:          resp,
+			Summary:       "已打开花花画布，在画布列表里点「新建画布」就能开始",
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
 			},
@@ -846,7 +839,7 @@ func (s *Service) execCollabCanvas(ctx context.Context, actor Actor, args map[st
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "yingce-collab-canvas",
-			Summary:       "已查询花花画布多人协作房间列表并打开画布",
+			Summary:       "已打开花花画布",
 			Data:          resp,
 			ClientCommands: []ClientCommand{
 				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
@@ -1550,20 +1543,22 @@ func (s *Service) execDramaIntelAndOverseas(ctx context.Context, actor Actor, ar
 func (s *Service) execSkillHub(ctx context.Context, actor Actor, args map[string]any) (*ToolExecutionOutput, error) {
 	act := strings.ToLower(strArg(args, "action"))
 	if act == "import_canvas" || (strArg(args, "skillId") != "" && strArg(args, "roomId") != "") {
-		_, resp, err := s.DispatchInternal(ctx, actor, "POST", "/api/v1/skills/import-canvas", map[string]any{
-			"skillId": strArg(args, "skillId"),
-			"roomId":  strArg(args, "roomId"),
-		})
+		// HC-27：和技能库的「入画布」按钮走同一条路，由花花画布放好；这里只确认技能存在并且能看，不写旧协作房间。
+		skillID := strArg(args, "skillId")
+		if skillID == "" {
+			return nil, errors.New("请先选定要放进画布的技能")
+		}
+		_, resp, err := s.DispatchInternal(ctx, actor, "GET", "/api/v1/skills/"+url.PathEscape(skillID), nil)
 		if err != nil {
 			return nil, err
 		}
 		return &ToolExecutionOutput{
 			OK:            true,
 			CatalogToolID: "skill-hub",
-			Summary:       "已将该 Skill 拓扑工作流一键导入花花画布",
+			Summary:       "已打开花花画布，选好放进哪张画布后，助手里就能直接用这个技能",
 			Data:          resp,
 			ClientCommands: []ClientCommand{
-				{Type: "open_tool", ToolID: "yingce-collab-canvas"},
+				{Type: "open_tool", ToolID: "yingce-collab-canvas", Params: map[string]any{"useSkill": skillID}},
 			},
 		}, nil
 	}

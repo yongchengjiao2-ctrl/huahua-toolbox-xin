@@ -3016,16 +3016,16 @@ function CanvasViewportPage() {
         [getCanvasCenter, setNodes],
     );
     const insertAgentMarkdown = useCallback(
-        (markdown: string, title: string) => {
-            const node = { ...createCanvasNode(CanvasNodeType.Text, getCanvasCenter(), { content: markdown, textFormat: "markdown", status: "success" }), title, width: 420, height: 360 };
+        (markdown: string, title: string, position?: Position) => {
+            const node = { ...createCanvasNode(CanvasNodeType.Text, position ?? getCanvasCenter(), { content: markdown, textFormat: "markdown", status: "success" }), title, width: 420, height: 360 };
             setNodes((current) => [...current, node]);
             return node.id;
         },
         [getCanvasCenter, setNodes],
     );
     const insertAgentAssets = useCallback(
-        async (payloads: InsertAssetPayload[]): Promise<AgentInsertedNode[]> =>
-            (await handleAssetsInsert(payloads)).map((node) => ({
+        async (payloads: InsertAssetPayload[], position?: Position): Promise<AgentInsertedNode[]> =>
+            (await handleAssetsInsert(payloads, position)).map((node) => ({
                 nodeId: node.id,
                 title: node.title || "素材",
                 kind: node.type === CanvasNodeType.Image ? "image" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "text",

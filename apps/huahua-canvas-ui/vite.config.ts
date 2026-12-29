@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 import { startupChunks } from "./build/startup-chunks";
 import { resilientPreload } from "./build/resilient-preload";
 import { inspirationContent } from "./build/inspiration-content";
-import { huahuaBrandText, huahuaLicenseFiles, huahuaMissingUpstreamFiles, huahuaOrphanPublicDirs, huahuaPublicBase } from "./build/huahua-deploy";
+import { huahuaBrandText, huahuaLegacyMascot, huahuaLicenseFiles, huahuaMissingUpstreamFiles, huahuaOrphanPublicDirs, huahuaPublicBase } from "./build/huahua-deploy";
 
 const webDir = dirname(fileURLToPath(import.meta.url));
 // 花花画布：上游 VERSION / CHANGELOG 在仓库根目录；本仓库里 VERSION 放在 third_party/open-ai-canvas，CHANGELOG 没有引入。
@@ -27,7 +27,7 @@ const canvasBackendURL = process.env.VITE_CANVAS_BACKEND_URL?.trim() || `${appBa
 
 export default defineConfig({
     base: appBase,
-    plugins: [huahuaMissingUpstreamFiles(), huahuaBrandText(webDir), react(), resilientPreload(), startupChunks(), inspirationContent(webDir), huahuaPublicBase(appBase, webDir), huahuaLicenseFiles(thirdPartyDir), huahuaOrphanPublicDirs(webDir)],
+    plugins: [huahuaMissingUpstreamFiles(), huahuaBrandText(webDir), react(), resilientPreload(), startupChunks(), inspirationContent(webDir), huahuaPublicBase(appBase, webDir), huahuaLicenseFiles(thirdPartyDir), huahuaOrphanPublicDirs(webDir), huahuaLegacyMascot()],
     // Worker 单独打包，花花的路径前缀与品牌替换也要作用在 Worker 里（例如人脸检测 Worker 加载 /mediapipe、/canvas/models）。
     worker: { format: "es", plugins: () => [huahuaBrandText(webDir), huahuaPublicBase(appBase, webDir)] },
     define: {
