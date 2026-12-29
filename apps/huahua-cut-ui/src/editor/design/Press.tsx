@@ -7,7 +7,7 @@ const QUIET = 1000;
 const spot = { pressed: -1e9, changed: -1e9, gone: -1e9, id: "" };
 
 /** id 写清楚这个按钮现在做什么，换了 id 就算换了动作 */
-export function Press({ id, onPress, soft, disabled, entry, children }: { id: string; onPress: () => void; soft?: boolean; disabled?: boolean; entry?: string; children: ReactNode }) {
+export function Press({ id, onPress, soft, disabled, children, "data-cut-entry": entry }: { id: string; onPress: () => void; soft?: boolean; disabled?: boolean; "data-cut-entry"?: string; children: ReactNode }) {
   const [resting, setResting] = useState(false);
   useLayoutEffect(() => {
     const now = performance.now(), swapped = spot.id !== id && now - spot.gone < 300; // 上一个按钮刚从这里拿走

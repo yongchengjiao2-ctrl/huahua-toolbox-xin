@@ -156,7 +156,7 @@ export function EditPanel({ p }: { p: Project }) {
         {(note || (q.key === key && q.error)) && <p className="snd-warn" role="alert">{note || q.error}</p>}
         {live ? <Press id="watch" soft onPress={() => useSound.setState({ view: "run", viewTab: action, jobId: live.jobId })}>{other ? "这一段有别的账号在做 · 查看" : <><i className="snd-spin" />这一段正在{verb} · 查看进度</>}</Press>
           : short ? <Press id="recharge" onPress={recharge}><Wallet />去充值 · 还差 {pts(payable - balance)} 积分</Press>
-          : <Press id={raised ? "order-new-price" : "order"} entry={"left.sound." + action} disabled={!input || busy || locked} onPress={() => { setRaised(0); void go(); }}>
+          : <Press id={raised ? "order-new-price" : "order"} data-cut-entry={"left.sound." + action} disabled={!input || busy || locked} onPress={() => { setRaised(0); void go(); }}>
             {busy ? <><i className="snd-spin" />正在提交</> : locked ? "正在执行剪辑计划" : !range ? (action === "design" ? "先选一段画面" : "先选一段声音") : trouble ? trouble.why.split("，")[0] : !kinds.length ? (action === "design" ? "先选要生成的声音" : "先选要拆出的声音") : raised && shown ? <><Sparkles />按 {pts(payable)} 积分{verb}</> : action === "design" ? <><Sparkles />生成声音</> : <><Split />拆分声音</>}
           </Press>}
         {!!asking && createPortal(<PayAgain points={pts(asking)} name={verb} other={other} onNo={() => setAsking(0)} onYes={() => { setAsking(0); if (payable !== asking) return newPrice(payable); void go(true); }} />, document.body)}
