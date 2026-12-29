@@ -1,6 +1,3 @@
-本机后台关闭收费：
-{"canEdit":true,"cloudServer":"http://127.0.0.1:18851","enabled":false,"envEnabled":false,"mode":"local","rev":1,"source":"admin","updatedAt":"2026-12-29T05:55:28.338886712Z","updatedBy":"usr_4a1064ce34f7a03f"}
-
 ✅ 站长把计费模式设为强制计费（HTTP 200）
 ✅ 画布拿到官方渠道 CHANNEL_HUAHUA_OFFICIAL
    甲 6 秒 18 积分/条，乙 10 秒 30 积分/条，各同时出 3 条；余额 甲 1100、乙 1100
@@ -15,7 +12,3 @@
 ✅ 只写别人的 hh_uid、不带令牌：HTTP 401
 ✅ 乙的令牌配甲的 hh_uid：甲不变（1040），扣乙 6
 全部通过
-EXIT 0
-结束后云端开关：
-{"canEdit":true,"cloudServer":"","enabled":true,"envEnabled":false,"mode":"server","rev":1,"source":"admin","updatedAt":"2026-12-29T05:55:27.599005022Z","updatedBy":"usr_be556946b9d053ba"}
-
