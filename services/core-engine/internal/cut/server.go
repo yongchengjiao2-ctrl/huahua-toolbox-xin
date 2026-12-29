@@ -24,7 +24,8 @@ type Server struct {
 	Token string
 	UIDir string
 	URL   string
-	uiKey string // 每次启动新生成，只写进界面页面，见 sound_api.go
+	Lanes []string // 只读素材的端口，见 LaneHandler
+	uiKey string   // 每次启动新生成，只写进界面页面，见 sound_api.go
 }
 
 func NewServer(e *Engine, token, uiDir string) *Server {
@@ -210,6 +211,9 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/storage", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.StorageInfo())
 	})
+	api("POST /api/cut/storage/clear-previews", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]int64{"freed": s.E.ClearPlayFiles()})
+	})
 	api("POST /api/cut/storage/clear-cache", func(w http.ResponseWriter, r *http.Request) {
 		n, err := s.E.ClearCache()
 		reply(w, map[string]int64{"freed": n}, err)
@@ -342,6 +346,18 @@ func (s *Server) Handler() http.Handler {
 	// 倒放片段的预览文件，没有的开始在后台准备
 	api("GET /api/cut/projects/{id}/reversed", s.reverseProxies)
 	api("GET /api/cut/projects/{id}/reversed/{name}", s.reverseFile)
+	// 播放器该读原片还是预览文件
+	api("GET /api/cut/projects/{id}/play", s.playMedia)
+	api("GET /api/cut/projects/{id}/play/{name}", s.playFile)
+	api("POST /api/cut/playing", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			On bool `json:"on"`
+		}
+		if readJSON(w, r, &a) {
+			s.E.SetPlaying(a.On)
+			writeJSON(w, 200, map[string]bool{"ok": true})
+		}
+	})
 	// 视频自带的声音和声音轨上的同一段原声同时响
 	api("GET /api/cut/projects/{id}/echoes", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))
@@ -815,7 +831,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
-		"defaultMediaDir": DefaultMediaDir(), "workspace": s.E.Workspace(),
+		"defaultMediaDir": DefaultMediaDir(), "lanes": s.Lanes, "workspace": s.E.Workspace(),
 	})
 }
 

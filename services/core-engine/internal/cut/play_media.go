@@ -1,0 +1,753 @@
+package cut
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/editing"
+)
+
+// 预览用的文件：播放器直接读原片读不动、读不了时，在后台做一份 720p、关键帧很密的小文件；
+// 分离出来的原声只要声音，单独抽成小文件，不用为了听声音再读一遍视频。
+// 只给预览用，导出始终读原片。都放在草稿的 cache 目录里，「清理缓存」会一起清掉。
+
+const (
+	playWhole  = 5 * 60 * Second  // 素材不长于这么多就整份做，剪辑时怎么拖都盖得住
+	soundWhole = 30 * 60 * Second // 抽声音快得多
+	playMargin = 5 * Second       // 只做用到的一段时，两头多做一点
+	playRetry  = 3 * time.Second  // 找不到文件的，隔这么久再看一眼
+	playLook   = 3 * time.Second  // 等离播放头近的素材看完格式，最多这么久
+	playKeyGap = 2.5              // 关键帧隔得比这久（秒）的，原片直接播会一顿一顿
+)
+
+// PlayFile 一份预览文件：第 0 秒是素材的 FromUs。
+type PlayFile struct {
+	Status   string  `json:"status"` // ready | working | failed
+	Progress float64 `json:"progress"`
+	File     string  `json:"file,omitempty"`
+	FromUs   int64   `json:"fromUs"`
+	ToUs     int64   `json:"toUs"`
+}
+
+// PlayMedia 一份素材播放时该读什么。没有 Picture 就直接读原片。
+type PlayMedia struct {
+	// Why：为什么不直接读原片 network | big | codec | rate | keys | slow | broken | all
+	Why string `json:"why,omitempty"`
+	// Bad：原片读不到 missing 文件不在 | offline 网络盘连不上 | damaged 打不开
+	Bad     string     `json:"bad,omitempty"`
+	Codec   string     `json:"codec,omitempty"`
+	Picture []PlayFile `json:"picture,omitempty"`
+	Sound   []PlayFile `json:"sound,omitempty"`
+}
+
+type playProbe struct {
+	done                   bool
+	at                     time.Time
+	bad, codec, pix, wrap  string
+	w, h                   int
+	fps, bitRate           float64
+	keyGap                 float64 // 两个关键帧最长隔几秒
+	hasVideo, hasAudio, ok bool
+}
+
+type playJob struct {
+	PlayFile
+	project, path string
+	media         Media
+	sound         bool
+	ctx           context.Context
+	rank          int64 // 离播放头多远，近的先做
+	started       bool
+}
+
+type playWait struct {
+	rank  int64
+	until time.Time // 最多等到这时
+}
+
+type playJobs struct {
+	mu     sync.Mutex
+	probes map[string]*playProbe // 素材内容 → 看到的格式
+	jobs   map[string]*playJob   // 输出文件 → 进度
+	broken map[string]bool       // 播放器说放不了的
+	slow   map[string]bool       // 播放器说读不动的
+	stop   map[string]context.CancelFunc
+	ctx    map[string]context.Context
+	unseen map[string]playWait // 草稿 → 还没看过格式的素材里，离播放头最近的有多远
+	active [2]bool             // 画面、声音各一次只做一个，不和播放抢
+	busy   int                 // 还在做的有几个
+	// playing：界面正在播放，编码要让出 CPU
+	playing atomic.Bool
+}
+
+func playKey(m *Media, sound bool) string {
+	kind := "play1"
+	if sound {
+		kind = "sound1"
+	}
+	return cacheKey(m.cacheID(), m.Stamp, kind)
+}
+
+func (e *Engine) playDir(projectID string) string {
+	return filepath.Join(e.cacheDir(projectID), "play")
+}
+
+// StopPlayJobs 停掉后台正在做的预览文件；keep 是要留着的草稿，空 = 全部停。全部停时等 FFmpeg 退出（最多几秒）。
+func (e *Engine) StopPlayJobs(keep string) {
+	e.play.mu.Lock()
+	for id, stop := range e.play.stop {
+		if id != keep || keep == "" {
+			stop()
+			delete(e.play.stop, id)
+			delete(e.play.ctx, id)
+		}
+	}
+	for path, j := range e.play.jobs {
+		if j.project != keep || keep == "" {
+			delete(e.play.jobs, path)
+		}
+	}
+	e.play.mu.Unlock()
+	for t := time.Now(); keep == "" && time.Since(t) < 4*time.Second; time.Sleep(20 * time.Millisecond) { // 网络盘断开时可能一直不返回，不能陪着等
+		e.play.mu.Lock()
+		n := e.play.busy
+		e.play.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
+}
+
+// PlayMedia 草稿里用到的每份素材该怎么播。没准备好的马上开始在后台准备，好了发 play 事件。
+func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) (map[string]*PlayMedia, error) {
+	p, err := e.GetProject(projectID)
+	if err != nil {
+		return nil, err
+	}
+	mode := e.GetSettings().PreviewFiles
+	out := map[string]*PlayMedia{}
+	picture, sound := map[string][]playRange{}, map[string][]playRange{}
+	rank := map[string]int64{} // 每份素材离播放头多远：马上要播到的最先，播过的排后面
+	var order []*Media
+	for _, l := range leaves(p) {
+		c, m := l.clip, p.FindMedia(l.clip.MediaID)
+		if m == nil || m.Kind == "image" {
+			continue
+		}
+		if out[m.ID] == nil {
+			out[m.ID] = &PlayMedia{}
+			order = append(order, m)
+		}
+		d := l.a - atUs
+		if l.b <= atUs {
+			d = atUs - l.b + 3600*Second
+		}
+		if old, ok := rank[m.ID]; !ok || d < old {
+			rank[m.ID] = d
+		}
+		s := playRange{max(0, c.InUs), min(m.DurationUs, c.InUs+sourceSpan(c))}
+		if s.to <= s.from {
+			continue
+		}
+		if c.Kind == "audio" {
+			sound[m.ID] = append(sound[m.ID], s)
+		} else {
+			picture[m.ID] = append(picture[m.ID], s)
+		}
+	}
+	e.play.mu.Lock()
+	defer e.play.mu.Unlock()
+	if e.play.jobs == nil {
+		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
+		e.play.slow, e.play.unseen = map[string]bool{}, map[string]playWait{}
+		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
+	}
+	for _, id := range broken {
+		if m := p.FindMedia(id); m != nil {
+			key := playKey(m, false)
+			if pr := e.play.probes[key]; !e.play.broken[key] && (pr == nil || pr.bad == "") {
+				e.play.broken[key] = true
+				delete(e.play.probes, key) // 也可能是文件刚被挪走、网络盘断了：先重新看一眼，再决定要不要做预览文件
+			}
+		}
+	}
+	for _, id := range slow {
+		if m := p.FindMedia(id); m != nil {
+			e.play.slow[playKey(m, false)] = true
+		}
+	}
+	ctx := e.play.ctx[projectID]
+	if ctx == nil {
+		ctx, e.play.stop[projectID] = context.WithCancel(context.Background())
+		e.play.ctx[projectID] = ctx
+	}
+	dir := e.playDir(projectID)
+	var have []string
+	if ents, err := os.ReadDir(dir); err == nil {
+		for _, x := range ents {
+			have = append(have, x.Name())
+		}
+	}
+	unseen := int64(math.MaxInt64)
+	for _, m := range order {
+		v, key := out[m.ID], playKey(m, false)
+		pr := e.play.probes[key]
+		if pr == nil || pr.done && !pr.ok && time.Since(pr.at) > playRetry {
+			if pr == nil {
+				pr = &playProbe{}
+				e.play.probes[key] = pr
+			}
+			pr.done = false
+			e.play.busy++
+			go e.probePlay(ctx, projectID, *m, pr)
+		}
+		if pr.at.IsZero() { // 还没看过格式，看完会再通知界面来问
+			unseen = min(unseen, rank[m.ID])
+			continue
+		}
+		v.Bad, v.Codec = pr.bad, pr.codec
+		if m.Kind == "video" {
+			made := slices.ContainsFunc(have, func(n string) bool { return strings.HasPrefix(n, key+"_") && strings.HasSuffix(n, ".mp4") }) // 以前播起来卡、已经做好的：重新打开软件后接着用
+			v.Why = playWhy(m, pr, e.play.broken[key], e.play.slow[key] || made, mode)
+		} else if networkPath(m.Path) && mode != "off" {
+			v.Why = "network"
+		}
+		if v.Why != "" && len(picture[m.ID]) > 0 {
+			v.Picture = e.playFilesLocked(ctx, projectID, dir, have, m, picture[m.ID], false, pr.ok)
+		}
+		if len(sound[m.ID]) > 0 && mode != "off" && (m.Kind == "video" || v.Why != "") {
+			v.Sound = e.playFilesLocked(ctx, projectID, dir, have, m, sound[m.ID], true, pr.ok)
+		}
+	}
+	for _, j := range e.play.jobs {
+		if d, ok := rank[j.media.ID]; ok && j.project == projectID {
+			j.rank = d
+		}
+	}
+	if w, ok := e.play.unseen[projectID]; unseen == math.MaxInt64 {
+		delete(e.play.unseen, projectID)
+	} else {
+		if !ok {
+			w.until = time.Now().Add(playLook)
+			time.AfterFunc(playLook, func() {
+				e.play.mu.Lock()
+				defer e.play.mu.Unlock()
+				e.pumpPlayLocked()
+			})
+		}
+		w.rank = unseen
+		e.play.unseen[projectID] = w
+	}
+	e.pumpPlayLocked()
+	return out, nil
+}
+
+// pumpPlayLocked 空着就挑离播放头最近的一份开始做。
+func (e *Engine) pumpPlayLocked() {
+	for lane, sound := range []bool{false, true} {
+		if e.play.active[lane] {
+			continue
+		}
+		var next *playJob
+		for _, j := range e.play.jobs {
+			if j.sound == sound && !j.started && j.ctx.Err() == nil && !e.nearerUnseenLocked(j) && (next == nil || j.rank < next.rank) {
+				next = j
+			}
+		}
+		if next != nil {
+			next.started = true
+			e.play.active[lane] = true
+			e.play.busy++
+			go e.makePlayFile(next.ctx, next, lane)
+		}
+	}
+}
+
+// nearerUnseenLocked 还有离播放头更近的素材没看完格式：先等一下它，别拿远的开工。网络盘断开时看不完，最多等 playLook。
+func (e *Engine) nearerUnseenLocked(j *playJob) bool {
+	w, ok := e.play.unseen[j.project]
+	return ok && w.rank < j.rank && time.Now().Before(w.until)
+}
+
+// SetPlaying 界面开始或停下播放。
+func (e *Engine) SetPlaying(on bool) { e.play.playing.Store(on) }
+
+type playRange struct{ from, to int64 }
+
+// playWhy 要不要做预览文件。播放器放不了的，关掉预览文件也做，否则只能看着不动的画面。
+func playWhy(m *Media, p *playProbe, broken, slow bool, mode string) string {
+	if broken {
+		return "broken"
+	}
+	if mode == "off" || !p.ok || !p.hasVideo {
+		return ""
+	}
+	easy := map[string]bool{"h264": true, "vp8": true, "vp9": true, "av1": true}[p.codec]
+	eight := p.pix == "yuv420p" || p.pix == "yuvj420p" || p.pix == "nv12"
+	box := strings.Contains(p.wrap, "mp4") || strings.Contains(p.wrap, "webm") && !strings.EqualFold(filepath.Ext(m.Path), ".mkv")
+	switch {
+	case !easy || p.codec == "h264" && !eight || !box:
+		return "codec"
+	case p.w*p.h > 2_600_000: // 比 1080P 大得多
+		return "big"
+	case p.bitRate > 40e6 || p.fps > 61:
+		return "rate"
+	case networkPath(m.Path):
+		return "network"
+	case p.keyGap > playKeyGap: // 跳到一处、接上下一段都要从关键帧解起，隔太久就要等
+		return "keys"
+	case slow:
+		return "slow"
+	case mode == "all":
+		return "all"
+	}
+	return ""
+}
+
+// playFilesLocked 盖住 need 的预览文件，没有的排队去做。
+func (e *Engine) playFilesLocked(ctx context.Context, projectID, dir string, have []string, m *Media, need []playRange, sound, readable bool) []PlayFile {
+	whole := int64(playWhole)
+	ext := ".mp4"
+	if sound {
+		whole, ext = soundWhole, ".m4a"
+	}
+	if m.DurationUs <= whole {
+		need = []playRange{{0, m.DurationUs}}
+	}
+	slices.SortFunc(need, func(a, b playRange) int { return int(max(-1, min(1, a.from-b.from))) })
+	prefix := playKey(m, sound) + "_"
+	var out []PlayFile
+	add := func(f PlayFile) {
+		if !slices.ContainsFunc(out, func(x PlayFile) bool { return x.FromUs == f.FromUs && x.ToUs == f.ToUs }) {
+			out = append(out, f)
+		}
+	}
+	var miss []playRange
+	for _, n := range need {
+		found := false
+		for _, name := range have {
+			if a, b, ok := playSpan(name, prefix, ext); ok && a <= n.from+1000 && b >= n.to-1000 {
+				now := time.Now()
+				_ = os.Chtimes(filepath.Join(dir, name), now, now) // 最近用过，清理时排在后面
+				add(PlayFile{Status: "ready", Progress: 1, File: name, FromUs: a, ToUs: b})
+				found = true
+				break
+			}
+		}
+		for path, j := range e.play.jobs {
+			if !found && filepath.Dir(path) == dir && strings.HasPrefix(filepath.Base(path), prefix) && j.FromUs <= n.from+1000 && j.ToUs >= n.to-1000 {
+				add(j.PlayFile) // 失败的不反复重试，重新打开草稿再试
+				found = true
+			}
+		}
+		if found {
+			continue
+		}
+		n = playRange{max(0, n.from-playMargin), min(m.DurationUs, n.to+playMargin)}
+		if k := len(miss); k > 0 && n.from <= miss[k-1].to {
+			miss[k-1].to = max(miss[k-1].to, n.to)
+		} else {
+			miss = append(miss, n)
+		}
+	}
+	if !readable {
+		return out
+	}
+	for _, n := range miss {
+		j := &playJob{PlayFile: PlayFile{Status: "working", FromUs: n.from, ToUs: n.to}, project: projectID, media: *m, sound: sound, ctx: ctx,
+			path: filepath.Join(dir, fmt.Sprintf("%s%d_%d%s", prefix, n.from, n.to, ext))}
+		e.play.jobs[j.path] = j
+		add(j.PlayFile)
+	}
+	return out
+}
+
+func playSpan(name, prefix, ext string) (int64, int64, bool) {
+	s, ok := strings.CutPrefix(name, prefix)
+	s, ok2 := strings.CutSuffix(s, ext)
+	a, b, ok3 := strings.Cut(s, "_")
+	x, e1 := strconv.ParseInt(a, 10, 64)
+	y, e2 := strconv.ParseInt(b, 10, 64)
+	return x, y, ok && ok2 && ok3 && e1 == nil && e2 == nil
+}
+
+func (e *Engine) playDone() {
+	e.play.mu.Lock()
+	e.play.busy--
+	e.play.mu.Unlock()
+}
+
+func (e *Engine) sayPlay(projectID string) {
+	e.Hub.Publish(Event{Type: "play", ProjectID: projectID})
+}
+
+func (e *Engine) probePlay(ctx context.Context, projectID string, m Media, pr *playProbe) {
+	defer e.playDone()
+	v := playProbe{done: true, at: time.Now()}
+	if _, err := os.Stat(m.Path); err != nil {
+		v.bad = "damaged"
+		if errors.Is(err, fs.ErrNotExist) {
+			v.bad = "missing"
+		}
+		if networkPath(m.Path) {
+			if _, err := os.Stat(filepath.Dir(m.Path)); err != nil {
+				v.bad = "offline"
+			}
+		}
+	} else if err := e.probeFormat(ctx, m.Path, &v); err != nil {
+		v.bad = "damaged"
+	} else {
+		v.ok = true
+	}
+	e.play.mu.Lock()
+	if ctx.Err() != nil { // 切走了，下次打开重新看
+		pr.done, pr.ok, pr.at = true, false, time.Time{}
+		delete(e.play.probes, playKey(&m, false))
+		e.play.mu.Unlock()
+		return
+	}
+	v.at = time.Now()
+	*pr = v
+	if v.bad != "" { // 不是格式的问题：文件回来以后照常播，之前没做成的也重新做
+		delete(e.play.broken, playKey(&m, false))
+		for path, j := range e.play.jobs {
+			if j.Status == "failed" && j.media.ID == m.ID && j.project == projectID {
+				delete(e.play.jobs, path)
+			}
+		}
+	}
+	e.play.mu.Unlock()
+	e.sayPlay(projectID)
+}
+
+func (e *Engine) probeFormat(ctx context.Context, path string, v *playProbe) error {
+	if e.FFmpeg.FFprobePath == "" {
+		return errors.New("未找到 ffprobe")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFprobePath, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path)
+	hideWindow(cmd)
+	b, err := cmd.Output()
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Streams []struct {
+			CodecType   string         `json:"codec_type"`
+			CodecName   string         `json:"codec_name"`
+			PixFmt      string         `json:"pix_fmt"`
+			AvgRate     string         `json:"avg_frame_rate"`
+			RealRate    string         `json:"r_frame_rate"`
+			BitRate     string         `json:"bit_rate"`
+			Width       int            `json:"width"`
+			Height      int            `json:"height"`
+			Disposition map[string]int `json:"disposition"`
+			editing.StreamTurn
+		} `json:"streams"`
+		Format struct {
+			Name    string `json:"format_name"`
+			BitRate string `json:"bit_rate"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return err
+	}
+	v.wrap = r.Format.Name
+	for _, s := range r.Streams {
+		switch {
+		case s.CodecType == "audio":
+			v.hasAudio = true
+		case s.CodecType == "video" && !v.hasVideo && s.Disposition["attached_pic"] != 1:
+			v.hasVideo, v.codec, v.pix = true, s.CodecName, s.PixFmt
+			v.w, v.h = editing.DisplaySize(s.Width, s.Height, s.Turn())
+			n, d := frameRate(s.AvgRate, s.RealRate)
+			v.fps = float64(n) / float64(d)
+			if v.bitRate, _ = strconv.ParseFloat(s.BitRate, 64); v.bitRate == 0 {
+				v.bitRate, _ = strconv.ParseFloat(r.Format.BitRate, 64)
+			}
+		}
+	}
+	if v.hasVideo && !networkPath(path) { // 网络盘上的本来就要做，不多读一遍
+		v.keyGap = e.keyGap(ctx, path)
+	}
+	if !v.hasVideo && !v.hasAudio {
+		return errors.New("没有画面和声音")
+	}
+	return nil
+}
+
+// keyGap 看开头 12 秒，关键帧最久隔几秒才有一个。只读包头，不解码；看不出来返回 0。
+func (e *Engine) keyGap(ctx context.Context, path string) float64 {
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFprobePath, "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+12", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
+	hideWindow(cmd)
+	b, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	var gap, key, last float64
+	seen := false
+	for _, line := range strings.Split(string(b), "\n") {
+		at, flags, _ := strings.Cut(strings.TrimSpace(line), ",")
+		t, err := strconv.ParseFloat(at, 64)
+		if err != nil {
+			continue
+		}
+		last = max(last, t)
+		if strings.HasPrefix(flags, "K") {
+			if seen {
+				gap = max(gap, t-key)
+			}
+			key, seen = t, true
+		}
+	}
+	return max(gap, last-key)
+}
+
+func (e *Engine) makePlayFile(ctx context.Context, j *playJob, lane int) {
+	defer func() {
+		e.play.mu.Lock()
+		e.play.busy--
+		e.play.active[lane] = false
+		e.pumpPlayLocked()
+		e.play.mu.Unlock()
+	}()
+	set := func(f func()) {
+		e.play.mu.Lock()
+		f()
+		e.play.mu.Unlock()
+		if ctx.Err() == nil {
+			e.sayPlay(j.project)
+		}
+	}
+	err := e.encodePlay(ctx, j, func(v float64) { set(func() { j.Progress = v }) })
+	set(func() {
+		if err != nil && ctx.Err() == nil {
+			j.Status = "failed"
+			return
+		}
+		if e.play.jobs[j.path] == j {
+			delete(e.play.jobs, j.path)
+		}
+	})
+}
+
+func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float64)) error {
+	if !e.FFmpeg.Available {
+		return errors.New("未找到 FFmpeg")
+	}
+	if err := os.MkdirAll(filepath.Dir(j.path), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, scanTime(20*time.Minute, 8*(j.ToUs-j.FromUs)))
+	defer cancel()
+	threads := strconv.Itoa(max(1, runtime.NumCPU()-1))
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-threads", threads}
+	if j.FromUs > 0 {
+		args = append(args, "-ss", ff(float64(j.FromUs)/1e6))
+	}
+	if j.ToUs < j.media.DurationUs {
+		args = append(args, "-t", ff(float64(j.ToUs-j.FromUs)/1e6))
+	}
+	args = append(args, "-i", j.media.Path)
+	sound := []string{"-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1:first_pts=0"} // 声音晚开始的补上静音，时刻和原片一样
+	if j.sound {
+		args = append(args, "-map", "0:a:0", "-vn")
+	} else {
+		info, err := e.probeSrc(ctx, j.media.Path)
+		if err != nil {
+			return err
+		}
+		if !info.HasVideo {
+			return errors.New("素材里没有画面")
+		}
+		w, h := info.W, info.H
+		if s := min(w, h); s > 720 {
+			k := 720 / float64(s)
+			w, h = even(float64(w)*k), even(float64(h)*k)
+		}
+		fps := float64(info.FPSNum) / float64(max(1, info.FPSDen))
+		vf := fmt.Sprintf("scale=%d:%d,setsar=1", even(float64(w)), even(float64(h)))
+		if fps > 61 {
+			vf, fps = "fps=60,"+vf, 60
+		}
+		// 关键帧半秒一个，跳到哪里都很快；每帧的时刻保持原样，可变帧率也对得上
+		args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, "-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-g", strconv.Itoa(max(1, int(math.Round(fps/2)))),
+			"-bf", "0", "-pix_fmt", "yuv420p", "-threads", threads)
+	}
+	args = append(append(args, sound...), "-movflags", "+faststart")
+	tmp := j.path + "." + newID("t") + ".tmp"
+	defer os.Remove(tmp)
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, append(args, "-f", "mp4", tmp)...)
+	hideWindow(cmd)
+	var log strings.Builder
+	cmd.Stderr = &log
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := startQuiet(cmd); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go e.yieldToPlayer(cmd.Process, done)
+	last := time.Now()
+	for sc := bufio.NewScanner(pipe); sc.Scan(); {
+		if v, ok := strings.CutPrefix(sc.Text(), "out_time_us="); ok && time.Since(last) > 700*time.Millisecond {
+			if us, err := strconv.ParseFloat(v, 64); err == nil {
+				last = time.Now()
+				progress(max(0, min(0.99, us/float64(max(1, j.ToUs-j.FromUs)))))
+			}
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("%v %s", err, lastLine(log.String()))
+	}
+	if err := os.Rename(tmp, j.path); err != nil {
+		return err
+	}
+	e.trimPlay(j.project)
+	return nil
+}
+
+// playFileInfo 磁盘上的一份预览文件。
+type playFileInfo struct {
+	path, project string
+	size          int64
+	used          time.Time
+}
+
+func (e *Engine) playFiles() (list []playFileInfo, total int64) {
+	paths, _ := filepath.Glob(filepath.Join(e.DataDir, "projects", "*", "cache", "play", "*"))
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			list = append(list, playFileInfo{p, filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(p)))), st.Size(), st.ModTime()})
+			total += st.Size()
+		}
+	}
+	return
+}
+
+// trimPlay 超过设置的上限时，从最久没用的删起。正在看的草稿最近一天用过的留着，不然刚做好又删掉、反复重做。
+func (e *Engine) trimPlay(active string) {
+	list, total := e.playFiles()
+	limit := int64(e.GetSettings().PreviewLimitGB) << 30
+	slices.SortFunc(list, func(a, b playFileInfo) int { return a.used.Compare(b.used) })
+	for _, f := range list {
+		if total <= limit {
+			return
+		}
+		if strings.HasSuffix(f.path, ".tmp") || f.project == active && time.Since(f.used) < 24*time.Hour {
+			continue
+		}
+		if os.Remove(f.path) == nil { // 正在播的在 Windows 上删不掉，下次再说
+			total -= f.size
+		}
+	}
+}
+
+// ClearPlayFiles 删除所有草稿的预览文件，返回释放的字节数。正开着的草稿会按需要重新做。
+func (e *Engine) ClearPlayFiles() (freed int64) {
+	e.StopPlayJobs("")
+	list, _ := e.playFiles()
+	for _, f := range list {
+		if os.Remove(f.path) == nil {
+			freed += f.size
+		}
+	}
+	e.sayPlay(e.Active())
+	return freed
+}
+
+// yieldToPlayer 界面在播放时，编码走 60 毫秒歇 140 毫秒，把 CPU 让出来；停下来就全速。
+func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}) {
+	wait := func(d time.Duration) bool {
+		select {
+		case <-done:
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	for {
+		if !e.play.playing.Load() {
+			if !wait(100 * time.Millisecond) {
+				return
+			}
+			continue
+		}
+		if holdProcess(p, true) != nil {
+			return // 系统不让暂停：靠低优先级
+		}
+		ok := wait(140 * time.Millisecond)
+		_ = holdProcess(p, false)
+		if !ok || !wait(60*time.Millisecond) {
+			return
+		}
+	}
+}
+
+func (s *Server) playMedia(w http.ResponseWriter, r *http.Request) {
+	ids := func(k string) []string {
+		return strings.FieldsFunc(r.URL.Query().Get(k), func(c rune) bool { return c == ',' })
+	}
+	at, _ := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	list, err := s.E.PlayMedia(r.PathValue("id"), at, ids("broken"), ids("slow"))
+	if err != nil {
+		fail(w, 404, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"media": list})
+}
+
+func (s *Server) playFile(w http.ResponseWriter, r *http.Request) {
+	p, err := s.E.GetProject(r.PathValue("id"))
+	name := r.PathValue("name")
+	if err != nil || name != filepath.Base(name) || strings.ContainsAny(name, `/\:`) || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".tmp") {
+		fail(w, 404, errors.New("没有这个文件"))
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, filepath.Join(s.E.playDir(p.ID), name))
+}
+
+// ---------- 素材通道 ----------
+
+// 浏览器对同一个地址最多同时开 6 条连接，事件流占一条，每个 <video> 也一直占着一条，排不上的就读不进来。
+// 多开几个只读素材的端口，各算各的。令牌、来源检查和主端口一样。
+
+// LaneHandler 只放行预览要读的几个地址。
+func (s *Server) LaneHandler() http.Handler {
+	main := s.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest, ok := strings.CutPrefix(r.URL.Path, "/api/cut/projects/")
+		part := strings.Split(rest, "/")
+		media := len(part) == 4 && part[1] == "media" && part[3] == "file" || len(part) == 3 && (part[1] == "play" || part[1] == "reversed") || len(part) == 2 && part[1] == "cover"
+		if !ok || !media || (r.Method != http.MethodGet && r.Method != http.MethodHead) || !sameOrigin(r) {
+			http.NotFound(w, r)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" { // 画面要画到画布上，跨端口得写明允许
+			w.Header().Set("Access-Control-Allow-Origin", o)
+			w.Header().Set("Vary", "Origin")
+		}
+		main.ServeHTTP(w, r)
+	})
+}

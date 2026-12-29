@@ -3,12 +3,13 @@ import { landings, line } from "./landings";
 import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
-import { api, editing, eventsUrl, noteEditions } from "./api";
+import { api, editing, eventsUrl, noteEditions, setLanes } from "./api";
 import { descend, isCompound } from "./compound";
 import { keyText } from "./keys";
 import type { AgentRun, ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { US } from "./util";
 import { askReverse } from "@/editor/sound/reverse";
+import { askSources } from "@/editor/play/source";
 import { flushLater, hasLater } from "./later";
 import { loadWorkspace, saveWorkspace, useLayout } from "./workspace";
 import { onImportProgress, queueImport } from "./imports";
@@ -489,6 +490,7 @@ export const useCut = create<State>((put, get) => {
 
   async boot() {
     const info = await api.info();
+    setLanes(info.lanes);
     set({ info, settings: info.settings });
     void get().refreshCatalog(true);
     applyLocalPrefs(info.settings);
@@ -979,6 +981,9 @@ export const useCut = create<State>((put, get) => {
         return;
       case "ai.catalog":
         void st.refreshCatalog();
+        return;
+      case "play":
+        if (cur && ev.projectId === cur.id) askSources(cur.id, 120);
         return;
       case "reverse":
         if (cur && ev.projectId === cur.id) void askReverse(cur);

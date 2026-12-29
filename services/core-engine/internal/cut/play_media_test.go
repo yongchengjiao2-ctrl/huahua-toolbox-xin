@@ -1,0 +1,263 @@
+package cut
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPlayWhy(t *testing.T) {
+	good := playProbe{ok: true, hasVideo: true, codec: "h264", pix: "yuv420p", wrap: "mov,mp4,m4a,3gp,3g2,mj2", w: 1920, h: 1080, fps: 24, bitRate: 14e6}
+	with := func(f func(*playProbe)) *playProbe { p := good; f(&p); return &p }
+	for _, x := range []struct {
+		name, path, mode string
+		broken, slow     bool
+		p                *playProbe
+		want             string
+	}{
+		{"本地 1080P", "/a.mp4", "", false, false, &good, ""},
+		{"4K", "/a.mp4", "", false, false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), "big"},
+		{"竖屏 4K", "/a.mp4", "", false, false, with(func(p *playProbe) { p.w, p.h = 2160, 3840 }), "big"},
+		{"H.265", "/a.mp4", "", false, false, with(func(p *playProbe) { p.codec = "hevc" }), "codec"},
+		{"10 位 H.264", "/a.mp4", "", false, false, with(func(p *playProbe) { p.pix = "yuv420p10le" }), "codec"},
+		{"装在 avi 里", "/a.avi", "", false, false, with(func(p *playProbe) { p.wrap = "avi" }), "codec"},
+		{"mkv", "/a.mkv", "", false, false, with(func(p *playProbe) { p.wrap = "matroska,webm" }), "codec"},
+		{"码率很高", "/a.mp4", "", false, false, with(func(p *playProbe) { p.bitRate = 90e6 }), "rate"},
+		{"网络共享", `\\192.168.1.2\片\a.mp4`, "", false, false, &good, "network"},
+		{"全部都做", "/a.mp4", "all", false, false, &good, "all"},
+		{"关键帧隔 10 秒", "/a.mp4", "", false, false, with(func(p *playProbe) { p.keyGap = 10 }), "keys"},
+		{"播起来卡", "/a.mp4", "", false, true, &good, "slow"},
+		{"关掉", `\\192.168.1.2\片\a.mp4`, "off", false, false, with(func(p *playProbe) { p.w, p.h = 3840, 2160 }), ""},
+		{"关掉，但播放器放不了", "/a.mp4", "off", true, false, &good, "broken"},
+	} {
+		if got := playWhy(&Media{Path: x.path}, x.p, x.broken, x.slow, x.mode); got != x.want {
+			t.Errorf("%s：%q，应为 %q", x.name, got, x.want)
+		}
+	}
+}
+
+// 播放时编码让出 CPU 也做得完，只是慢；关键帧间隔量得准；离播放头近的先做。
+func TestPlayYield(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	dir := t.TempDir()
+	var paths []string
+	for i, gop := range []string{"24", "250", "250"} {
+		f := filepath.Join(dir, string(rune('a'+i))+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=8:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", gop, "-sc_threshold", "0", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		paths = append(paths, f)
+	}
+	if a, b := e.keyGap(context.Background(), paths[0]), e.keyGap(context.Background(), paths[1]); a < 0.9 || a > 1.1 || b < 7 {
+		t.Fatalf("关键帧间隔量成 %.2f、%.2f 秒，应为 1 和约 8", a, b)
+	}
+	p, _ := e.CreateProject("让路", "16:9")
+	_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": m.ID})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.SetPlaying(true)
+	defer e.SetPlaying(false)
+	first := ""
+	for end := time.Now().Add(60 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 17*Second, nil, nil) // 播放头在第三段里
+		if err != nil || time.Now().After(end) {
+			t.Fatal("没做完", err)
+		}
+		b, c := m[ms[1].ID], m[ms[2].ID]
+		done := func(v *PlayMedia) bool { return len(v.Picture) == 1 && v.Picture[0].Status == "ready" }
+		if first == "" && done(c) != done(b) {
+			first = map[bool]string{true: "第三段", false: "第二段"}[done(c)]
+		}
+		if done(b) && done(c) {
+			break
+		}
+	}
+	if first == "第二段" {
+		t.Error("播放头在第三段，应该先做第三段的")
+	}
+}
+
+// 真的做一遍：4K 做预览画面，分离的原声只抽声音；时长、时刻和原片对得上；关掉、切走能停；文件不见了说得清。
+func TestPlayMedia(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	dir := t.TempDir()
+	big, small := filepath.Join(dir, "大.mp4"), filepath.Join(dir, "小.mp4")
+	for path, size := range map[string]string{big: "3840x2160", small: "320x180"} {
+		// 声音是一秒一声的短响，用来核对时刻
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s="+size+":d=4:r=24", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,1),0.05)':d=4:s=48000",
+			"-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", path).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+	}
+	p, err := e.CreateProject("播放", "16:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{big, small})
+	if err != nil || len(ms) != 2 {
+		t.Fatal(err)
+	}
+	a, b := ms[0], ms[1]
+	do := func(ops ...Op) {
+		t.Helper()
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "测试", ops); err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(op("add_clip", map[string]any{"mediaId": a.ID}), op("add_clip", map[string]any{"mediaId": b.ID}), op("add_clip", map[string]any{"mediaId": b.ID, "asAudio": true}))
+	wait := func(why string, ok func(map[string]*PlayMedia) bool) map[string]*PlayMedia {
+		t.Helper()
+		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			m, err := e.PlayMedia(p.ID, 0, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok(m) {
+				return m
+			}
+		}
+		t.Fatal("等不到：" + why)
+		return nil
+	}
+	ready := func(f []PlayFile) bool { return len(f) == 1 && f[0].Status == "ready" }
+	m := wait("预览文件", func(m map[string]*PlayMedia) bool { return ready(m[a.ID].Picture) && ready(m[b.ID].Sound) })
+	if m[a.ID].Why != "big" || m[b.ID].Why != "" || len(m[b.ID].Picture) != 0 {
+		t.Fatalf("该做的没做，或做了不该做的：%+v %+v", m[a.ID], m[b.ID])
+	}
+	// 播起来卡的补做一份；重新打开软件后不用再卡一次
+	if _, err := e.PlayMedia(p.ID, 0, nil, []string{b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	wait("补做", func(m map[string]*PlayMedia) bool { return ready(m[b.ID].Picture) })
+	e.play.slow = map[string]bool{}
+	if v, _ := e.PlayMedia(p.ID, 0, nil, nil); v[b.ID].Why != "slow" || !ready(v[b.ID].Picture) {
+		t.Errorf("重新打开后没有用做好的：%+v", v[b.ID])
+	}
+	pic, snd := filepath.Join(e.playDir(p.ID), m[a.ID].Picture[0].File), filepath.Join(e.playDir(p.ID), m[b.ID].Sound[0].File)
+	out, _ := exec.Command("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0", pic).Output()
+	if got := strings.TrimSpace(string(out)); got != "1280,720,96" {
+		t.Errorf("预览画面 %s，应为 1280,720,96", got)
+	}
+	onsets := func(path string) (list []int) { // 每一声从第几毫秒开始
+		s := pcmOf(t, path)
+		for i := 0; i < len(s); i++ {
+			if s[i] > 0.1 || s[i] < -0.1 {
+				list = append(list, i/48)
+				i += 24000
+			}
+		}
+		return
+	}
+	for name, x := range map[string][2]string{"预览画面": {big, pic}, "单独的声音": {small, snd}} {
+		want, got := onsets(x[0]), onsets(x[1])
+		if len(want) < 3 || len(want) != len(got) {
+			t.Fatalf("%s：响了 %v，应为 %v", name, got, want)
+		}
+		for i := range want {
+			if d := got[i] - want[i]; d < -3 || d > 3 {
+				t.Errorf("%s第 %d 声差 %d 毫秒", name, i+1, d)
+			}
+		}
+	}
+
+	// 素材端口：带令牌、本机来源才给，只给素材
+	s := NewServer(e, "tok", "")
+	lane := httptest.NewServer(s.LaneHandler())
+	defer lane.Close()
+	get := func(path, origin string) *http.Response {
+		r, _ := http.NewRequest("GET", lane.URL+path, nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		v, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, v.Body)
+		v.Body.Close()
+		return v
+	}
+	file, play := "/api/cut/projects/"+p.ID+"/media/"+a.ID+"/file", "/api/cut/projects/"+p.ID+"/play/"+m[a.ID].Picture[0].File
+	for _, x := range []struct {
+		path, origin string
+		code         int
+	}{
+		{file + "?token=tok", "http://127.0.0.1:9", 200}, {play + "?token=tok", "http://127.0.0.1:9", 200}, {file, "", 401}, {"/api/cut/projects/" + p.ID + "/cover?token=tok", "", 200}, {file + "?token=tok", "http://evil.example", 404},
+		{"/api/cut/info?token=tok", "", 404}, {"/api/cut/projects/" + p.ID + "?token=tok", "", 404}, {"/api/cut/projects/" + p.ID + "/play/..%2F..%2Fproject.json?token=tok", "", 404},
+	} {
+		v := get(x.path, x.origin)
+		if v.StatusCode != x.code || x.code == 200 && v.Header.Get("Access-Control-Allow-Origin") != x.origin {
+			t.Errorf("%s 来自 %q：%d，应为 %d", x.path, x.origin, v.StatusCode, x.code)
+		}
+	}
+
+	// 超过上限从最久没用的删起，正在看的草稿不动；一键清理全部删掉
+	other := filepath.Join(e.DataDir, "projects", "p_old", "cache", "play")
+	_ = os.MkdirAll(other, 0o755)
+	for i, name := range []string{"旧.mp4", "新.mp4"} {
+		f := filepath.Join(other, name)
+		if err := os.WriteFile(f, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Truncate(f, 700<<20)
+		at := time.Now().Add(time.Duration(i-3) * time.Hour)
+		_ = os.Chtimes(f, at, at)
+	}
+	set := e.GetSettings()
+	set.PreviewLimitGB = 1
+	e.UpdateSettings(set)
+	e.trimPlay(p.ID)
+	if left, _ := filepath.Glob(filepath.Join(other, "*")); len(left) != 1 || filepath.Base(left[0]) != "新.mp4" {
+		t.Errorf("该删最久没用的那份，剩下 %v", left)
+	}
+	if _, err := os.Stat(pic); err != nil {
+		t.Error("正在看的草稿的预览文件不该删")
+	}
+	if st := e.StorageInfo(); st.PlayBytes < 700<<20 {
+		t.Errorf("占用算少了：%d", st.PlayBytes)
+	}
+	if e.ClearPlayFiles(); e.StorageInfo().PlayBytes != 0 {
+		t.Error("一键清理没清干净")
+	}
+
+	// 清理缓存以后重新做；做到一半停掉，不留半截文件
+	if _, err := e.ClearCache(); err != nil {
+		t.Fatal(err)
+	}
+	wait("重新开始做", func(m map[string]*PlayMedia) bool { return len(m[a.ID].Picture) == 1 })
+	e.StopPlayJobs("")
+	if n := e.play.busy; n != 0 {
+		t.Errorf("停掉以后还有 %d 个在做", n)
+	}
+	if left, _ := filepath.Glob(filepath.Join(e.playDir(p.ID), "*.tmp")); len(left) > 0 {
+		t.Errorf("留下了半截文件 %v", left)
+	}
+
+	// 文件不见了
+	if err := os.Rename(small, small+".x"); err != nil {
+		t.Fatal(err)
+	}
+	e.play.probes = map[string]*playProbe{}
+	wait("说明文件不在", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "missing" })
+	_ = os.Rename(small+".x", small)
+	wait("文件回来后恢复", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "" })
+}

@@ -147,6 +147,9 @@ export const api = {
   speechLicenses: () => req<{ name: string; text: string }[]>("GET", "/api/cut/speech/licenses"),
   /** 识别草稿里还没听过的视频，全部听完才返回 */
   hearAll: (pid: string, mediaId?: string) => req<{ count: number }>("POST", `/api/cut/projects/${pid}/speech`, { mediaId }),
+  /** 告诉引擎正在播放：后台编码让出 CPU */
+  setPlaying: (on: boolean) => req("POST", "/api/cut/playing", { on }),
+  clearPreviews: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-previews"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
   /** 老素材的创建时间由引擎在后台补读；pending 是还没读完的个数 */
@@ -164,6 +167,8 @@ export const api = {
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
+  /** 播放器该读原片还是预览文件，见 editor/play/source.ts */
+  playMedia: (id: string, atUs: number, broken: string[], slow: string[]) => req<{ media: Record<string, import("@/editor/play/source").PlayMedia> }>("GET", `/api/cut/projects/${id}/play?at=${Math.round(atUs)}&broken=${broken.map(encodeURIComponent).join(",")}&slow=${slow.map(encodeURIComponent).join(",")}`),
   reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
   echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number; /** 完整音轨（或拆分的原声）和分轨同时开着 */ soundOverlaps?: { designId: string; clipIds: string[]; trackIds: string[]; text: string }[] }>("GET", `/api/cut/projects/${id}/echoes`),
@@ -244,9 +249,27 @@ export const mediaKey = (mid: string) => { const n = editions.get(mid); return n
 const ver = (mid: string) => { const n = editions.get(mid); return n ? `&v=${n}` : ""; };
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
 export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q(ver(mid))}`;
+/** 预览文件 */
+export const playUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/play/${encodeURIComponent(file)}?${q("")}`;
+/** 只读素材的另外几个端口：同一个地址浏览器最多开 6 条连接，不够播放器用 */
+let lanes: string[] = [];
+/** 最后一个端口专门给首页封面：要现抽帧，慢，不能挡住视频 */
+let coverLane = "";
+const laneOf = new Map<string, number>();
+export const setLanes = (list?: string[]) => { lanes = (list || []).slice(0, -1); coverLane = list?.at(-1) || ""; laneOf.clear(); };
+/** 同一份素材固定走一个端口，读过的能接着用 */
+export function laneUrl(mid: string, path: string) {
+  if (!lanes.length) return path;
+  if (!laneOf.has(mid)) laneOf.set(mid, laneOf.size % lanes.length);
+  return lanes[laneOf.get(mid)!] + path;
+}
+export const laneless = (src: string) => { const l = lanes.find((x) => src.startsWith(x)); return l ? src.slice(l.length) : src; };
+/** 端口连不上、主端口却可以：以后都走主端口 */
+export const laneFailed = () => { lanes = []; };
 /** 倒放片段的预览文件 */
 export const reverseUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/reversed/${encodeURIComponent(file)}?${q("")}`;
-export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
+/** 首页一次要十几张，占住主端口的话点开草稿要排队，所以单独走一个端口 */
+export const coverUrl = (id:string,stamp:string) => coverLane + "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;

@@ -17,6 +17,10 @@ export const levelAt = (c: Clip, local: number) => animClamped(c, "volume", loca
 type El = HTMLMediaElement;
 let ctx: AudioContext | undefined;
 const nodes = new WeakMap<El, GainNode>();
+/** 元素不用了：从声音输出上摘下来，不然一直占着 */
+export function quiet(el: El) {
+  nodes.get(el)?.disconnect();
+}
 export function setLoud(el: El, gain: number) {
   let n = nodes.get(el);
   if (!n) {

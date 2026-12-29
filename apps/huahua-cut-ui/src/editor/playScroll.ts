@@ -31,3 +31,14 @@ export class PlayScroll {
     return to;
   }
 }
+
+let line = NaN, at = 0;
+/** 时间线要不要重画：只是播放线在走时，挪不到一个像素就不画，挪了也每秒最多画 30 遍，把时间让给播放器 */
+export function needsDraw<T extends { playheadUs: number; pxPerSec: number; playing: boolean }>(s: T, old: T, now = performance.now()): boolean {
+  for (const k in s) if (k !== "playheadUs" && s[k] !== old[k]) return true;
+  const x = Math.round((s.playheadUs * s.pxPerSec * (globalThis.devicePixelRatio || 1)) / 1e6);
+  if (x === line || (s.playing && now - at < 30)) return false;
+  line = x;
+  at = now;
+  return true;
+}

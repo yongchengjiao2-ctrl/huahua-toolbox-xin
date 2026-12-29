@@ -93,6 +93,7 @@ func main() {
 	url := "http://" + ln.Addr().String()
 	srv := cut.NewServer(eng, token, *uiDir)
 	srv.URL = url
+	lanes := openLanes(srv)
 	info := cut.EngineInfo{URL: url, Token: token, PID: os.Getpid()}
 	b, _ := json.MarshalIndent(info, "", "  ")
 	infoPath := filepath.Join(*dataDir, "engine.json")
@@ -117,6 +118,10 @@ func main() {
 	}
 	go func() {
 		<-stop
+		eng.StopPlayJobs("")
+		for _, l := range lanes {
+			_ = l.Close()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = os.Remove(infoPath)
@@ -125,6 +130,22 @@ func main() {
 	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// openLanes 多开几个只读素材的端口。开不了不影响使用，界面会退回主端口。
+func openLanes(srv *cut.Server) []*http.Server {
+	var out []*http.Server
+	for range 4 { // 三个给视频和声音，一个给首页封面
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			break
+		}
+		hs := &http.Server{Handler: srv.LaneHandler(), ReadHeaderTimeout: 10 * time.Second}
+		out = append(out, hs)
+		srv.Lanes = append(srv.Lanes, "http://"+ln.Addr().String())
+		go func() { _ = hs.Serve(ln) }()
+	}
+	return out
 }
 
 func loadToken(dataDir string) string {
