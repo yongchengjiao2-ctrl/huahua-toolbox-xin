@@ -141,6 +141,13 @@ func runVideoWorker(ctx context.Context, link string, episode int, dir string, a
 
 func scanWithWorker(ctx context.Context, mode, ytDlp, link string) (string, []scannedEpisode, error) {
 	platform := detectVideoPlatform(link).Key
+	// Native short-drama scans preserve the signed media URL and original
+	// episode identity. A generic worker token discards both.
+	if platform == "tiktok" {
+		if u, err := url.Parse(link); err == nil && dramaPath.MatchString(u.Path) {
+			return scanVideoLink(ctx, ytDlp, link)
+		}
+	}
 	if mode == "server" || platform == "other" || (platform == "tiktok" && reTikTokVideo.MatchString(link)) || strings.HasSuffix(strings.ToLower(strings.SplitN(link, "?", 2)[0]), ".mp4") {
 		return scanVideoLink(ctx, ytDlp, link)
 	}

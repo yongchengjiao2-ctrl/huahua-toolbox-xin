@@ -1,5 +1,12 @@
 import { useConn, apiBase, chatEndpoint, chatNeedsCloudLogin, chatLoginReason, dropCloudChatSession, isChatPath, resolveClientMachineId, AUTH_EXPIRED_MESSAGE, CLOUD_EXPIRED_MESSAGE } from "./conn";
 import { useUi } from "./ui-store";
+import { isInDesktopShell } from "./desktop";
+
+// The desktop downloader owns the local login, proxy and destination folder,
+// even when the workspace is connected to a remote account server.
+export function usesDesktopVideoEngine(): boolean {
+  return isInDesktopShell() && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+}
 
 export interface ApiOptions extends Omit<RequestInit, "body"> {
   /** JSON 对象会自动序列化；也可传 string / FormData / Blob。 */
@@ -115,10 +122,11 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   const report = reportRoute(path);
   const route = isChatPath(path) ? chatEndpoint() : report;
   const cloudChat = Boolean(!report && route?.cloud);
-  const res = await fetch((route ? route.base : apiBase()) + path, {
+  const localVideo = path.startsWith("/api/v1/creation/video/") && usesDesktopVideoEngine();
+  const res = await fetch((localVideo ? location.origin : route ? route.base : apiBase()) + path, {
     ...rest,
     body: finalBody,
-    headers: buildHeaders(opts, isJson, route ? route.token : undefined),
+    headers: buildHeaders(opts, isJson, localVideo && apiBase() ? "" : route?.token),
   });
 
   if (report && report.token !== chatEndpoint().token)

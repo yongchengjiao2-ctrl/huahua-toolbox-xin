@@ -85,8 +85,13 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama boo
 		if !validDramaMedia(streamURL) {
 			return 0, fmt.Errorf("无效的短剧媒体地址")
 		}
+		// Use a domain-scoped cookie jar, so TikTok session cookies never
+		// follow a redirect to an unrelated CDN domain.
+		client = videoHTTPClient("tiktok")
+		client.Timeout = 120 * time.Second
 		req.Header.Set("Referer", "https://www.tiktok.com/")
 		req.Header.Set("User-Agent", videoBrowserUA)
+		req.Header.Set("Range", "bytes=0-")
 		client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || !validDramaMedia(r.URL.String()) {
 				return fmt.Errorf("短剧媒体跳转无效")
@@ -96,9 +101,15 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama boo
 	}
 	resp, err := proxyClient(ctx, client).Do(req)
 	if err != nil {
+		if drama {
+			return 0, fmt.Errorf("无法连接 TikTok 视频服务器，请检查代理后重试")
+		}
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if drama && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 410) {
+		return 0, newVideoFailure(failUnavailable, "tiktok")
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return 0, fmt.Errorf("视频流下载返回 HTTP %d", resp.StatusCode)
 	}
@@ -338,6 +349,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			Titles         []string `json:"titles"`
 			MediaPlatforms []string `json:"mediaPlatforms"`
 			PlayURLs       []string `json:"playUrls"`
+			DramaPages     []string `json:"dramaPages"`
 			Directs        []bool   `json:"directs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
@@ -440,11 +452,19 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				if domesticReferer(plat) != "" {
 					ctx = context.WithValue(ctx, mediaPlatformKey{}, plat)
 				}
-				if (direct || drama || source) && !audioOnly && !strings.Contains(strings.ToLower(media), ".m3u8") {
+				shortDrama := mode != "server" && plat == "tiktok" && !audioOnly && idx < len(req.DramaPages) && req.DramaPages[idx] != ""
+				if shortDrama {
+					dst = availableMediaPath(base + ".mp4")
+					play := ""
+					if drama {
+						play = media
+					}
+					size, saveErr = saveDramaEpisode(ctx, req.DramaPages[idx], videoURL, play, dst)
+				} else if (direct || drama || source) && !audioOnly && !strings.Contains(strings.ToLower(media), ".m3u8") {
 					dst = availableMediaPath(base + ".mp4")
 					size, saveErr = downloadURLToFile(ctx, media, dst, drama)
 				}
-				if size == 0 || saveErr != nil {
+				if !shortDrama && (size == 0 || saveErr != nil) {
 					target := videoURL
 					if source && (audioOnly || strings.Contains(strings.ToLower(media), ".m3u8")) {
 						target = media
@@ -463,7 +483,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 					results = append(results, item)
 					continue
 				}
-				if plat != "tiktok" || audioOnly || direct {
+				if plat != "tiktok" || audioOnly || direct || shortDrama {
 					item.Status, item.Error, item.ErrorCode = "error", saveErr.Error(), videoFailCode(saveErr)
 					results = append(results, item)
 					continue

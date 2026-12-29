@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,60 @@ import (
 )
 
 const sampleDrama = "https://www.tiktok.com/shortdrama/episode/7709884180855460871/1"
+
+func TestVideoDramaRefreshAndSave(t *testing.T) {
+	const video = "https://www.tiktok.com/@test/video/7709884180855460872"
+	const hd = "https://v.us.tiktok.com/hd"
+	clip := []byte("\x00\x00\x00\x18ftypisom0000")
+	withFakeSites(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/drama/episode/item_list/" {
+			fmt.Fprintf(w, `{"itemList":[{"id":"7709884180855460872","author":{"uniqueId":"test"},
+				"video":{"playAddr":"https://v.tiktok.com/normal","bitrateInfo":[
+					{"Format":"mp4","PlayAddr":{"Width":1080,"Height":1920,"UrlList":["https://invalid.example/hd","%s"]}},
+					{"Format":"mp4","PlayAddr":{"Width":720,"Height":1280,"UrlList":["https://v.tiktok.com/low"]}}]},
+				"dramaInfo":{"dramaID":"7709884180855460871","DramaVideoData":{"EpisodeNumber":1}}}]}`, hd)
+			return
+		}
+		if r.Header.Get("Range") != "bytes=0-" || r.Referer() != "https://www.tiktok.com/" || r.Header.Get("Cookie") != "sessionid=sample" {
+			t.Errorf("missing playback headers")
+		}
+		switch r.URL.Path {
+		case "/expired":
+			w.WriteHeader(http.StatusForbidden)
+		case "/hd":
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(clip)-1, len(clip)))
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write(clip)
+		default:
+			t.Errorf("unexpected stream %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	clientFactory := videoHTTPClient
+	videoHTTPClient = func(platform string) *http.Client {
+		client := clientFactory(platform)
+		client.Jar, _ = cookiejar.New(nil)
+		u, _ := url.Parse(sampleDrama)
+		client.Jar.SetCookies(u, []*http.Cookie{{Name: "sessionid", Value: "sample", Domain: ".tiktok.com", Path: "/", Secure: true}})
+		return client
+	}
+	dir := t.TempDir()
+	mux := http.NewServeMux()
+	registerV65Routes(mux, "local", nil)
+	body, _ := json.Marshal(map[string]any{
+		"urls": []string{video}, "playUrls": []string{"https://v.us.tiktok.com/expired"},
+		"dramaPages": []string{sampleDrama}, "outputDir": dir, "autoNumbering": true, "startEpisode": 7,
+	})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/creation/video/download", bytes.NewReader(body)))
+	got, err := os.ReadFile(filepath.Join(dir, "EP07.mp4"))
+	if err != nil || !bytes.Equal(got, clip) || !strings.Contains(rec.Body.String(), `"downloadedCount":1`) {
+		t.Fatal(err, rec.Body.String())
+	}
+	if _, err := saveDramaEpisode(context.Background(), sampleDrama, video+"1", "", filepath.Join(dir, "wrong.mp4")); videoFailCode(err) != failUnavailable {
+		t.Fatal("accepted a different episode", err)
+	}
+}
 
 func TestVideoDramaCatalog(t *testing.T) {
 	withFakeSites(t, func(w http.ResponseWriter, r *http.Request) {

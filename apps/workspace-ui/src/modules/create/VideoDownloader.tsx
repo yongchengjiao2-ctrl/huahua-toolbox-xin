@@ -17,7 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
-import { api, errMsg } from "@/core/api";
+import { api, errMsg, usesDesktopVideoEngine } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
 import { isInDesktopShell, openExternalUrl, openInExplorer, openPlatformLogin } from "@/core/desktop";
 import { clsx, copyText } from "@/core/format";
@@ -83,6 +83,7 @@ interface Episode {
   durationSec?: number;
   direct?: boolean;
   playUrl?: string;
+  dramaPage?: string;
   mediaPlatform?: string;
 }
 
@@ -402,6 +403,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
           titles: [ep.title || ""],
           directs: [Boolean(ep.direct)],
           playUrls: [ep.playUrl || ""],
+          dramaPages: [ep.dramaPage || ""],
           mediaPlatforms: [ep.mediaPlatform || ""],
           dramaName: name,
           outputDir: saveDir.trim(),
@@ -474,9 +476,10 @@ export default function VideoDownloader(_props: ToolPageProps) {
   }, [items]);
 
   const preview = items.find((i) => i.index === previewIdx && i.savedPath);
-  const previewSrc = preview?.savedPath
-    ? authMediaUrl(`/api/v1/studio/reviews/local-stream?path=${encodeURIComponent(preview.savedPath)}&transcode=auto`)
+  const previewPath = preview?.savedPath
+    ? `/api/v1/studio/reviews/local-stream?path=${encodeURIComponent(preview.savedPath)}&transcode=auto`
     : "";
+  const previewSrc = usesDesktopVideoEngine() ? previewPath : authMediaUrl(previewPath);
 
   const openFolder = async () => {
     const target = preview?.savedPath || outDir || saveDir;
