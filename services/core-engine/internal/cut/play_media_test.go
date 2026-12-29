@@ -261,3 +261,81 @@ func TestPlayMedia(t *testing.T) {
 	_ = os.Rename(small+".x", small)
 	wait("文件回来后恢复", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "" })
 }
+
+// 先做马上要用的一小段，它和整份分开放；整份好了小段就删掉。同一份用了好几处、关键帧又隔得久的，直接做整份小的。
+func TestPlayPieces(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	dir := t.TempDir()
+	p, _ := e.CreateProject("小段", "16:9")
+	add := func(name string, ins ...int) *Media {
+		f := filepath.Join(dir, name+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=24:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, in := range ins {
+			if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID, "inUs": int64(in) * Second, "durationUs": Second})}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return ms[0]
+	}
+	one, many := add("一处", 11), add("多处", 5, 8, 11, 14, 17, 20)
+	var sawPiece, sawFull bool
+	for end := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 0, nil, nil)
+		if err != nil || time.Now().After(end) {
+			t.Fatal("没做完", err)
+		}
+		for _, f := range m[one.ID].Picture {
+			if f.ToUs-f.FromUs < 4*Second {
+				sawPiece = true
+				if f.FromUs > 11*Second || f.ToUs < 12*Second {
+					t.Fatalf("小段 %d–%d 没盖住要用的 11–12 秒", f.FromUs, f.ToUs)
+				}
+			}
+		}
+		e.play.mu.Lock()
+		for _, j := range e.play.jobs {
+			sawFull = sawFull || j.piece && j.media.ID == many.ID && j.FromUs == 0 && j.ToUs == many.DurationUs
+		}
+		e.play.mu.Unlock()
+		whole := func(x *Media) bool {
+			v := m[x.ID].Picture
+			return len(v) == 1 && v[0].Status == "ready" && v[0].FromUs == 0 && strings.HasPrefix(v[0].File, playKey(x, false))
+		}
+		if whole(one) && whole(many) {
+			break
+		}
+	}
+	if !sawPiece || !sawFull {
+		t.Errorf("只用一处的先做一小段：%v；用了六处的做整份小的：%v", sawPiece, sawFull)
+	}
+	left, _ := filepath.Glob(filepath.Join(e.playDir(p.ID), "*.mp4"))
+	if len(left) != 2 {
+		t.Errorf("整份好了以后小段没删：%v", left)
+	}
+}
+
+// 播放中轮到时做不完的让给后面的：按刚做完的几段估快慢。
+func TestPlayPace(t *testing.T) {
+	var p playPace
+	hd, uhd := playProbe{w: 1920, h: 1080, fps: 24}, playProbe{w: 3840, h: 2160, fps: 24, keyGap: 10}
+	if a, b := hd.work(playRange{0, 4 * Second}), uhd.work(playRange{8 * Second, 12 * Second}); a != 4 || b != 32 {
+		t.Fatalf("要花的力气 %.1f、%.1f，应为 4 和 32", a, b)
+	}
+	p.saw(4, 2*time.Second)
+	if p.need(8) != 4*Second {
+		t.Fatalf("4 份花了 2 秒，8 份估成 %d 微秒", p.need(8))
+	}
+	p.saw(4, 6*time.Second)
+	if p.need(8) != 8*Second {
+		t.Fatalf("变慢以后应估成 8 秒，实际 %d 微秒", p.need(8))
+	}
+}
