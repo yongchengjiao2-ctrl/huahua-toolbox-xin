@@ -490,6 +490,7 @@ func (m *Manager) stopDownload(pause bool) UpdateStatus {
 		m.transferMu.Lock()
 		defer m.transferMu.Unlock()
 		_ = os.Remove(partPath)
+		_ = os.Remove(partPath + ".hhd")
 	}
 	return snap
 }
@@ -539,6 +540,7 @@ func (m *Manager) SelectLocalPackage(rawPath string) (UpdateStatus, error) {
 	}
 	if m.activePartPath != "" {
 		_ = os.Remove(m.activePartPath)
+		_ = os.Remove(m.activePartPath + ".hhd")
 		m.activePartPath = ""
 	}
 
@@ -650,6 +652,7 @@ func (m *Manager) runDownloadWorker(
 	m.activeCancel = nil
 	m.activePartPath = ""
 	m.status.State = StateReadyToInstall
+	_ = os.Remove(partPath + ".hhd")
 	m.status.DownloadedBytes = downloaded
 	m.status.TotalBytes = downloaded
 	m.status.Percent = 100

@@ -13,6 +13,36 @@ namespace HuahuaToolboxV6
         public const string Expired = "expired";
         public const string Missing = "missing";
 
+        // 与桌面下载器一致，只允许一个带端口、不带凭据和路径的 HTTP 或 SOCKS5 地址。
+        // 重建参数，不把配置文件原文拼进 WebView2 命令行。
+        public static bool TryProxyAddress(string address, out string proxy)
+        {
+            proxy = "";
+            var raw = (address ?? "").Trim();
+            if (raw.Length == 0) return true;
+            if (!raw.Contains("://")) raw = "http://" + raw;
+            Uri uri;
+            if (raw.Length > 1024 || !Uri.TryCreate(raw, UriKind.Absolute, out uri) ||
+                (uri.Scheme != "http" && uri.Scheme != "socks5") || uri.UserInfo.Length != 0 ||
+                uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+                (uri.HostNameType != UriHostNameType.Dns && uri.HostNameType != UriHostNameType.IPv4 &&
+                 uri.HostNameType != UriHostNameType.IPv6) || uri.Port <= 0) return false;
+            string authority = raw.Substring(raw.IndexOf("://", StringComparison.Ordinal) + 3);
+            if (authority.EndsWith("/", StringComparison.Ordinal)) authority = authority.Substring(0, authority.Length - 1);
+            string canonical = uri.Host + ":" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(authority, canonical, StringComparison.OrdinalIgnoreCase)) return false;
+            proxy = uri.Scheme + "://" + canonical;
+            return true;
+        }
+
+        public static bool AllowLoginNavigation(string target)
+        {
+            if (string.Equals(target, "about:blank", StringComparison.OrdinalIgnoreCase)) return true;
+            Uri uri;
+            return Uri.TryCreate(target, UriKind.Absolute, out uri) && uri.Scheme == "https" &&
+                uri.IsDefaultPort && uri.UserInfo.Length == 0;
+        }
+
         public static string[] SessionCookies(string platform)
         {
             switch ((platform ?? "").ToLowerInvariant())

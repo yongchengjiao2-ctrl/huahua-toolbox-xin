@@ -184,27 +184,39 @@ func BuildCanvasModelCatalog(ps *PricingStore, channels *ChannelStore, reg *Regi
 		out = append(out, m)
 	}
 
+	managed := channels.hasCanvasA6()
 	if channels != nil {
 		for _, ch := range channels.ListVisibleChannels("admin", true) {
-			if !ch.Enabled || ch.DefaultModel == "" {
+			if !ch.Enabled || (managed && ch.ExecutionMode != "upstream") {
 				continue
 			}
-			add(ch.DefaultModel, ch.Name+" · "+ch.DefaultModel, "", 3, "channel")
+			models := append([]string{ch.DefaultModel}, ch.Models...)
+			for _, id := range models {
+				capability := ""
+				label := ch.Name + " · " + id
+				if ch.CanvasA6 {
+					capability = canvasA6Capability(id)
+					label = id
+				}
+				add(id, label, capability, 3, "channel")
+			}
 		}
 	}
-	if reg != nil {
-		for _, rec := range reg.RecommendedModels() {
-			add(rec.ModelID, rec.Label, string(rec.Capability), float64(rec.BasePoints), "registry")
+	if !managed {
+		if reg != nil {
+			for _, rec := range reg.RecommendedModels() {
+				add(rec.ModelID, rec.Label, string(rec.Capability), float64(rec.BasePoints), "registry")
+			}
 		}
-	}
-	for _, r := range cfg.ModelRules {
-		if !r.Enabled || strings.HasPrefix(r.ModelID, "*") {
-			continue
+		for _, r := range cfg.ModelRules {
+			if !r.Enabled || strings.HasPrefix(r.ModelID, "*") {
+				continue
+			}
+			add(r.ModelID, r.Label, string(r.Capability), r.BasePoints, "pricing")
 		}
-		add(r.ModelID, r.Label, string(r.Capability), r.BasePoints, "pricing")
-	}
-	for _, b := range canvasBuiltinModels {
-		add(b.key, b.label, b.capability, b.points, "builtin")
+		for _, b := range canvasBuiltinModels {
+			add(b.key, b.label, b.capability, b.points, "builtin")
+		}
 	}
 
 	// 默认模型：站长指定且仍上架的优先；否则取该能力第一个上架模型

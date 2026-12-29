@@ -29,3 +29,16 @@
   .hc7-sync { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .hc7-sync__note { margin: 12px 0 0; font-size: 13px; }
+
+.hc7-a6 { display: grid; gap: 12px; min-width: 0; font-size: 13px; }
+.hc7-a6 p { margin: 0; line-height: 1.65; }
+.hc7-a6 code { color: var(--hh-text-2); overflow-wrap: anywhere; }
+.hc7-a6__check, .hc7-a6__row { display: flex; align-items: center; gap: 12px; }
+.hc7-a6__check { flex-wrap: wrap; }
+.hc7-a6__check > span { flex: 1 1 180px; overflow-wrap: anywhere; color: var(--hh-text-2); }
+.hc7-a6__list { border: 1px solid var(--hh-border); border-radius: 10px; max-height: min(32vh, 300px); overflow-y: auto; }
+.hc7-a6__row { min-height: 42px; padding: 4px 12px; }
+.hc7-a6__row + .hc7-a6__row { border-top: 1px solid var(--hh-border); }
+.hc7-a6__row:hover { background: var(--hh-surface-hover); }
+.hc7-a6__row label { display: flex; align-items: center; flex: 1; gap: 10px; min-width: 0; cursor: pointer; overflow-wrap: anywhere; }
+.hc7-a6__row input { accent-color: var(--hh-accent); width: 16px; height: 16px; flex: none; margin: 0; }

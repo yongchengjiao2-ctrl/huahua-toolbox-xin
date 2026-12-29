@@ -21,10 +21,13 @@ const (
 )
 
 type yingceGatewayCaller struct {
-	userID      string
-	displayName string
-	account     *auth.UserAccount // 本机查不到时为 nil（本机模式登录的是云端账号）
-	userToken   string            // 操作者自己的工具箱令牌，仅本机模式接云端时用
+	userID       string
+	displayName  string
+	account      *auth.UserAccount // 本机查不到时为 nil（本机模式登录的是云端账号）
+	cloudServer  string
+	requireLogin bool
+	offlineReads bool
+	userToken    string // 操作者自己的工具箱令牌，仅本机模式接云端时用
 }
 
 // authenticateYingceInternalGateway 校验请求是否来自本进程拉起的画布引擎。返回 false 时必须按普通请求鉴权。
@@ -50,7 +53,14 @@ func authenticateYingceInternalGateway(r *http.Request) (yingceGatewayCaller, bo
 			}
 		}
 	}
-	caller.userToken = mgr.storedUserToken(caller.userID)
+	session := mgr.cloudSession(caller.userID)
+	if session.server != "" && mgr.allowedCanvasServer(session.server) {
+		caller.userToken = session.token
+		caller.cloudServer = session.server
+	} else if session.requireLogin || session.ownerHash != "" {
+		caller.requireLogin = true
+		caller.offlineReads = session.ownerHash != "" && session.server == "" && caller.account != nil && caller.account.Status == auth.StatusActive
+	}
 	return caller, true
 }
 

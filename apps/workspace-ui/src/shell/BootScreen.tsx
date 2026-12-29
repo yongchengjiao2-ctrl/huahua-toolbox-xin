@@ -86,7 +86,7 @@ export function BootScreen() {
   const splashActive = useSplashStore((s) => s.active);
 
   useEffect(() => {
-    if (hasCustomWindowChrome()) {
+    if (form === "main" && hasCustomWindowChrome()) {
       postDesktopShellMessage({ type: "window_use_custom_chrome" });
     }
   }, []);
@@ -115,14 +115,14 @@ export function BootScreen() {
         data-accent="warm"
       >
         <div className="hh-apple-win-shell">
-          <AppleWindowTrafficBar title="花花工具箱 · 登录与授权" />
+          {form === "main" && <AppleWindowTrafficBar title="花花工具箱 · 登录与授权" />}
           <div className="hh-apple-win-body" onMouseDown={startWindowDrag}>
             <div className="hh-boot-login-shell hh-no-drag">
               <div className="hh-boot-stardust-head">
                 <div className="hh-boot-squircle-logo">
                   <HuahuaLogo size={60} />
                 </div>
-                <div className="hh-boot-login-title">花花工具箱</div>
+                <div className="hh-boot-login-title">{form === "standaloneCanvas" ? "花花画布" : "花花工具箱"}</div>
                 <div className="hh-boot-login-sub">短剧与 AI 漫剧创作工作台</div>
               </div>
               <div className="hh-boot-login-card">
@@ -151,7 +151,7 @@ export function BootScreen() {
               <HuahuaLogo size={68} />
             </div>
             <div className="hh-boot__brand-stack">
-              <span className="hh-boot__title">花花工具箱</span>
+              <span className="hh-boot__title">{form === "standaloneCanvas" ? "花花画布" : "花花工具箱"}</span>
               <span className="hh-boot__mono-sub">HUAHUA STUDIO</span>
             </div>
             {phase === "booting" && (

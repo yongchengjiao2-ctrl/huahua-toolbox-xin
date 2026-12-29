@@ -232,6 +232,10 @@ export default function VideoDownloader(_props: ToolPageProps) {
       const res = await openPlatformLogin(plat, undefined, isExpired(plat) || blocked);
       if (!res) return;
       if (!res.ok) {
+        if (plat === "tiktok" && res.reason === "tiktok_network") {
+          setProxyOpenAt(Date.now());
+          return toast.info("请测试并保存这台电脑的代理设置，再重新打开 TikTok 登录。");
+        }
         return toast.warning(res.reason === "unavailable" ? "登录窗口打不开，请重启客户端后再试" : "没有检测到有效登录，请在登录窗口登录成功后再点「完成登录」");
       }
       await saveLogin(plat, { cookies: res.cookies });
@@ -594,7 +598,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                 </button>
               </div>
             </div>
-            {(platform === "auto" || platform === "tiktok" || links.some(link => detectPlatform(link) === "tiktok")) && <TikTokProxy disabled={scanning || downloading} openAt={proxyOpenAt} />}
+            {(platform === "auto" || platform === "tiktok" || loginFor === "tiktok" || links.some(link => detectPlatform(link) === "tiktok")) && <TikTokProxy disabled={scanning || downloading} openAt={proxyOpenAt} />}
             <textarea
               className={s.links}
               disabled={scanning || downloading}

@@ -157,7 +157,7 @@ func fetchCloudIdentity(server, token string) (cloudIdentity, error) {
 		return cloudIdentity{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 6 * time.Second, CheckRedirect: rejectCanvasRedirect}).Do(req)
 	if err != nil {
 		return cloudIdentity{}, err
 	}
@@ -183,25 +183,29 @@ func fetchCloudIdentity(server, token string) (cloudIdentity, error) {
 
 // rememberUserToken 保存账号的云端令牌，供网关转发使用。只存云端确认过属于该账号的令牌。
 func (m *yingceSidecarManager) rememberUserToken(uid, token string) {
-	if uid == "" || token == "" {
+	if uid == "" || uid == "local-admin" || token == "" || m.mode == "server" {
 		return
 	}
-	id, ok := m.verifyCloudToken(m.remoteServer(), token)
-	if !ok || id.UserID != uid {
+	// A local login is never a cloud credential. Linked desktop sessions are
+	// installed by serveCanvasSession after verifying both accounts.
+	if m.isLocalAccount(uid) {
 		return
 	}
-	m.userTokenMu.Lock()
-	defer m.userTokenMu.Unlock()
-	if m.userTokens == nil {
-		m.userTokens = map[string]string{}
+	if s := m.cloudSession(uid); s.ownerHash == tokenHash(token) && s.token != "" {
+		return
 	}
-	m.userTokens[uid] = token
+	id, ok := m.verifyCanvasToken(token, false)
+	if !ok || id.UserID != uid || !m.allowedCanvasServer(id.Server) {
+		return
+	}
+	m.storeCanvasSession(uid, token, id.Server, token)
 }
 
 func (m *yingceSidecarManager) storedUserToken(uid string) string {
-	m.userTokenMu.Lock()
-	defer m.userTokenMu.Unlock()
-	return m.userTokens[uid]
+	if uid == "" {
+		return ""
+	}
+	return m.cloudSession(uid).token
 }
 
 // forgetUserToken 在退出登录、切换账号时清掉旧令牌。只有拿着这个令牌的人才能清掉它。
@@ -212,7 +216,7 @@ func (m *yingceSidecarManager) forgetUserToken(token string) {
 	m.userTokenMu.Lock()
 	defer m.userTokenMu.Unlock()
 	for uid, stored := range m.userTokens {
-		if stored == token {
+		if stored.ownerHash == tokenHash(token) || stored.token == token {
 			delete(m.userTokens, uid)
 		}
 	}

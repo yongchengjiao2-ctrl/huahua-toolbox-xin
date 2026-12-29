@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { create } from "zustand";
+import { isCanvasTool, openStandaloneCanvas } from "./desktop";
 
 /**
  * 全铺单焦点工作区标签管理器：
@@ -86,6 +87,7 @@ export const useWindows = create<WinStore>((set, get) => ({
     }),
 
   open: (id) => {
+    if (isCanvasTool(id)) { openStandaloneCanvas(); return; }
     const s = get();
     const z = s.zTop + 1;
     const { width, height } = s.desk;
@@ -192,6 +194,7 @@ export const useWindows = create<WinStore>((set, get) => ({
   closeAll: () => set({ wins: [], focusedId: null, multiFrame: false, frameIds: [] }),
 
   toggleFrameTool: (id) => {
+    if (isCanvasTool(id)) { openStandaloneCanvas(); return; }
     const s = get();
     if (!id || id === "home") return;
     const baseFrames = s.frameIds.length > 0 ? [...s.frameIds] : s.focusedId ? [s.focusedId] : [];

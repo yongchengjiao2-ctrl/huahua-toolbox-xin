@@ -13,7 +13,7 @@ import "./canvas.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Cpu, Pencil, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
 import { Button, Card, Chip, Dialog, EmptyState, Input, Seg, Switch, Table, useToast, type Column } from "@hh/ui";
-import { request } from "@/api/client";
+import { request, buildUrl } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, useConfirm } from "@/components/kit";
 import { fmtTime } from "@/lib/format";
@@ -24,7 +24,7 @@ const BASE = "/api/v1/portal/admin/yingce";
 type Cap = "image" | "video" | "audio" | "text";
 const CAP_LABEL: Record<Cap, string> = { image: "图片", video: "视频", audio: "音频", text: "文本" };
 const CAPS: Cap[] = ["image", "video", "audio", "text"];
-const SOURCE_LABEL: Record<string, string> = { channel: "渠道默认模型", registry: "插件推荐", pricing: "价格规则", builtin: "内置兜底" };
+const SOURCE_LABEL: Record<string, string> = { channel: "渠道模型", registry: "插件推荐", pricing: "价格规则", builtin: "内置兜底" };
 
 export interface CanvasModel {
   modelKey: string;
@@ -67,6 +67,7 @@ interface Catalog {
 }
 interface Channel {
   id: string;
+  canvasA6?: boolean;
   name: string;
   providerId: string;
   baseUrl?: string;
@@ -113,8 +114,8 @@ function CanvasAdmin() {
   }, [load]);
   return (
     <>
-      <ModelsSection catalog={catalog} err={err} onChange={setCatalog} reload={load} />
       <ChannelsSection onChanged={load} />
+      <ModelsSection catalog={catalog} err={err} onChange={setCatalog} reload={load} />
       <SyncSection initial={catalog?.sync} />
     </>
   );
@@ -340,13 +341,17 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
   const [confirmNode, ask] = useConfirm();
   const [list, setList] = useState<Channel[] | null>(null);
+  const [canBind, setCanBind] = useState(false);
+  const [editingA6, setEditingA6] = useState(false);
+  const a6 = list?.find((c) => c.canvasA6);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [probes, setProbes] = useState<Record<string, ProbeResult | string>>({});
   const load = useCallback(async () => {
     try {
-      const d = await request<{ channels?: Channel[] }>(BASE + "/channels");
+      const d = await request<{ channels?: Channel[]; canBindA6?: boolean }>(BASE + "/channels");
       setList(d.channels || []);
+      setCanBind(!!d.canBindA6);
       setErr("");
     } catch (e) {
       setErr((e as Error).message);
@@ -402,7 +407,7 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
       render: (c) => (
         <div className="hc7-model">
           <span className="hc7-model__name">{c.name}</span>
-          <span className="hc7-model__key">{c.providerId}</span>
+          <span className="hc7-model__key">{c.canvasA6 ? "api-a6api.asia" : c.providerId}</span>
         </div>
       ),
     },
@@ -452,14 +457,24 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
       padding="md"
       title="渠道"
       icon={<Cpu />}
-      subtitle="画布的模型请求经花花官方算力网关转到这些渠道。新增渠道和密钥在「渠道、模型与成本」里配置。"
+      subtitle={canBind ? "站长统一绑定 API，登录用户可使用已上架的模型。密钥由服务器加密保存。" : "请连接官网服务器并以站长身份登录后绑定 A6 API。"}
       actions={
-        <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={load}>
-          刷新
-        </Button>
+        <div className="hc7-ops">
+          <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={load}>刷新</Button>
+          {canBind && <Button size="sm" variant="primary" icon={<PlugZap />} onClick={() => setEditingA6(true)} disabled={!!busy}>
+            {a6 ? "管理 A6 API" : "绑定 A6 API"}
+          </Button>}
+        </div>
       }
     >
       {confirmNode}
+      {editingA6 && <A6Dialog channel={a6} onClose={() => setEditingA6(false)} onBound={() => {
+        setEditingA6(false);
+        setProbes({});
+        toast.show({ tone: "success", title: "A6 已绑定，已通知画布同步模型" });
+        void load();
+        onChanged();
+      }} />}
       {err && !list ? (
         <EmptyState size="sm" icon={<Cpu />} tone="warning" title="渠道没有读到" reason={err} actions={<Button variant="secondary" icon={<RefreshCw />} onClick={load}>重新读取</Button>} />
       ) : (
@@ -475,6 +490,110 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
         />
       )}
     </Card>
+  );
+}
+
+type A6Model = { id: string; capability: Cap };
+type A6Check = { models?: A6Model[]; latencyMs: number; bound?: boolean; tested?: boolean };
+
+function A6Dialog({ channel, onClose, onBound }: {
+  channel?: Channel;
+  onClose: () => void;
+  onBound: () => void;
+}) {
+  const [key, setKey] = useState("");
+  const [models, setModels] = useState<A6Model[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const path = BASE + "/channels/a6";
+  const target = new URL(buildUrl(path), location.href);
+  const secure = target.protocol === "https:" || ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname);
+  const useStored = !!channel && !key.trim();
+  const shown = models.filter(m => (m.id + " " + CAP_LABEL[m.capability]).toLowerCase().includes(filter.trim().toLowerCase()));
+  const run = async (action: "check" | "test" | "bind", model?: string) => {
+    if (busy || !secure) return;
+    setBusy(model || action);
+    setNote("");
+    setError("");
+    try {
+      const result = await request<A6Check>(path, {
+        redirect: "error",
+        json: { action, useStored, apiKey: useStored ? undefined : key.trim(), models: model ? [model] : selected },
+      });
+      if (action === "bind") {
+        if (!result.bound) throw new Error("绑定未完成，请重新校验。");
+        setKey("");
+        onBound();
+        return;
+      }
+      if (action === "test") {
+        if (!result.tested) throw new Error("没有收到模型回复。");
+        setNote(model + " 已返回有效文本，耗时 " + result.latencyMs + " 毫秒。");
+        return;
+      }
+      const next = result.models || [];
+      if (!next.length) throw new Error("没有可选模型。");
+      setModels(next);
+      setSelected((channel?.models || []).filter(id => next.some(m => m.id === id)));
+      setNote("密钥校验通过，读取到 " + next.length + " 个候选模型。");
+    } catch (e) {
+      setError((e as Error).message || "请求失败，请重试。");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <Dialog open title={channel ? "管理 A6 API" : "绑定 A6 API"} width={580} onClose={() => !busy && onClose()}
+      footer={<>
+        <Button variant="ghost" disabled={!!busy} onClick={onClose}>取消</Button>
+        <Button variant="primary" disabled={!!busy || !selected.length || selected.length > 128 || !secure} onClick={() => run("bind")}>
+          {busy === "bind" ? "正在绑定…" : "绑定并启用" + (selected.length ? "（" + selected.length + "）" : "")}
+        </Button>
+      </>}>
+      <div className="hc7-a6">
+        <div>接口地址 <code>https://api-a6api.asia/v1</code></div>
+        <p className="hh-muted">密钥仅提交到 <strong>{target.host}</strong>。绑定后，全体登录用户共用所选模型的上游额度，已有下架设置继续生效。</p>
+        {!secure && <p role="alert" className="hc7-sync__err">请先连接 HTTPS 站长后台。</p>}
+        <label className="u6-field">
+          <span>API 密钥</span>
+          <Input type="password" autoComplete="new-password" spellCheck={false} maxLength={4096} value={key}
+            placeholder={channel ? "留空沿用已绑定密钥，输入新密钥可替换" : "输入 A6 API 密钥"}
+            disabled={!!busy || !secure}
+            onChange={e => { setKey(e.target.value); setModels([]); setSelected([]); setNote(""); setFilter(""); setError(""); }} />
+        </label>
+        <div className="hc7-a6__check">
+          <Button variant="secondary" icon={<PlugZap />} disabled={!!busy || (!useStored && !key.trim()) || !secure} onClick={() => run("check")}>
+            {busy === "check" ? "正在校验…" : "校验并读取模型"}
+          </Button>
+          {note && <span role="status">{note}</span>}
+        </div>
+        {error && <p role="alert" className="hc7-sync__err">{error}</p>}
+        {models.length > 0 && <>
+          <Input aria-label="搜索模型" placeholder="搜索模型名或类型" value={filter} onChange={e => setFilter(e.target.value)} />
+          <div className="hc7-a6__list" role="group" aria-label="可开放的模型">
+            {shown.map(m => (
+              <div className="hc7-a6__row" key={m.id}>
+                <label>
+                  <input type="checkbox" checked={selected.includes(m.id)} disabled={!!busy || (selected.length >= 128 && !selected.includes(m.id))}
+                    onChange={e => setSelected(e.target.checked ? [...selected, m.id] : selected.filter(id => id !== m.id))} />
+                  <span>{m.id}</span>
+                </label>
+                <span className="hh-muted">{CAP_LABEL[m.capability]}</span>
+                {m.capability === "text" && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => run("test", m.id)}>
+                  {busy === m.id ? "测试中…" : "测试生成"}
+                </Button>}
+              </div>
+            ))}
+            {!shown.length && <div className="hc7-a6__row">没有匹配的模型</div>}
+          </div>
+          <p className="hh-muted">最多选 128 个模型。类型按名称识别，请确认上游支持对应接口。每次「测试生成」会发起一次简短的真实文本请求，可能产生费用。</p>
+        </>}
+      </div>
+    </Dialog>
   );
 }
 

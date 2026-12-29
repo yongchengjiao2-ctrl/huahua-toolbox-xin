@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { openDetachedTool } from "./desktop";
+import { isCanvasTool, openStandaloneCanvas, openDetachedTool } from "./desktop";
 
 export type AppForm = "main" | "detached" | "standaloneChat" | "petAgentPopup" | "standaloneCanvas";
 
@@ -115,6 +115,10 @@ export const useRoute = create<RouteStore>((set, get) => ({
   initialSpace: initial.space,
   navigate: (toolId, opts = {}) => {
     const { form, toolId: prevToolId } = get();
+    if (form !== "standaloneCanvas" && isCanvasTool(toolId)) {
+      openStandaloneCanvas({ sub: opts.sub });
+      return;
+    }
     if (opts.sub) set({ sub: opts.sub });
     else if (toolId !== prevToolId) set({ sub: {} });
     if (form === "main" && mainNavHandler) {

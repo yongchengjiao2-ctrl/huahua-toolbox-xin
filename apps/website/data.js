@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.29',
+  version: '6.9.30',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.29 正式版',
+  ver: 'v6.9.30 正式版',
   date: '2026-12-29',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
@@ -184,7 +184,7 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.29', size: '内置', mock: 'timeline',
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.30', size: '内置', mock: 'timeline',
     tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
     desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。支持本机试剪，云端模型暂未开放。',
     feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '时间线精修和手动导出'] },
@@ -312,6 +312,7 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.30', date: '2026-12-29', title: '花花工具箱 6.9.30 · 独立画布与 TikTok 登录修复', items: ['花花画布改为独立窗口，增加专属启动动画，重复打开时保留编辑进度。','站长可在花花画布后台绑定 A6 API、测试文本生成并选择开放模型。','TikTok 登录使用本机已保存的代理，支持验证弹窗、白屏恢复和网络错误重试。','花花剪辑修复撤销记录保存与片尾抽帧。','新版更新器支持差量包、暂停续传和完整性校验，找不到匹配的差量包时自动使用完整包。'] },
   { ver: '6.9.29', date: '2026-12-29', title: '花花工具箱 6.9.29 · 画布与剪辑更新', items: ['花花画布支持素材库、团队协作和价格变动确认。','花花剪辑优化导入后的播放预览，素材恢复连接后自动重试。','站长后台新增画布管理与音效配置。'] },
   { ver: '6.9.28', date: '2026-12-29', title: '花花工具箱 6.9.28 · TikTok 换机下载修复', items: [
     '新电脑只能获取剧集目录时，提示在本机登录 TikTok，登录后自动重新扫描。已开始的队列可继续下载失败的分集。',

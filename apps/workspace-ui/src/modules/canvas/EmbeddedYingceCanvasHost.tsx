@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConn } from "@/core/conn";
 import { openDetachedTool, openStandaloneCanvas } from "@/core/desktop";
-import { navigate, useRoute } from "@/core/router";
+import { useRoute } from "@/core/router";
 import { loadCanvasUseRequest, recordCanvasUse, takeCanvasUseParams, type CanvasUseRequest } from "@/core/canvasHandoff";
 import { useUi } from "@/core/ui-store";
 import { toast } from "@/ui";
@@ -25,23 +25,13 @@ export function isTrustedCanvasMessage(
   frameWindow: MessageEventSource | null | undefined
 ): ev is MessageEvent<HuahuaCanvasHostMessage> {
   if (ev.origin !== expectedOrigin) return false;
-  if (frameWindow && ev.source !== frameWindow) return false;
+  if (!frameWindow || ev.source !== frameWindow) return false;
   const data = ev.data;
   return Boolean(data && typeof data === "object" && typeof (data as { type?: unknown }).type === "string");
 }
 
-export interface EmbeddedYingceCanvasHostProps {
-  mode: "embedded" | "standalone";
-  initialRoomId?: string;
-}
-
-/**
- * 花花画布宿主（直接复用花花工具箱已登录账号 · 零登录框 · 无中间页直达画布 · 独立大窗联动）
- */
-export function EmbeddedYingceCanvasHost({
-  mode,
-  initialRoomId,
-}: EmbeddedYingceCanvasHostProps) {
+/** 仅在独立画布窗口挂载，在同源隔离页面里保留画布自己的路由、样式和登录交接。 */
+export function EmbeddedYingceCanvasHost({ initialRoomId, onReady }: { initialRoomId?: string; onReady: () => void }) {
   const token = useConn((st) => st.token);
   const user = useConn((st) => st.user);
   const uid = user?.id || "";
@@ -49,8 +39,6 @@ export function EmbeddedYingceCanvasHost({
   const disp = user?.displayName || user?.username || "";
   const role = user?.role || "";
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
   // 画布请求登录后，等工具箱登录完成（token 变化）再重新加载 iframe，让画布带着新账号重新进入。
   const loginRequestedRef = useRef(false);
   const rechargePendingRef = useRef(false);
@@ -85,19 +73,12 @@ export function EmbeddedYingceCanvasHost({
 
   const iframeSrc = useMemo(() => {
     const qs = new URLSearchParams();
-    if (mode === "embedded") {
-      qs.set("embedded", "1");
-    } else {
-      qs.set("standaloneCanvas", "1");
-    }
+    qs.set("standaloneCanvas", "1");
     const urlParams =
       typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const roomId = (initialRoomId || urlParams?.get("roomId") || "").trim();
     if (roomId) {
       qs.set("roomId", roomId);
-    }
-    if (token) {
-      qs.set("hh_token", token);
     }
     if (uid) {
       qs.set("hh_uid", uid);
@@ -113,7 +94,7 @@ export function EmbeddedYingceCanvasHost({
     }
     const qStr = qs.toString();
     return `/yingce-canvas/canvas${qStr ? `?${qStr}` : ""}`;
-  }, [disp, initialRoomId, mode, role, token, uid, uname]);
+  }, [disp, initialRoomId, role, uid, uname]);
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
@@ -130,19 +111,18 @@ export function EmbeddedYingceCanvasHost({
           // 独立大窗（花花画布.exe / --canvas）里只有画布，充值中心另开一个工具窗口。
           // HC-06：充值回来（窗口重新获得焦点）时通知画布刷新花花积分余额。
           rechargePendingRef.current = true;
-          if (modeRef.current === "standalone") openDetachedTool("recharge-center", "充值中心");
-          else navigate("recharge-center");
+          openDetachedTool("recharge-center", "充值中心");
           break;
         case "huahua:open-team": {
           const teamId = typeof data.teamId === "string" ? data.teamId.trim().slice(0, 160) : "";
           const sub: Record<string, string> = { tab: "team" };
           if (teamId) sub.teamId = teamId;
           // 独立大窗里只有画布：团队管理另开一个工具窗口。
-          if (modeRef.current === "standalone") openDetachedTool("membership-center", "团队管理", sub);
-          else navigate("membership-center", { sub });
+          openDetachedTool("membership-center", "团队管理", sub);
           break;
         }
         case "huahua:canvas-ready":
+          onReady();
           frameReadyRef.current = true;
           useQueueRef.current.forEach(sendUseRequest);
           break;
@@ -172,26 +152,24 @@ export function EmbeddedYingceCanvasHost({
       window.removeEventListener("message", onMessage);
       window.removeEventListener("focus", onFocus);
     };
-  }, [sendUseRequest]);
+  }, [sendUseRequest, onReady]);
 
   return (
     <div
       style={{
         position: "relative",
         width: "100%",
-        height: mode === "standalone" ? "100dvh" : "calc(100dvh - 58px)",
-        minHeight: mode === "standalone" ? "100dvh" : 620,
+        height: "100dvh",
         overflow: "hidden",
-        borderRadius: mode === "standalone" ? 0 : 16,
-        border: mode === "standalone" ? "none" : "1px solid var(--border-subtle)",
         background: "var(--surface-0)",
         contain: "strict",
       }}
     >
       <iframe
         ref={iframeRef}
-        key={`${mode}:${uid || "local"}:${reloadSeq}`}
+        key={`${uid || "local"}:${reloadSeq}`}
         src={iframeSrc}
+        referrerPolicy="no-referrer"
         onLoad={() => setFrameLoadedFor(uid)}
         title="花花画布"
         allow="clipboard-read; clipboard-write; fullscreen"

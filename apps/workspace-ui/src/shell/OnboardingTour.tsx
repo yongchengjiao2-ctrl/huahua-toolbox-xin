@@ -136,8 +136,8 @@ const TOUR_STEPS: InteractiveTourStep[] = [
     summary:
       "无限节点 AI 画布：分镜、生图生视频、短剧流水线和画布 Agent，用花花账号直接进入。",
     highlights: [
-      "画布顶栏「独立大窗」可以单独开一个大窗口",
-      "生成按花花积分计费，充值走工具箱充值中心",
+      "画布会在独立窗口打开，再点一次可回到原来的画布",
+      "模型由站长统一配置，生成前可查看所需积分",
     ],
     icon: HuahuaCanvasIcon,
     accent: "#C96A2B",

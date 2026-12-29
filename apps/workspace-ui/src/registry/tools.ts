@@ -297,7 +297,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "nas-files", space: "data", icon: HardDrive, short: "共享网盘", hidden: true, component: L(() => import("@/modules/workspace/NasFiles")) },
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
-  // ---- 2. 花花画布（保留完整源码于 Git 仓库继续深度打磨，当前显示灰态「敬请期待」占位）
+  // ---- 2. 花花画布（独立窗口）
   { id: "yingce-collab-canvas", space: "create", icon: HuahuaCanvasIcon, short: "花花画布", description: "无限节点 AI 画布：分镜、生图生视频、短剧流水线与画布 Agent，花花账号直接登录。", featured: true, highlight: "无限画布", preferLocalDescription: true, layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },

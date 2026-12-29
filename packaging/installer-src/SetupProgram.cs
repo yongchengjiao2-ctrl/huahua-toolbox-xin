@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.29.0")]
-[assembly: AssemblyFileVersion("6.9.29.0")]
+[assembly: AssemblyVersion("6.9.30.0")]
+[assembly: AssemblyFileVersion("6.9.30.0")]
 
 namespace HuahuaSetup
 {
@@ -789,9 +789,76 @@ namespace HuahuaSetup
                     }
                 }
 
+                ReportProgress(onProgress, "正在准备下次差量更新…", 98);
+                KeepVerifiedUpdateBase();
                 ReportProgress(onProgress, "安装完成，花花工具箱 已准备就绪！", 100);
                 return summary;
             }
+        }
+
+        // In-app upgrades already have the package. A manual install can seed
+        // the same private updater cache when there is sufficient free space.
+        // Never touch a user's original download or any unmarked files.
+        private static void KeepVerifiedUpdateBase()
+        {
+            string temporary = null;
+            try
+            {
+                string data = Path.GetDirectoryName(GetRuntimeInstallQueuePath());
+                string dir = Path.Combine(data, "updater", "downloads");
+                Directory.CreateDirectory(dir);
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
+                string source = Assembly.GetExecutingAssembly().Location;
+                string version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+                const string prefix = "HuahuaToolbox-Setup-";
+                const string marker = ".delta-base";
+                string current = Path.Combine(dir, prefix + version + ".exe");
+                if (!File.Exists(current))
+                {
+                    var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(current)));
+                    if (drive.AvailableFreeSpace < new FileInfo(source).Length + (2L << 30)) return;
+                    temporary = current + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.Copy(source, temporary, false);
+                    File.Move(temporary, current);
+                    temporary = null;
+                }
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return;
+                string sha = ComputeFileSha256(current);
+                if (!string.Equals(Path.GetFullPath(current), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(ComputeFileSha256(source), sha, StringComparison.OrdinalIgnoreCase)) return;
+                if (!File.Exists(current + marker))
+                {
+                    using (var stream = new FileStream(current + marker, FileMode.CreateNew, FileAccess.Write))
+                    using (var writer = new StreamWriter(stream)) writer.Write(sha);
+                }
+                // Preserve the most recent rollback package and any modified
+                // or unmanaged file. Only our hash-marked cache is eligible.
+                var previous = new List<FileInfo>();
+                foreach (FileInfo note in new DirectoryInfo(dir).GetFiles(prefix + "*.exe" + marker))
+                {
+                    if ((note.Attributes & FileAttributes.ReparsePoint) != 0 || note.Length > 128) continue;
+                    if (string.Equals(note.FullName, current + marker, StringComparison.OrdinalIgnoreCase)) continue;
+                    string suffix = ".exe" + marker;
+                    if (!note.Name.StartsWith(prefix, StringComparison.Ordinal) || !note.Name.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                    Version ver;
+                    if (!Version.TryParse(note.Name.Substring(prefix.Length, note.Name.Length - prefix.Length - suffix.Length), out ver)
+                        || ver >= Assembly.GetExecutingAssembly().GetName().Version) continue;
+                    previous.Add(note);
+                }
+                previous.Sort((a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+                for (int i = 1; i < previous.Count; i++)
+                {
+                    string note = previous[i].FullName;
+                    string package = note.Substring(0, note.Length - marker.Length);
+                    if (!File.Exists(package) || (File.GetAttributes(package) & FileAttributes.ReparsePoint) != 0) continue;
+                    if (string.Equals(package, source, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(ComputeFileSha256(package), File.ReadAllText(note), StringComparison.OrdinalIgnoreCase)) continue;
+                    File.Delete(package);
+                    File.Delete(note);
+                }
+            }
+            catch { /* Optional cache. A full update remains available. */ }
+            finally { if (temporary != null) { try { File.Delete(temporary); } catch { } } }
         }
 
         private static void CleanupObsoleteStandaloneShortcutsAndLaunchers(string targetDir)
@@ -854,7 +921,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.29", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.30", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -4168,7 +4235,7 @@ namespace HuahuaSetup
                 {
                     string queue = SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
                     string pending = queue + ".pending";
-                    File.WriteAllText(pending, "6.9.29");
+                    File.WriteAllText(pending, "6.9.30");
                     Action<string,int> progress = (msg,pct) => {
                         if (IsHandleCreated && !IsDisposed)
                             BeginInvoke((Action)(() => {
@@ -4217,7 +4284,7 @@ namespace HuahuaSetup
                         }
                     }
                     else File.Delete(queue);
-                    File.WriteAllText(queue + ".6912.done", "6.9.29");
+                    File.WriteAllText(queue + ".6912.done", "6.9.30");
                     File.Delete(pending);
                     return res;
                 });

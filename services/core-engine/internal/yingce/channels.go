@@ -31,6 +31,7 @@ var (
 )
 
 type ChannelRecord struct {
+	CanvasA6           bool         `json:"canvasA6,omitempty"`
 	ID                 string       `json:"id"`
 	Scope              ChannelScope `json:"scope"`
 	OwnerUserID        string       `json:"ownerUserId,omitempty"`
@@ -51,6 +52,7 @@ type ChannelRecord struct {
 }
 
 type ChannelPublicView struct {
+	CanvasA6           bool              `json:"canvasA6,omitempty"`
 	ID                 string            `json:"id"`
 	Scope              ChannelScope      `json:"scope"`
 	OwnerUserID        string            `json:"ownerUserId,omitempty"`
@@ -86,10 +88,12 @@ type SaveChannelInput struct {
 	Enabled            bool              `json:"enabled"`
 	Credentials        map[string]string `json:"credentials"` // e.g. {"apiKey": "sk-...", "secretKey": "..."}
 
-	fromJSON   bool
-	enabledSet bool
-	modelsSet  bool
-	rateSet    bool
+	canvasA6        bool
+	expectedVersion int64
+	fromJSON        bool
+	enabledSet      bool
+	modelsSet       bool
+	rateSet         bool
 }
 
 func splitLooseModels(raw any) []string {
@@ -131,12 +135,13 @@ func (in *SaveChannelInput) UnmarshalJSON(data []byte) error {
 	}
 	// Handle flexible "models" string or array before strict struct unmarshal
 	var looseModels []string
+	var modelsSet bool
 	if mVal, ok := raw["models"]; ok {
-		in.modelsSet = true
+		modelsSet = true
 		looseModels = splitLooseModels(mVal)
 		delete(raw, "models")
 	} else if mVal, ok := raw["supportedModels"]; ok {
-		in.modelsSet = true
+		modelsSet = true
 		looseModels = splitLooseModels(mVal)
 	}
 	cleanedData, _ := json.Marshal(raw)
@@ -148,6 +153,7 @@ func (in *SaveChannelInput) UnmarshalJSON(data []byte) error {
 	}
 	*in = SaveChannelInput(a)
 	in.fromJSON = true
+	in.modelsSet = modelsSet
 	if len(looseModels) > 0 || in.modelsSet {
 		in.Models = looseModels
 	}
@@ -288,6 +294,21 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 		existing = cs.channels[requestedID]
 	}
 
+	if in.canvasA6 {
+		if in.BaseURL != CanvasA6BaseURL || providerID != "*" {
+			return nil, ErrChannelForbidden
+		}
+		for _, ch := range cs.channels {
+			if ch.CanvasA6 && ch != existing {
+				return nil, errors.New("A6 渠道已更改，请刷新后重试")
+			}
+		}
+		if (existing == nil && in.expectedVersion != 0) || (existing != nil && (!existing.CanvasA6 || existing.Version != in.expectedVersion)) {
+			return nil, errors.New("A6 渠道已更改，请刷新后重试")
+		}
+	} else if existing != nil && existing.CanvasA6 {
+		return nil, errors.New("请在花花画布的 A6 绑定窗口管理此渠道")
+	}
 	var chID string
 	if existing != nil {
 		if existing.Scope != ScopeSystem {
@@ -432,7 +453,7 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	}
 
 	models := splitLooseModels(in.Models)
-	if !in.modelsSet && existing != nil {
+	if !in.modelsSet && in.Models == nil && existing != nil {
 		models = append([]string(nil), existing.Models...)
 	}
 	defaultModel := SanitizeInputText(in.DefaultModel)
@@ -471,6 +492,7 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 
 	rec := &ChannelRecord{
 		ID:                 chID,
+		CanvasA6:           in.canvasA6,
 		Scope:              scope,
 		Name:               name,
 		ProviderID:         providerID,
@@ -489,6 +511,11 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	}
 	cs.channels[chID] = rec
 	if err := cs.saveLocked(); err != nil {
+		if existing != nil {
+			cs.channels[chID] = existing
+		} else {
+			delete(cs.channels, chID)
+		}
 		return nil, err
 	}
 	return cs.toPublicViewForRoleLocked(rec, true), nil
@@ -505,10 +532,12 @@ func (cs *ChannelStore) SetChannelEnabled(_ string, isAdmin bool, channelID stri
 	if !ok || rec.Scope != ScopeSystem {
 		return nil, ErrChannelNotFound
 	}
+	previous := *rec
 	rec.Enabled = enabled
 	rec.Version++
 	rec.UpdatedAt = time.Now()
 	if err := cs.saveLocked(); err != nil {
+		*rec = previous
 		return nil, err
 	}
 	return cs.toPublicViewForRoleLocked(rec, true), nil
@@ -544,8 +573,13 @@ func (cs *ChannelStore) DeleteChannel(actorUserID string, isAdmin bool, channelI
 	if _, ok := cs.channels[id]; !ok {
 		return ErrChannelNotFound
 	}
+	previous := cs.channels[id]
 	delete(cs.channels, id)
-	return cs.saveLocked()
+	if err := cs.saveLocked(); err != nil {
+		cs.channels[id] = previous
+		return err
+	}
+	return nil
 }
 
 func (cs *ChannelStore) ListVisibleChannels(_ string, isAdmin bool) []*ChannelPublicView {
@@ -611,6 +645,15 @@ func (cs *ChannelStore) ResolveForTaskWithModel(_ string, explicitChannelID, pro
 		return false
 	}
 
+	// Once a real canvas binding exists, an unsupported model cannot silently
+	// generate a mock result. This also covers the interval while it is disabled.
+	managed := false
+	for _, rec := range cs.channels {
+		if rec.CanvasA6 && rec.Scope == ScopeSystem {
+			managed = true
+			break
+		}
+	}
 	var chosen *ChannelRecord
 	if strings.TrimSpace(explicitChannelID) != "" {
 		rec, ok := cs.channels[strings.TrimSpace(explicitChannelID)]
@@ -622,6 +665,9 @@ func (cs *ChannelStore) ResolveForTaskWithModel(_ string, explicitChannelID, pro
 		}
 		if !rec.Enabled {
 			return nil, nil, fmt.Errorf("所选官方渠道 [%s] 当前已停用", rec.Name)
+		}
+		if (rec.CanvasA6 && selectedModel != "" && !matchModel(rec, strings.TrimSpace(selectedModel))) || (managed && rec.ExecutionMode == "local_synth") {
+			return nil, nil, errors.New("模型未启用，请联系站长检查画布渠道")
 		}
 		chosen = rec
 	} else {
@@ -647,7 +693,7 @@ func (cs *ChannelStore) ResolveForTaskWithModel(_ string, explicitChannelID, pro
 		if chosen == nil {
 			for _, id := range ids {
 				rec := cs.channels[id]
-				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchProvider(rec.ProviderID) {
+				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && (!rec.CanvasA6 || selectedModel == "") && matchProvider(rec.ProviderID) {
 					chosen = rec
 					break
 				}
@@ -664,7 +710,7 @@ func (cs *ChannelStore) ResolveForTaskWithModel(_ string, explicitChannelID, pro
 			}
 		}
 		// Priority 3: Built-in studio local synthesis fallback channel
-		if chosen == nil {
+		if chosen == nil && !managed {
 			if fallback, ok := cs.channels["sys-yingce-studio"]; ok && fallback.Enabled {
 				chosen = fallback
 			}
@@ -730,6 +776,13 @@ func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, is
 		})
 	}
 
+	if stored != nil && stored.CanvasA6 {
+		result, err := cs.ConfigureCanvasA6(ctx, actorUserID, isAdmin, CanvasA6Request{Action: "check", UseStored: true})
+		if err != nil {
+			return failedProbeResult(started, CanvasA6BaseURL, "", ConnectionDiagnostic{Stage: "models_list", ActionableHint: err.Error()})
+		}
+		return ProbeChannelResult{Connected: true, LatencyMs: result.LatencyMs, HTTPStatus: 200, ResolvedURL: CanvasA6BaseURL + "/models", ProbeMethod: "models_list"}
+	}
 	if stored != nil {
 		if stored.Scope != ScopeSystem {
 			return failedProbeResult(started, "", "", ConnectionDiagnostic{
@@ -827,6 +880,7 @@ func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bo
 		caps = []Capability{CapabilityText, CapabilityImage, CapabilityVideo, CapabilityAudio}
 	}
 	view := &ChannelPublicView{
+		CanvasA6:           rec.CanvasA6,
 		ID:                 rec.ID,
 		Scope:              rec.Scope,
 		Name:               rec.Name,
@@ -844,7 +898,7 @@ func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bo
 		HasSecrets:         hasSec,
 		UpdatedAt:          rec.UpdatedAt,
 	}
-	if isAdmin && len(masked) > 0 {
+	if isAdmin && !rec.CanvasA6 && len(masked) > 0 {
 		view.MaskedSecrets = masked
 	}
 	return view

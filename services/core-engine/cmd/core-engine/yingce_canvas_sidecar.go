@@ -43,7 +43,8 @@ type yingceSidecarManager struct {
 
 	// HC-21：本机模式接云端时，官方网关要用操作者自己的云端登录令牌转发（只在内存，按账号记）。
 	userTokenMu  sync.Mutex
-	userTokens   map[string]string
+	userTokens   map[string]canvasCloudSession
+	catalogUser  string
 	remoteURL    func() string   // 官方云端地址；空串表示纯本机
 	officialURLs func() []string // 测试用；为空时取 officialCloudOrigins
 	cloudMu      sync.Mutex
@@ -349,12 +350,21 @@ func (m *yingceSidecarManager) buildSyncedModels() []map[string]any {
 // buildSyncPayload 组装 POST /api/internal/huahua-sync 的请求体。
 func (m *yingceSidecarManager) buildSyncPayload(coreOrigin string) map[string]any {
 	catalog := yingce.BuildCanvasModelCatalog(m.yingcePrice, m.yingceCh, m.yingceReg)
+	models, defaults := yingce.CanvasSyncedModels(catalog), yingce.CanvasDefaultModelMap(catalog)
+	if session := m.cloudSession(""); m.mode == "local" && session.server != "" {
+		if published, remoteDefaults, err := m.fetchCanvasCatalog(session); err == nil {
+			models, defaults = published, remoteDefaults
+		} else {
+			// Do not publish local demo models as cloud offerings on a network error.
+			models, defaults = nil, nil
+		}
+	}
 	return map[string]any{
 		"channelName":    "花花官方统一算力网关",
 		"gatewayBaseUrl": strings.TrimRight(coreOrigin, "/") + "/api/v1/yingce/official-gateway/v1",
 		"gatewayApiKey":  m.gatewaySecret,
-		"models":         yingce.CanvasSyncedModels(catalog),
-		"defaultModels":  yingce.CanvasDefaultModelMap(catalog),
+		"models":         models,
+		"defaultModels":  defaults,
 	}
 }
 
@@ -368,6 +378,9 @@ func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string)
 	payload := m.buildSyncPayload(coreOrigin)
 	models, _ := payload["models"].([]map[string]any)
 	defaults, _ := payload["defaultModels"].(map[string]string)
+	if models == nil && defaults == nil {
+		return false, fmt.Errorf("云端模型目录暂不可用，已保留现有模型")
+	}
 	body, _ := json.Marshal(payload)
 	var failures []canvasSyncFailure
 	failedCount := 0
@@ -709,6 +722,10 @@ func registerEmbeddedYingceCanvasRoutes(
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
 		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account
 		q := r.URL.Query()
+		if r.URL.Path == canvasSessionPath {
+			mgr.serveCanvasSession(w, r)
+			return
+		}
 		if r.URL.Path == canvasLogoutPath {
 			mgr.serveCanvasLogout(w, r)
 			return

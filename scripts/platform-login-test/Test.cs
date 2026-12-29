@@ -32,6 +32,22 @@ Check("红果不强制登录", PlatformLoginRules.SessionRequired("hongguo"), fa
 Check("凭证没变", PlatformLoginRules.Fingerprint("tiktok", new[] { C("a", "1"), C("sessionid", "x") }) == PlatformLoginRules.Fingerprint("tiktok", new[] { C("sessionid", "x"), C("a", "2") }), true);
 Check("凭证换新", PlatformLoginRules.Fingerprint("tiktok", new[] { C("sessionid", "x") }) == PlatformLoginRules.Fingerprint("tiktok", new[] { C("sessionid", "y") }), false);
 
+static string Proxy(string address) => PlatformLoginRules.TryProxyAddress(address, out var proxy) ? proxy : "invalid";
+Check("未设代理保持系统网络", Proxy(""), "");
+Check("HTTP 默认端口", Proxy("127.0.0.1:80"), "http://127.0.0.1:80");
+Check("明确的 SOCKS5", Proxy("socks5://localhost:1080/"), "socks5://localhost:1080");
+Check("IPv6 地址", Proxy("http://[::1]:7890"), "http://[::1]:7890");
+Check("无端口", Proxy("http://localhost"), "invalid");
+Check("不能带账号", Proxy("socks5://x:y@localhost:8080"), "invalid");
+Check("不能带路径", Proxy("http://localhost:8080/conf"), "invalid");
+Check("不接收额外参数", Proxy("http://localhost:8080 --test"), "invalid");
+Check("无效端口", Proxy("127.0.0.1:70000"), "invalid");
+Check("不能拼接第二个地址", Proxy("a:81,b:82"), "invalid");
+Check("支持登录中间页", PlatformLoginRules.AllowLoginNavigation("about:blank"), true);
+Check("支持第三方验证页", PlatformLoginRules.AllowLoginNavigation("https://accounts.example.org/verify"), true);
+Check("不加载本地文件", PlatformLoginRules.AllowLoginNavigation("file:///C:/test"), false);
+Check("拒绝明文导航", PlatformLoginRules.AllowLoginNavigation("http://example.org/"), false);
+
 // 写入核对
 Check("同一登录不重写", WorkerLogin.SameSession(new[] { P("sessionid", "x"), P("a", "1") }, new[] { P("sessionid", "x"), P("b", "2") }), true);
 Check("换了账号要重写", WorkerLogin.SameSession(new[] { P("sessionid", "y") }, new[] { P("sessionid", "x") }), false);

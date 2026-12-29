@@ -16,13 +16,15 @@ import (
 )
 
 type TransferStats struct {
-	Source    string         `json:"source"`
-	OriginBPS int64          `json:"originBps"`
-	MirrorBPS int64          `json:"mirrorBps"`
-	Attempts  int            `json:"attempts"`
-	Switches  int            `json:"switches"`
-	Reused    int64          `json:"reusedBytes"`
-	Failures  map[string]int `json:"failures,omitempty"`
+	Source     string         `json:"source"`
+	OriginBPS  int64          `json:"originBps"`
+	MirrorBPS  int64          `json:"mirrorBps"`
+	Attempts   int            `json:"attempts"`
+	Switches   int            `json:"switches"`
+	Reused     int64          `json:"reusedBytes"`
+	DeltaBytes int64          `json:"deltaBytes,omitempty"`
+	DeltaTotal int64          `json:"deltaTotal,omitempty"`
+	Failures   map[string]int `json:"failures,omitempty"`
 }
 type line struct{ name, url, auth string }
 
@@ -94,6 +96,7 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 	}
 	reset := func() error {
 		offset = 0
+		stats.Reused, stats.DeltaBytes, stats.DeltaTotal = 0, 0, 0
 		if _, e := f.Seek(0, 0); e != nil {
 			return e
 		}
@@ -105,10 +108,6 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		}
 	}
 	total := size
-	if offset == 0 && pinned && size > 0 && ctx.Err() == nil {
-		stats.Reused = m.delta(ctx, c, target, auth, f, sha, size, version)
-		offset, _ = f.Seek(0, io.SeekEnd)
-	}
 	publish := func(speed float64) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -132,6 +131,32 @@ func (m *Manager) transfer(ctx context.Context, seq uint64, mirror, target, auth
 		for k, v := range stats.Failures {
 			s.Transfer.Failures[k] = v
 		}
+	}
+	if offset == 0 && pinned && size > 0 && ctx.Err() == nil {
+		reused, patched := m.patch(ctx, c, target, auth, f, sha, size, version, func(n, all int64, speed float64) {
+			stats.DeltaBytes, stats.DeltaTotal = n, all
+			offset, total = n, all
+			publish(speed)
+		})
+		total = size
+		if patched {
+			stats.Reused = reused
+		} else {
+			stats.DeltaBytes, stats.DeltaTotal = 0, 0
+			if e = reset(); e != nil {
+				return "", e
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			publish(0)
+			stats.Reused = m.delta(ctx, c, target, auth, f, sha, size, version)
+		}
+		offset, e = f.Seek(0, io.SeekEnd)
+		if e != nil {
+			return "", e
+		}
+		publish(0)
 	}
 	buf := make([]byte, 256<<10)
 	var last string

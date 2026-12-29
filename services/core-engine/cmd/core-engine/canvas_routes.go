@@ -181,6 +181,7 @@ func registerHuahuaCanvasRoutes(
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        true,
 				"channels":  yingceChannels.ListVisibleChannels(userID, true),
+				"canBindA6": mode == "server",
 				"providers": yingceReg.ListProviders(""),
 				"matrix":    yingcePricing.ComputeCanvasNodesMatrix(yingceChannels, yingceReg),
 			})
@@ -206,6 +207,62 @@ func registerHuahuaCanvasRoutes(
 			return
 		}
 		writeErr(w, http.StatusMethodNotAllowed, "GET or POST required")
+	})
+
+	// Dedicated webmaster-only entry point. The shared API key never travels
+	// through the desktop app, model catalog or sidecar configuration.
+	mux.HandleFunc("/api/v1/portal/admin/yingce/channels/a6", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			writeErr(w, 405, "POST required")
+			return
+		}
+		u, uid, admin := resolveOptionalPrincipal(r)
+		if u == nil {
+			writeErr(w, 401, auth.ErrUnauthorized.Error())
+			return
+		}
+		if mode != "server" || !admin || uid == "" || uid == "local-admin" {
+			writeErr(w, 403, "请使用云端站长账号绑定画布渠道")
+			return
+		}
+		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			writeErr(w, 415, "需要 JSON 请求")
+			return
+		}
+		var req yingce.CanvasA6Request
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			writeErr(w, 400, "A6 配置格式无效")
+			return
+		}
+		result, err := yingceChannels.ConfigureCanvasA6(r.Context(), uid, true, req)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if result.Bound {
+			autoSyncCanvas(r)
+		}
+		writeJSON(w, 200, result)
+	})
+
+	// Deliberately return only fields the canvas engine can display. Channel
+	// records, credential metadata and upstream URLs stay on this server.
+	mux.HandleFunc("/api/v1/yingce/canvas-catalog", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, 405, "GET required")
+			return
+		}
+		u, _, _ := resolveOptionalPrincipal(r)
+		if u == nil || u.ID == "local-admin" {
+			writeErr(w, 401, auth.ErrUnauthorized.Error())
+			return
+		}
+		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, 200, map[string]any{"models": yingce.CanvasSyncedModels(catalog), "defaultModels": yingce.CanvasDefaultModelMap(catalog)})
 	})
 
 	handleToggleChannel := func(w http.ResponseWriter, r *http.Request) {

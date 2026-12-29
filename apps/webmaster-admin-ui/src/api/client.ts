@@ -62,6 +62,7 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   query?: Record<string, string | number | boolean | undefined | null>;
   signal?: AbortSignal;
+  redirect?: RequestRedirect;
 }
 
 export function buildUrl(path: string, query?: RequestOptions["query"]) {
@@ -90,7 +91,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   let res: Response;
   let data: unknown = {};
   try {
-    res = await fetch(buildUrl(path, opts.query), { method, headers, body, signal, cache: "no-store" });
+    res = await fetch(buildUrl(path, opts.query), { method, headers, body, signal, cache: "no-store", redirect: opts.redirect });
     data = await res.json().catch((e) => {
       if ((e as Error).name === "TimeoutError") throw e;
       return {}; // 非 JSON 响应

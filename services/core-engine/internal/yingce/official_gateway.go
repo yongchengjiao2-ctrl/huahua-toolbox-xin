@@ -86,6 +86,21 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 
 func (g *OfficialGateway) handleListModels(w http.ResponseWriter) {
 	now := time.Now().Unix()
+	if g.channels.hasCanvasA6() {
+		var pricing *PricingStore
+		if g.tasks != nil {
+			pricing = g.tasks.PricingStore()
+		}
+		rows := make([]map[string]any, 0)
+		for _, m := range BuildCanvasModelCatalog(pricing, g.channels, g.registry) {
+			if m.Listed {
+				rows = append(rows, map[string]any{"id": m.ModelKey, "object": "model", "created": now, "owned_by": "huahua-official", "capability": m.Capability, "label": m.DisplayName, "basePoints": m.BasePoints})
+			}
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": rows})
+		return
+	}
 	var data []map[string]any
 	seen := make(map[string]bool)
 	if g.registry != nil {
@@ -203,10 +218,19 @@ func (g *OfficialGateway) resolveOfficialTextChannel(userID, selectedModel strin
 	var fallbackCreds map[string]string
 	var lastErr error
 	for _, prov := range candidates {
-		rec, creds, err := g.channels.ResolveForTask(userID, "", prov)
+		rec, creds, err := g.channels.ResolveForTaskWithModel(userID, "", prov, selectedModel)
 		if err != nil {
 			lastErr = err
 			continue
+		}
+		if rec.CanvasA6 {
+			var pricing *PricingStore
+			if g.tasks != nil {
+				pricing = g.tasks.PricingStore()
+			}
+			if _, err := canvasA6Provider(selectedModel, CapabilityText, pricing); err != nil {
+				return nil, nil, err
+			}
 		}
 		if rec.ExecutionMode != "local_synth" {
 			return rec, creds, nil
@@ -374,7 +398,11 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		upReq.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	upResp, err := g.httpClient.Do(upReq)
+	client := g.httpClient
+	if chRec.CanvasA6 {
+		client = noRedirectClient(client)
+	}
+	upResp, err := client.Do(upReq)
 	if err != nil {
 		_, _, _ = g.membership.RefundReservation(res.ID, "官方上游网络连接异常: "+err.Error())
 		writeOpenAIError(w, http.StatusBadGateway, "upstream_network_error", "连接花花官方算力节点失败，预冻结积分已全额原路退回")
@@ -388,7 +416,7 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		// Sanitize upstream error so raw URLs or keys can never leak
 		safeMsg := fmt.Sprintf("官方模型节点响应异常 (HTTP %d)，预扣积分已全额退回", upResp.StatusCode)
 		var parsedErr map[string]any
-		if json.Unmarshal(errBody, &parsedErr) == nil {
+		if !chRec.CanvasA6 && json.Unmarshal(errBody, &parsedErr) == nil {
 			if em, ok := parsedErr["error"].(map[string]any); ok {
 				if mStr, ok := em["message"].(string); ok && mStr != "" && !strings.Contains(strings.ToLower(mStr), "sk-") && !strings.Contains(mStr, "http") {
 					safeMsg = mStr + "（预扣积分已全额退回）"
@@ -396,6 +424,21 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 			}
 		}
 		writeOpenAIError(w, upResp.StatusCode, "upstream_error", safeMsg)
+		return
+	}
+
+	if chRec.CanvasA6 && stream {
+		started, complete := streamCanvasA6(w, upResp.Body, creds["apiKey"])
+		if complete {
+			_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
+		} else {
+			_, _, _ = g.membership.RefundReservation(res.ID, "A6 流式响应异常")
+			if !started {
+				writeOpenAIError(w, http.StatusBadGateway, "upstream_error", "模型没有返回有效结果，预扣积分已退回")
+			} else {
+				_, _ = io.WriteString(w, "data: {\"error\":{\"message\":\"模型响应中断，预扣积分已退回\"}}\n\n")
+			}
+		}
 		return
 	}
 
@@ -428,7 +471,14 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	respBytes, rErr := io.ReadAll(io.LimitReader(upResp.Body, 32<<20))
+	respBytes, rErr := io.ReadAll(io.LimitReader(upResp.Body, (32<<20)+1))
+	if chRec.CanvasA6 {
+		if ok, _ := validA6Chat(respBytes, creds["apiKey"], false); !ok || len(respBytes) > 32<<20 {
+			_, _, _ = g.membership.RefundReservation(res.ID, "A6 返回内容无效")
+			writeOpenAIError(w, http.StatusBadGateway, "upstream_error", "模型没有返回有效结果，预扣积分已退回")
+			return
+		}
+	}
 	if rErr != nil {
 		_, _, _ = g.membership.RefundReservation(res.ID, "读取上游响应失败")
 		writeOpenAIError(w, http.StatusBadGateway, "upstream_read_error", "读取官方模型响应失败，预扣积分已退回")
@@ -469,7 +519,7 @@ func (g *OfficialGateway) handleResponsesAPI(w http.ResponseWriter, r *http.Requ
 		"messages": messages,
 		"stream":   false,
 	})
-	rec := & bufferedResponseWriter{header: make(http.Header)}
+	rec := &bufferedResponseWriter{header: make(http.Header)}
 	cloneReq := r.Clone(r.Context())
 	cloneReq.Body = io.NopCloser(bytes.NewReader(chatPayload))
 	g.handleChatCompletions(rec, cloneReq, userID, actorName, teamID)
@@ -635,4 +685,3 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 	}
 	return b.body.Write(p)
 }
-

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { effectiveUserId, useConn } from "@/core/conn";
-import { openHuahuaCut, isInDesktopShell, openDetachedTool, setDesktopWindowPreset } from "@/core/desktop";
+import { openHuahuaCut, isInDesktopShell, isCanvasTool, openStandaloneCanvas, setDesktopWindowPreset } from "@/core/desktop";
 import { usePrefs } from "@/core/prefs";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
@@ -266,7 +266,6 @@ export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
 const CREATIVE_SPACES = new Set<SpaceId>([
   "preselect",
   "data",
-  "create",
   "script",
   "aiedit",
   "post",
@@ -371,7 +370,6 @@ const VALID: string[] = [
   "settings",
   "preselect",
   "data",
-  "create",
   "script",
   "aiedit",
   "post",
@@ -414,6 +412,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
   },
 
   enterStageMode: (seedToolId) => {
+    if (isCanvasTool(seedToolId)) { openStandaloneCanvas(); return; }
     useWindows.getState().exitMultiFrame();
     const winSt = useWindows.getState();
     let targetFocus = seedToolId || winSt.focusedId || "";
@@ -429,6 +428,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
   },
 
   swapStageMain: (toolId) => {
+    if (isCanvasTool(toolId)) { openStandaloneCanvas(); return; }
     if (!toolId || toolId === "home") return;
     ensureWinOpenInPool(toolId, true);
     set((st) => ({
@@ -438,6 +438,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
   },
 
   enterSplitMode: (preset, seedToolId) => {
+    if (isCanvasTool(seedToolId)) { openStandaloneCanvas(); return; }
     useWindows.getState().exitMultiFrame();
     const nextPreset = preset || get().splitPreset || "lr-2";
     const presetDef = SPLIT_PRESET_MAP.get(nextPreset) || SPLIT_PRESETS[0];
@@ -507,6 +508,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
   },
 
   setSplitSlotTool: (slotIndex, toolId) => {
+    if (isCanvasTool(toolId)) { openStandaloneCanvas(); return; }
     if (slotIndex < 0 || slotIndex > 3) return;
     const nextSlots = [...get().splitSlots];
     if (!toolId || toolId === "home") {
@@ -712,8 +714,7 @@ export function showDesk(view: DeskView) {
     return;
   }
   if (view === "create") {
-    useDesk.getState().setView("create");
-    routeToolOpenRespectingLayout("yingce-collab-canvas");
+    openStandaloneCanvas();
     return;
   }
   if (view === "skills") {
@@ -793,6 +794,7 @@ let pendingNavSubToolId = "";
 export function installWindowNavigation() {
   if (installed) return;
   installed = true;
+  window.addEventListener("huahua:canvas-popup-blocked", () => toast.error("请允许此网站打开弹窗，然后再点一次「花花画布」。"));
   setMainNavHandler((toolId, opts) => {
     const normalizedId = ["codex-edit", "drama-roughcut"].includes(toolId) ? "huahua-edit" : toolId;
     pendingNavSubToolId = opts.sub ? normalizedId : "";
@@ -841,6 +843,13 @@ export function installWindowNavigation() {
   // 启动时 URL 带 ?tool=xxx：直接打开该工具窗口
   const rawInitial = useRoute.getState().toolId;
   const initialTool = ["codex-edit", "drama-roughcut"].includes(rawInitial) ? "huahua-edit" : rawInitial;
+  if (useRoute.getState().form === "main" && (isCanvasTool(initialTool) || (initialTool === "home" && useRoute.getState().initialSpace === "create"))) {
+    const sub = useRoute.getState().sub;
+    useRoute.setState({ toolId: "home", sub: {} });
+    syncUrl("home");
+    queueMicrotask(() => openStandaloneCanvas({ sub }));
+    return;
+  }
   if (useRoute.getState().form === "main" && initialTool && initialTool !== "home") {
     useRoute.setState({ toolId: "home" });
     queueMicrotask(() => {

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -493,6 +494,11 @@ func publishSettingsKey(path string, key []byte, link func(string, string) error
 		if err := fallback.Close(); err != nil {
 			return err
 		}
+	}
+	// The file contents were flushed before publication. Windows does not
+	// support Sync on a directory handle, even when the new key is usable.
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	// Persist the published name, not only the inode's contents.
 	dir, err := os.Open(filepath.Dir(path))

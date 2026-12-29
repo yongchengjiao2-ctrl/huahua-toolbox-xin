@@ -413,7 +413,16 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
 
       {(isDownloading || state === "paused") && (
         <div className={s.updProgress}>
-          {status?.transfer?.source && <span>{status.transfer.source === "mirror" ? "GitHub 镜像" : "更新服务器"} · 切换 {status.transfer.switches} 次</span>}
+          {status?.transfer?.deltaTotal ? (
+            <span>{status.transfer.deltaBytes === status.transfer.deltaTotal
+              ? "正在合并差量包并校验安装文件…"
+              : `差量更新 · 已下载 ${((status.transfer.deltaBytes || 0) / 1048576).toFixed(1)} / ${(status.transfer.deltaTotal / 1048576).toFixed(1)} MB`}</span>
+          ) : status?.transfer?.source && (
+            <span>{status.transfer.source === "mirror" ? "GitHub 镜像" : "更新服务器"}
+              {status.transfer.reusedBytes > 0 && ` · 已复用 ${(status.transfer.reusedBytes / 1048576).toFixed(1)} MB`}
+              {status.transfer.switches > 0 && ` · 切换 ${status.transfer.switches} 次`}
+            </span>
+          )}
           <Progress value={status?.percent || 0} />
           <div className={s.updProgressMeta}>
             <span>{Math.round(status?.percent || 0)}%</span>

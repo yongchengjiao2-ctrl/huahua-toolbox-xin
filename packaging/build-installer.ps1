@@ -1,17 +1,26 @@
 param(
-    [string]$AppVersion = "6.9.29",
+    [string]$AppVersion = "6.9.30",
     [string]$YtDlpPath,
     [string]$YtDlpSha256,
     [string]$PreviousSetup,
+    # Pass the exact previous public installer plus version to build a verified update sidecar.
+    [string]$DeltaBaseSetup,
+    [string]$DeltaBaseVersion,
     # 花花画布 Agent 运行时内置的 node.exe（≥ 22.19）；不传则用 PATH 里的 node
     [string]$NodeExe,
     # 已从源码编好的 yingce-engine.exe（发版工作流先单独编译并校验）；不传则由 stage-huahua-canvas.ps1 现编
     [string]$YingceEngineExe
 )
 $ErrorActionPreference = "Stop"
+if ($DeltaBaseSetup -or $DeltaBaseVersion) {
+    if (-not $DeltaBaseSetup -or $DeltaBaseVersion -notmatch '^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$' -or $DeltaBaseVersion -eq $AppVersion) {
+        throw "请同时指定旧版完整安装包 -DeltaBaseSetup 和对应的版本号 -DeltaBaseVersion"
+    }
+    $DeltaBaseSetup = (Get-Item -LiteralPath $DeltaBaseSetup -ErrorAction Stop).FullName
+}
 $root = Split-Path -Parent $PSScriptRoot
 
-# Reproduce the 6.9.29 offline tools from the verified prior installer on a clean checkout:
+# Reproduce the 6.9.30 offline tools from the verified prior installer on a clean checkout:
 # ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
 if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
@@ -517,6 +526,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 )
 
 Write-Host "=== [5/5] 生成单文件零外部依赖通用安装包 HuahuaToolbox-Setup-x64.exe (嵌入金渐层品牌向导图) ===" -ForegroundColor Cyan
+if ($DeltaBaseSetup -and $DeltaBaseSetup -eq (Join-Path $distDir "HuahuaToolbox-Setup-x64.exe")) {
+    throw "请先将旧安装包保存到独立的版本目录"
+}
 $legacySetupExe = Join-Path $distDir "HuahuaToolbox-Setup-6.0.0-x64.exe"
 if (Test-Path $legacySetupExe) {
     Remove-Item $legacySetupExe -Force
@@ -547,4 +559,12 @@ foreach ($distBin in @("core-engine-linux-amd64", "core-engine-windows-amd64.exe
         $binSha = (Get-FileHash $binPath -Algorithm SHA256).Hash
         Write-Host "   已同步服务端二进制: $distBin ($($binItem.Length) bytes, SHA-256: $binSha)" -ForegroundColor Green
     }
+}
+
+if ($DeltaBaseSetup) {
+    Push-Location (Join-Path $root "services\core-engine")
+    try {
+        & $goExe run ./cmd/release-delta $DeltaBaseVersion $DeltaBaseSetup $setupExe (Join-Path $distDir "release-deltas")
+        if ($LASTEXITCODE -ne 0) { throw "差量包构建或校验失败" }
+    } finally { Pop-Location }
 }

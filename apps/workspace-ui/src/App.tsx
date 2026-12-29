@@ -144,7 +144,7 @@ function AppContent() {
 
   useEffect(() => {
     if (form === "standaloneChat") document.title = "花花聊天";
-    else if (form === "standaloneCanvas") document.title = "花花画布 · AI 漫剧与影视无限画布";
+    else if (form === "standaloneCanvas") document.title = "花花画布";
     else if (form === "petAgentPopup") document.title = "花花桌宠智能体";
   }, [form]);
 
@@ -155,7 +155,7 @@ function AppContent() {
       ) : form === "standaloneChat" ? (
         phase === "ready" ? <StandaloneChatApp /> : <BootScreen />
       ) : form === "standaloneCanvas" ? (
-        phase === "ready" ? <StandaloneCanvasApp /> : <BootScreen />
+        phase === "ready" || phase === "booting" ? <StandaloneCanvasApp /> : <BootScreen />
       ) : form === "detached" ? (
         <DetachedShell />
       ) : (

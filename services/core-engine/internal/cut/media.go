@@ -76,7 +76,7 @@ func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs 
 	defer os.Remove(tmp)
 	for _, back := range []int64{0, Second / 2, 2 * Second} { // 声音比画面长时，片尾可能没有画面，往前找一点
 		cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", float64(max(0, atUs-back))/1e6), "-i", m.Path,
-			"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d", height), "-q:v", "4", "-y", tmp)
+			"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d:out_range=pc,format=yuvj420p", height), "-q:v", "4", "-y", tmp)
 		hideWindow(cmd)
 		var log bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &log, &log

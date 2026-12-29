@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.29.0")]
-[assembly: AssemblyFileVersion("6.9.29.0")]
+[assembly: AssemblyVersion("6.9.30.0")]
+[assembly: AssemblyFileVersion("6.9.30.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -507,7 +507,7 @@ namespace HuahuaToolboxV6
             launchArgs = args != null ? args : new string[0];
             yingceOnlyMode = IsYingceStandaloneLaunch(launchArgs);
             adminOnlyMode = !yingceOnlyMode && IsHuahuaAdminStandaloneLaunch(launchArgs);
-            baseWindowTitle = adminOnlyMode ? "花花后台" : (yingceOnlyMode ? "花花画布 · AI 漫剧与影视无限画布" : DefaultWindowTitle);
+            baseWindowTitle = adminOnlyMode ? "花花后台" : (yingceOnlyMode ? "花花画布" : DefaultWindowTitle);
             Text = baseWindowTitle;
 
             // Default startup: golden-ratio Medium Studio Window (1220 x 770 logical px scaled by DPI,
@@ -555,9 +555,10 @@ namespace HuahuaToolboxV6
             {
                 Dock = DockStyle.Fill,
                 Stardust = customChromeActive,
+                CanvasStartup = yingceOnlyMode,
                 StatusText = adminOnlyMode
                     ? "正在唤醒花花后台…"
-                    : (yingceOnlyMode ? "正在启动…" : "正在启动…")
+                    : (yingceOnlyMode ? "正在唤醒花花画布…" : "正在启动…")
             };
             Controls.Add(bootSplash);
 
@@ -771,7 +772,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.29");
+                queryParts.Add("_hhv=6.9.30");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
@@ -917,7 +918,7 @@ namespace HuahuaToolboxV6
 
                 bootSplash.Visible = true;
                 bootSplash.BringToFront();
-                bootSplash.StatusText = "正在载入花花创作工作台…";
+                bootSplash.StatusText = yingceOnlyMode ? "正在载入花花画布…" : "正在载入花花创作工作台…";
 
                 string profileDir = Path.Combine(dataRoot, "webview-profile");
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, profileDir, null);
@@ -1034,7 +1035,7 @@ namespace HuahuaToolboxV6
             return scheme + "://" + host + portPart;
         }
 
-        private bool IsTrustedCoreOriginUrl(string rawUrl)
+        internal bool IsTrustedCoreOriginUrl(string rawUrl)
         {
             if (string.IsNullOrWhiteSpace(coreOrigin) || string.IsNullOrWhiteSpace(rawUrl))
                 return false;
@@ -1048,6 +1049,7 @@ namespace HuahuaToolboxV6
         {
             Action<bool, List<Dictionary<string, object>>, string, string> reply = delegate(bool ok, List<Dictionary<string, object>> cookies, string media, string reason)
             {
+                if (sourceCore == null || !IsTrustedCoreOriginUrl(sourceCore.Source)) return;
                 var resp = new Dictionary<string, object>
                 {
                     { "type", "platform_login_result" },
@@ -1065,7 +1067,7 @@ namespace HuahuaToolboxV6
                 reply(false, null, "", "unavailable");
                 return;
             }
-            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, pageUrl, renew, reply);
+            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, pageUrl, renew, reply, activeDataRoot);
             form.Show(this);
         }
 
@@ -1973,7 +1975,17 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "canvas_window_ready":
                     case "huahua_first_paint_ready":
+                        StandaloneChildWebForm canvasWindow;
+                        CoreWebView2 paintSource = sender as CoreWebView2;
+                        if (detachedToolForms.TryGetValue("yingce-collab-canvas", out canvasWindow) &&
+                            canvasWindow.OwnsCoreWebView(paintSource))
+                        {
+                            canvasWindow.CanvasReady(msgType == "canvas_window_ready");
+                            break;
+                        }
+                        if (webView == null || webView.IsDisposed || !ReferenceEquals(webView.CoreWebView2, paintSource)) break;
                         BeginInvoke(new Action(delegate
                         {
                             webFirstPaintReady = true;
@@ -3720,9 +3732,8 @@ namespace HuahuaToolboxV6
             string winTitle;
             if (isStandaloneCanvas)
             {
-                winTitle = string.IsNullOrWhiteSpace(title)
-                    ? "花花画布 · AI 漫剧与影视无限画布"
-                    : title.Trim();
+                safeTool = "yingce-collab-canvas";
+                winTitle = "花花画布";
             }
             else
             {
@@ -3759,7 +3770,8 @@ namespace HuahuaToolboxV6
                 existing.Activate();
                 if (!string.IsNullOrEmpty(cleanSub))
                 {
-                    await existing.NavigateOrSwitchChannelAsync(url, "");
+                    if (isStandaloneCanvas) existing.PostCanvasHandoff(cleanSub);
+                    else await existing.NavigateOrSwitchChannelAsync(url, "");
                 }
                 return;
             }
@@ -3773,11 +3785,25 @@ namespace HuahuaToolboxV6
                 new Size(900, 620),
                 false,
                 Icon,
-                "");
+                isStandaloneCanvas ? "HuahuaToolboxV6.HuahuaYingce" : "",
+                isStandaloneCanvas,
+                isStandaloneCanvas);
             child.FormClosed += delegate { detachedToolForms.Remove(safeTool); };
             detachedToolForms[safeTool] = child;
-            await child.NavigateOrSwitchChannelAsync(url, "");
-            child.Show();
+            if (isStandaloneCanvas) child.Show();
+            try
+            {
+                await child.NavigateOrSwitchChannelAsync(url, "");
+                if (!isStandaloneCanvas && !child.IsDisposed) child.Show();
+            }
+            catch
+            {
+                if (!child.IsDisposed)
+                {
+                    if (isStandaloneCanvas) child.ShowCanvasError();
+                    else child.Close();
+                }
+            }
         }
 
         private string lastChatToastKey = "";
@@ -4187,6 +4213,9 @@ namespace HuahuaToolboxV6
         private readonly WebView2 childWebView = new WebView2 { Dock = DockStyle.Fill };
         private readonly bool hideInsteadOfClose;
         private readonly string appUserModelId;
+        private readonly WarmBootSplashPanel canvasSplash;
+        private readonly Queue<string> canvasQueue = new Queue<string>();
+        private bool canvasReceiverReady;
         private bool initialized;
 
         public StandaloneChildWebForm(
@@ -4198,7 +4227,8 @@ namespace HuahuaToolboxV6
             bool hideOnUserClose,
             Icon appIcon,
             string explicitAppUserModelId,
-            bool warmWhiteBackground = false)
+            bool warmWhiteBackground = false,
+            bool canvasStartup = false)
         {
             ownerShell = owner;
             webEnv = env;
@@ -4230,6 +4260,25 @@ namespace HuahuaToolboxV6
             if (appIcon != null) Icon = appIcon;
 
             Controls.Add(childWebView);
+            if (canvasStartup)
+            {
+                canvasSplash = new WarmBootSplashPanel(AppDomain.CurrentDomain.BaseDirectory)
+                {
+                    Dock = DockStyle.Fill, CanvasStartup = true, StatusText = "正在唤醒花花画布…"
+                };
+                Controls.Add(canvasSplash);
+                canvasSplash.BringToFront();
+                childWebView.NavigationStarting += delegate { canvasReceiverReady = false; };
+                childWebView.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
+                {
+                    if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) ShowCanvasError();
+                };
+                Shown += async delegate
+                {
+                    await Task.Delay(30000);
+                    if (!IsDisposed && canvasSplash.Visible) ShowCanvasError();
+                };
+            }
 
             FormClosing += delegate(object s, FormClosingEventArgs e)
             {
@@ -4279,13 +4328,55 @@ namespace HuahuaToolboxV6
                    ReferenceEquals(childWebView.CoreWebView2, core);
         }
 
+        public void ShowCanvasError()
+        {
+            if (canvasSplash == null || IsDisposed) return;
+            canvasSplash.Visible = true;
+            canvasSplash.BringToFront();
+            canvasSplash.SetErrorState("画布窗口加载失败，请关闭本窗口后重新打开。");
+        }
+
+        public void CanvasReady(bool receiverReady)
+        {
+            if (canvasSplash == null || IsDisposed) return;
+            canvasSplash.StopAnimation();
+            canvasSplash.Visible = false;
+            if (!receiverReady) return;
+            canvasReceiverReady = true;
+            FlushCanvasQueue();
+        }
+
+        public void PostCanvasHandoff(string subQuery)
+        {
+            if (canvasSplash == null || string.IsNullOrEmpty(subQuery)) return;
+            canvasQueue.Enqueue(subQuery);
+            FlushCanvasQueue();
+        }
+
+        private void FlushCanvasQueue()
+        {
+            if (!canvasReceiverReady || IsDisposed || childWebView.IsDisposed) return;
+            var core = childWebView.CoreWebView2;
+            if (core == null || !ownerShell.IsTrustedCoreOriginUrl(core.Source)) return;
+            while (canvasQueue.Count > 0)
+            {
+                core.PostWebMessageAsJson(JsonHelper.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "canvas_handoff" }, { "subQuery", canvasQueue.Peek() }
+                }));
+                canvasQueue.Dequeue();
+            }
+        }
+
         public async Task NavigateOrSwitchChannelAsync(string targetUrl, string channelId)
         {
             if (IsDisposed) return;
             if (!initialized)
             {
                 await childWebView.EnsureCoreWebView2Async(webEnv);
+                if (IsDisposed || childWebView.IsDisposed) return;
                 await ownerShell.ConfigureWebViewBridgeAsync(childWebView.CoreWebView2);
+                if (IsDisposed || childWebView.IsDisposed) return;
                 initialized = true;
                 childWebView.CoreWebView2.Navigate(targetUrl);
                 return;
@@ -4588,6 +4679,7 @@ namespace HuahuaToolboxV6
         private string statusText = "正在启动…";
         private bool isError;
         private int tickCount;
+        public bool CanvasStartup { get; set; }
 
         public string StatusText
         {
@@ -4896,13 +4988,13 @@ namespace HuahuaToolboxV6
             using (var titleBrush = new SolidBrush(Color.FromArgb(43, 33, 23)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                g.DrawString("花花工具箱", titleFont, titleBrush, new RectangleF(24f, cyText + 38f, w - 48f, 34f), sfCenter);
+                g.DrawString(CanvasStartup ? "花花画布" : "花花工具箱", titleFont, titleBrush, new RectangleF(24f, cyText + 38f, w - 48f, 34f), sfCenter);
             }
             using (var tagFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular))
             using (var tagBrush = new SolidBrush(Color.FromArgb(163, 146, 126)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                g.DrawString("短剧与 AI 漫剧创作工作台", tagFont, tagBrush, new RectangleF(24f, cyText + 70f, w - 48f, 22f), sfCenter);
+                g.DrawString(CanvasStartup ? "AI 漫剧与影视无限画布" : "短剧与 AI 漫剧创作工作台", tagFont, tagBrush, new RectangleF(24f, cyText + 70f, w - 48f, 22f), sfCenter);
             }
 
             using (var subFont = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular))

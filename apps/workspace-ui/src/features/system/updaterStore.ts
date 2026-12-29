@@ -50,7 +50,7 @@ export interface UpdateStatus {
   downloadedBytes: number;
   totalBytes: number;
   percent: number;
-  transfer?: {source: string; switches: number; reusedBytes: number; failures?: Record<string,number>};
+  transfer?: {source: string; switches: number; reusedBytes: number; deltaBytes?: number; deltaTotal?: number; failures?: Record<string,number>};
   speedBytesPerSec: number;
   etaSeconds: number;
   localFilePath?: string;

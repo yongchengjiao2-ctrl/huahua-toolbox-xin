@@ -9,7 +9,7 @@ import { PROTECTED_SKILL_NOTICE, isProtectedSkill, skillToMarkdown } from "@/mod
  *
  * 点按钮只负责打开花花画布，并在路由参数里带上素材 / 技能编号；内容由画布宿主（EmbeddedYingceCanvasHost）
  * 用当前账号读取后交给画布，画布里选好放进哪张画布、真正放好以后才算成功。
- * 只传编号，所以内嵌窗口、独立大窗、桌面壳另开的窗口都走同一条路。
+ * 仅传编号，由独立画布窗口使用当前登录身份取回内容。
  */
 const CANVAS_TOOL = "yingce-collab-canvas";
 const TEXT_KEY_PREFIX = "huahua:canvas-text:";

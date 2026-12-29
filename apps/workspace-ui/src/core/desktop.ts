@@ -260,6 +260,7 @@ export function onDesktopMessage(type: string, handler: Handler): () => void {
 
 /** 在独立任务栏窗口打开工具（桌面壳）或新浏览器窗口（Web） */
 export function openDetachedTool(toolId: string, title: string, sub?: Record<string, string>) {
+  if (isCanvasTool(toolId)) { openStandaloneCanvas({ sub }); return; }
   if (["huahua-edit","codex-edit","drama-roughcut"].includes(toolId) && isInDesktopShell()) { openHuahuaCut(); return; }
   const qs = new URLSearchParams();
   if (sub) {
@@ -297,28 +298,40 @@ export function openStandaloneChat(channelId: string) {
   window.open(url, "HuahuaStandaloneChat", "width=1080,height=760,resizable=yes");
 }
 
-/** 打开独立版《花花画布》创作软件（不嵌入工具箱，独立任务栏窗口或独立 /canvas/ 页面） */
-export function openStandaloneCanvas(opts?: { roomId?: string; sub?: Record<string, string> }) {
-  const params: Record<string, string> = {
-    standaloneCanvas: "1",
-    ...(opts?.sub || {}),
-  };
-  if (opts?.roomId) params.roomId = opts.roomId;
+export function isCanvasTool(id?: string | null) {
+  return id === "yingce-collab-canvas" || id === "collab-canvas";
+}
 
+let canvasWindow: Window | null = null;
+export function openStandaloneCanvas(opts?: { roomId?: string; sub?: Record<string, string> }) {
+  const params = new URLSearchParams(opts?.sub);
+  if (opts?.roomId) params.set("roomId", opts.roomId);
+  params.delete("standaloneCanvas");
+  const subQuery = params.toString();
   if (isInDesktopShell()) {
-    openDetachedTool("yingce-collab-canvas", "花花画布 · AI 漫剧与影视无限画布", params);
-    return;
+    return postDesktopShellMessage({
+      type: "open_detached_tool", action: "open_detached_tool",
+      toolId: "yingce-collab-canvas", title: "花花画布", subQuery,
+    });
   }
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v && k !== "standaloneCanvas") qs.set(k, v);
+  // 聚焦已有窗口时不导航，避免把正在编辑的画布重置到首页。
+  if (canvasWindow && !canvasWindow.closed) {
+    try {
+      if (canvasWindow.location.origin === location.origin && canvasWindow.location.pathname.startsWith("/canvas/")) {
+        canvasWindow.focus();
+        if (subQuery) canvasWindow.postMessage({ type: "canvas_handoff", subQuery }, location.origin);
+        return true;
+      }
+    } catch { /* 已导航到其他站点，不向它发送素材 */ }
   }
-  const qStr = qs.toString();
-  const url = `${location.origin}/canvas/${qStr ? `?${qStr}` : ""}`;
-  const win = window.open(url, "HuahuaStandaloneCanvas");
-  if (!win) {
-    location.href = url;
+  const url = location.origin + "/canvas/" + (subQuery ? "?" + subQuery : "");
+  canvasWindow = window.open(url, "HuahuaStandaloneCanvas", "popup=yes,width=1440,height=900,resizable=yes");
+  if (!canvasWindow) {
+    // 浏览器拦截弹窗时留在原工作区，不能用画布覆盖正在使用的页面。
+    window.dispatchEvent(new Event("huahua:canvas-popup-blocked"));
+    return false;
   }
+  return true;
 }
 
 /**
@@ -943,7 +956,7 @@ export function openExternalUrl(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-/** reason：没成功的原因，missing 没有登录、expired 登录凭证已过期、unavailable 窗口打不开 */
+/** reason：没成功的原因，missing 没有登录、expired 登录凭证已过期、unavailable 窗口打不开、tiktok_network 打开代理设置 */
 export type PlatformLoginResult = { ok: boolean; cookies: unknown[]; media?: string; reason?: string };
 
 /** 在客户端弹出 TikTok / 抖音 登录窗口；拿到有效登录才返回 ok。网页端不可用。

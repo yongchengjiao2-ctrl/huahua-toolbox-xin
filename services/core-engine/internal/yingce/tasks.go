@@ -823,6 +823,10 @@ func (tm *TaskManager) executeTask(ctx context.Context, task *GenerationTask, in
 
 	if execErr != nil {
 		cancelled := errors.Is(execErr, context.Canceled) || ctx.Err() != nil
+		if chRec.CanvasA6 {
+			tm.failAndRefund(task, "A6 模型请求未完成，预扣积分已退回。请联系管理员检查渠道和模型。", cancelled, nil)
+			return
+		}
 		if diag == nil {
 			diag = ExtractDiagnostic(execErr)
 		}
@@ -1031,7 +1035,11 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 	}
 	resolvedURL := httpReq.URL.String()
 	reqStarted := time.Now()
-	resp, err := tm.httpClient.Do(httpReq)
+	client := tm.httpClient
+	if chRec.CanvasA6 {
+		client = noRedirectClient(client)
+	}
+	resp, err := client.Do(httpReq)
 	reqLatency := time.Since(reqStarted).Milliseconds()
 	if err != nil {
 		diag := DiagnoseNetworkError(resolvedURL, err, reqLatency)
@@ -1044,6 +1052,9 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 		return "", "", nil, nil, &diag, &UpstreamDiagnosticError{Diag: diag, Err: rErr}
 	}
 
+	if chRec.CanvasA6 && (resp.StatusCode < 200 || resp.StatusCode >= 300 || bytes.Contains(rawBody, []byte(creds["apiKey"]))) {
+		return "", "", nil, nil, nil, errors.New("A6 返回无效响应")
+	}
 	parsed, err := ParseUpstreamResponseWithDiagnostic(prov, resolvedURL, resp.StatusCode, rawBody, resp.Header.Get("Content-Type"), "", reqLatency)
 	if err != nil {
 		return "", "", nil, nil, ExtractDiagnostic(err), err
@@ -1076,7 +1087,7 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 			}
 			pollURL := pollReq.URL.String()
 			pStart := time.Now()
-			pResp, pErr := tm.httpClient.Do(pollReq)
+			pResp, pErr := client.Do(pollReq)
 			pLat := time.Since(pStart).Milliseconds()
 			if pErr != nil {
 				if ctx.Err() != nil {
@@ -1092,6 +1103,9 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 			consecutiveNetErrs = 0
 			pBytes, _ := io.ReadAll(io.LimitReader(pResp.Body, 32<<20))
 			_ = pResp.Body.Close()
+			if chRec.CanvasA6 && bytes.Contains(pBytes, []byte(creds["apiKey"])) {
+				return "", "", nil, nil, nil, errors.New("A6 返回无效响应")
+			}
 			parsed, err = ParseUpstreamResponseWithDiagnostic(prov, pollURL, pResp.StatusCode, pBytes, pResp.Header.Get("Content-Type"), parsed.TaskID, pLat)
 			if err != nil {
 				return "", "", nil, nil, ExtractDiagnostic(err), err
@@ -1121,10 +1135,13 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 	if len(parsed.BinaryBytes) == 0 && len(parsed.MediaURLs) == 0 && len(parsed.DataURLs) == 0 && parsed.Text == "" && prov != nil && prov.Result != nil && parsed.TaskID != "" {
 		resReq, rErr := BuildUpstreamHTTPRequest(ctx, prov, *prov.Result, chRec.BaseURL, creds, genReq, parsed.TaskID)
 		if rErr == nil {
-			rResp, dErr := tm.httpClient.Do(resReq)
+			rResp, dErr := client.Do(resReq)
 			if dErr == nil {
 				rBytes, _ := io.ReadAll(io.LimitReader(rResp.Body, 50<<20))
 				_ = rResp.Body.Close()
+				if chRec.CanvasA6 && bytes.Contains(rBytes, []byte(creds["apiKey"])) {
+					return "", "", nil, nil, nil, errors.New("A6 返回无效响应")
+				}
 				if rResp.StatusCode < 400 && len(rBytes) > 0 {
 					parsed.BinaryBytes = rBytes
 					parsed.BinaryMIME = rResp.Header.Get("Content-Type")

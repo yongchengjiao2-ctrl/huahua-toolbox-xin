@@ -783,6 +783,9 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 	}
 
 	if q.Get("blockmap") == "1" && rel.SHA256 != "" && strings.EqualFold(rel.SHA256, q.Get("sha256")) {
+		if s.serveReleaseDelta(w, r, rel.Version, rel.SHA256, st.Size()) {
+			return
+		}
 		blocks, e := releaseblocks.Index(f)
 		if e != nil {
 			writeAnyErr(w, e)

@@ -1,0 +1,81 @@
+.hh-canvas-start {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 39%, #fff 0%, #fffaf2 50%, #ffefd8 100%);
+  color: #442f1d;
+  isolation: isolate;
+}
+.hh-canvas-start::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(circle, #ac753f38 1px, transparent 1.3px) center / 22px 22px;
+  mask-image: radial-gradient(ellipse 46% 43% at 50% 41%, transparent 15%, #000 55%, transparent);
+}
+.hh-canvas-start h1 {
+  margin: 18px 0 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .06em;
+}
+.hh-canvas-start p {
+  margin: 6px 0 18px;
+  color: #856042;
+  font-size: 14px;
+}
+.hh-canvas-sequence {
+  position: relative;
+  width: 360px;
+  height: 146px;
+  flex: none;
+  margin-top: -5vh;
+  color: #be5911;
+}
+.hh-canvas-sequence > svg {
+  position: absolute;
+  inset: 0;
+  stroke: #efae61;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 4 6;
+  animation: hh-canvas-connect 1.2s linear infinite;
+}
+.hh-canvas-sequence img {
+  width: 104px;
+  height: 104px;
+  position: absolute;
+  left: 128px;
+  top: 16px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px #ea842438);
+  animation: hh-canvas-float 2.5s ease-in-out infinite;
+}
+.hh-canvas-sequence span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid #f4d3aa;
+  box-shadow: 0 6px 15px #b05a0714;
+  background: #fffaf3;
+  animation: hh-canvas-appear .44s cubic-bezier(.2,.7,.25,1) both;
+}
+.hh-canvas-sequence span:nth-of-type(1) { left: 13px; top: 61px; }
+.hh-canvas-sequence span:nth-of-type(2) { left: 301px; top: 1px; animation-delay: .13s; }
+.hh-canvas-sequence span:nth-of-type(3) { left: 290px; top: 96px; animation-delay: .26s; }
+.hh-canvas-sequence span svg { width: 21px; height: 21px; stroke-width: 1.7; }
+@keyframes hh-canvas-appear { from { opacity: 0; transform: scale(.85) translateY(6px); } }
+@keyframes hh-canvas-connect { to { stroke-dashoffset: -20; } }
+@keyframes hh-canvas-float { 50% { transform: translateY(-5px); } }
+@media (max-width: 380px) { .hh-canvas-sequence { transform: scale(.76); } }
+@media (prefers-reduced-motion: reduce) { .hh-canvas-sequence > * { animation: none; } }

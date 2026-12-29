@@ -599,6 +599,24 @@ func registerTeamAndOfficialGatewayRoutes(
 				return
 			}
 		}
+		if mode == "local" && internal {
+			if caller.requireLogin {
+				// An authenticated local-only project may load its own read-only
+				// metadata. Never forward the local session or allow paid requests.
+				if caller.offlineReads && r.Method == http.MethodGet && teamID == "" {
+					switch strings.TrimRight(subpath, "/") {
+					case "/v1/huahua/wallet", "/v1/huahua/price-state", "/v1/models", "/huahua/wallet", "/huahua/price-state", "/models":
+						officialGw.ServeSubpath(w, r, subpath, caller.userID, caller.displayName, "")
+						return
+					}
+				}
+				writeErr(w, http.StatusUnauthorized, "请在花花工具箱重新登录官网账号后使用画布模型")
+				return
+			}
+			if caller.cloudServer != "" {
+				remoteURL = caller.cloudServer
+			}
+		}
 		if mode == "local" && remoteURL != "" {
 			if internal {
 				// 本机网关 Key 云端不认，也不该发给云端；换成操作者自己的登录令牌，由云端按令牌扣本人的积分。
@@ -635,7 +653,9 @@ func registerTeamAndOfficialGatewayRoutes(
 			if mID := r.Header.Get(licensing.HeaderMachineID); mID != "" {
 				upReq.Header.Set(licensing.HeaderMachineID, mID)
 			}
-			upResp, doErr := proxyClient.Do(upReq)
+			gatewayClient := *proxyClient
+			gatewayClient.CheckRedirect = rejectCanvasRedirect
+			upResp, doErr := gatewayClient.Do(upReq)
 			if doErr != nil {
 				writeErr(w, http.StatusBadGateway, "连接花花官方云端算力网关失败，请检查网络连接")
 				return

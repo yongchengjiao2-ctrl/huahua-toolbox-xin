@@ -52,7 +52,7 @@ export function TikTokProxy({ disabled, openAt }: { disabled: boolean; openAt: n
         if (!settings) throw new Error("请更新本地核心程序后重试");
         setSaved(settings);
         setDraft(settings);
-        setMessage(settings.address ? "已保存，下一次扫描和下载时生效。" : "已恢复默认网络。");
+        setMessage(settings.address ? "已保存，重新打开 TikTok 登录窗口即可生效，扫描和下载也会使用此代理。" : "已恢复默认网络。");
       }
     } catch (err) {
       setMessage(errMsg(err));
@@ -72,7 +72,7 @@ export function TikTokProxy({ disabled, openAt }: { disabled: boolean; openAt: n
           <button className={s.mini} type="button" onClick={() => run("import")}>导入系统代理</button>
         </div>
         <label><input type="checkbox" checked={draft.forceUS} onChange={e => change({ ...draft, forceUS: e.target.checked })}/> 强制使用美国代理</label>
-        <p>请在代理软件中选择美国节点并开启全局代理。强制模式会在扫描及每集下载前通过 Cloudflare 检测出口，检测失败或地区非美国时停止。仅影响 TikTok 扫描和下载，登录窗口沿用系统网络。</p>
+        <p>请填写这台电脑上的代理地址和端口，测试通过后保存。TikTok 登录、扫描和下载会共用此设置，其他平台不受影响。强制美国模式会在扫描及每集下载前检查出口地区。</p>
         <div>
           <button className={s.loginBtn} type="button" disabled={!draft.address} onClick={() => run("save")}>保存代理</button>
           <button className={s.mini} type="button" disabled={!draft.address} onClick={() => run("test")}>测试连接</button>

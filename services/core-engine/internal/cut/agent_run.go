@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -203,7 +204,16 @@ func (e *Engine) saveAgentLocked(s *agentSession) error {
 	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(path+".tmp", path)
+	// Windows may deny replacement for an instant while the UI or an
+	// antivirus scanner has the prior state open. Preserve atomic replacement
+	// and the existing file even if every attempt fails.
+	for retry := 0; ; retry++ {
+		err := os.Rename(path+".tmp", path)
+		if err == nil || runtime.GOOS != "windows" || retry == 6 || errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		time.Sleep(time.Millisecond * (4 << retry))
+	}
 }
 
 func (e *Engine) updateAgent(s *agentSession, fn func()) {

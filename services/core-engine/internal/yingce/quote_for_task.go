@@ -73,6 +73,13 @@ func (tm *TaskManager) QuoteForTask(in SubmitTaskInput) (TaskQuotePlan, error) {
 		selectedModel = strings.TrimSpace(chRec.DefaultModel)
 	}
 
+	if chRec.CanvasA6 {
+		providerID, err = canvasA6Provider(selectedModel, capKind, tm.PricingStore())
+		if err != nil {
+			return TaskQuotePlan{}, err
+		}
+	}
+
 	plan := TaskQuotePlan{
 		Capability:    capKind,
 		ProviderID:    providerID,
