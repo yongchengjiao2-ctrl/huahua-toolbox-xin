@@ -18,6 +18,7 @@ import "./stage.css";
 
 export const PREVIEW_BIG = "cut-preview-big";
 const SNAP = 6; // 离对齐线多少像素时吸住
+const SNAP_TEXT = 10; // 文字对左右中线吸得紧一点：字幕默认就该在中间
 const CLICK = 4; // 移动不到这么多像素算点击
 
 /** 正在画面上拖动或改字：Esc 先归它用 */
@@ -163,19 +164,20 @@ export function StageLayer({ w, h, onBig, children }: { w: number; h: number; on
       const { w: W, h: H } = size.current, b = bounds(box);
       if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; } // 按住 Shift 只走直线
       // 对齐线：锚点对画面中心，四边对画面边缘；按住 Ctrl 不吸
-      const snap = (d: number, mid: number, lo: number, hi: number, len: number): [number, number | undefined] => {
+      const snap = (d: number, mid: number, lo: number, hi: number, len: number, pull = SNAP): [number, number | undefined] => {
         if (ev.ctrlKey || ev.metaKey) return [d, undefined];
+        if (Math.abs(len / 2 - (mid + d)) < pull) return [len / 2 - mid, len / 2]; // 先认中线
         let best: [number, number | undefined] = [d, undefined], near = SNAP;
-        for (const [now, line] of [[mid, len / 2], [lo, 0], [hi, len]]) {
+        for (const [now, line] of [[lo, 0], [hi, len]]) {
           const off = line - (now + d);
           if (Math.abs(off) < near) { near = Math.abs(off); best = [d + off, line]; }
         }
         return best;
       };
-      const [sx, lx] = snap(dx, box.ax, b.l, b.r, W), [sy, ly] = snap(dy, box.ay, b.t, b.b, H);
+      const [sx, lx] = snap(dx, box.ax, b.l, b.r, W, isText(c) ? SNAP_TEXT : SNAP), [sy, ly] = snap(dy, box.ay, b.t, b.b, H);
       lines(lx, ly);
       const x = r4(x0 + sx / (W / 2)), y = r4(y0 - sy / (H / 2));
-      return { values: { ...(sx && { x }), ...(sy && { y }) }, text: `X ${Math.round(x * 100)}  Y ${Math.round(y * 100)}` };
+      return { values: { ...(sx && { x }), ...(sy && { y }) }, text: `${lx === W / 2 ? "左右居中" : `X ${Math.round(x * 100)}`}  Y ${Math.round(y * 100)}` };
     }, click);
   };
 

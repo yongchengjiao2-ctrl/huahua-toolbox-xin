@@ -244,6 +244,9 @@ func (s *Server) Handler() http.Handler {
 		if !readJSON(w, r, &a) {
 			return
 		}
+		for i := range a.Ops {
+			a.Ops[i].hand = true // 界面上的都是用户自己改的
+		}
 		p, res, err := s.E.DoExpected(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops, a.ExpectedRev)
 		var conflict *RevisionConflict
 		if errors.As(err, &conflict) {
@@ -323,6 +326,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		http.ServeFile(w, r, m.Path)
+	})
+	api("GET /api/cut/projects/{id}/media-times", func(w http.ResponseWriter, r *http.Request) {
+		times, pending, err := s.E.MediaTimes(r.PathValue("id"))
+		reply(w, map[string]any{"times": times, "pending": pending}, err)
 	})
 	api("GET /api/cut/projects/{id}/media/{mid}/info", func(w http.ResponseWriter, r *http.Request) {
 		d, err := s.E.MediaDetail(r.Context(), r.PathValue("id"), r.PathValue("mid"))
