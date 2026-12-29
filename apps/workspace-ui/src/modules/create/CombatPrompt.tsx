@@ -13,7 +13,7 @@ import {
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg } from "@/core/api";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
-import { navigate } from "@/core/router";
+import { openTextsInCanvas } from "@/core/canvasHandoff";
 import {
   Badge,
   Button,
@@ -147,7 +147,6 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
   });
 
   const gen = useGeneration<CombatResult>("combat");
-  const [pushing, setPushing] = useState(false);
 
   useEffect(() => {
     api
@@ -197,22 +196,16 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePushCanvas = async () => {
+  const handlePushCanvas = () => {
     const segments = gen.result?.segments;
     if (!segments?.length) return;
-    setPushing(true);
-    try {
-      const res = await api.post<{ addedNodeIds: string[] }>("/api/v1/creation/combat-prompt/push-canvas", {
-        roomId: "room-main-studio",
-        segments,
-      });
-      toast.success(`已推送 ${res.addedNodeIds?.length || segments.length} 个连续分镜节点至协作画布`);
-      navigate("yingce-collab-canvas");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setPushing(false);
-    }
+    openTextsInCanvas(
+      `打戏分镜 · ${segments.length} 段`,
+      segments.map((seg) => ({
+        title: `${seg.index}. ${seg.title}${seg.timeRangeLabel ? `（${seg.timeRangeLabel}）` : ""}`,
+        content: seg.fullPrompt,
+      }))
+    );
   };
 
   const handleSendToMangaHost = (text: string) => {
@@ -486,8 +479,8 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
                   >
                     导出 .md
                   </Button>
-                  <Button size="sm" variant="soft" icon={<Waypoints size={13} />} loading={pushing} onClick={handlePushCanvas}>
-                    推送画布
+                  <Button size="sm" variant="soft" icon={<Waypoints size={13} />} onClick={handlePushCanvas}>
+                    入画布
                   </Button>
                 </>
               )

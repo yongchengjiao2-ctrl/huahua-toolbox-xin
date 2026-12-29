@@ -83,7 +83,9 @@ test("ordinary accounts switch real themes and avatars without changing site con
         useAppearancePreferencesStore.getState().update("creator-a", { skinId: "classic", avatar: "classic" });
     });
     expect(output.dataset.skin).toBe("classic");
-    expect(output.dataset.type).toBe("bundle");
+    // HC-27：上游的「默认小人」视频不再发布，旧选择换成同一角色的静态形象。
+    expect(output.dataset.avatar).toBe("preset:bluefox");
+    expect(output.dataset.type).toBe("image");
     expect(output.dataset.bundle).toBe("");
     expect(output.dataset.name).toBe("测试助手");
     expect(useAppearanceStore.getState().appearance).toBe(site);
@@ -99,7 +101,7 @@ test("ordinary accounts switch real themes and avatars without changing site con
     });
     expect(output.dataset.type).toBe("orb");
     await account("creator-a");
-    expect(output.dataset.type).toBe("bundle");
+    expect(output.dataset.type).toBe("image");
     expect(output.dataset.skin).toBe("longying-ink");
     await account(null);
     expect(output.dataset.bundle).toBe("site-bundle");

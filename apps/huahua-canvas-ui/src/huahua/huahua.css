@@ -142,3 +142,91 @@
 @media (max-width: 900px) { .huahua-ops-sync { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 main.admin-unauthorized { display: grid; place-items: center; height: 100%; min-height: 100%; }
 .admin-unauthorized-card a { display: inline-block; margin-top: 12px; text-decoration: underline; }
+
+/* HC-27：花花小猫形象。正脸接近正方形，状态点贴着右耳上方，呼吸沿用上游静态形象的动画。 */
+.huahua-cat {
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+}
+
+.huahua-cat.is-welcome {
+    margin: 0 auto var(--space-5);
+}
+
+.canvas-agent-launcher > .huahua-cat {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+
+.canvas-agent-launcher.is-capsule > .huahua-cat {
+    position: static;
+    margin: 0;
+}
+
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-image {
+    filter: drop-shadow(0 8px 12px rgb(0 0 0 / 16%));
+}
+
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-status {
+    top: 4%;
+    right: 4%;
+}
+
+/* HC-27：「入画布」选择放进哪张画布。 */
+.huahua-incoming {
+    display: grid;
+    gap: 8px;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px;
+}
+
+.huahua-incoming-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--foreground);
+    text-align: left;
+    cursor: pointer;
+}
+
+.huahua-incoming-item:hover,
+.huahua-incoming-item:focus-visible {
+    border-color: color-mix(in srgb, var(--foreground) 36%, transparent);
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    outline: none;
+}
+
+.huahua-incoming-item.is-primary {
+    font-weight: 600;
+}
+
+.huahua-incoming-item svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+}
+
+.huahua-incoming-item span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.huahua-incoming-item small,
+.huahua-incoming-label {
+    margin: 0;
+    color: color-mix(in srgb, var(--foreground) 60%, transparent);
+    font-size: 12px;
+}

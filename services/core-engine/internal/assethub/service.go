@@ -1216,6 +1216,17 @@ func (s *Service) ImportAssetToCanvas(actor Actor, req CanvasImportRequest, onIm
 	if err != nil {
 		return nil, err
 	}
+	if req.RecordOnly {
+		res := &CanvasImportResult{AssetID: item.ID, AssetName: item.Name, AssetKind: item.Kind, Nodes: []CanvasImportNode{}, Edges: []CanvasImportEdge{}, ImportedAt: s.now()}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if cur, ok := s.assets[item.ID]; ok {
+			cur.ImportsCount++
+			res.ImportsCount = cur.ImportsCount
+			_ = s.persistLocked()
+		}
+		return res, nil
+	}
 	roomID := strings.TrimSpace(req.TargetRoomID)
 	if roomID == "" {
 		roomID = "room-main-studio"

@@ -14,6 +14,7 @@ import { TeamInvitationCenter } from "@/components/layout/team-invitation-center
 import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
 import { AgentPageActivity } from "@/components/layout/agent-page-activity";
 import { getFeatureAvailability } from "@/services/api/auth";
+import { HuahuaIncomingHost } from "@/huahua/incoming-host";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
 
@@ -121,6 +122,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             )}
             {globalAgent}
             {userId ? <AgentPageActivity /> : null}
+            {userId && !adminWorkspace ? <HuahuaIncomingHost key={`incoming:${userId}`} /> : null}
             {!adminWorkspace && userId && teamsEnabled ? (
                 <>
                     <TeamSpaceDirectoryHost key={`directory:${userId}`} userId={userId} />

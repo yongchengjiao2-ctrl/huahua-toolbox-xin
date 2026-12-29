@@ -327,6 +327,8 @@ type CanvasImportRequest struct {
 	AnchorX        float64 `json:"anchorX,omitempty"`
 	AnchorY        float64 `json:"anchorY,omitempty"`
 	SyncYingce     *bool   `json:"syncYingce,omitempty"`
+	// RecordOnly（HC-27）：花花画布已经自己把素材放好，这里只核对权限并记一次「入画布」次数，不写旧协作房间。
+	RecordOnly bool `json:"recordOnly,omitempty"`
 }
 
 // CanvasImportResult is returned by POST /api/v1/assets/import-canvas.
