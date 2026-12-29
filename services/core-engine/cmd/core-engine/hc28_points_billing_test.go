@@ -215,6 +215,21 @@ func TestHC28GatewayFollowsAdminSwitch(t *testing.T) {
 				if code, out := h.call("PUT", adminaccess.PointsBilling, rootTok, string(body)); code != 200 {
 					t.Fatalf("%d %v", code, out)
 				}
+				if billing {
+					// 刚打开收费、用户还没确认：不生成、不扣
+					hold, _, _, _ := h.app.Membership.GetState(uid)
+					if code, out := h.call("POST", gw+"/images/generations", tok, `{"model":"gpt-image-1","prompt":"猫"}`); code != 409 {
+						t.Fatalf("确认前应拒绝: %d %v", code, out)
+					}
+					if now, _, _, _ := h.app.Membership.GetState(uid); now.TotalAvailableMicros() != hold.TotalAvailableMicros() || now.ReservedMicros != 0 {
+						t.Fatal("拒绝时不应扣积分")
+					}
+					_, state := h.call("GET", gw+"/huahua/price-state", tok, "")
+					ack, _ := json.Marshal(map[string]any{"epoch": state["epoch"]})
+					if code, out := h.call("POST", gw+"/huahua/price-ack", tok, string(ack)); code != 200 {
+						t.Fatalf("%d %v", code, out)
+					}
+				}
 				before, _, _, _ := h.app.Membership.GetState(uid)
 				_, quote := h.call("POST", gw+"/huahua/quote", tok, `{"kind":"image","model":"gpt-image-1","prompt":"猫"}`)
 				_, estimate := h.call("POST", "/api/v1/yingce/pricing/estimate", tok, `{"nodeKind":"image","selectedModel":"gpt-image-1","prompt":"猫"}`)
@@ -264,6 +279,12 @@ func TestHC28LocalSwitchCannotTouchCloud(t *testing.T) {
 	code, out := local.call("POST", gw+"/images/generations", cloudTok, `{"model":"gpt-image-1","prompt":"猫"}`)
 	if code != 200 {
 		t.Fatalf("%d %v", code, out)
+	}
+	req, _ := http.NewRequest("POST", local.srv.URL+gw+"/images/generations", strings.NewReader(`{"model":"gpt-image-1","prompt":"猫"}`))
+	req.Header.Set("Authorization", "Bearer "+cloudTok)
+	req.Header.Set(yingce.HeaderMaxCharge, "0")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusConflict {
+		t.Fatalf("本机要把用户看到的价格转给云端: %v %v", res, err)
 	}
 	after, _, _, _ := cloud.app.Membership.GetState(uid)
 	paid := float64(before.TotalAvailableMicros() - after.TotalAvailableMicros())

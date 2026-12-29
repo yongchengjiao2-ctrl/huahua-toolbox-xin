@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/membership"
 )
 
@@ -98,6 +99,7 @@ type SubmitTaskInput struct {
 	SourceMeta    *TaskSourceMeta           `json:"sourceMeta,omitempty"`
 	SimulateFail  bool                      `json:"simulateFail,omitempty"`
 	Async         bool                      `json:"async,omitempty"`
+	Seen          PriceSeen                 `json:"-"` // 用户看到的价格，只从网关请求头来
 }
 
 // UnmarshalJSON provides resilient bidirectional compatibility for frontend/API field aliases
@@ -293,6 +295,7 @@ type TaskManager struct {
 	channels        *ChannelStore
 	membership      *membership.Engine
 	pricing         *PricingStore
+	notice          *billingpolicy.Notice
 	broadcaster     CanvasBroadcaster
 	httpClient      *http.Client
 	tasks           map[string]*GenerationTask
@@ -448,6 +451,13 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	}
 	capKind, providerID, selectedModel, scene := plan.Capability, plan.ProviderID, plan.SelectedModel, plan.Scene
 	chRec, creds, quotePtr, baseMicros := plan.Channel, plan.Creds, plan.Quote, plan.ChargeMicros
+
+	if quotePtr != nil {
+		// 报价里已经是要扣的钱，说明开关已经打开；这之后再读确认状态，不会漏掉刚刚的涨价。
+		if err := tm.checkPriceSeen(userID, quotePtr.PayableMicros, in.Seen); err != nil {
+			return nil, err
+		}
+	}
 
 	taskID := "ytask_" + randHex(6)
 

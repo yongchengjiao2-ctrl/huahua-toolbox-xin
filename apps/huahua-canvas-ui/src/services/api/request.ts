@@ -4,6 +4,7 @@ import { translate } from "@/i18n";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { localizedApiErrorMessage } from "@/services/api/error-codes";
 import { HUAHUA_API_BASE } from "@/huahua/brand";
+import { HUAHUA_PRICE_CHANGED_REASON, huahuaGenerationGuard, notifyHuahuaPriceError } from "@/huahua/price";
 import { notifyHuahuaApiError } from "@/huahua/wallet-events";
 import { workspaceApiPath } from "@/lib/workspace-routes";
 
@@ -86,6 +87,7 @@ function unwrapTransportError(error: unknown): never {
         const reason = error.response?.data?.reason;
         // 花花画布：余额不足（huahua_insufficient_credits）弹出「去充值」
         notifyHuahuaApiError(reason, error.response?.data?.msg || "", error.response?.data?.data);
+        notifyHuahuaPriceError(reason, error.response?.data?.msg || "", error.response?.data?.data);
         throw new ApiError(localizedApiErrorMessage(reason, error.response?.data?.msg || transportFailureMessage(status, error.message)), {
             status,
             code,
@@ -160,6 +162,10 @@ async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): 
         if (expectedUser && expectedUser !== snapshot.scope && expectedUser !== snapshot.userId) throw new DOMException("请求所属账号已变化", "AbortError");
         headers.set("X-Canvas-Expected-User", snapshot.userId, true);
     }
+    // 花花画布：生成类提交带上页面显示过的报价；有没确认的涨价时不发出（HC-28）
+    const price = huahuaGenerationGuard(config.method, config.url);
+    if (price.blocked) throw new ApiError(price.blocked, { status: 409, code: 409, reason: HUAHUA_PRICE_CHANGED_REASON, retryable: false });
+    for (const [name, value] of Object.entries(price.headers || {})) headers.set(name, value);
     const controller = new AbortController();
     const abort = () => controller.abort();
     snapshot.signal.addEventListener("abort", abort, { once: true });

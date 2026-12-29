@@ -74,6 +74,10 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 		g.handleHuahuaWallet(w, r, userID)
 	case (cleanPath == "/v1/huahua/quote" || cleanPath == "/huahua/quote") && r.Method == http.MethodPost:
 		g.handleHuahuaQuote(w, r, userID, teamID)
+	case (cleanPath == "/v1/huahua/price-state" || cleanPath == "/huahua/price-state") && r.Method == http.MethodGet:
+		g.handlePriceState(w, userID)
+	case (cleanPath == "/v1/huahua/price-ack" || cleanPath == "/huahua/price-ack") && r.Method == http.MethodPost:
+		g.handlePriceAck(w, r, userID)
 	case gatewayMediaPathRe.MatchString(cleanPath) && g.ServeSignedMedia(w, r, cleanPath):
 	default:
 		writeOpenAIError(w, http.StatusNotFound, "unsupported_endpoint", "花花官方算力网关暂未开放该子路径: "+cleanPath)
@@ -264,8 +268,11 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 	}
 
 	reqID := "ogw_" + randHex(8)
-	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID)
+	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID, PriceSeenFrom(r.Header))
 	if err != nil {
+		if writePriceChanged(w, err) {
+			return
+		}
 		writeOpenAIError(w, http.StatusPaymentRequired, "insufficient_quota", insufficientCreditsMessage(err))
 		return
 	}
@@ -533,7 +540,11 @@ func (g *OfficialGateway) handleImageGenerations(w http.ResponseWriter, r *http.
 		Resolution:    req.Size,
 		AspectRatio:   req.AspectRatio,
 		ImageCount:    req.N,
+		Seen:          PriceSeenFrom(r.Header),
 	})
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
@@ -579,7 +590,11 @@ func (g *OfficialGateway) handleAudioSpeech(w http.ResponseWriter, r *http.Reque
 		NodeKind:      "audio",
 		Prompt:        prompt,
 		SelectedModel: model,
+		Seen:          PriceSeenFrom(r.Header),
 	})
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
