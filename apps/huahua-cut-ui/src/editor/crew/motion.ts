@@ -87,6 +87,13 @@ export function placeLabels(items: { x: number; y: number; w: number; h: number;
   });
 }
 
+/** 滚多少才看得全这一行；本来就看得全时原样返回。只滚刚好够的距离，上下几条轨道轮着落时不来回跳 */
+export function scrollFor(row: { y: number; h: number }, top: number, height: number, ruler: number) {
+  if (row.y < top + ruler) return Math.max(0, row.y - ruler);
+  if (row.y + row.h > top + height) return Math.max(0, Math.min(row.y - ruler, row.y + row.h - height + 6));
+  return top;
+}
+
 /** 自动跟随：两次至少隔 280 毫秒；用户自己滚动后停 1700 毫秒。执行中滚动的，一直停到点「恢复跟随」或下一次剪辑开始 */
 export class FollowGate {
   private last: Record<string, number> = {};
@@ -110,8 +117,14 @@ export class FollowGate {
   /** 换了一次剪辑：重新跟随 */
   begin(job: string) { if (job !== this.job) { this.job = job; this.held = false; } }
   /** 时间线滚动和播放头各算各的间隔，不然播放头一动，时间线就跟不上了 */
+  /** 用户正按着鼠标（拖片段、拖滚动条）：不管按多久都不抢 */
+  pressed = false;
+  /** 现在能不能替用户滚动；不算两次之间的间隔 */
+  free(now: number) { return !this.held && !this.pressed && now - this.user >= USER_SCROLL_MS; }
+  /** 片段落下时为它滚过一次，光标那边隔一会儿再滚 */
+  moved(now: number) { this.last.view = now; }
   allow(now: number, who: "view" | "playhead" = "view"): boolean {
-    if (this.held || now - this.user < USER_SCROLL_MS || now - (this.last[who] ?? -Infinity) < FOLLOW_GAP_MS) return false;
+    if (!this.free(now) || now - (this.last[who] ?? -Infinity) < FOLLOW_GAP_MS) return false;
     this.last[who] = now;
     return true;
   }

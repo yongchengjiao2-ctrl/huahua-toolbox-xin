@@ -69,3 +69,38 @@ func TestStreamPlanCommittedTracks(t *testing.T) {
 		}
 	}
 }
+
+// 边剪边导入素材：也给界面一份接得上的改动，不然版本断档，后面几段要等整份重读才一起出来。
+func TestImportPatchKeepsChain(t *testing.T) {
+	e := testEngine(t)
+	p, err := e.CreateProject("边剪边导入", "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, cancel := e.Hub.Subscribe()
+	defer cancel()
+	after, err := e.AddMedia(p.ID, Actor{Kind: "mcp"}, []*Media{{ID: "m_new", Path: "/x.mp4", Name: "x.mp4", Kind: "video", Width: 720, Height: 1280, DurationUs: Second, Folder: "外景"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case <-time.After(3 * time.Second):
+			t.Fatal("没有发改动")
+		case raw := <-ch:
+			var ev struct {
+				Type string
+				Rev  int64
+				Data planPatch
+			}
+			if json.Unmarshal(raw, &ev) != nil || ev.Type != "plan.patch" {
+				continue
+			}
+			b := ev.Data.Bin
+			if ev.Data.Base != p.Rev || ev.Rev != after.Rev || len(ev.Data.Order) != len(after.Tracks) || b == nil || len(b.Media) != 1 || b.Folders[0] != "外景" || b.Width != after.Width || b.Height != after.Height {
+				t.Fatalf("%s", raw)
+			}
+			return
+		}
+	}
+}

@@ -43,4 +43,27 @@ for (const type of ["mcp.step", "plan.patch"]) {
   const other = [], away = landings((ev) => other.push(ev.n), () => false);
   [1, 2].forEach((n) => away.push(step(n))); assert.deepEqual(other, [1, 2]);
 }
+{ // 目标轨道看不见：先滚、画好再放下；放下后还看不见（新建的轨道）再滚，画好才轮到下一段
+  const log = [], hidden = { 1: 1, 2: 0, 3: 2 }; // 每段还要滚几次
+  const flow = landings((ev) => log.push("放" + ev.n), () => true, (ev) => (hidden[ev.n] ? (hidden[ev.n]--, log.push("滚" + ev.n), true) : false));
+  [1, 2, 3, 4].forEach((n) => flow.push(step(n)));
+  assert.deepEqual(log, ["滚1"], "没画好之前不放");
+  for (let i = 0; i < 40; i++) { const had = log.length; frame(); assert.ok(log.length - had <= 1); putOn.drawn = true; }
+  assert.deepEqual(log, ["滚1", "放1", "放2", "滚3", "放3", "滚3", "放4"]);
+}
+{ // 积压 8 段以上：不等画完、不停下来滚，但仍是一次刷新只放一段
+  const got = [], rolls = [], flow = landings((ev) => got.push(ev.n), () => true, (ev) => (rolls.push(ev.n), false));
+  for (let n = 1; n <= 16; n++) flow.push(step(n));
+  let ticks = 0;
+  while (got.length < 9 && ticks < 60) { const had = got.length; frame(); ticks++; assert.ok(got.length - had <= 1, "加快时也不能两段一起出"); }
+  assert.ok(ticks <= 22, `要比平时快：用了 ${ticks} 次刷新`);
+  for (let i = 0; i < 60; i++) { const had = got.length; frame(); putOn.drawn = true; assert.ok(got.length - had <= 1); }
+  assert.equal(got.length, 16);
+}
+{ // 看位置时出错，不影响放行
+  const got = [], flow = landings((ev) => got.push(ev.n), () => true, () => { throw Error("x"); });
+  [1, 2].forEach((n) => flow.push(step(n)));
+  for (let i = 0; i < 20; i++) { frame(); putOn.drawn = true; }
+  assert.deepEqual(got, [1, 2]);
+}
 console.log("通过");

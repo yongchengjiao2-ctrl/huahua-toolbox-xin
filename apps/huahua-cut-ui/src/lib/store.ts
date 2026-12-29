@@ -1,5 +1,6 @@
 import { tellKept } from "./keptSound";
 import { landings, line } from "./landings";
+import { lookAt } from "@/editor/crew/lookAt";
 import { locate } from "./fx";
 import { onSpeechEvent } from "./speech";
 import { create } from "zustand";
@@ -200,7 +201,8 @@ interface State {
   openProject(id: string): Promise<void>;
   createProject(o: ProjectOptions, paths?: string[]): Promise<void>;
   deleteProject(id: string): Promise<void>;
-  reloadProject(): Promise<void>;
+  /** gently：只是来取撤销记录的。拿回来的比画面新时不盖上去，后面几段还在一段一段地来 */
+  reloadProject(gently?: boolean): Promise<void>;
   apply(ops: Op[], label?: string, onDone?: (results: OpResult[]) => void): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
@@ -539,7 +541,7 @@ export const useCut = create<State>((put, get) => {
       } catch {
         /* 一条处理不了，不连累后面的 */
       }
-    }, (ev) => get().view === "editor" && ev.projectId === get().project?.id);
+    }, (ev) => get().view === "editor" && ev.projectId === get().project?.id, lookAt);
     es.onmessage = (m) => {
       try {
         flow.push(JSON.parse(m.data));
@@ -636,7 +638,7 @@ export const useCut = create<State>((put, get) => {
     await get().refreshProjects();
   },
 
-  async reloadProject() {
+  async reloadProject(gently) {
     const cur = get().project;
     if (!cur) return;
     const seq = ++reloadSeq;
@@ -644,6 +646,11 @@ export const useCut = create<State>((put, get) => {
     const current = get().project;
     if (!current || current.id !== cur.id || current.rev > r.project.rev ||
         (current.rev === r.project.rev && seq !== reloadSeq)) return;
+    if (gently && current.rev >= 0 && r.project.rev > current.rev) {
+      set({ history: r.history });
+      scheduleRefresh(get, cur.id, r.project.rev); // 过一会儿还没跟上，说明断档了，再整份重读
+      return;
+    }
     const ids = new Set<string>();
     set({ project: r.project, history: r.history });
     get().project!.tracks.forEach((t) => t.clips.forEach((c) => ids.add(c.id))); // 在复合片段里面时，看的是里面
@@ -1040,12 +1047,12 @@ export const useCut = create<State>((put, get) => {
         }
         if (ended) clearCrew(plan.id, plan.status === "done");
         if (plan.status === "stopped" && before && before.status !== "stopped") st.toast(plan.error || "已停止，时间线已恢复", "info");
-        if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
+        if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject(true).catch(() => undefined);
         return;
       }
       case "plan.patch": {
         if (!cur || ev.projectId !== cur.id || !ev.rev || ev.rev <= cur.rev) return;
-        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string; markers?: Project["markers"] };
+        const base = st.whole!, patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string; markers?: Project["markers"]; /** 导入素材 */ bin?: Pick<Project, "media" | "folders" | "width" | "height"> };
         if (cur.rev !== patch.base) {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
@@ -1056,7 +1063,7 @@ export const useCut = create<State>((put, get) => {
           scheduleRefresh(get, cur.id, ev.rev);
           return;
         }
-        const project = { ...base, tracks, markers: patch.markers ?? base.markers, rev: ev.rev, updatedAt: patch.updatedAt };
+        const project = { ...base, ...patch.bin, tracks, markers: patch.markers ?? base.markers, rev: ev.rev, updatedAt: patch.updatedAt };
         const view = descend(project, st.inside).project;
         const selection = st.selection.filter(id => findClip(view, id));
         if (!st.settings.followOff && !st.inside.length) crewFollow.to = landedAt(base, project, ev.results?.[0]?.clipIds ?? []) ?? crewFollow.to;

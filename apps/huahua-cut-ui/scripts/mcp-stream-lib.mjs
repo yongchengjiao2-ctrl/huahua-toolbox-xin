@@ -117,7 +117,7 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
     localStorage.setItem("cut-splash-off", "1");
-    window.rec = { frames: [], paints: {}, at: {}, lands: [], views: [], stage: [] };
+    window.rec = { frames: [], paints: {}, at: {}, seen: {}, lands: [], views: [], stage: [] };
     window.vt = []; // 细账，设 TRACE=1 时打印
     let frame = 0; // 屏幕刷新到第几次
     // 引擎每次写入的时刻
@@ -132,6 +132,10 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
     CanvasRenderingContext2D.prototype.measureText = function (t) { return mine.test(t) && onTimeline(this.canvas) ? { width: -1e6 } : m.call(this, t); };
     CanvasRenderingContext2D.prototype.fillText = function (t, ...a) {
       if (mine.test(t) && onTimeline(this.canvas)) { const n = t.replace(/\.\w+$/, ""); if (!window.rec.paints[n]) window.vt.push([Date.now(), "画出", n, "x=" + Math.round(a[0]), "第" + frame + "帧", "滚到" + Math.round(document.querySelector(".tl-scroll").scrollLeft)]); window.rec.paints[n] ??= Date.now(); window.rec.at[n] ??= frame; }
+      if (mine.test(t) && onTimeline(this.canvas)) { // 画布上下滚出去的行照样会画，真正落在视野里才算看得见
+        const n = t.replace(/\.\w+$/, ""), k = this.getTransform(), y = (k.d * a[1] + k.f) / k.a, x = (k.a * a[0] + k.e) / k.a;
+        if (window.rec.seen[n] === undefined && y > 27 && y < this.canvas.clientHeight && x < this.canvas.clientWidth) { window.rec.seen[n] = frame; window.vt.push([Date.now(), "看见", n, "第" + frame + "帧", "上下滚到" + document.querySelector(".tl-scroll").scrollTop]); }
+      }
       return f.call(this, t, ...a);
     };
     // 视频元素什么时候开始读、什么时候能看：设 TRACE=1 时打印，查画面为什么来得晚
@@ -168,7 +172,7 @@ export async function openUI(env, { width = 1600, height = 1000, scale = 1, url 
   });
   await page.goto(`${url}/?token=${env.info.token}`);
   await page.waitForSelector(".topbar");
-  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.at = {}; window.rec.lands = []; window.rec.views = []; window.rec.stage = []; });
+  const reset = () => page.evaluate(() => { window.rec.frames = []; window.rec.paints = {}; window.rec.at = {}; window.rec.seen = {}; window.rec.lands = []; window.rec.views = []; window.rec.stage = []; });
   const record = () => page.evaluate(() => window.rec);
   return { browser, page, errors, reset, record, close: () => browser.close() };
 }
@@ -197,9 +201,9 @@ export function perSecond(rec, t0) {
 }
 
 /** 同一帧里最多一起冒出来几段。按屏幕刷新的次数算，不按毫秒猜：机器忙时一帧可以很长 */
-export function burst(rec) {
+export function burst(rec, which = "at") {
   const n = {};
-  for (const f of Object.values(rec.at)) n[f] = (n[f] || 0) + 1;
+  for (const f of Object.values(rec[which])) n[f] = (n[f] || 0) + 1;
   return Math.max(...Object.values(n));
 }
 
