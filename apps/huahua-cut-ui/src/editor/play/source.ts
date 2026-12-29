@@ -66,12 +66,13 @@ const covered = (list: PlayFile[] | undefined, c: Clip) => {
   const a = c.inUs, b = c.kind === "freeze" ? a : a + sourceSpan(c);
   return list?.find((x) => x.status === "ready" && x.file && x.fromUs <= a + 1000 && x.toUs >= b - 1000);
 };
-/** 有一份等过半秒以上，说明这台电脑解不动这类素材：其余要做预览文件的也不再硬解原片，省下来给编码 */
-export const waitsPreview = (p: Project, c: Clip) => {
-  if (!heavy.size) return false;
+/** 这一段的预览还在做 */
+export const cooking = (p: Project, c: Clip) => {
   const list = playInfo(p, c.mediaId)?.picture;
   return !!list?.some((f) => f.status === "working") && !covered(list, c);
 };
+/** 有一份等过半秒以上，说明这台电脑解不动这类素材：其余要做预览文件的也不再硬解原片，省下来给编码 */
+export const waitsPreview = (p: Project, c: Clip) => heavy.size > 0 && cooking(p, c);
 export const playInfo = (p: Project, mid?: string): PlayMedia | undefined => {
   const s = useSources.getState();
   return s.id === p.id && mid ? s.media[mid] : undefined;

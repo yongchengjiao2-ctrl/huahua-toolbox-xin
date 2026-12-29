@@ -398,11 +398,12 @@ func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, ha
 	playing := e.play.playing.Load()
 	fast := e.play.jobs[filepath.Join(dir, playFileName(prefix, full, ext))]
 	var todo []playPiece
-	var sum float64
+	var sum, used float64
 	for _, n := range need {
 		if covered(whole, n.playRange) || covered(out, n.playRange) {
 			continue
 		}
+		used += float64(n.to-n.from) / 1e6
 		n.playRange = playRange{max(0, n.from-pieceHead), min(m.DurationUs, n.to+pieceTail)}
 		if n.to-n.from > 20*Second && m.DurationUs > pieceFull { // 省不了多少，直接等整份
 			continue
@@ -417,7 +418,8 @@ func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, ha
 		return n.rank
 	}
 	begun := fast != nil && fast.started
-	if len(todo) > 0 && m.DurationUs <= pieceFull && (begun || sum > 0.8*pr.work(full)) {
+	keeps := sum*0.4/float64(runtime.NumCPU()) < 0.8*used // 一段段做也跟得上播放：普通 1080P。整份要占好几秒，会堵住别的素材马上要用的
+	if len(todo) > 0 && m.DurationUs <= pieceFull && (begun || !keeps && sum > 0.8*pr.work(full)) {
 		// 关键帧隔得久、又用了好几处：一段段做，每段都要重新解一大截，不如一口气做完整份小的。还没开始播时，马上要用的先单独做
 		one, rest := playPiece{full, math.MaxInt64}, todo
 		todo = nil

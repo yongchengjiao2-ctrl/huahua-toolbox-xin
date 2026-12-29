@@ -30,7 +30,7 @@ import { planNeeds } from "./play/plan";
 import { Pool, ROLL, seconds, shown as drew, type Slot } from "./play/pool";
 import { recorder } from "./play/record";
 import { PlaySay, Preparing, sayPlaying } from "./play/PlaySay";
-import { askSources, stopSources, useSources, waitsPreview, yieldWhileBusy } from "./play/source";
+import { askSources, cooking, stopSources, useSources, waitsPreview, yieldWhileBusy } from "./play/source";
 import { applyFx, blurred, clipFxNow, fxOn, gradeAngle, pictureWithFx, shadeCorners, sharpenFilter } from "./fx/draw";
 import { MaskOverlay } from "./mask/MaskOverlay";
 
@@ -165,7 +165,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         continue;
       }
     }
-    if (playing && n.kind === "video" && !n.back && waitsPreview(n.p, n.clip)) { pool.still(n.p, n.clip, n.from); continue; }
+    if (playing && n.kind === "video" && !n.back && waitsPreview(n.p, n.clip)) { if (n.lead <= 0.6) pool.still(n.p, n.clip, n.from); continue; } // 抽一张和做一小段差不多费力：预览没赶上才抽
     pool.prime(n);
   }
   pool.sweep(new Set(needs.map((n) => n.clip.id)), playing, p);
@@ -198,7 +198,8 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
       else drawTransition(ctx, c.transitionIn!.kind, k, draw, clear);
     };
     // 画面放不了、或原片太慢：垫引擎抽的画面，抽不出来就留着上一帧；自带的声音照常放
-    const standIn = (c: Clip, once = false) => {
+    const standIn = (c: Clip) => {
+      const once = playing && outer.runs && cooking(p, c); // 预览还在做：一段只垫一张。每抽一张都要从关键帧解起，多抽了预览反而更晚
       const im = pool.still(p, c, once ? Math.max(c.startUs, t - ((t - c.startUs) % 4e6)) : t), tail = t >= c.startUs + c.durationUs, runs = playing && outer.runs, info = p.media.find((x) => x.id === c.mediaId);
       if (!seen.late) seen.bad ||= c.mediaId!;
       if (im) paint(im, im.naturalWidth, im.naturalHeight, c);
@@ -220,8 +221,8 @@ function paintTracks(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: n
         if (!s.bad) sync(s, c, t, runs, !!tr.muted || outer.muted || (back && !runs), mixGain(p, tr, c, t, spans(c)) * outer.gain, outer.rate, seen.resting ? 0.3 : 0.02);
         else if (t - c.startUs < c.durationUs) seen.bad ||= c.mediaId!;
       } else if (c.kind === "video" || c.kind === "freeze") {
-        if ((runs || seen.resting) && !back && waitsPreview(p, c)) { // 原片太慢、预览还没做好。一段只垫一张：每抽一张都要从关键帧解起，多抽了预览反而更晚
-          standIn(c, true);
+        if ((runs || seen.resting) && !back && waitsPreview(p, c)) { // 原片太慢、预览还没做好
+          standIn(c);
           continue;
         }
         const s = pool.get(p, c, "video", back, true), el = s.el as HTMLVideoElement;
@@ -329,6 +330,9 @@ export function Player() {
   useEffect(() => void askReverse(project), [project]);
   const reversing = reverseSay(project, useReverse());
   useEffect(() => askSources(project.id, useSources.getState().id === project.id ? 300 : 0), [project]);
+  useEffect(() => useCut.subscribe((s, old) => { // 跳到别处、开始播：让引擎先准备这里
+    if (s.project && s.project === old.project && ((s.playing && !old.playing) || (Math.abs(s.playheadUs - old.playheadUs) > 1.5e6))) askSources(s.project.id, 60);
+  }), []);
   useEffect(() => stopSources, []);
   useEffect(yieldWhileBusy, []);
   /** 屏幕上现在这一帧：改大小时画布会被清空，马上用它补上 */
