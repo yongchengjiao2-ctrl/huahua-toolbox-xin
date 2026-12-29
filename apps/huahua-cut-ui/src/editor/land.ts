@@ -29,9 +29,12 @@ export function landed(ids: string[], extra: string[] = []) {
   window.dispatchEvent(new CustomEvent(LAND_EVENT, { detail: { ids: clips.map((c) => c.id) } }));
 }
 
-/** 用户自己选中的片段；刚加上、播放头又挪开了的不算 */
+/**
+ * 现在算选中了哪些。刚加上、播放头又挪开了的不算用户选的，这时按播放头下的画面来；
+ * 可是播放头下没有画面（例如停在片尾）时，界面上亮着的就是它，仍然用它。
+ */
 export function chosen(s = useCut.getState()): string[] {
-  return auto && auto.ids === s.selection && auto.at !== s.playheadUs ? [] : s.selection;
+  return auto && auto.ids === s.selection && auto.at !== s.playheadUs && under(mainOf(s.project), s.playheadUs) ? [] : s.selection;
 }
 /** 选中的是刚加上的，不是用户点的 */
 export const justAdded = (s = useCut.getState()) => auto?.ids === s.selection;
@@ -87,21 +90,42 @@ export async function addMediaHere(items: Media[]) {
 const PICTURE = new Set(["video", "image", "solid", "freeze", "compound"]);
 const isPicture = (t: Track, c: Clip) => t.kind === "video" && PICTURE.has(c.kind);
 const under = (t: Track | undefined, at: number) => t?.clips.find((c) => at >= c.startUs && at < c.startUs + c.durationUs);
+const mainOf = (p: Project | undefined) => p?.tracks.find((t) => t.main);
+/** 主轨播放头下的那一段。播放头停在片尾时，画面上看到的是最后一段，就算它 */
+export function mainAt(p: Project | undefined, at: number): Clip | undefined {
+  const main = mainOf(p), hit = under(main, at);
+  if (hit || !p || !main?.clips.length) return hit;
+  const last = main.clips.reduce((a, c) => (c.startUs + c.durationUs > a.startUs + a.durationUs ? c : a)), end = last.startUs + last.durationUs;
+  return at >= end && at - end <= US / (p.fps || 30) ? last : undefined;
+}
+/** 播放头下没有画面时，「加到播放头处」的特效条改放到哪里：选中的画面，没有就是片尾那一段。片尾的贴着结尾放 */
+export function stripAt(p: Project, s = useCut.getState()): { startUs: number; durationUs: number } {
+  const at = Math.round(s.playheadUs), len = 2 * US;
+  if (under(mainOf(p), at)) return { startUs: at, durationUs: len };
+  const c = pictureTargets(p, chosen(s), at).clips[0] ?? mainAt(p, at);
+  if (!c) return { startUs: at, durationUs: len };
+  const end = c.startUs + c.durationUs, durationUs = Math.min(len, c.durationUs);
+  return { startUs: at >= end ? end - durationUs : c.startUs, durationUs };
+}
 
 /** 选着附在片段上的特效、转场时，算它所在的片段；选着独立的特效条时，按播放头算 */
-const hostsOf = (p: Project, ids: string[]) => ids.flatMap((id) => { const c = findClip(p, id)?.clip; return c?.host ? [c.host.id] : c?.kind === "effect" ? [] : [id]; });
+export const hostsOf = (p: Project, ids: string[]) => ids.flatMap((id) => { const c = findClip(p, id)?.clip; return c?.host ? [c.host.id] : c?.kind === "effect" ? [] : [id]; });
 
 /** 滤镜、调节加给哪几段：选中的画面片段，没选就是主轨播放头下的那一段。加不上时说明原因 */
 export function pictureTargets(p: Project, selection: string[], at: number): { clips: Clip[]; problem?: string } {
   selection = hostsOf(p, selection);
   if (!selection.length) {
-    const main = p.tracks.find((t) => t.main), c = under(main, at);
-    if (!c) return { clips: [], problem: "播放头下没有画面，先选中一个片段" };
+    const main = mainOf(p), c = mainAt(p, at);
+    if (!c) return { clips: [], problem: main?.clips.length ? "播放头下没有画面。先在时间线上点选一段，或把播放头放到画面上" : "时间线上还没有画面，先放一段视频或图片" };
     return main!.locked ? { clips: [], problem: "主轨已锁定，先解锁" } : { clips: [c] };
   }
   const all = p.tracks.flatMap((t) => t.clips.filter((c) => selection.includes(c.id)).map((c) => ({ t, c })));
   const fit = all.filter(({ t, c }) => isPicture(t, c)), free = fit.filter(({ t }) => !t.locked);
   if (free.length) return { clips: free.map(({ c }) => c) };
+  if (!fit.length && justAdded()) { // 亮着的是刚加上的声音或文字，不是用户点的：按播放头算
+    const c = mainAt(p, at);
+    if (c && !mainOf(p)!.locked) return { clips: [c] };
+  }
   return { clips: [], problem: fit.length ? "轨道已锁定，先解锁" : "选中的不是画面片段，先选中视频或图片" };
 }
 

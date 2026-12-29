@@ -17,6 +17,8 @@ import (
 type Op struct {
 	Type string          `json:"type"`
 	Args json.RawMessage `json:"args,omitempty"`
+	// hand：用户自己在界面上做的
+	hand bool
 }
 
 // OpResult 返回受影响的对象，以及界面上光标动画应该落在哪里。
@@ -25,6 +27,8 @@ type OpResult struct {
 	TrackID string   `json:"trackId,omitempty"`
 	AtUs    int64    `json:"atUs"`
 	Info    string   `json:"info,omitempty"`
+	// Kept：有几处字幕的左右位置没有照改，见 caption_center.go
+	Kept int `json:"keptCentered,omitempty"`
 }
 
 var ErrUnknownOp = errors.New("未知操作")
@@ -103,7 +107,7 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return nil, errTooLong
 	}
 	before := timelineEnd(p)
-	res, err := applyPlaced(p, op)
+	res, err := centred(p, op, func() (*OpResult, error) { return applyPlaced(p, op) })
 	// 每个参数都不大，叠起来也可能过长；旧草稿本来就过长的，允许往短里改
 	if after := timelineEnd(p); err == nil && after > float64(maxTimeUs) && after > before {
 		return nil, errTooLong

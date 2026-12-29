@@ -292,6 +292,8 @@ func (e *Engine) importOne(ctx context.Context, it importItem, copyDir string) (
 		return nil, errors.New(stillWriting)
 	}
 	m.Stamp = fmt.Sprintf("%d:%d", before.Size(), before.ModTime().UnixMilli())
+	made := fileTime(before) // 复制模式下也记原文件的
+	m.MadeAt, m.MadeByMod = made.At, made.ByMod
 	m.Folder = it.folder
 	if copyDir != "" {
 		m.Note = "原文件：" + it.path

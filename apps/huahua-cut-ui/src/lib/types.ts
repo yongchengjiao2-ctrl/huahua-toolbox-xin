@@ -10,6 +10,10 @@ export interface Media {
   folder?: string;
   /** 同一路径的文件内容换过几次 */
   edition?: number;
+  /** 什么时候导进这份草稿（毫秒），老素材没有 */
+  addedAt?: number;
+  /** 文件的创建时间；madeByMod：取不到创建时间，是修改时间。老素材没有，见 lib/mediaOrder.ts */
+  madeAt?: number; madeByMod?: boolean;
 }
 /** 检查器「素材信息」 */
 export interface MediaDetail {

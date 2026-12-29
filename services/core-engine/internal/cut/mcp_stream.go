@@ -687,7 +687,13 @@ func (e *Engine) answerJob(ctx context.Context, j *mcpJob, async bool, result fu
 		return map[string]any{"ok": true, "status": "running", "planId": j.plan.ID,
 			"hint": "正在界面上逐步执行，还没有写入。不用重发：用 get_edit_plan_status 查这个 planId，done 才算写入，每一步的结果在 steps[].result；也可以先提交下一批，会接着做"}, nil
 	}
-	return result(j), nil
+	out := result(j)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if j.plan.Notice != "" {
+		out["notice"] = j.plan.Notice
+	}
+	return out, nil
 }
 
 // admitted 告诉 stdio 桥接：这个修改已经排进队里，可以接着送下一个。
@@ -727,6 +733,7 @@ func (e *Engine) runBatch(ctx context.Context, j *mcpJob) (_ *Project, _ []*OpRe
 		switch {
 		case committed:
 			plan.Status, plan.endHash = "done", timelineHash(e.projects[pid])
+			e.notePlanLocked(plan)
 		case plan.stopped:
 			plan.Status, plan.Error = "stopped", firstNonEmpty(plan.stopWhy, planStopped)
 			if plan.stopWhy == "" {
@@ -944,6 +951,7 @@ func (e *Engine) runRound(pid string, round *singleRound) {
 		switch {
 		case err == nil:
 			p.Status, p.endHash = "done", timelineHash(e.projects[pid])
+			e.notePlanLocked(p)
 		case p.stopped:
 			p.Status, p.Error, p.Steps[0].Status = "stopped", firstNonEmpty(p.stopWhy, "已停止，这一步没有做"), "skipped"
 			if p.stopWhy == "" {

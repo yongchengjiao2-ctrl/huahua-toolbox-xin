@@ -40,10 +40,12 @@ type EditPlan struct {
 	// Undone：已整组撤销（撤销 / 重做时更新）
 	Undone bool `json:"undone,omitempty"`
 	// Marks：预演得出的受影响位置，界面在时间线上高亮
-	Marks     []PlanMark `json:"marks,omitempty"`
-	Cursors   int        `json:"cursors"`
-	Pace      float64    `json:"pace"`
-	Error     string     `json:"error,omitempty"`
+	Marks   []PlanMark `json:"marks,omitempty"`
+	Cursors int        `json:"cursors"`
+	Pace    float64    `json:"pace"`
+	Error   string     `json:"error,omitempty"`
+	// Notice：做完了，但有要留意的地方，例如有几条字幕不在中间
+	Notice    string     `json:"notice,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
 	// TaskID：这份计划属于哪个已冻结积分的 Agent 任务，完整执行后才结算
