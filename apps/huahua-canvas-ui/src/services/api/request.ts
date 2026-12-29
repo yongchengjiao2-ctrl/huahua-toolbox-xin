@@ -164,7 +164,7 @@ async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): 
     }
     // 花花画布：生成类提交带上页面显示过的报价；有没确认的涨价时不发出（HC-28）
     const price = huahuaGenerationGuard(config.method, config.url);
-    if (price.blocked) throw new ApiError(price.blocked, { status: 409, code: 409, reason: HUAHUA_PRICE_CHANGED_REASON, retryable: false });
+    if (price.blocked) throw new ApiError(price.blocked, { status: 422, code: 422, reason: HUAHUA_PRICE_CHANGED_REASON, retryable: false });
     for (const [name, value] of Object.entries(price.headers || {})) headers.set(name, value);
     const controller = new AbortController();
     const abort = () => controller.abort();

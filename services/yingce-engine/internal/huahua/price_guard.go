@@ -22,7 +22,7 @@ import (
 // HC-28 收尾 · 不扣用户没看到的价格。
 //
 // 浏览器在提交生成时带上页面显示过的报价（HeaderSeenQuotes：报价标识:金额,…）。这里用任务本身算出同一个标识：
-//   - 找得到：比实际要扣的低就返回 409，不建任务；否则把看到的金额写进任务，网关冻结前再核对一次（排队期间涨价也拦得住）；
+//   - 找得到：比实际要扣的低就拒绝，不建任务；否则把看到的金额写进任务，网关冻结前再核对一次（排队期间涨价也拦得住）；
 //   - 找不到（文本、助手、短剧等没有逐次报价的）：涨价后本人确认之前，网关一律拒绝。能提前判断的入口在这里先拦下。
 
 const (
@@ -59,8 +59,9 @@ func abortPriceChanged(c *gin.Context, required int64, key string) {
 	if required > 0 {
 		msg = fmt.Sprintf("价格已更新，这次要用 %s 积分。没有开始生成，也没有扣费；请确认后再点一次生成", formatPoints(required))
 	}
-	c.AbortWithStatusJSON(http.StatusConflict, gin.H{
-		"code": http.StatusConflict, "msg": msg, "reason": ReasonPriceChanged,
+	// 422：助手面板把它当作「明确拒绝」，输入保留、可以重发或改发别的；409 会被当成结果不确定。
+	c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{
+		"code": http.StatusUnprocessableEntity, "msg": msg, "reason": ReasonPriceChanged,
 		"data": gin.H{"requiredMicrocredits": required, "quoteKey": key},
 	})
 }
@@ -162,7 +163,7 @@ var generationStartPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/agent/(analyze|recommend|help-write|generate|generate/stream|memories/compact|conversations/[^/]+/compact)$`),
 	regexp.MustCompile(`^/api/workbench/tasks$`),
 	regexp.MustCompile(`^/api/creation-runs/[^/]+/(execute|submissions/approve)$`),
-	regexp.MustCompile(`^/api/dramas/[^/]+/(start|retry-failed(/[^/]+)?|chapters/produce|cast/regenerate-all|cast/[^/]+/regenerate|episodes/[^/]+/(approve|rescript|rewrite|segments/(generate|prompts|[^/]+/reprocess)))$`),
+	regexp.MustCompile(`^/api/dramas/[^/]+/(start|retry-failed(/[^/]+)?|media/release|chapters/produce|cast/regenerate-all|cast/[^/]+/(regenerate|image-prompt)|episodes/[^/]+/(approve|rescript|rewrite|segments/(generate|prompts|[^/]+/reprocess)))$`),
 	regexp.MustCompile(`^/api/ecommerce/(projects/[^/]+/tasks|creative-directions)$`),
 }
 

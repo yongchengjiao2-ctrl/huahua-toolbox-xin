@@ -1,4 +1,4 @@
-// HC-28 · 涨价确认弹窗，以及已打开页面的价格刷新（每 15 秒、回到页面时、被服务端拒绝时）。
+// HC-28 · 涨价确认弹窗，以及已打开页面的价格刷新（每 10 秒、回到页面时、被服务端拒绝时）。
 import { Button } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
@@ -7,7 +7,7 @@ import { http } from "@/services/api/request";
 import { useUserStore } from "@/stores/use-user-store";
 import { applyHuahuaPriceState, hideHuahuaPriceNotice, releaseHuahuaPriceNotice, useHuahuaPriceNotice, useHuahuaPriceVersion, type HuahuaPriceState } from "./price";
 
-const POLL_MS = 15_000;
+const POLL_MS = 10_000;
 const readState = () => http.get<HuahuaPriceState>("/huahua/price-state");
 
 export function HuahuaPriceNoticeHost() {

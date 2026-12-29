@@ -30,6 +30,12 @@ async function ledger(token) {
   return { avail: s.user.subAvailableMicros + s.user.topupAvailableMicros, reserved: s.user.reservedMicros, ledgers: s.ledgers };
 }
 const pts = (m) => m / 1e6;
+// HC-28：开始收费或涨价后，画布会弹「价格已更新」，点「知道了」才能继续生成
+async function confirmPrice(p, f, wait = 0) {
+  const ok = f.getByRole('button', { name: '知道了' });
+  if (wait) await ok.waitFor({ timeout: wait }).catch(() => {});
+  if (await ok.count()) { await ok.click(); await p.waitForTimeout(600); }
+}
 async function waitSettled(token, before, count, timeoutMs = 90000) {
   // 等冻结清零、并且出现 count 条新的 settle/refund
   const t0 = Date.now();
@@ -78,6 +84,7 @@ async function waitCanvas(p) {
   await login(p, USER.u, USER.p);
   await p.locator('[data-tour-id="tour-nav-create"]').first().click();
   let f = await waitCanvas(p);
+  await confirmPrice(p, f, 5000);
 
   // 新画布
   await f.getByRole('button', { name: '打开画布菜单' }).click(); await p.waitForTimeout(400);
@@ -194,7 +201,8 @@ async function waitCanvas(p) {
   // 6. 余额不足：站长把 gpt-image-1 单价调到 500，报价超过余额
   const price = await api('/api/v1/portal/admin/yingce/canvas-models/price', { token: atoken, method: 'POST', body: { modelKey: 'gpt-image-1', basePoints: 500 } });
   check(price.status === 200, '站长把 gpt-image-1 单价改为 500（模拟余额不足）');
-  await p.waitForTimeout(2500);
+  await confirmPrice(p, f, 15000);
+  await p.waitForTimeout(1000);
   await addNode('图片', '描述要生成的图片内容', 'HC-06 联调：余额不足');
   let shortfall = false;
   for (let i = 0; i < 30 && !shortfall; i++) { shortfall = (await f.getByTestId('huahua-quote-shortfall').count()) > 0; if (!shortfall) await p.waitForTimeout(500); }

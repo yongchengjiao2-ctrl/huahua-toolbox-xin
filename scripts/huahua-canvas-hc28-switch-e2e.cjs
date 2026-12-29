@@ -97,7 +97,8 @@ const fake = http.createServer(async (req, res) => {
   };
   await ready();
   const quote = async () => (await canvas(user, 'POST', '/model-catalog/quote', { channelId: channel, modelKey: 'gpt-image-1', intent: { capability: 'image', operation: 'image', inputs: {}, options: { size: '1024x1024', count: 1 } } })).json.data.quote.amountMicrocredits;
-  const submit = async () => (await canvas(user, 'POST', '/tasks', { type: 'canvas_image', operation: 'image', prompt: '小猫', model: `${channel}::gpt-image-1`, input: { mode: 'image', prompt: '小猫', config: { channelId: channel, model: 'gpt-image-1', count: '1', size: '1024x1024' } } })).json.data.id;
+  const trySubmit = () => canvas(user, 'POST', '/tasks', { type: 'canvas_image', operation: 'image', prompt: '小猫', model: `${channel}::gpt-image-1`, input: { mode: 'image', prompt: '小猫', config: { channelId: channel, model: 'gpt-image-1', count: '1', size: '1024x1024' } } });
+  const submit = async () => (await trySubmit()).json.data.id;
   const finish = async (id) => {
     for (let i = 0; i < 120; i++) {
       const { json } = await canvas(user, 'GET', '/tasks/' + id);
@@ -134,6 +135,15 @@ const fake = http.createServer(async (req, res) => {
     await ok.click();
     await dialog.waitFor({ state: 'hidden' });
     await card.getByText(on ? '收费中' : '不扣积分', { exact: true }).waitFor();
+    if (!on) return;
+    // 刚打开收费：用户在画布里点「知道了」之前，生成会被拒绝，不扣积分
+    if (name) {
+      const before = await wallet();
+      const refused = await trySubmit();
+      const after = await wallet();
+      check(refused.status === 422 && refused.json.reason === 'huahua_price_changed' && after.avail === before.avail && after.frozen === 0, `刚打开收费、用户没确认前：生成被拒绝，不扣积分（HTTP ${refused.status}：${refused.json.msg}）`);
+    }
+    await canvas(user, 'POST', '/huahua/price-ack', { epoch: (await canvas(user, 'GET', '/huahua/price-state')).json.data.epoch });
   };
 
   // 1. 默认不扣
