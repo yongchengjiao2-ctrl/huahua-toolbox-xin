@@ -79,6 +79,13 @@ func (p *playProbe) work(r playRange) float64 {
 	return (float64(r.to-r.from)/1e6 + min(float64(r.from)/1e6, p.keyGap*0.4)) * float64(p.w*p.h) * max(24, p.fps) / (1920 * 1080 * 24)
 }
 
+// playAtOnce 要不要一口气做整份小的。sum：一段段做一共要花的力气；used：这些片段一共播几秒；full：整份的力气。
+// 一段段做也跟得上播放的（普通 1080P）不做整份：整份要占好几秒，会堵住别的素材马上要用的。
+func playAtOnce(sum, used, full float64, cpus int) bool {
+	keeps := sum*0.4/float64(cpus) < 0.8*used
+	return !keeps && sum > 0.8*full
+}
+
 // playPace 这台电脑做小段有多快：按刚做完的几段估，做得慢就少接来不及的。
 type playPace struct{ perWork float64 }
 
@@ -418,8 +425,7 @@ func (e *Engine) playPiecesLocked(ctx context.Context, projectID, dir string, ha
 		return n.rank
 	}
 	begun := fast != nil && fast.started
-	keeps := sum*0.4/float64(runtime.NumCPU()) < 0.8*used // 一段段做也跟得上播放：普通 1080P。整份要占好几秒，会堵住别的素材马上要用的
-	if len(todo) > 0 && m.DurationUs <= pieceFull && (begun || !keeps && sum > 0.8*pr.work(full)) {
+	if len(todo) > 0 && m.DurationUs <= pieceFull && (begun || playAtOnce(sum, used, pr.work(full), runtime.NumCPU())) {
 		// 关键帧隔得久、又用了好几处：一段段做，每段都要重新解一大截，不如一口气做完整份小的。还没开始播时，马上要用的先单独做
 		one, rest := playPiece{full, math.MaxInt64}, todo
 		todo = nil

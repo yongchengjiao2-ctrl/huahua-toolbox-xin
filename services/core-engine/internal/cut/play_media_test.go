@@ -262,7 +262,7 @@ func TestPlayMedia(t *testing.T) {
 	wait("文件回来后恢复", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "" })
 }
 
-// 先做马上要用的一小段，它和整份分开放；整份好了小段就删掉。同一份用了好几处、关键帧又隔得久的，直接做整份小的。
+// 先做马上要用的一小段，它和整份分开放；整份好了小段就删掉。
 func TestPlayPieces(t *testing.T) {
 	e := testEngine(t)
 	if !e.FFmpeg.Available {
@@ -287,7 +287,7 @@ func TestPlayPieces(t *testing.T) {
 		return ms[0]
 	}
 	one, many := add("一处", 11), add("多处", 5, 8, 11, 14, 17, 20)
-	var sawPiece, sawFull bool
+	sawPiece := false
 	for end := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		m, err := e.PlayMedia(p.ID, 0, nil, nil)
 		if err != nil || time.Now().After(end) {
@@ -301,11 +301,6 @@ func TestPlayPieces(t *testing.T) {
 				}
 			}
 		}
-		e.play.mu.Lock()
-		for _, j := range e.play.jobs {
-			sawFull = sawFull || j.piece && j.media.ID == many.ID && j.FromUs == 0 && j.ToUs == many.DurationUs
-		}
-		e.play.mu.Unlock()
 		whole := func(x *Media) bool {
 			v := m[x.ID].Picture
 			return len(v) == 1 && v[0].Status == "ready" && v[0].FromUs == 0 && strings.HasPrefix(v[0].File, playKey(x, false))
@@ -314,8 +309,8 @@ func TestPlayPieces(t *testing.T) {
 			break
 		}
 	}
-	if !sawPiece || !sawFull {
-		t.Errorf("只用一处的先做一小段：%v；用了六处的做整份小的：%v", sawPiece, sawFull)
+	if !sawPiece {
+		t.Error("没有先做马上要用的那一小段")
 	}
 	left, _ := filepath.Glob(filepath.Join(e.playDir(p.ID), "*.mp4"))
 	if len(left) != 2 {
@@ -329,6 +324,22 @@ func TestPlayPace(t *testing.T) {
 	hd, uhd := playProbe{w: 1920, h: 1080, fps: 24}, playProbe{w: 3840, h: 2160, fps: 24, keyGap: 10}
 	if a, b := hd.work(playRange{0, 4 * Second}), uhd.work(playRange{8 * Second, 12 * Second}); a != 4 || b != 32 {
 		t.Fatalf("要花的力气 %.1f、%.1f，应为 4 和 32", a, b)
+	}
+	for _, x := range []struct {
+		name        string
+		p           playProbe
+		times, cpus int
+		want        bool
+	}{
+		{"4K 用了四处，4 核", uhd, 4, 4, true},
+		{"4K 只用一处", uhd, 1, 4, false},
+		{"4K 用了四处，32 核跟得上", uhd, 4, 32, false},
+		{"1080P 关键帧隔 10 秒，用了十处", playProbe{w: 1920, h: 1080, fps: 24, keyGap: 10}, 10, 4, false},
+	} { // 每处播 1.5 秒，前后多留的一共 1.8 秒，素材 20 秒
+		one := x.p.work(playRange{8 * Second, 8*Second + 3300000})
+		if got := playAtOnce(one*float64(x.times), 1.5*float64(x.times), x.p.work(playRange{0, 20 * Second}), x.cpus); got != x.want {
+			t.Errorf("%s：做整份 %v，应为 %v", x.name, got, x.want)
+		}
 	}
 	p.saw(4, 2*time.Second)
 	if p.need(8) != 4*Second {
