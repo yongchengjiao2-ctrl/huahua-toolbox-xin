@@ -27,9 +27,14 @@ const { chromium } = require('playwright'), fs = require('fs'), os = require('os
   // 画布上某处（0..1）的颜色；底片是只留主轨时同一处的颜色
   const pix = (u, v) => c.evaluate(([u, v]) => { const k = document.querySelector('.stagebox canvas'); return [...k.getContext('2d').getImageData(Math.round(k.width * u), Math.round(k.height * v), 1, 1).data].slice(0, 3); }, [u, v]);
   const near = (a, b2, tol = 6) => a.every((x, i) => Math.abs(x - b2[i]) <= tol);
-  const spots = [[0.1, 0.15], [0.5, 0.45], [0.88, 0.85]], over = []; for (const s of spots) over.push(await pix(...s));
-  await api(`/projects/${id}/ops`, { label: '隐藏', ops: [{ type: 'set_track', args: { trackId: pip, hidden: true } }] }); await sleep(500); const under = []; for (const s of spots) under.push(await pix(...s));
-  await api(`/projects/${id}/ops`, { label: '显示', ops: [{ type: 'set_track', args: { trackId: pip, hidden: false } }] }); await sleep(500);
+  const spots = [[0.1, 0.15], [0.5, 0.45], [0.88, 0.85]], over = [];
+  const wait = async (what, f) => { for (let i = 0; i < 100; i++) { if (await f()) return; await sleep(100); } console.log('等了 10 秒还没等到：' + what); };
+  // 播放器要等画面都解出来才画到画布上，在那之前画布是全透明的：等到不透明，就是第一帧到了
+  await wait('第一帧', () => c.evaluate(() => { const k = document.querySelector('.stagebox canvas'), d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] !== 255) return false; return true; }));
+  for (const s of spots) over.push(await pix(...s));
+  const shown = async () => Promise.all(spots.map((s) => pix(...s)));
+  await api(`/projects/${id}/ops`, { label: '隐藏', ops: [{ type: 'set_track', args: { trackId: pip, hidden: true } }] }); await wait('隐藏画中画', async () => (await shown()).some((q, i) => !near(q, over[i], 12))); await sleep(500); const under = []; for (const s of spots) under.push(await pix(...s));
+  await api(`/projects/${id}/ops`, { label: '显示', ops: [{ type: 'set_track', args: { trackId: pip, hidden: false } }] }); await wait('重新显示画中画', async () => (await shown()).every((q, i) => near(q, over[i]))); await sleep(500);
   const head = async () => { const i = (await P()).tracks.findIndex((t) => t.id === pip); return c.locator('.tl-head:not(.lane)').nth(i).boundingBox(); };
   const geo = async () => { const z = Math.exp(+(await c.locator('.tl-zoom input').inputValue())), g = await c.locator('.tl-scroll canvas').boundingBox(), sl = await c.locator('.tl-scroll').evaluate((e) => e.scrollLeft); return { X: (s) => g.x + 8 + s * z - sl, g }; };
   const seek = async (s) => { const { X, g } = await geo(); await c.mouse.click(X(s), g.y + 12); await sleep(300); };

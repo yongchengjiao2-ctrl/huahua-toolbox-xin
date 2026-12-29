@@ -117,6 +117,85 @@ func TestCaptionsStayCentred(t *testing.T) {
 	}
 }
 
+// 外接入口给字幕加左右滑动的动画：换成淡入淡出并说明，第一眼就在中间；上下的、用户自己加的、放行的照做。
+func TestCaptionSlidesFade(t *testing.T) {
+	e := testEngine(t)
+	p := withMedia(t, e, 30)
+	cues := []CaptionCue{{StartUs: 0, DurationUs: 3 * Second, Text: "你好"}}
+	_, res, err := e.Do(p.ID, Actor{Kind: "mcp"}, "字幕", []Op{mustOp("set_captions", map[string]any{"cues": cues, "exact": true})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res[0].ClipIDs[0]
+	const half = Second / 2
+	set := func(anim any, more map[string]any, hand bool) (*Clip, *OpResult) {
+		t.Helper()
+		args := map[string]any{"clipId": id, "patch": map[string]any{"anim": anim}}
+		for k, v := range more {
+			args[k] = v
+		}
+		op := mustOp("set_clip", args)
+		op.hand = hand
+		now, r, err := e.Do(p.ID, Actor{Kind: "mcp"}, "动画", []Op{op})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, c := now.FindClip(id)
+		return c, r[0]
+	}
+	clear := func() { set(nil, nil, true) }
+	still := func(c *Clip) bool {
+		for at := int64(0); at <= c.DurationUs; at += 20_000 {
+			if AnimValue(withAnim(c), "x", at) != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	for _, v := range []struct{ give, want ClipAnim }{
+		{ClipAnim{In: "slide_left", InUs: half}, ClipAnim{In: "fade_in", InUs: half}},
+		{ClipAnim{In: "slide_right", InUs: half, Out: "slide_left", OutUs: half}, ClipAnim{In: "fade_in", InUs: half, Out: "fade_out", OutUs: half}},
+		{ClipAnim{In: "slide_up", InUs: half, Out: "slide_right", OutUs: half}, ClipAnim{In: "slide_up", InUs: half, Out: "fade_out", OutUs: half}},
+		{ClipAnim{Combo: "pan_left"}, ClipAnim{In: "fade_in", InUs: half, Out: "fade_out", OutUs: half}},
+		{ClipAnim{Combo: "pan_right"}, ClipAnim{In: "fade_in", InUs: half, Out: "fade_out", OutUs: half}},
+	} {
+		clear()
+		c, r := set(v.give, nil, false)
+		if c.Anim == nil || *c.Anim != v.want || r.Faded != 1 || !strings.Contains(r.Info, fadedText) || !still(c) {
+			t.Fatalf("%+v：%+v %+v", v.give, c.Anim, r)
+		}
+	}
+	for _, a := range []ClipAnim{{In: "slide_up", InUs: half, Out: "slide_down", OutUs: half}, {In: "zoom_in", InUs: half}, {Combo: "float"}} {
+		clear()
+		if c, r := set(a, nil, false); *c.Anim != a || r.Faded != 0 {
+			t.Fatalf("%+v 不该动：%+v", a, c.Anim)
+		}
+	}
+	slide := ClipAnim{In: "slide_left", InUs: half}
+	clear()
+	if c, r := set(slide, map[string]any{"keepOffCenter": true}, false); *c.Anim != slide || r.Faded != 0 {
+		t.Fatalf("放行：%+v", c.Anim)
+	}
+	clear()
+	if c, _ := set(slide, nil, true); *c.Anim != slide {
+		t.Fatalf("用户自己加的：%+v", c.Anim)
+	}
+	// 用户自己加过滑入，外接工具再改出场，不碰用户的入场
+	if c, r := set(map[string]any{"out": "slide_left", "outUs": half}, nil, false); c.Anim.In != "slide_left" || c.Anim.Out != "fade_out" || r.Faded != 1 {
+		t.Fatalf("只换这次新加的：%+v", c.Anim)
+	}
+	// 标题不受影响
+	_, res, err = e.Do(p.ID, Actor{Kind: "mcp"}, "标题", []Op{mustOp("add_track", map[string]any{"kind": "text", "name": "标题"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res, _ = e.Do(p.ID, Actor{Kind: "mcp"}, "标题", []Op{mustOp("add_text", map[string]any{"text": "片名", "trackId": res[0].TrackID})})
+	id = res[0].ClipIDs[0]
+	if c, r := set(slide, nil, false); *c.Anim != slide || r.Faded != 0 {
+		t.Fatalf("标题：%+v", c.Anim)
+	}
+}
+
 // 识别字幕、翻译、文稿匹配写字幕用的就是这几个函数：源字幕偏着、写着右对齐，写出来的也在中间。
 func TestRecognisedCaptionsCentred(t *testing.T) {
 	e := testEngine(t)
