@@ -48,17 +48,24 @@ func subtitlesIn(t *Track) []*Clip {
 // keptText 改字幕左右位置没有生效时的说明。
 const keptText = "字幕保持居中，左右位置没有改"
 
+// fadedText 左右滑动的动画换掉以后的说明。
+const fadedText = "字幕从中间出现，左右滑动的动画换成了淡入淡出"
+
 // captionSide 一句字幕和左右位置有关的内容。
 type captionSide struct {
 	x     float64
 	align string
 	keys  []Keyframe // 只有 x 的
+	anim  ClipAnim
 }
 
 func sideOf(c *Clip) captionSide {
 	v := captionSide{x: c.Transform.X}
 	if c.Style != nil {
 		v.align = c.Style.Align
+	}
+	if c.Anim != nil {
+		v.anim = *c.Anim
 	}
 	for _, k := range c.Keyframes {
 		if k.Property == "x" {
@@ -79,6 +86,27 @@ func (v captionSide) put(c *Clip) {
 	} else {
 		c.Keyframes = nil
 	}
+}
+
+// noSlide 这次新加的左右滑入、滑出换成淡入、淡出，镜头左移、右移换成两头淡入淡出；原来就有的不动。返回换了没有。
+func noSlide(c *Clip, was ClipAnim) bool {
+	a := c.Anim
+	if a == nil {
+		return false
+	}
+	slide := func(kind, old string) bool { return kind != old && (kind == "slide_left" || kind == "slide_right") }
+	done := false
+	if a.Combo != was.Combo && (a.Combo == "pan_left" || a.Combo == "pan_right") {
+		d := min(Second/2, c.DurationUs/3)
+		*a, done = ClipAnim{In: "fade_in", InUs: d, Out: "fade_out", OutUs: d}, true
+	}
+	if slide(a.In, was.In) {
+		a.In, done = "fade_in", true
+	}
+	if slide(a.Out, was.Out) {
+		a.Out, done = "fade_out", true
+	}
+	return done
 }
 
 func sideways(align string) bool { return align == "left" || align == "right" }
@@ -116,7 +144,7 @@ func centred(p *Project, op Op, run func() (*OpResult, error)) (*OpResult, error
 	if err != nil {
 		return res, err
 	}
-	kept := 0
+	kept, faded := 0, 0
 	walkTracks(p.Tracks, func(t *Track) {
 		list := subtitlesIn(t)
 		if len(list) == 0 {
@@ -130,6 +158,9 @@ func centred(p *Project, op Op, run func() (*OpResult, error)) (*OpResult, error
 		for _, c := range list {
 			was, had := old[c.ID]
 			now := sideOf(c)
+			if noSlide(c, was.anim) {
+				faded++
+			}
 			if !had && sideways(now.align) || had && strayed(was, now) {
 				kept++
 			}
@@ -143,6 +174,9 @@ func centred(p *Project, op Op, run func() (*OpResult, error)) (*OpResult, error
 	})
 	if kept > 0 {
 		res.Kept, res.Info = kept, strings.TrimPrefix(res.Info+"；"+keptText, "；")
+	}
+	if faded > 0 {
+		res.Faded, res.Info = faded, strings.TrimPrefix(res.Info+"；"+fadedText, "；")
 	}
 	return res, nil
 }
@@ -158,16 +192,23 @@ func walkTracks(tracks []*Track, f func(*Track)) {
 	}
 }
 
-// notePlanLocked 做完时把「左右位置没有改」汇总成一句；外接工具的单步、批量也走这里。
+// notePlanLocked 做完时把「左右位置没有改」「动画换成了淡入淡出」汇总成一句；外接工具的单步、批量也走这里。
 func (e *Engine) notePlanLocked(plan *EditPlan) {
-	n := 0
+	kept, faded := 0, 0
 	for _, s := range plan.Steps {
 		if s.Result != nil {
-			n += s.Result.Kept
+			kept, faded = kept+s.Result.Kept, faded+s.Result.Faded
 		}
 	}
+	var say []string
+	if kept > 0 {
+		say = append(say, fmt.Sprintf("%s（%d 处），上下和大小照改", keptText, kept))
+	}
+	if faded > 0 {
+		say = append(say, fmt.Sprintf("%s（%d 处）", fadedText, faded))
+	}
 	plan.Notice = ""
-	if n > 0 {
-		plan.Notice = fmt.Sprintf("%s（%d 处）。上下和大小照改。仅当用户亲口要求把字幕放到侧边时，才在 args 里带 keepOffCenter=true", keptText, n)
+	if len(say) > 0 {
+		plan.Notice = strings.Join(say, "；") + "。仅当用户亲口要求字幕放到侧边或左右滑动时，才在 args 里带 keepOffCenter=true"
 	}
 }
