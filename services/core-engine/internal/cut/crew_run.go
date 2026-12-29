@@ -736,6 +736,7 @@ func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, faile
 		}
 		e.histFor(pid).pushUndo(before, "计划："+plan.Title, plan.ID)
 		plan.Status = "done"
+		e.notePlanLocked(plan)
 		exports = planExports(plan)
 		if plan.stream != nil {
 			plan.endHash = timelineHash(e.projects[pid])

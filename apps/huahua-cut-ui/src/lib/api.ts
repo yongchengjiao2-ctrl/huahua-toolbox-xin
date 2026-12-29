@@ -152,6 +152,8 @@ export const api = {
   clearPreviews: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-previews"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
+  /** 老素材的创建时间由引擎在后台补读；pending 是还没读完的个数 */
+  mediaTimes: (pid: string) => req<{ times: Record<string, { at: number; byMod?: boolean }>; pending: number }>("GET", `/api/cut/projects/${pid}/media-times`),
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),
   analysis: (pid: string) => req<AnalysisState>("GET", `/api/cut/projects/${pid}/analysis`),
   analysisEstimate: (pid: string, mediaIds?: string[]) => req<AnalysisEstimate>("POST", `/api/cut/projects/${pid}/analysis/estimate`, { mediaIds }),

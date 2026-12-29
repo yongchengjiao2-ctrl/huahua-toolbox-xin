@@ -22,7 +22,7 @@ import { Key, keyAction, ShortcutsButton, useKeys } from "./Shortcuts";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { transClip } from "@/lib/fx";
-import { FX_DRAG, type FxCard, fxBars, fxRoom, fxTarget, trimLimit } from "./fx/lane";
+import { FX_DRAG, type FxCard, fxBars, fxRoom, fxTarget, PRESET_DRAG, trimLimit } from "./fx/lane";
 import { COMPOUND_PATH, drawIcon, KIND_PATHS, LANE_NAMES, LANE_PATHS, laneOf, laneOfKind, laneOfTrack, type LaneColors, type Mark, MARK_PATHS, mix, readLanes } from "./lanes";
 import { LaneIcon } from "./LaneIcon";
 import { isKind, KIND_NAMES } from "./design/kinds";
@@ -30,7 +30,9 @@ import { dragging, putSound, SOUND_DRAG } from "./design/place";
 import { openSound, useSound } from "./design/state";
 import { RulerHandles, soundZone, type Wait, waitName, waits } from "./design/TimelineSound";
 import { Crumbs } from "./Crumbs";
-import { savePresetFrom } from "./presets";
+import { leftSource } from "./media/source";
+import { CaptionMenu, CaptionNotice, isCaptionClip } from "./props/CaptionPlace";
+import { dropPreset, savePresetFrom } from "./presets";
 import { enterCompound, makeCompound, openUp } from "./compoundOps";
 import { isCompound } from "@/lib/compound";
 import { flashing, flashOf, LAND_EVENT, layMedia } from "./land";
@@ -288,7 +290,7 @@ export function Timeline() {
   /** 正在上下拖动的轨道：y 是插入线的位置（时间线内容坐标），to 为空表示放开后位置不变 */
   const [lift, setLift] = useState<{ id: string; y: number; to?: TrackSlot } | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  const dropRef = useRef<{ us: number; row?: Row; fx?: boolean; onto?: Clip; sound?: typeof dragging.now } | null>(null);
+  const dropRef = useRef<{ us: number; row?: Row; fx?: boolean; /** 拖的是预设，只能放在片段上 */ preset?: boolean; onto?: Clip; sound?: typeof dragging.now } | null>(null);
   const dirty = useRef(true);
   const playScroll = useRef(new PlayScroll());
   const batch = useMCPPreview(project);
@@ -642,7 +644,7 @@ export function Timeline() {
         ctx.fillStyle = P.playhead;
         ctx.fillRect(X(us) - 0.75, y - 2, 1.5, h + 4);
         pill(ctx, ok ? sound.item.name : `${sound.item.name} · 放到音效轨`, Math.max(4, x + 6), y + 10, P);
-      } else if (drop && drop.row && !drop.onto) {
+      } else if (drop && drop.row && !drop.onto && !drop.preset) {
         const x = X(drop.us);
         ctx.fillStyle = alpha(P.text, 0.18);
         ctx.strokeStyle = P.text;
@@ -1182,7 +1184,7 @@ export function Timeline() {
       if (!d.moved) {
         if (!d.base.length) st().select([]);
         if (zone && !soundZone(project) && !e.ctrlKey && !e.shiftKey && !e.metaKey) clearRegion(); // 正在选要配声音的一段时，点空白不清掉
-        st().seek(usOf(d.x0));
+        if (!leftSource()) st().seek(usOf(d.x0));
       }
       return;
     }
@@ -1266,7 +1268,8 @@ export function Timeline() {
     const r = snap(us, snapPoints(project, st().playheadUs, new Set()), useCut.getState().settings.snapOff ? 0 : 8 / ppx);
     us = r.v;
     const row = rows.find((rw) => yy >= rw.y && yy <= rw.y + rw.h), fx = e.dataTransfer.types.includes(FX_DRAG);
-    dropRef.current = { us, row, fx, onto: fx ? fxTarget(ownerOf(project, row?.track), usOf(x)) : undefined, sound: e.dataTransfer.types.includes(SOUND_DRAG) ? dragging.now : undefined };
+    const preset = e.dataTransfer.types.includes(PRESET_DRAG);
+    dropRef.current = { us, row, fx, preset, onto: preset ? ownerOf(project, row?.track)?.clips.find((c) => usOf(x) >= c.startUs && usOf(x) < c.startUs + c.durationUs) : fx ? fxTarget(ownerOf(project, row?.track), usOf(x)) : undefined, sound: e.dataTransfer.types.includes(SOUND_DRAG) ? dragging.now : undefined };
     dirty.current = true;
   };
   /** 一次放进多个素材：画面依次排在一条画面轨上，声音依次排在一条声音轨上，一步撤销 */
@@ -1278,6 +1281,7 @@ export function Timeline() {
   /** 素材面板里的特效、滤镜、转场放到时间线上 */
   const dropCard = (c: FxCard, at: { us: number; row?: Row; onto?: Clip }) => {
     const pick = (r: { clipIds?: string[] }[]) => { if (r[0]?.clipIds) st().select(r[0].clipIds); };
+    if (c.preset) return void dropPreset(c.preset, at.onto?.id);
     if (c.transition) {
       if (!at.onto) return st().toast("把转场拖到画面片段上", "info");
       // 放在片段后半截，加到它和后一段之间
@@ -1623,6 +1627,7 @@ export function Timeline() {
           </div>
         )}
         <EchoNotice />
+        <CaptionNotice />
         <SoloNotice project={project} />
         <div className="tl-zoom" role="group" aria-label="缩放">
           <button type="button" title={keys.tip("缩小", "zoom.out")} aria-label="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><Minus /></button>
@@ -1659,6 +1664,7 @@ export function Timeline() {
           {isCompound(menu.clip) && <button role="menuitem" onClick={() => void openUp(picked)}><Ungroup /> 解除复合片段<Key id="compound.dissolve" /></button>}
           {(menu.clip.mediaId || isCompound(menu.clip)) && <button role="menuitem" onClick={() => freeze(picked, menu.clip.id)}><Snowflake /> 定格</button>}
           {menu.clip.kind !== "effect" && <button role="menuitem" data-cut-entry="timeline.menu.preset" onClick={() => savePresetFrom(menu.clip.id)}><BookmarkPlus /> 存为预设</button>}
+          {isCaptionClip(project, menu.clip.id) && <CaptionMenu id={menu.clip.id} />}
           <button role="menuitem" onClick={() => regionFrom(picked)}><SquareDashed /> 设为选定区域<Key id="region.clip" /></button>
           <button role="menuitem" data-cut-entry="timeline.menu.region" onClick={() => exportRegionOf(picked)}><ExportIcon /> 导出所选片段的范围</button>
           <button role="menuitem" className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>

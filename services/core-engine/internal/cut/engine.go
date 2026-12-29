@@ -93,6 +93,7 @@ type Engine struct {
 	methodPromptSent bool
 	Export           *Exporter
 	Skills           *Skills
+	times            *mediaTimes
 	capsMu           sync.Mutex
 	ffcaps           *ffCaps
 	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
@@ -155,7 +156,7 @@ func newEngine(dataDir, version string, cloudFixture bool) (*Engine, error) {
 	e.AI = NewAIHub(e)
 	e.initSpeech()
 	e.Music = newMusicLib(e)
-	e.Skills = newSkills(dataDir)
+	e.Skills, e.times = newSkills(dataDir), newMediaTimes()
 	e.loadSettings()
 	if err := e.loadAll(); err != nil {
 		return nil, err
@@ -851,6 +852,9 @@ func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, f
 				if m.Stamp != "" {
 					ex.Stamp = m.Stamp
 				}
+				if m.MadeAt > 0 && (m.renewed || ex.MadeAt == 0) {
+					ex.MadeAt, ex.MadeByMod = m.MadeAt, m.MadeByMod
+				}
 				// 旧草稿里竖拍素材的宽高可能记反了：重新导入时改正素材，画布不动
 				if m.Width > 0 && m.Height > 0 {
 					ex.Width, ex.Height = m.Width, m.Height
@@ -864,6 +868,9 @@ func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, f
 			}
 		}
 		if !dup {
+			if m.AddedAt == 0 {
+				m.AddedAt = time.Now().UnixMilli()
+			}
 			p.Media = append(p.Media, m)
 			cp := *m
 			mark.media = append(mark.media, &cp)

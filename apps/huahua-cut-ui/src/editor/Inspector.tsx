@@ -18,6 +18,7 @@ import { enterCompound, openUp } from "./compoundOps";
 import { everyClip } from "@/lib/compound";
 import { DbSlider, pct, secs, Section, signed, Slider, Swatches } from "./props/controls";
 import { KeyButtons, KeyEase, KeyedSlider, OUT_OF_CLIP, PictureRows, PictureTools, VIS_PROPS } from "./props/Picture";
+import { CaptionPlace } from "./props/CaptionPlace";
 import { ScopeBar, StyleFields } from "./props/TextStyle";
 import { keyAt, targetsOf, useTextScope, valueAt } from "./stage/edit";
 import { isText, onStage } from "./stage/geometry";
@@ -446,6 +447,7 @@ function TextFields({ clip }: { clip: Clip }) {
       <div className="field">
         <textarea className="txt" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== clip.text && set({ text }, "改文字")} />
       </div>
+      <CaptionPlace clip={clip} />
       <ScopeBar clip={clip} />
       <StyleFields show={[clip]} onto={onto} />
       <CaptionShift clips={[clip]} />
@@ -555,6 +557,7 @@ function MultiInspector({clips: saved}:{clips: Clip[]}) {
   return <div className="panel-body multi-inspector">
     <small>按类型统一修改，只改动过的那一项会写进去。锁定轨道已排除。</small>
     {!!text.length && <><h4>文字与字幕 · {text.length}</h4>
+      <CaptionPlace clip={text[0]}/>
       <StyleFields show={text} onto={text}/>
       <CaptionShift clips={text}/>
       <Section title="画面"><PictureRows clips={text}/><PictureTools clips={text}/></Section></>}
