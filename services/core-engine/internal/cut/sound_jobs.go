@@ -1076,6 +1076,55 @@ type soundJobArgs struct {
 	Prompt          string `json:"prompt"`
 	Original        string `json:"original"`
 	ReplaceDesignID string `json:"replaceDesignId"`
+	// ConfirmDuplicate 用户在确认框里同意了：这一段正在做，还要另外再做一份、再扣一次
+	ConfirmDuplicate bool `json:"confirmDuplicate"`
+}
+
+// soundRunning：这一段已经有一个没做完的任务。没有下单，也没有扣积分。
+type soundRunning struct {
+	JobID string
+	Other bool // 那个任务是另一个账号的，要换回去才会继续
+}
+
+func (r *soundRunning) Error() string {
+	if r.Other {
+		return "这一段有另一个账号的任务没做完，换回原账号会自动继续。这次没有下单，也没有扣积分"
+	}
+	return "这一段正在生成，没有重复下单，也没有再扣积分"
+}
+
+// runningOn 同一草稿、同一动作、还没做完，并且时间有重叠或者做的是同一个设计（design，再生成一版时带着）的任务。
+// 有自己账号的先给自己的。调用时要拿着 s.mu。
+func (s *SoundStudio) runningOn(p *Project, pick soundPick, design, owner string) *soundJob {
+	var other *soundJob
+	for _, j := range s.jobs {
+		if !j.busyOn(p, pick, design) {
+			continue
+		}
+		if j.Owner == owner {
+			return j
+		}
+		other = j
+	}
+	return other
+}
+
+func (j *soundJob) busyOn(p *Project, pick soundPick, design string) bool {
+	if j.ProjectID != p.ID || j.Action != pick.Action || slices.Contains([]string{soundDone, soundPartial, soundFailed, soundNeeds}, j.Step) {
+		return false
+	}
+	if design != "" && j.DesignID == design { // 声音挪走了、换了一段画面，也还是同一个设计的下一版
+		return true
+	}
+	// 画面挪过，声音会跟过去：按现在的位置比。被裁过、切开的，只要还是那段画面也算
+	start := j.StartUs
+	shift, ok := anchorShift(p, j.Pick.Anchors)
+	if ok {
+		start = max(0, start+shift)
+	}
+	return start < pick.EndUs && pick.StartUs < start+j.DurationUs || !ok && slices.ContainsFunc(j.Pick.Anchors, func(a soundAnchor) bool {
+		return slices.ContainsFunc(pick.Anchors, func(b soundAnchor) bool { return a.ClipID == b.ClipID })
+	})
 }
 
 // Create 收下任务并落盘，之后都在后台做。
@@ -1124,6 +1173,12 @@ func (s *SoundStudio) Create(a soundJobArgs) (*LocalJob, error) {
 	}
 	if pick.StartUs != q.StartUs || pick.dur() != q.DurationUs {
 		return nil, soundErr("selection_changed", "选区变了，请重新报价")
+	}
+	// 检查和下面的登记在同一把锁里：连点、开两个窗口、两个请求同时到，都只成一个。报价留着，确认后还能用
+	if !a.ConfirmDuplicate {
+		if j := s.runningOn(p, pick, a.ReplaceDesignID, sess.owner()); j != nil {
+			return nil, &soundRunning{j.JobID, j.Owner != sess.owner()}
+		}
 	}
 	if pick.Action == "split" && a.Prompt != "" {
 		a.Prompt = ""
