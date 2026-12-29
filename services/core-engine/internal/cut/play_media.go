@@ -141,6 +141,8 @@ type playJobs struct {
 	busy   int // 还在做的有几个
 	// playing：界面正在播放，编码要让出 CPU
 	playing atomic.Bool
+	// quiet：播放时会被暂停的后台进程。引擎退出时要一起结束，被暂停的自己不会退
+	quiet sync.Map
 }
 
 func playKey(m *Media, sound bool) string {
@@ -908,6 +910,11 @@ func (e *Engine) ClearPlayFiles() (freed int64) {
 
 // yieldToPlayer 界面在播放时把 CPU 让出来：每 200 毫秒只走 run 这么久，run 是 0 就停着；小段还没做完时也停着。停止播放就全速。
 func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Duration) {
+	e.play.quiet.Store(p, true)
+	defer func() {
+		<-done
+		e.play.quiet.Delete(p)
+	}()
 	wait := func(d time.Duration) bool {
 		select {
 		case <-done:
@@ -935,6 +942,15 @@ func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Dur
 			return
 		}
 	}
+}
+
+// StopQuiet 引擎要退出了：结束还在跑或正被暂停的后台进程，不留下来。
+func (e *Engine) StopQuiet() {
+	e.SetPlaying(false)
+	e.play.quiet.Range(func(p, _ any) bool {
+		_ = p.(*os.Process).Kill()
+		return true
+	})
 }
 
 func (e *Engine) piecesLeft() bool {

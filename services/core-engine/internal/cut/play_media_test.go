@@ -350,3 +350,32 @@ func TestPlayPace(t *testing.T) {
 		t.Fatalf("变慢以后应估成 8 秒，实际 %d 微秒", p.need(8))
 	}
 }
+
+// 引擎退出时，播放中被暂停的后台分析也要结束，不能残留。
+func TestStopQuiet(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	e.SetPlaying(true)
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.quietOutput(context.Background(), "-re", "-f", "lavfi", "-i", "testsrc2=d=600", "-f", "null", "-")
+		done <- err
+	}()
+	time.Sleep(600 * time.Millisecond) // 已经停住
+	select {
+	case err := <-done:
+		t.Fatal("不该这么快结束", err)
+	default:
+	}
+	e.StopQuiet()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("被结束的分析不能当成做完了")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("被暂停的进程没有结束")
+	}
+}
