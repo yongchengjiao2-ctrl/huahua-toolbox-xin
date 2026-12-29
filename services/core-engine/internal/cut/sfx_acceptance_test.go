@@ -339,7 +339,7 @@ func TestSFXAcceptanceProxies(t *testing.T) {
 // accepted it. Only this test harness retains the original UI request.
 func TestSFXAcceptanceLostReply(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9")
-	e := testEngine(t)
+	e := openTestEngine(t)
 	if !e.FFmpeg.Available {
 		t.Skip("requires ffmpeg")
 	}
@@ -391,7 +391,7 @@ func TestSFXAcceptanceLostReply(t *testing.T) {
 	if _, err = e.sfxRun(t.Context(), a, "", false); err == nil {
 		t.Fatal("expected lost reply")
 	}
-	e, err = NewEngine(e.DataDir, "test")
+	e, err = openEngineAt(e.DataDir, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

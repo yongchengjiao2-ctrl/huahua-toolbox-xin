@@ -16,7 +16,7 @@ func TestMode18RouteAndRelease(t *testing.T) {
 	t.Setenv("HUAHUA_MASTER_KEY", "")
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	dir := t.TempDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: dir, AnchorDir: t.TempDir(), WebDir: resolveCanonicalWebDir()}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

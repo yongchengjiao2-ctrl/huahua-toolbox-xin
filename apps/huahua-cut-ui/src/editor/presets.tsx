@@ -7,7 +7,8 @@ import { findClip, useCut } from "@/lib/store";
 import type { Clip, Grade, Project, TextStyle, Track } from "@/lib/types";
 import { ask } from "@/fx/confirm";
 import { ContextMenu } from "./ContextMenu";
-import { chosen, landed, pictureTargets, say } from "./land";
+import { chosen, hostsOf, landed, pictureTargets, say } from "./land";
+import { FX_DRAG, PRESET_DRAG } from "./fx/lane";
 import { LibCard } from "./LibCard";
 import { gradeCss } from "./looks";
 import { endTrial, tryPatches } from "./trial";
@@ -34,17 +35,33 @@ async function change(f: (list: Preset[]) => Preset[]): Promise<boolean> {
 /** 右键「存为预设」、属性栏都从这里打开 */
 export const savePresetFrom = (clipId: string) => usePresets.setState({ from: clipId });
 
-/** 套到哪几段：选中的；没选就是主轨播放头下的那一段 */
-function targets(p: Project): { clip: Clip; track: Track }[] {
-  const s = useCut.getState(), ids = chosen(s).length ? s.selection : pictureTargets(p, [], s.playheadUs).clips.map((c) => c.id);
+type Target = { clip: Clip; track: Track };
+/** 套到哪几段：选中的；没选就是主轨播放头下的那一段，播放头在片尾时是最后一段 */
+function targets(p: Project): Target[] {
+  const s = useCut.getState(), picked = hostsOf(p, chosen(s)), ids = picked.length ? picked : pictureTargets(p, [], s.playheadUs).clips.map((c) => c.id);
   return ids.map((id) => findClip(p, id)).filter((x): x is NonNullable<typeof x> => !!x);
 }
-const why = (preset: Preset, list: { clip: Clip; track: Track }[]) =>
-  !list.length ? "先选中要用预设的片段" : list.every((x) => x.track.locked) ? "轨道已锁定，先解锁" : `选中的片段用不上：这个预设只存了${partNames(preset).join("、")}`;
+const KIND: Record<string, string> = { video: "视频", image: "图片", audio: "声音", text: "文字", caption: "字幕", solid: "色块", freeze: "定格画面", effect: "特效条", compound: "复合片段" };
+/** 每部分要用在什么片段上 */
+const NEEDS: Record<Part, string> = { picture: "画面或文字", grade: "视频或图片", effects: "视频或图片", anim: "画面或文字", sound: "有声音的片段", text: "文字或字幕" };
+function why(preset: Preset, list: Target[]) {
+  if (!list.length) return useCut.getState().project?.tracks.some((t) => t.clips.length) ? "播放头下没有画面。先在时间线上点选一段，再点「＋」" : "时间线上还没有片段，先放一段进去再用预设";
+  if (list.every((x) => x.track.locked)) return "轨道已锁定，先解锁";
+  const has = PARTS.filter((x) => preset.parts[x.id]), kinds = [...new Set(list.map((x) => KIND[x.clip.kind] || "片段"))].join("、");
+  return `用不上：「${preset.name}」只存了${partNames(preset).join("、")}，选中的是${kinds}。换选${[...new Set(has.map((x) => NEEDS[x.id]))].join("，或")}`;
+}
 
-async function useIt(preset: Preset): Promise<boolean> {
+/** 从素材面板把预设拖到了时间线上的某一段 */
+export async function dropPreset(id: string, clipId?: string) {
+  const s = useCut.getState(), preset = usePresets.getState().list?.find((x) => x.id === id), hit = clipId ? findClip(s.project, clipId) : undefined;
+  if (!preset) return;
+  if (!hit) return say("把预设拖到片段上，松开就用到那一段");
+  await useIt(preset, [hit]);
+}
+
+async function useIt(preset: Preset, onto?: Target[]): Promise<boolean> {
   endTrial();
-  const s = useCut.getState(), list = s.project ? targets(s.project) : [], { ops, ids } = applyOps(preset, list);
+  const s = useCut.getState(), list = onto ?? (s.project ? targets(s.project) : []), { ops, ids } = applyOps(preset, list);
   if (!ops.length) { say(why(preset, list)); return false; }
   const ok = await s.apply(ops, `用预设「${preset.name}」`);
   if (ok) {
@@ -86,7 +103,7 @@ export function PresetTab() {
       {list && !list.length && !error && <div className="media-empty"><BookmarkPlus /><b>还没有预设</b><span>选中一个调好的片段，存下来以后随时再用</span></div>}
       {!!list?.length && (
         <>
-          <div className="lib-hint">点一下预览，点「＋」用到选中的片段上，可以一次用到多段</div>
+          <div className="lib-hint">点一下预览，点「＋」用到选中的片段上，可以一次用到多段；也可以拖到片段上</div>
           <div className="preset-grid" role="listbox" aria-label="我的预设">
             {list.map((p) => renaming === p.id ? (
               <div key={p.id} className="preset lib-card"><div className="lib-card__pic"><Sample preset={p} /></div>
@@ -95,7 +112,7 @@ export function PresetTab() {
               </div>
             ) : (
               <LibCard key={p.id} id={`preset:${p.id}`} name={p.name} addTitle="用到选中的片段上" onPreview={() => preview(p)} onAdd={() => useIt(p)}
-                drag={{ onContextMenu: (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id: p.id }); } }}
+                drag={{ draggable: true, onDragStart: (e) => { endTrial(); e.dataTransfer.setData(FX_DRAG, JSON.stringify({ preset: p.id, name: p.name })); e.dataTransfer.setData(PRESET_DRAG, p.id); e.dataTransfer.effectAllowed = "copy"; }, onContextMenu: (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id: p.id }); } }}
                 extra={<><small className="ps-parts" title={partNames(p).join("、")}>{partNames(p).join("、")}</small>
                   <span className="ps-acts"><button type="button" title="改名" aria-label={`改名 ${p.name}`} onClick={(e) => { e.stopPropagation(); setRenaming(p.id); }}><Pencil /></button><button type="button" title="删除" aria-label={`删除预设 ${p.name}`} onClick={(e) => { e.stopPropagation(); void remove(p); }}><Trash2 /></button></span></>}>
                 <Sample preset={p} />

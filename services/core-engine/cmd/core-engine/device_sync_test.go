@@ -20,7 +20,7 @@ func TestR17DevicePresence(t *testing.T) {
 	t.Setenv("HUAHUA_CUT_BILLING", "0")
 	t.Setenv("HUAHUA_DISABLE_AUTO_SCHEDULER", "1")
 	web := resolveCanonicalWebDir()
-	app, err := BuildApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"})
+	app, err := buildCloudApp(AppConfig{Mode: "server", DataDir: t.TempDir(), AnchorDir: t.TempDir(), WebDir: web, AdminDir: filepath.Join(web, "..", "webmaster-admin"), PublicURL: "https://test.invalid"}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,10 @@ func TestR17DevicePresence(t *testing.T) {
 	call(user, "POST", path, "{}", 403)
 	// Connect the desktop's real event handler and cloud client. Publishing an
 	// authoritative empty release is enough to exercise the withdrawal path.
-	e := &cut.Engine{DataDir: t.TempDir(), Version: version, Hub: cut.NewHub()}
-	e.AI = cut.NewAIHub(e)
+	e, err := openCutEngine(t.TempDir(), version, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.AI.CloudURL, e.AI.CloudTok = srv.URL, root
 	desktop := httptest.NewServer(cut.NewServer(e, "local-test", "").Handler())
 	defer desktop.Close()

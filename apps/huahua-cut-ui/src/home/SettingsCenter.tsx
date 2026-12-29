@@ -16,6 +16,7 @@ import type { StorageInfo } from "@/lib/types";
 import { US } from "@/lib/util";
 import { CreditsPage } from "./CreditsPage";
 import { ShortcutPrefs } from "./ShortcutPrefs";
+import { PlayPrefs } from "./PlayPrefs";
 import { SpeechPrefs } from "./SpeechPrefs";
 
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
@@ -159,6 +160,7 @@ function EditPrefs() {
           onReset={() => saveSettings({ mediaDir: "" })} />
       )}
       <Row name="草稿和缓存" desc="草稿文件、缩略图、波形缓存放在数据目录（设置 → 存储 可清理缓存）"><span className="mono">{info?.dataDir || "正在读取"}</span></Row>
+      <PlayPrefs />
       <SpeechPrefs />
       <h3 className="sgroup">时间线</h3>
       <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
@@ -298,7 +300,7 @@ function Storage() {
       </Row>
       <Row name="草稿"><span className="mono">{st ? `${st.projects} 个` : "…"}</span></Row>
       <Row name="AI 生成的素材" desc="配音、图片等，被草稿引用，不会被清理"><span className="mono">{st ? fmtBytes(st.aiBytes) : "…"}</span></Row>
-      <Row name="缓存" desc="缩略图和音频波形，清理后用到时会自动重新生成">
+      <Row name="缓存" desc="缩略图、音频波形和预览文件，清理后用到时会自动重新生成">
         <span className="mono" style={{ marginRight: 10 }}>{st ? fmtBytes(st.cacheBytes) : "…"}</span>
         <Button loading={busy} disabled={!st?.cacheBytes} onClick={async () => {
           setBusy(true);

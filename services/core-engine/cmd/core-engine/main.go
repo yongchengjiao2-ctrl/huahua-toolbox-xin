@@ -43,6 +43,7 @@ import (
 	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
+	"huahua-toolbox/core-engine/internal/soundgw"
 	"huahua-toolbox/core-engine/internal/studio"
 	"huahua-toolbox/core-engine/internal/team"
 	"huahua-toolbox/core-engine/internal/timeline"
@@ -74,12 +75,15 @@ type AppConfig struct {
 	YingceOnly             bool
 	FirstMonthFreeNoPoints bool
 	HTTPClient             *http.Client
+	soundPipeline          func(*soundgw.ServiceOptions) // 只有测试会设置
 }
 
 type AppComponents struct {
+	stopDramaDaily func()
 	applications   *catalog.Registry
 	adminAccess    *adminaccess.Store
 	CutGateway     *cutgw.Gateway
+	Sound          *soundgw.Service
 	Handler        http.Handler
 	Auth           *auth.Service
 	Membership     *membership.Engine
@@ -115,11 +119,17 @@ func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
 	}
+	if a.stopDramaDaily != nil {
+		a.stopDramaDaily()
+	}
 	if a.applications != nil {
 		_ = a.applications.Close()
 	}
 	if a.adminAccess != nil {
 		_ = a.adminAccess.Close()
+	}
+	if a.Sound != nil {
+		_ = a.Sound.Close()
 	}
 	if a.CutGateway != nil {
 		_ = a.CutGateway.Close()
@@ -1682,6 +1692,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
 	// 剪辑云端仅供查账，MCP 在本机执行。
 	var cutGateway *cutgw.Gateway
+	var sound *soundgw.Service
 	if mode == "server" {
 		cutGateway, err = mount(mux, cfg.DataDir, authSvc, memberEngine)
 		if err == nil {
@@ -1689,6 +1700,10 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		}
 		if err != nil {
 			return nil, fmt.Errorf("启动剪辑模型管控失败，保留原存储并检查配置: %w", err)
+		}
+		// 声音设计有自己的开关和配置，不经过 cutgw，也不改变它的锁。
+		if sound, err = soundgw.Mount(mux, cfg.DataDir, authSvc, memberEngine, cfg.soundPipeline); err != nil {
+			return nil, fmt.Errorf("启动声音设计失败，保留原存储并检查配置: %w", err)
 		}
 	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
@@ -2628,7 +2643,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
 	registerDramaDailyRoutes(mux, mode)
-	startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
+	stopDramaDaily := startDramaDailyCollector(cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
@@ -3766,7 +3781,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
 	registerOpsBoard(mux, apps, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
  registerResources(mux,apps,portalSvc,cutGateway)
-	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
+	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway, SoundFeatures: sound.Features})
+	addSoundReceipts(cutGateway, sound)
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {
 			return p.ID, p.Role == auth.RoleAdmin
@@ -3777,7 +3793,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		return "", false
 	}, authSvc)
 	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, secured))))
-	return &AppComponents{applications: apps, CutGateway: cutGateway, adminAccess: access,
+	return &AppComponents{stopDramaDaily: stopDramaDaily, applications: apps, CutGateway: cutGateway, Sound: sound, adminAccess: access,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,

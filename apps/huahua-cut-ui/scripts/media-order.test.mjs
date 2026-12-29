@@ -1,0 +1,24 @@
+// 素材排序。node apps/huahua-cut-ui/scripts/media-order.test.mjs
+import assert from "node:assert/strict";
+import { DEFAULT_SORT, readSort, sortFolders, sortMedia } from "../src/lib/mediaOrder.ts";
+const m = (id, name, kind = "video", durationUs = 1, more = {}) => ({ id, name, kind, durationUs, hasAudio: false, ...more });
+const names = (l) => l.map((x) => x.name).join(" ");
+const list = [m("a", "11-1-#10.mp4", "video", 5), m("b", "张三.wav", "audio", 9), m("c", "11-1-#2.mov", "video", 5), m("d", "李四.png", "image", 3e6), m("e", "安.mp3", "audio", 2)];
+assert.equal(sortMedia(list, DEFAULT_SORT), list, "默认就是原来的顺序");
+assert.equal(names(sortMedia(list, { key: "added", desc: true })), "安.mp3 李四.png 11-1-#2.mov 张三.wav 11-1-#10.mp4");
+assert.equal(names(sortMedia(list, { key: "name", desc: false })), "11-1-#2.mov 11-1-#10.mp4 安.mp3 李四.png 张三.wav");
+assert.equal(names(sortMedia(list, { key: "name", desc: true })), "张三.wav 李四.png 安.mp3 11-1-#10.mp4 11-1-#2.mov");
+assert.equal(names(sortMedia(list, { key: "type", desc: false })), "11-1-#2.mov 11-1-#10.mp4 李四.png 安.mp3 张三.wav");
+assert.equal(names(sortMedia(list, { key: "type", desc: true })), "安.mp3 张三.wav 李四.png 11-1-#2.mov 11-1-#10.mp4", "倒过来只换类型的先后，同类里仍按名字");
+assert.equal(names(sortMedia(list, { key: "duration", desc: false })), "李四.png 安.mp3 11-1-#10.mp4 11-1-#2.mov 张三.wav", "一样长的按导入先后");
+assert.equal(names(sortMedia(list, { key: "duration", desc: true })), "张三.wav 11-1-#10.mp4 11-1-#2.mov 安.mp3 李四.png");
+const old = [m("a", "一"), m("b", "二", "video", 1, { madeAt: 50 }), m("c", "三"), m("d", "四")], times = { a: { at: 70, byMod: true }, c: { at: 10 }, d: { at: 0 } };
+assert.equal(names(sortMedia(old, { key: "made", desc: false }, times)), "三 二 一 四", "读不到时间的放最后");
+assert.equal(names(sortMedia(old, { key: "made", desc: true }, times)), "一 二 三 四");
+assert.deepEqual(sortFolders(["外景/第10天", "外景/第2天"], { key: "name", desc: false }), ["外景/第2天", "外景/第10天"]);
+assert.deepEqual(sortFolders(["乙", "甲"], DEFAULT_SORT), ["乙", "甲"]);
+assert.deepEqual(readSort({ key: "没有这种" }), DEFAULT_SORT);
+const many = Array.from({ length: 2000 }, (_, i) => m("x" + i, `第${(i * 7919) % 2000}条 素材.mp4`)), t0 = performance.now();
+sortMedia(many, { key: "name", desc: false });
+assert.ok(performance.now() - t0 < 300, "2000 个也要快");
+console.log("素材排序规则通过");

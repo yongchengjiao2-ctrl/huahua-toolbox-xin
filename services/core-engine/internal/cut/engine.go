@@ -64,6 +64,7 @@ func (h *history) pushUndo(before []byte, label, planID string) {
 
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
 type Engine struct {
+	cloudFixture     bool       // 见 cloudLocked：正式构建里恒为 false
 	settingsFile     sync.Mutex // 保存 settings.json 时排队
 	DataDir          string
 	Version          string
@@ -71,7 +72,8 @@ type Engine struct {
 	probed           atomic.Bool // 本次启动后成功识别过素材
 	Hub              *Hub
 	AI               *AIHub
-	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
+	Sound            *SoundStudio // 声音设计，有自己的登录和联网通道
+	Music            *MusicLib    // 音乐音效库 + 洛雪音乐（接工具箱）
 	mu               sync.Mutex
 	projects         map[string]*Project
 	hist             map[string]*history
@@ -82,6 +84,7 @@ type Engine struct {
 	planFrom         map[string]string        // 草稿 → 这一串计划开始前的时间线指纹
 	waveJobs         sync.Map                 // 波形缓存文件 → *waveJob
 	rev              revJobs                  // 倒放片段的预览文件
+	play             playJobs                 // 播放器读的预览文件
 	peakLocks        sync.Map                 // 波形缓存文件 → *sync.Mutex，同一份素材只生成一次
 	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
@@ -90,6 +93,7 @@ type Engine struct {
 	methodPromptSent bool
 	Export           *Exporter
 	Skills           *Skills
+	times            *mediaTimes
 	capsMu           sync.Mutex
 	ffcaps           *ffCaps
 	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
@@ -106,18 +110,20 @@ type Settings struct {
 	SoundMode           string  `json:"soundMode,omitempty"`
 	ConfirmMethod       bool    `json:"confirmMethod,omitempty"` // 一次性确认，不写入偏好文件
 	EditingSkill        string  `json:"editingSkill,omitempty"`
-	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
-	Cursors             int     `json:"cursors"`               // 1-16
-	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
-	CursorStyle         string  `json:"cursorStyle"`           // 光标样式 arrow | compact | crosshair
-	FollowOff           bool    `json:"followOff,omitempty"`   // 执行时时间线不自动跟随
-	ExportDir           string  `json:"exportDir,omitempty"`   // 导出目录，空 = 视频/花花剪辑
-	JianyingDir         string  `json:"jianyingDir,omitempty"` // 剪映草稿目录，空 = 自动发现
-	ImageDurUs          int64   `json:"imageDurUs"`            // 图片放进时间线的默认时长
-	TransitionDurUs     int64   `json:"transitionDurUs"`       // 默认转场时长
-	SnapOff             bool    `json:"snapOff,omitempty"`     // 关闭时间线吸附
-	SplashOff           bool    `json:"splashOff,omitempty"`   // 关闭开机动画（宿主也读这个）
-	ConfirmCost         float64 `json:"confirmCost"`           // 单次生成超过这么多积分先确认，0 = 不确认
+	RequirePlanApproval bool    `json:"requirePlanApproval"`      // MCP 提交的剪辑计划需要在界面上点「执行」
+	Cursors             int     `json:"cursors"`                  // 1-16
+	Pace                float64 `json:"pace"`                     // 1 | 1.5 | 2 | 5
+	CursorStyle         string  `json:"cursorStyle"`              // 光标样式 arrow | compact | crosshair
+	FollowOff           bool    `json:"followOff,omitempty"`      // 执行时时间线不自动跟随
+	ExportDir           string  `json:"exportDir,omitempty"`      // 导出目录，空 = 视频/花花剪辑
+	JianyingDir         string  `json:"jianyingDir,omitempty"`    // 剪映草稿目录，空 = 自动发现
+	ImageDurUs          int64   `json:"imageDurUs"`               // 图片放进时间线的默认时长
+	TransitionDurUs     int64   `json:"transitionDurUs"`          // 默认转场时长
+	SnapOff             bool    `json:"snapOff,omitempty"`        // 关闭时间线吸附
+	PreviewFiles        string  `json:"previewFiles,omitempty"`   // 预览文件：空 = 读不动的素材才做 | all 全部视频 | off 不做
+	PreviewLimitGB      int     `json:"previewLimitGB,omitempty"` // 预览文件最多占多少 GB，默认 10
+	SplashOff           bool    `json:"splashOff,omitempty"`      // 关闭开机动画（宿主也读这个）
+	ConfirmCost         float64 `json:"confirmCost"`              // 单次生成超过这么多积分先确认，0 = 不确认
 	// MediaCopy：导入时把素材复制一份到 MediaDir\草稿名（默认关 = 直接用原位置的文件，不复制、不移动）
 	MediaCopy bool      `json:"mediaCopy,omitempty"`
 	MediaDir  string    `json:"mediaDir,omitempty"`  // 复制到哪，空 = 视频\花花剪辑\素材
@@ -125,11 +131,16 @@ type Settings struct {
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {
+	return newEngine(dataDir, version, false)
+}
+
+func newEngine(dataDir, version string, cloudFixture bool) (*Engine, error) {
 	if err := os.MkdirAll(filepath.Join(dataDir, "projects"), 0o755); err != nil {
 		return nil, err
 	}
 	e := &Engine{
-		DataDir: dataDir, Version: version,
+		cloudFixture: cloudFixture,
+		DataDir:      dataDir, Version: version,
 		FFmpeg:   editing.DiscoverFFmpeg(dataDir),
 		Hub:      NewHub(),
 		projects: map[string]*Project{},
@@ -141,16 +152,18 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		planHold: map[string]bool{},
 		Settings: Settings{RequirePlanApproval: true, Cursors: 6, Pace: 2, ConfirmCost: 5},
 	}
+	e.Sound = newSoundStudio(e)
 	e.AI = NewAIHub(e)
 	e.initSpeech()
 	e.Music = newMusicLib(e)
-	e.Skills = newSkills(dataDir)
+	e.Skills, e.times = newSkills(dataDir), newMediaTimes()
 	e.loadSettings()
 	if err := e.loadAll(); err != nil {
 		return nil, err
 	}
 	e.Export = newExporter(e)
 	e.loadAgents()
+	e.Sound.resume()
 	return e, nil
 }
 
@@ -198,6 +211,12 @@ func (e *Engine) loadSettings() {
 }
 
 func (e *Engine) normalizeSettings() {
+	if v := e.Settings.PreviewFiles; v != "all" && v != "off" {
+		e.Settings.PreviewFiles = ""
+	}
+	if v := e.Settings.PreviewLimitGB; v < 1 || v > 500 {
+		e.Settings.PreviewLimitGB = 10
+	}
 	e.Settings.ConfirmMethod = false
 	switch e.Settings.SoundMode {
 	case "local", "lx":
@@ -376,6 +395,9 @@ func (e *Engine) GetProject(id string) (*Project, error) {
 }
 
 func (e *Engine) DeleteProject(id string) error {
+	if e.Active() == id {
+		e.StopPlayJobs("")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if _, ok := e.projects[id]; !ok {
@@ -384,7 +406,8 @@ func (e *Engine) DeleteProject(id string) error {
 	if err := e.planBusyLocked(id); err != nil {
 		return err
 	}
-	go e.dropAgents(id) // 还没执行的任务退回积分
+	go e.dropAgents(id)  // 还没执行的任务退回积分
+	go e.Sound.wakeAll() // 正在生成的声音改存本机库
 	delete(e.projects, id)
 	e.dropStreamsLocked(id)
 	delete(e.hist, id)
@@ -400,6 +423,9 @@ func (e *Engine) DeleteProject(id string) error {
 }
 
 func (e *Engine) SetActive(id string) error {
+	if id != "" {
+		go e.StopPlayJobs(id) // 换了草稿，上一份的预览文件不接着做
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if id != "" {
@@ -553,7 +579,7 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 	batch := newID("batch")
 	var control *EditPlan
 	if visible {
-		control = &EditPlan{ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
+		control = &EditPlan{hurry: newHurry(), ID: batch, ProjectID: p.ID, Title: label, Source: actor.Name, Status: "running", CreatedAt: time.Now(), Cursors: settings.Cursors, Pace: settings.Pace}
 		if control.Title == "" {
 			control.Title = "批量剪辑"
 		}
@@ -622,6 +648,8 @@ func (e *Engine) streamEdits(ctx context.Context, p *Project, actor Actor, label
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-control.hurry.ch: // 用户点了「立即完成」：不再演示
+			return e.awaitBatch(ctx, control)
 		case <-time.After(delay):
 			return e.awaitBatch(ctx, control)
 		}
@@ -824,6 +852,9 @@ func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, f
 				if m.Stamp != "" {
 					ex.Stamp = m.Stamp
 				}
+				if m.MadeAt > 0 && (m.renewed || ex.MadeAt == 0) {
+					ex.MadeAt, ex.MadeByMod = m.MadeAt, m.MadeByMod
+				}
 				// 旧草稿里竖拍素材的宽高可能记反了：重新导入时改正素材，画布不动
 				if m.Width > 0 && m.Height > 0 {
 					ex.Width, ex.Height = m.Width, m.Height
@@ -837,6 +868,9 @@ func (e *Engine) addMediaLocked(projectID string, actor Actor, items []*Media, f
 			}
 		}
 		if !dup {
+			if m.AddedAt == 0 {
+				m.AddedAt = time.Now().UnixMilli()
+			}
 			p.Media = append(p.Media, m)
 			cp := *m
 			mark.media = append(mark.media, &cp)

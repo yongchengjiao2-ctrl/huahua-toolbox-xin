@@ -1,6 +1,6 @@
 import { reducedMotion } from "@/editor/crew/state";
 import type { ImportDone } from "./imports";
-import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AgentRun, ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportFrame, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 import type { SpeechStatus } from "./speech";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
@@ -147,8 +147,13 @@ export const api = {
   speechLicenses: () => req<{ name: string; text: string }[]>("GET", "/api/cut/speech/licenses"),
   /** 识别草稿里还没听过的视频，全部听完才返回 */
   hearAll: (pid: string, mediaId?: string) => req<{ count: number }>("POST", `/api/cut/projects/${pid}/speech`, { mediaId }),
+  /** 告诉引擎正在播放：后台编码让出 CPU */
+  setPlaying: (on: boolean, agent: boolean) => req("POST", "/api/cut/playing", { on, agent }),
+  clearPreviews: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-previews"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
+  /** 老素材的创建时间由引擎在后台补读；pending 是还没读完的个数 */
+  mediaTimes: (pid: string) => req<{ times: Record<string, { at: number; byMod?: boolean }>; pending: number }>("GET", `/api/cut/projects/${pid}/media-times`),
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),
   analysis: (pid: string) => req<AnalysisState>("GET", `/api/cut/projects/${pid}/analysis`),
   analysisEstimate: (pid: string, mediaIds?: string[]) => req<AnalysisEstimate>("POST", `/api/cut/projects/${pid}/analysis/estimate`, { mediaIds }),
@@ -162,10 +167,14 @@ export const api = {
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
+  /** 播放器该读原片还是预览文件，见 editor/play/source.ts */
+  playMedia: (id: string, atUs: number, broken: string[], slow: string[]) => req<{ media: Record<string, import("@/editor/play/source").PlayMedia> }>("GET", `/api/cut/projects/${id}/play?at=${Math.round(atUs)}&broken=${broken.map(encodeURIComponent).join(",")}&slow=${slow.map(encodeURIComponent).join(",")}`),
   reversed: (id: string) => req<{ clips: Record<string, { status: "ready" | "working" | "failed"; progress: number; file?: string; fromUs: number; toUs: number; error?: string }> }>("GET", `/api/cut/projects/${id}/reversed`),
   /** 视频自带的声音和声音轨上的同一段原声同时响 */
-  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number }>("GET", `/api/cut/projects/${id}/echoes`),
+  echoes: (id: string) => req<{ rev: number; clipIds: string[]; locked: number; /** 完整音轨（或拆分的原声）和分轨同时开着 */ soundOverlaps?: { designId: string; clipIds: string[]; trackIds: string[]; text: string }[] }>("GET", `/api/cut/projects/${id}/echoes`),
   voiceSpans: (id: string, wait: boolean, inside = "") => req<{ rev: number; spans: [number, number][]; under?: Record<string, [number, number][]>; pending: boolean }>("GET", `/api/cut/projects/${id}/voice-spans?wait=${wait ? 1 : 0}${inside && `&inside=${encodeURIComponent(inside)}`}`),
+  soundLeft: (id: string) => req<{ text: string; micros: number }>("GET", `/api/cut/projects/${id}/sound-left`),
+  soundJobs: () => req<{ items: { jobId: string; savedTo?: string; step: string; createdAt?: string }[] }>("GET", "/api/cut/sound/jobs"),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops: scoped(id, ops), label }),
@@ -211,7 +220,7 @@ export const api = {
   sfxPlan: (projectId: string) => req<{events:{eventId:string,targetUs:number,query:string,reason:string}[]}>("GET", `/api/cut/sfx/plan?projectId=${encodeURIComponent(projectId)}`),
   music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
   musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
-  soundFolder: (path?:string, preview=false) => req<{path:string;count:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
+  soundFolder: (path?:string, preview=false) => req<{path:string;count:number;kept?:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
   setLXFolder: (path:string) => req<{ok:boolean}>("POST","/api/cut/music/lx-folder",{path}),
   openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
@@ -223,6 +232,8 @@ export const api = {
   cloudOrderAction: (id: string, action: "report" | "cancel" | "confirm") => req<CloudOrderReply>("POST", `/api/cut/cloud/orders/${encodeURIComponent(id)}/${action}`),
   exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
   exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
+  exportFrame: (projectId: string, options: Partial<ExportOptions>) => req<ExportFrame>("POST", "/api/cut/exports/frame", { projectId, options }),
+  sourceFps: (projectId: string) => req<{ fps: number }>("GET", `/api/cut/projects/${projectId}/source-fps`),
   exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),
   exportRetry: (id: string) => req<ExportJob>("POST", `/api/cut/exports/${id}/retry`),
   exportRemove: (id: string) => req("DELETE", `/api/cut/exports/${id}`),
@@ -238,9 +249,27 @@ export const mediaKey = (mid: string) => { const n = editions.get(mid); return n
 const ver = (mid: string) => { const n = editions.get(mid); return n ? `&v=${n}` : ""; };
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
 export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q(ver(mid))}`;
+/** 预览文件 */
+export const playUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/play/${encodeURIComponent(file)}?${q("")}`;
+/** 只读素材的另外几个端口：同一个地址浏览器最多开 6 条连接，不够播放器用 */
+let lanes: string[] = [];
+/** 最后一个端口专门给首页封面：要现抽帧，慢，不能挡住视频 */
+let coverLane = "";
+const laneOf = new Map<string, number>();
+export const setLanes = (list?: string[]) => { lanes = (list || []).slice(0, -1); coverLane = list?.at(-1) || ""; laneOf.clear(); };
+/** 同一份素材固定走一个端口，读过的能接着用 */
+export function laneUrl(mid: string, path: string) {
+  if (!lanes.length) return path;
+  if (!laneOf.has(mid)) laneOf.set(mid, laneOf.size % lanes.length);
+  return lanes[laneOf.get(mid)!] + path;
+}
+export const laneless = (src: string) => { const l = lanes.find((x) => src.startsWith(x)); return l ? src.slice(l.length) : src; };
+/** 端口连不上、主端口却可以：以后都走主端口 */
+export const laneFailed = () => { lanes = []; };
 /** 倒放片段的预览文件 */
 export const reverseUrl = (pid: string, file: string) => `/api/cut/projects/${pid}/reversed/${encodeURIComponent(file)}?${q("")}`;
-export const coverUrl = (id:string,stamp:string) => "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
+/** 首页一次要十几张，占住主端口的话点开草稿要排队，所以单独走一个端口 */
+export const coverUrl = (id:string,stamp:string) => coverLane + "/api/cut/projects/"+id+"/cover?"+q("&v="+encodeURIComponent(stamp));
 /** Agent 看过的那张图 */
 export const agentLookUrl = (run: string, n: number) => `/api/cut/agent/runs/${run}/looks/${n}?${q("")}`;
 export const planSoundUrl = (plan: string, step: number) => `/api/cut/plans/${plan}/sounds/${step}?${q("")}`;

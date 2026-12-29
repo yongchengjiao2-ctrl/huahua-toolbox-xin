@@ -22,6 +22,7 @@ import type {
   RuntimeMode,
 } from "@/api/types";
 import { isManual, openCutReviews } from "@/lib/billing";
+import { isOpen, draftOf, KINDS, MODE_LABEL, needsOf, soundApi, type SoundConfig } from "@/lib/sound";
 import type { PageKey } from "@/nav";
 
 export type ChannelKey = "wechat_native" | "alipay" | "epay" | "crypto" | "manual";
@@ -176,6 +177,8 @@ export interface LaunchCheck {
 }
 export interface LaunchResult {
   checks: LaunchCheck[];
+  /** 声音设计单独开关、单独定价，不算在 7 项里 */
+  sound: LaunchCheck;
   ready: number;
   at: string;
   channels: ChannelState[];
@@ -218,14 +221,30 @@ export function refundEvidence(rows: CutBillingRow[]) {
   return { total: rows.length, settled: settled.length, failed: failed.length, leaked: leaked.length, open: openCutReviews(rows) };
 }
 
+function soundCheck(c: SoundConfig | null): LaunchCheck {
+  const row = { key: "sound", title: "声音设计", action: { label: "去声音设计", page: "sound" as const } };
+  const why = "它有自己的开关和单价，不影响上面 7 项。没填单价的类别不会开放。";
+  if (!c) return { ...row, why, state: "unknown", value: "读取失败，服务器可能还没更新" };
+  const d = draftOf(c);
+  const needs = needsOf(c, d);
+  const open = KINDS.filter(({ id }) => isOpen(d, id)).length;
+  return {
+    ...row,
+    why,
+    state: c.mode === "live" && !needs.length ? "pass" : "warn",
+    value: `当前：${MODE_LABEL[c.mode]} · ${needs.length ? "还差：" + needs.map((n) => n.label).join("、") : `条件已齐，开放 ${open} 类`}`,
+  };
+}
+
 export async function loadLaunch(): Promise<LaunchResult> {
-  const [chData, runtime, mail, antibot, cut, coverage] = await Promise.all([
+  const [chData, runtime, mail, antibot, cut, coverage, sound] = await Promise.all([
     loadChannelData(),
     api.runtimeMode().catch(() => null as RuntimeMode | null),
     finance.emailConfig().catch(() => null as EmailConfig | null),
     finance.antibot().catch(() => null as AntibotConfig | null),
     finance.cutBilling().catch(() => null as CutBillingRow[] | null),
     pricingCoverage().catch(() => null),
+    soundApi.config().catch(() => null),
   ]);
   const flows = await workflowState((coverage?.features || []).filter((f) => f.appId === "cut").map((f) => f.featureId)).catch(() => null);
   const channels = channelStates(chData);
@@ -318,5 +337,5 @@ export async function loadLaunch(): Promise<LaunchResult> {
     action: { label: "去系统与审计", page: "system" },
   });
 
-  return { checks, ready: checks.filter((c) => c.state === "pass").length, at: new Date().toISOString(), channels };
+  return { checks, sound: soundCheck(sound), ready: checks.filter((c) => c.state === "pass").length, at: new Date().toISOString(), channels };
 }

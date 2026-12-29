@@ -93,6 +93,9 @@ func opTool(name, title, desc string, props map[string]any, required ...string) 
 		}}
 }
 
+// offCentreAsk：字幕挪到侧边的唯一放行办法。
+const offCentreAsk = "仅当用户亲口要求把字幕放到侧边或左右滑动时才传 true。不传时字幕保持水平居中，左右位置不生效，左右滑动的动画换成淡入淡出；标题、花字、贴纸不受影响"
+
 var styleSchema = anyObj("文字样式 {size(相对画布高, 0.055 常规), color, stroke, strokeWidth, background, bold, align, animation(pop|typewriter|fade|bounce|karaoke), highlight}")
 
 func mcpTools() []mcpTool {
@@ -141,7 +144,7 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"ok": true}, nil
 			}},
-		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。复合片段（kind=compound）的内容在 compound.tracks 里，时间从它的开头算。",
+		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。复合片段（kind=compound）的内容在 compound.tracks 里，时间从它的开头算。声音设计来的轨道带 soundKind（full 完整音轨、fx 特殊音效、foley 拟音、music 音乐、voice 人声、ambience 环境声），片段带 soundDesign；只能读，生成要在界面上做。",
 			InputSchema: obj(map[string]any{"projectId": projectIDProp}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
@@ -229,9 +232,9 @@ func mcpTools() []mcpTool {
 
 		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",
 			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音。同一段视频已在时间线上时，视频自带的原声会自动静音，不会响两遍")}, "mediaId"),
-		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。",
+		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字，水平居中；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。写字幕用 set_captions，不要用它一句句加。",
 			map[string]any{"sticker": boo("贴纸：放进贴纸轨"), "text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
-		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。比开口晚的会按人声波形自动提前到开口处，返回里会说明几条；要完全照给的时间写就传 exact=true。",
+		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨，界面上一条一条出现。比开口晚的会按人声波形自动提前到开口处，返回里会说明几条；要完全照给的时间写就传 exact=true。写好就是水平居中的，字幕保持水平居中，除非用户明确要求换位置。中英双语在 batch_edit 或 submit_edit_plan 里用 set_bilingual_captions。",
 			map[string]any{"cues": arr(obj(map[string]any{"startUs": us("起点"), "durationUs": us("时长"), "text": str("字幕")}, "startUs", "durationUs", "text"), "字幕条"), "style": styleSchema, "replace": boo("先清空原字幕"), "exact": boo("时间照给的写，不自动对齐开口")}, "cues"),
 		opTool("shift_captions", "字幕整体提前 / 延后", "把字幕整体移动一点：传 clipIds 移这几条，传 trackId 移整条字幕轨。间隔不变。", map[string]any{"clipIds": arr(str("字幕片段 ID"), "只移这几条"), "trackId": str("字幕轨 ID"), "deltaUs": us("负数提前，正数延后")}, "deltaUs"),
 		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
@@ -282,7 +285,7 @@ func mcpTools() []mcpTool {
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
-			"transform{x,y,scale,rotation,opacity,flipX,flipY}、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
+			"transform{x,y,scale,rotation,opacity,flipX,flipY}（字幕保持水平居中，除非用户明确要求换位置：对字幕改 x、align 或打 x 关键帧都不生效，slide_left / slide_right / pan_left / pan_right 会换成淡入淡出，返回里会说明；上下和大小照改）、grade{look,intensity 滤镜强度 0..1（查到的 grade 有 look 却没有 lookMix 是老数据，画面上是全强度；重新写 intensity 后按数值生效）,exposure,contrast,saturation,temperature,tint,sharpen 0..1,vignette 0..1,"+
 			"shadows|midtones|highlights 三段明暗 -1..1，shadowWheel|midtoneWheel|highlightWheel 三段偏色 {x,y}（圆内位置，x 向右 y 向下，红 0° 绿 120° 蓝 240°，null = 归零）}、"+
 			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
 			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
@@ -295,12 +298,12 @@ func mcpTools() []mcpTool {
 			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
 			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+
 			"keyframes 整体替换关键帧列表；逐个增删请用 add_keyframe / delete_keyframes。",
-			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段")}, "clipId", "patch"),
+			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段"), "keepOffCenter": boo(offCentreAsk)}, "clipId", "patch"),
 		opTool("add_keyframe", "关键帧", "在片段内某时刻添加关键帧（同属性同时刻则覆盖）。property: x|y|scale|rotation|opacity|volume，有蒙版时还可以用 maskX|maskY|maskW|maskH|maskRotation|maskFeather（取值同 mask 的 x、y、w、h、rotation、feather），"+
 			"x/y 为画面中心偏移（-1..1 = 半个画布，y 向上），scale 1=适配，rotation 角度，opacity 0..1，volume 1=原声。"+
 			"有关键帧的属性按关键帧插值、忽略静态值；ease 作用于本帧到下一帧：linear|in|out|inout|hold。不给 value 则记录当前值。预览与导出一致。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("x | y | scale | rotation | opacity | volume | maskX | maskY | maskW | maskH | maskRotation | maskFeather"), "atUs": us("相对片段起点的时间（0..片段时长）"),
-				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
+				"value": num("值"), "ease": str("linear | in | out | inout | hold"), "keepOffCenter": boo(offCentreAsk)}, "clipId", "property", "atUs"),
 		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
 		opTool("replace_clip", "换素材", "给片段换一段素材：位置、时长、变速、调色、动画等全部保留，只换画面来源和入点（换镜头用它，不要删了再加）。",
@@ -566,7 +569,7 @@ func mcpTools() []mcpTool {
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				skill, mode, pending := e.mcpMethod()
-				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
+				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行", "captions": "字幕保持水平居中，除非用户明确要求换位置。中英两行同一中线，对字幕改 transform.x、align 或打 x 关键帧都不生效，左右滑动的动画会换成淡入淡出，返回里会说明，要避让画面就上下挪；只有用户亲口要求字幕放到侧边时，才在 args 里带 keepOffCenter=true"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),
@@ -675,7 +678,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑用 submit_edit_plan 边想边提交：按镜头、字幕、声音分小批，每批 4～12 步，想好一批就提交，不等上一批做完，也不要攒到最后一次提交，用户要看到剪辑过程。pending 时请用户到计划卡点「执行」，后面的批次可以继续提交，不要改用单步或批处理绕过审批。全部提交后用 get_edit_plan_status 核对完成状态。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。此版本仅支持本机 MCP 剪辑，禁止云端 AI 与扣费。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑用 submit_edit_plan 边想边提交：按镜头、字幕、声音分小批，每批 4～12 步，想好一批就提交，不等上一批做完，也不要攒到最后一次提交，用户要看到剪辑过程。pending 时请用户到计划卡点「执行」，后面的批次可以继续提交，不要改用单步或批处理绕过审批。全部提交后用 get_edit_plan_status 核对完成状态。字幕保持水平居中，除非用户明确要求换位置。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil

@@ -6,6 +6,8 @@ import { CutLockBanner, useCutLock } from "@/components/CutLock";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
 import { EditorDialogs, engineState, useFeatureEditor, type FeatureItem } from "@/engines/host";
+import { canSee } from "@/access";
+import { isSoundFeature } from "@/lib/sound";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
 import { Applications } from "./Applications";
@@ -24,6 +26,7 @@ export function FeaturesPage() {
   const t = useSubTab("features", TABS);
   const role = useAuth((s) => s.role);
   const goSub = useApp((s) => s.goSub);
+  const go = useApp((s) => s.go);
   const toast = useToast();
   const [items, setItems] = useState<FeatureItem[] | null>(null);
   const [error, setError] = useState("");
@@ -58,8 +61,13 @@ export function FeaturesPage() {
     onClose: () => setClosed((n) => n + 1),
   });
   const open = useCallback(
-    (item: FeatureItem, detail?: { routeId?: string; channelId?: string; modelId?: string; skillId?: string }) => openEditor(item, detail),
-    [openEditor],
+    (item: FeatureItem, detail?: { routeId?: string; channelId?: string; modelId?: string; skillId?: string }) => {
+      // 声音设计的单价、模型和开关只在它自己的页面改，不进功能编辑器（包括带功能编号的旧地址）
+      if (!isSoundFeature(item)) openEditor(item, detail);
+      else if (canSee(role, "sound")) go("sound");
+      else toast.show({ tone: "info", title: `「${item.name}」在声音设计页管理`, description: "只有站长能打开" });
+    },
+    [openEditor, role, go, toast],
   );
 
   // 地址 #/features/models/edit/<featureId>/<routeId>/<channelId>/<modelId>/<skillId>：打开对应编辑器（旧版 ?tab=features&featureId=&routeId=）
@@ -88,7 +96,7 @@ export function FeaturesPage() {
     <div className="adm-page">
       <PageHeader title="功能与剪辑方案" subtitle="功能目录、模型与 Skill、提示词、应用登记" actions={<SubTabs label="功能分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
       {t.allowed && t.current === "apps" ? (
-        <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭。剪辑功能的配置只能查看，应用登记可以照常修改。</CutLockBanner>
+        <CutLockBanner>其他云端 AI 已关闭，剪辑功能的配置只能查看；应用登记照常修改。</CutLockBanner>
       ) : (
         t.allowed && t.current !== "lab" && <CutLockBanner />
       )}

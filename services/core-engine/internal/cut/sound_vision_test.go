@@ -21,7 +21,7 @@ func TestSoundOrigin(t *testing.T) {
 	}
 }
 func TestSoundVisionOnce(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	if !e.FFmpeg.Available {
 		t.Skip("ffmpeg")
 	}

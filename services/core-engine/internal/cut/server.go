@@ -24,10 +24,12 @@ type Server struct {
 	Token string
 	UIDir string
 	URL   string
+	Lanes []string // 只读素材的端口，见 LaneHandler
+	uiKey string   // 每次启动新生成，只写进界面页面，见 sound_api.go
 }
 
 func NewServer(e *Engine, token, uiDir string) *Server {
-	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir}
+	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir, uiKey: newUIKey()}
 }
 
 func (s *Server) authed(r *http.Request) bool {
@@ -70,7 +72,7 @@ func (s *Server) Handler() http.Handler {
 				writeJSON(w, 401, map[string]string{"error": "未授权"})
 				return
 			}
-			if mcpOnlyRelease && s.localReleaseRoute(pattern, w) {
+			if s.E.cloudLocked() && s.localReleaseRoute(pattern, w) {
 				return
 			}
 			h(w, r)
@@ -209,6 +211,9 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/storage", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.StorageInfo())
 	})
+	api("POST /api/cut/storage/clear-previews", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]int64{"freed": s.E.ClearPlayFiles()})
+	})
 	api("POST /api/cut/storage/clear-cache", func(w http.ResponseWriter, r *http.Request) {
 		n, err := s.E.ClearCache()
 		reply(w, map[string]int64{"freed": n}, err)
@@ -222,11 +227,21 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"project": p, "history": s.E.HistoryInfo(p.ID)})
 	})
 	api("DELETE /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, s.E.DeleteProject(r.PathValue("id")))
+		id := r.PathValue("id")
+		err := s.E.DeleteProject(id)
+		reply(w, s.E.Sound.Left(id, false).reply(), err) // 外接工具删草稿也会看到「仍会扣多少」
+	})
+	api("GET /api/cut/projects/{id}/sound-left", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.E.Sound.Left(r.PathValue("id"), true))
 	})
 	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
 		s.E.uiOpened()
-		reply(w, map[string]bool{"ok": true}, s.E.SetActive(r.PathValue("id")))
+		id := r.PathValue("id")
+		err := s.E.SetActive(id)
+		if err == nil {
+			go func() { _, _ = s.E.PlayMedia(id, 0, nil, nil) }() // 界面还在画的时候就开始准备预览，早两秒
+		}
+		reply(w, map[string]bool{"ok": true}, err)
 	})
 	api("POST /api/cut/projects/{id}/local-edit", s.localEdit)
 	api("POST /api/cut/projects/{id}/ops", func(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +252,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		if !readJSON(w, r, &a) {
 			return
+		}
+		for i := range a.Ops {
+			a.Ops[i].hand = true // 界面上的都是用户自己改的
 		}
 		p, res, err := s.E.DoExpected(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops, a.ExpectedRev)
 		var conflict *RevisionConflict
@@ -318,6 +336,10 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		http.ServeFile(w, r, m.Path)
 	})
+	api("GET /api/cut/projects/{id}/media-times", func(w http.ResponseWriter, r *http.Request) {
+		times, pending, err := s.E.MediaTimes(r.PathValue("id"))
+		reply(w, map[string]any{"times": times, "pending": pending}, err)
+	})
 	api("GET /api/cut/projects/{id}/media/{mid}/info", func(w http.ResponseWriter, r *http.Request) {
 		d, err := s.E.MediaDetail(r.Context(), r.PathValue("id"), r.PathValue("mid"))
 		if err != nil {
@@ -329,6 +351,19 @@ func (s *Server) Handler() http.Handler {
 	// 倒放片段的预览文件，没有的开始在后台准备
 	api("GET /api/cut/projects/{id}/reversed", s.reverseProxies)
 	api("GET /api/cut/projects/{id}/reversed/{name}", s.reverseFile)
+	// 播放器该读原片还是预览文件
+	api("GET /api/cut/projects/{id}/play", s.playMedia)
+	api("GET /api/cut/projects/{id}/play/{name}", s.playFile)
+	api("POST /api/cut/playing", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			On    bool `json:"on"`
+			Agent bool `json:"agent"`
+		}
+		if readJSON(w, r, &a) {
+			s.E.SetPlaying(a.On, a.Agent)
+			writeJSON(w, 200, map[string]bool{"ok": true})
+		}
+	})
 	// 视频自带的声音和声音轨上的同一段原声同时响
 	api("GET /api/cut/projects/{id}/echoes", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))
@@ -583,7 +618,7 @@ func (s *Server) Handler() http.Handler {
 		if !readJSON(w, r, &a) {
 			return
 		}
-		if mcpOnlyRelease && !localSceneRequest(a.Capability, a.ServiceID, a.Input) {
+		if s.E.cloudLocked() && !localSceneRequest(a.Capability, a.ServiceID, a.Input) {
 			denyCutRequest(w)
 			return
 		}
@@ -622,6 +657,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/edit-skills", s.editCatalog)
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
+	s.registerSound(api)
 	s.registerSFXCloud(api)
 	s.registerCloudRecharge(api)
 	s.registerCloudOrderActions(api)
@@ -704,6 +740,22 @@ func (s *Server) Handler() http.Handler {
 		j, err := s.E.Export.Enqueue(a.ProjectID, "ui", a.Options)
 		reply(w, j, err)
 	})
+	// 导出页的预览：换比例以后的大小，和重新摆好文字的轨道
+	api("POST /api/cut/exports/frame", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ProjectID string        `json:"projectId"`
+			Options   ExportOptions `json:"options"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		f, err := s.E.ExportFrame(a.ProjectID, a.Options)
+		reply(w, f, err)
+	})
+	api("GET /api/cut/projects/{id}/source-fps", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.E.SourceFPS(r.Context(), r.PathValue("id"))
+		reply(w, map[string]float64{"fps": v}, err)
+	})
 	api("POST /api/cut/exports/clear", func(w http.ResponseWriter, r *http.Request) {
 		s.E.Export.ClearFinished()
 		writeJSON(w, 200, map[string]bool{"ok": true})
@@ -785,7 +837,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
-		"defaultMediaDir": DefaultMediaDir(), "workspace": s.E.Workspace(),
+		"defaultMediaDir": DefaultMediaDir(), "lanes": s.Lanes, "workspace": s.E.Workspace(),
 	})
 }
 
@@ -811,8 +863,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, full)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, filepath.Join(s.UIDir, "index.html"))
+	s.page(w, r)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

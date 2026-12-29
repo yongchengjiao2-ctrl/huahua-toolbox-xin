@@ -30,8 +30,8 @@ const MODE: Record<string, { label: string; badge?: string }> = {
 };
 
 export function Shell() {
-  const { user, logout, role } = useAuth();
-  const { page, go, dashboard, pendingReviews, runtime, loadBadges, navOpen, setNavOpen, setSearchOpen, launch, loadLaunch, orderId, task } = useApp();
+  const { user, logout, role, cutReadOnly } = useAuth();
+  const { page, go, dashboard, pendingReviews, runtime, sound, loadBadges, navOpen, setNavOpen, setSearchOpen, launch, loadLaunch, orderId, task } = useApp();
   const toast = useToast();
   const { appearance, toggle } = useAdminTheme();
 
@@ -70,10 +70,12 @@ export function Shell() {
     // UI-06：客服与反馈合并了三页，角标是三者之和（与页内分栏计数一致）
     support: k ? (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0) : undefined,
     runtime: runtime ? MODE[runtime.mode]?.badge : undefined,
+    sound: sound ? MODE[sound]?.badge : undefined,
     launch: launch && launch.ready < 7 ? 7 - launch.ready : undefined,
   };
   const version = dashboard?.runtime.version;
-  const mode = runtime ? MODE[runtime.mode]?.label ?? runtime.mode : "";
+  // 其他云端 AI 锁定时，真正在变的是声音设计的开关
+  const mode = cutReadOnly ? (sound && sound !== "off" ? `声音设计 · ${MODE[sound].label}` : "云端 AI 已关闭") : runtime ? MODE[runtime.mode]?.label ?? runtime.mode : "";
   const name = user?.displayName?.replace(/\s*\(.*\)$/, "") || user?.username || "站长";
   const current = pageOf(page)!;
 

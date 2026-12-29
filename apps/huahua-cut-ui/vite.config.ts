@@ -44,7 +44,7 @@ export default defineConfig({
     dedupe: ["react", "react-dom", "lucide-react", "@fontsource-variable/inter", "@fontsource-variable/noto-sans-sc", "@fontsource/smiley-sans"],
   },
   base: "./",
-  server: { port: 5188, proxy: { "/api": { target: ENGINE, changeOrigin: false }, "/mcp": ENGINE } },
+  server: { port: 5188, proxy: { "/api": { target: ENGINE, changeOrigin: false }, "/mcp": ENGINE, "/cut-ui": ENGINE } },
   build: {
     outDir: "dist",
     emptyOutDir: true,

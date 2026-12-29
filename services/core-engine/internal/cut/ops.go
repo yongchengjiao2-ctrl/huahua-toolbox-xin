@@ -17,6 +17,8 @@ import (
 type Op struct {
 	Type string          `json:"type"`
 	Args json.RawMessage `json:"args,omitempty"`
+	// hand：用户自己在界面上做的
+	hand bool
 }
 
 // OpResult 返回受影响的对象，以及界面上光标动画应该落在哪里。
@@ -25,6 +27,10 @@ type OpResult struct {
 	TrackID string   `json:"trackId,omitempty"`
 	AtUs    int64    `json:"atUs"`
 	Info    string   `json:"info,omitempty"`
+	// Kept：有几处字幕的左右位置没有照改，见 caption_center.go
+	Kept int `json:"keptCentered,omitempty"`
+	// Faded：有几处字幕的左右滑动换成了淡入淡出
+	Faded int `json:"fadedInstead,omitempty"`
 }
 
 var ErrUnknownOp = errors.New("未知操作")
@@ -103,7 +109,7 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return nil, errTooLong
 	}
 	before := timelineEnd(p)
-	res, err := applyPlaced(p, op)
+	res, err := centred(p, op, func() (*OpResult, error) { return applyPlaced(p, op) })
 	// 每个参数都不大，叠起来也可能过长；旧草稿本来就过长的，允许往短里改
 	if after := timelineEnd(p); err == nil && after > float64(maxTimeUs) && after > before {
 		return nil, errTooLong
@@ -466,7 +472,7 @@ func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
 	if overlaps(t, c.StartUs, c.DurationUs, c.ID) {
 		// 找一条同类且空闲的轨道，没有就新建
 		for _, other := range p.Tracks {
-			if other.Kind == t.Kind && other.AudioRole == t.AudioRole && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
+			if other.Kind == t.Kind && other.AudioRole == t.AudioRole && other.SoundKind == t.SoundKind && (t.SoundKind == "" || other.Muted == t.Muted) && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
 				other.Clips = append(other.Clips, c)
 				sortClips(other)
 				return other
@@ -474,6 +480,7 @@ func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
 		}
 		nt := addTrack(p, t.Kind, "")
 		nt.AudioRole = t.AudioRole
+		keepSoundTrack(nt, t)
 		nt.Clips = append(nt.Clips, c)
 		return nt
 	}
@@ -786,6 +793,7 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.NewTrack {
 		dst = addTrack(p, src.Kind, "")
 		dst.AudioRole = src.AudioRole
+		keepSoundTrack(dst, src)
 	} else if a.TrackID != "" && a.TrackID != src.ID {
 		dst = p.FindTrack(a.TrackID)
 		if dst == nil {
@@ -837,6 +845,7 @@ func moveToNewTracks(p *Project, ids []string, removeEmpty bool) (*OpResult, err
 		}
 		dst := addTrack(p, src.Kind, "")
 		dst.AudioRole = src.AudioRole
+		keepSoundTrack(dst, src)
 		dst.Clips = take
 		sortClips(dst)
 		src.Clips = append([]*Clip{}, stay...)

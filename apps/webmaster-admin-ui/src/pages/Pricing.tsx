@@ -483,7 +483,7 @@ function FeaturePrices() {
   const schemes = (items || []).flatMap((x) => (x.c?.schemes || []).map((s) => ({ ...x, s })));
   return (
     <>
-      <CutLockBanner>现在只开放本机 MCP 剪辑，云端 AI 已关闭。下面的功能单价和剪辑方案报价只能查看；会员档位、积分套餐和工具收费不受影响。</CutLockBanner>
+      <CutLockBanner>其他云端 AI 已关闭，下面的功能单价和剪辑方案报价只能查看；会员档位、积分套餐和工具收费照常。</CutLockBanner>
       <Card
         id="price-features"
         padding="none"

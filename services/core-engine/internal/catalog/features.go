@@ -73,6 +73,11 @@ func cutFeatures() []Feature {
 	local("music.tags", "本机听音打标", editor("left.music.tags", "音乐音效 / 本地库 / 听音打标", "SoundAutomation"))
 	local("music.local", "本机音乐与音效库", editor("left.music.local", "音乐音效 / 本地库", "MusicTab"))
 	add("music.lx", "洛雪音乐", "resource", "free", "", "", editor("left.music.lx", "音乐音效 / 洛雪音乐", "MusicTab"))
+	// 声音设计有自己的开关、单价和账本（站长后台「声音设计」页），不走剪辑网关，也不受云端锁影响；编号和积分账本里的一致
+	add("sound.design", "声音设计", "resource", "sound", "", "", editor("left.music.design", "音频 / 声音设计", "MusicTab"),
+		editor("left.sound.design", "音频 / 声音设计 / 生成声音", "design/Panels"), editor("timeline.menu.sound", "片段右键 / 生成声音", "Timeline"))
+	add("sound.split", "拆分声音", "resource", "sound", "", "", editor("left.music.split", "音频 / 拆分声音", "MusicTab"),
+		editor("left.sound.split", "音频 / 拆分声音 / 拆分", "design/Panels"))
 	local("sfx.woosh", "本机 Woosh 音效", editor("left.woosh", "音乐音效 / 本地库 / 本机 Woosh", "SfxStudio"))
 	add("account", "会员账户与积分", "member", "account", "", "", entry("top.account", "头像 / 账号与积分", "ui/AvatarMenu"))
 	local("export", "导出成片", editor("top.export", "导出", "Editor"))

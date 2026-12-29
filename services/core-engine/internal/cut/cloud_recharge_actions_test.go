@@ -13,7 +13,7 @@ import (
 )
 
 func TestCloudOrderActionsProxy(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, "tok"
 	h := NewServer(e, "local", "").Handler()
@@ -43,7 +43,7 @@ func TestCloudOrderActionsProxy(t *testing.T) {
 }
 
 func TestCloudOrderActionsNeedLogin(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, ""
 	h := NewServer(e, "local", "").Handler()
@@ -77,7 +77,7 @@ func TestCloudOrderConfirmMember403(t *testing.T) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": refuse, "order": map[string]any{"id": "o1", "status": "credited"}})
 	}))
 	defer gw.Close()
-	e := testEngine(t)
+	e := openTestEngine(t)
 	e.AI.CloudURL, e.AI.CloudTok = gw.URL, "member"
 	events, cancel := e.Hub.Subscribe()
 	defer cancel()

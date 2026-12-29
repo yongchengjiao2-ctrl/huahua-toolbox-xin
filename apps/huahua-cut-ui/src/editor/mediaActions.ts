@@ -2,6 +2,7 @@ import { ask, choose } from "@/fx/confirm";
 import { everyClip } from "@/lib/compound";
 import { livePlan, syncPlans, useCut } from "@/lib/store";
 import type { Media, Op, Project } from "@/lib/types";
+import { shownOrder } from "./media/order";
 
 /** 这些素材在时间线上用了几处，其中哪些轨道锁着 */
 function usesOf(p: Project, ids: Set<string>) {
@@ -79,7 +80,7 @@ const within = (folders: string[]) => (m: Media) => folders.some((f) => m.folder
 /** 选中的素材，加上选中的文件夹里的全部素材，按素材栏里的先后 */
 export function pickedMedia(p: Project, ids: string[], folders: string[]): Media[] {
   const inside = within(folders);
-  return p.media.filter((m) => ids.includes(m.id) || inside(m));
+  return shownOrder(p.media.filter((m) => ids.includes(m.id) || inside(m)));
 }
 
 export function movePicked(ids: string[], folders: string[], to: string) {

@@ -145,6 +145,8 @@ type jyWriter struct {
 	done    int
 	total   int
 	timedFX []*Clip // 附在片段上、只占一段时间的特效
+	shape   jyShape
+	solids  map[string][2]int // 换了比例的色块：片段 → 色块图片的宽高
 }
 
 func jyUUID() string {
@@ -504,11 +506,16 @@ func (w *jyWriter) freezeFile(m *Media, c *Clip, info *srcInfo) (string, error) 
 
 func (w *jyWriter) solidFile(c *Clip) (string, error) {
 	col, _ := parseColor(c.Color)
-	dst := w.resource(fmt.Sprintf("solid_%s.png", strings.TrimPrefix(col.hex(), "#")))
+	width, height, name := w.p.Width, w.p.Height, fmt.Sprintf("solid_%s.png", strings.TrimPrefix(col.hex(), "#"))
+	if d, ok := w.solids[c.ID]; ok {
+		width, height = d[0], d[1]
+		name = fmt.Sprintf("solid_%s_%dx%d.png", strings.TrimPrefix(col.hex(), "#"), width, height)
+	}
+	dst := w.resource(name)
 	if _, err := os.Stat(dst); err == nil {
 		return dst, nil
 	}
-	if err := w.ffmpeg("-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=%dx%d", strings.TrimPrefix(col.hex(), "#"), w.p.Width, w.p.Height), "-frames:v", "1", dst); err != nil {
+	if err := w.ffmpeg("-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=%dx%d", strings.TrimPrefix(col.hex(), "#"), width, height), "-frames:v", "1", dst); err != nil {
 		return "", fmt.Errorf("色块生成失败：%w", err)
 	}
 	return dst, nil
@@ -582,7 +589,11 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		if err != nil {
 			return nil, err
 		}
-		mat = w.videoMat(w.finalPath(f), "色块", "photo", w.p.Width, w.p.Height, 10800*Second, nil)
+		width, height := w.p.Width, w.p.Height
+		if d, ok := w.solids[c.ID]; ok {
+			width, height = d[0], d[1]
+		}
+		mat = w.videoMat(w.finalPath(f), "色块", "photo", width, height, 10800*Second, nil)
 		src = jyRange(0, c.DurationUs)
 		speedClip = nil
 	case "image", "freeze", "video":
@@ -790,7 +801,7 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	seg["hdr_settings"] = nil
 	seg["speed"] = constSpeed(c)
 	vol := math.Max(0, c.Volume)
-	if trackSilent(w.p, t) {
+	if trackSilent(w.p, t) && (t.SoundKind == "" || !t.Muted) { // 静音的分轨由轨道的静音标记管，音量留着，在剪映里打开就能听
 		vol = 0
 	}
 	seg["volume"] = vol
@@ -944,6 +955,10 @@ func (w *jyWriter) step(stage string) {
 }
 
 func (w *jyWriter) build() error {
+	newRate := w.shape.fps > 0 && w.shape.fps != w.p.FPS
+	if newRate {
+		w.p = regrid(w.p, w.shape.fps)
+	}
 	spans, rough, err := w.e.duckSpans(w.ctx, w.p, true)
 	if err != nil {
 		return err
@@ -973,6 +988,14 @@ func (w *jyWriter) build() error {
 		}
 		infoCache[path] = i
 		return i, nil
+	}
+	if newRate { // 复合片段拆出来的也要对齐
+		w.p = regrid(w.p, w.shape.fps)
+	}
+	if w.shape.frame != nil {
+		if err := w.reframe(infos); err != nil {
+			return err
+		}
 	}
 	for _, t := range w.p.Tracks {
 		w.total += len(t.Clips)
@@ -1200,11 +1223,11 @@ func (e *Engine) JianyingRoot() string {
 // WriteJianyingDraft 生成草稿到 finalDir（已存在则报错）。复制素材时可以给 draftRoot：草稿要拷去的那台电脑的剪映草稿目录。
 // 先写到同级暂存目录，写完整体改名，避免剪映读到半个草稿。
 func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, workDir string, copyMedia bool, draftRoot string, progress func(string, float64)) (*JianyingResult, error) {
-	return e.writeJianying(ctx, p, 0, 0, finalDir, workDir, copyMedia, draftRoot, progress)
+	return e.writeJianying(ctx, p, 0, 0, finalDir, workDir, copyMedia, draftRoot, jyShape{}, progress)
 }
 
 // writeJianying 同上，to > 0 时只写时间线的 [from, to) 这一段。
-func (e *Engine) writeJianying(ctx context.Context, p *Project, from, to int64, finalDir, workDir string, copyMedia bool, draftRoot string, progress func(string, float64)) (*JianyingResult, error) {
+func (e *Engine) writeJianying(ctx context.Context, p *Project, from, to int64, finalDir, workDir string, copyMedia bool, draftRoot string, shape jyShape, progress func(string, float64)) (*JianyingResult, error) {
 	if p.DurationUs() <= 0 {
 		return nil, errors.New("时间线是空的")
 	}
@@ -1230,7 +1253,7 @@ func (e *Engine) writeJianying(ctx context.Context, p *Project, from, to int64, 
 	if workDir == "" {
 		workDir = filepath.Join(stage, ".work")
 	}
-	w := &jyWriter{from: from, to: to, e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, root: draftRoot, work: workDir, progress: progress,
+	w := &jyWriter{from: from, to: to, e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, root: draftRoot, shape: shape, work: workDir, progress: progress,
 		mats: map[string][]any{}, matByFP: map[string]map[string]any{}, copied: map[string]string{}, warn: map[string]bool{}}
 	if err := w.build(); err != nil {
 		return nil, err

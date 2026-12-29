@@ -51,7 +51,7 @@ func TestCloudWallet(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
-	e := testEngine(t)
+	e := openTestEngine(t)
 	e.AI.CloudURL = srv.URL
 	h := NewServer(e, "local", "").Handler()
 	const path = "/api/cut/cloud/wallet"
@@ -88,7 +88,7 @@ func TestCloudWallet(t *testing.T) {
 }
 
 func TestReceiptNames(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	p, err := e.CreateProject("夏日海边", "16:9")
 	if err != nil {
 		t.Fatal(err)

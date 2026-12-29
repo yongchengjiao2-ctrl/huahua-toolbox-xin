@@ -320,7 +320,8 @@ type StreamOptions struct {
 // ControlStream 计划卡上的按钮，作用于整次剪辑：pause resume stop finish pace approve undo。
 func (e *Engine) ControlStream(id, action string, o StreamOptions) error {
 	cursors, pace := o.Cursors, o.Pace
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	var s *editStream
 	var plans []*EditPlan
 	for _, p := range e.plans {
@@ -330,7 +331,7 @@ func (e *Engine) ControlStream(id, action string, o StreamOptions) error {
 		}
 	}
 	if s == nil {
-		e.mu.Unlock()
+		unlock()
 		return errors.New("这次剪辑不存在")
 	}
 	slices.SortFunc(plans, func(a, b *EditPlan) int { return a.CreatedAt.Compare(b.CreatedAt) })
@@ -385,7 +386,7 @@ func (e *Engine) ControlStream(id, action string, o StreamOptions) error {
 	default:
 		err = errors.New("不认识的操作")
 	}
-	e.mu.Unlock()
+	unlock()
 	for _, p := range changed {
 		e.publishPlan(p.ID, p.ProjectID)
 	}
@@ -460,30 +461,31 @@ func (e *Engine) SubmitMCPPlan(projectID, client, title, summary, follow string,
 			return nil, fmt.Errorf("第 %d 步: %v %s", i+1, ErrUnknownOp, s.Op.Type)
 		}
 	}
-	e.mu.Lock()
+	unlock := holdLock(&e.mu)
+	defer unlock()
 	if last := e.plans[follow]; follow != "" {
 		switch {
 		case last == nil || last.stream == nil:
-			e.mu.Unlock()
+			unlock()
 			return nil, errors.New("continueFrom 指向的计划不存在")
 		case projectID != "" && projectID != last.ProjectID:
-			e.mu.Unlock()
+			unlock()
 			return nil, errors.New("continueFrom 指向的计划属于另一份草稿")
 		case last.Status == "stopped" || last.Status == "failed" || last.Status == "discarded":
 			last.stream.untold = false
 			why := last.Error
-			e.mu.Unlock()
+			unlock()
 			return nil, fmt.Errorf("上一批没有完成（%s）。先 get_project 看现在的时间线，再重新安排", why)
 		}
 		projectID = last.ProjectID
 	}
 	projectID = e.resolveID(projectID)
 	if e.projects[projectID] == nil {
-		e.mu.Unlock()
+		unlock()
 		return nil, errGone
 	}
 	stream, err := e.joinStreamLocked(projectID, client, e.Settings.RequirePlanApproval)
-	e.mu.Unlock()
+	unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -685,7 +687,13 @@ func (e *Engine) answerJob(ctx context.Context, j *mcpJob, async bool, result fu
 		return map[string]any{"ok": true, "status": "running", "planId": j.plan.ID,
 			"hint": "正在界面上逐步执行，还没有写入。不用重发：用 get_edit_plan_status 查这个 planId，done 才算写入，每一步的结果在 steps[].result；也可以先提交下一批，会接着做"}, nil
 	}
-	return result(j), nil
+	out := result(j)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if j.plan.Notice != "" {
+		out["notice"] = j.plan.Notice
+	}
+	return out, nil
 }
 
 // admitted 告诉 stdio 桥接：这个修改已经排进队里，可以接着送下一个。
@@ -725,6 +733,7 @@ func (e *Engine) runBatch(ctx context.Context, j *mcpJob) (_ *Project, _ []*OpRe
 		switch {
 		case committed:
 			plan.Status, plan.endHash = "done", timelineHash(e.projects[pid])
+			e.notePlanLocked(plan)
 		case plan.stopped:
 			plan.Status, plan.Error = "stopped", firstNonEmpty(plan.stopWhy, planStopped)
 			if plan.stopWhy == "" {
@@ -942,6 +951,7 @@ func (e *Engine) runRound(pid string, round *singleRound) {
 		switch {
 		case err == nil:
 			p.Status, p.endHash = "done", timelineHash(e.projects[pid])
+			e.notePlanLocked(p)
 		case p.stopped:
 			p.Status, p.Error, p.Steps[0].Status = "stopped", firstNonEmpty(p.stopWhy, "已停止，这一步没有做"), "skipped"
 			if p.stopWhy == "" {

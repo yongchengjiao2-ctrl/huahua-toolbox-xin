@@ -10,6 +10,10 @@ export interface Media {
   folder?: string;
   /** 同一路径的文件内容换过几次 */
   edition?: number;
+  /** 什么时候导进这份草稿（毫秒），老素材没有 */
+  addedAt?: number;
+  /** 文件的创建时间；madeByMod：取不到创建时间，是修改时间。老素材没有，见 lib/mediaOrder.ts */
+  madeAt?: number; madeByMod?: boolean;
 }
 /** 检查器「素材信息」 */
 export interface MediaDetail {
@@ -52,6 +56,7 @@ export interface Clip {
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
   /** 有人声时压低多少分贝（-60..0），0 = 不压低 */
   duckDb?: number; duckUnder?: string[]; sfxMeta?: unknown;
+  /** 声音设计写进来的：哪一次设计、第几版、哪一类（full 是完整音轨） */ soundDesign?: { designId: string; version: number; kind: string };
   ramp?: SpeedRamp; keyframes?: Keyframe[];
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null; mask?: Mask | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
@@ -64,7 +69,7 @@ export interface Clip {
 }
 /** 复合片段里面的几条轨道，时间从它的开头算 */
 export interface Compound { width: number; height: number; tracks: Track[] }
-export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
+export interface Track { audioRole?:string; /** 声音设计的类别，轨道头按它显示中文名和图标 */ soundKind?: string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; /** 独奏：只听这条 */ solo?: boolean; /** 整轨音量，分贝 */ volumeDb?: number; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
@@ -72,6 +77,12 @@ export interface Project {
   media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
   /** 素材面板的文件夹（「a/b」形式） */
   folders?: string[];
+  /** 声音设计：同一选区的几版都在这里，current 是时间线上那一版 */
+  soundDesigns?: SoundDesignInfo[];
+}
+export interface SoundDesignInfo {
+  id: string; action: "design" | "split"; source?: string; startUs: number; durationUs: number; current: number; original?: string;
+  versions: { version: number; kinds: string[]; partial?: boolean; tracks: { kind: string; mediaId: string; durationUs: number; volume: number }[]; createdAt: string }[];
 }
 export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
 export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; undoPlanId?: string }
@@ -147,6 +158,10 @@ export interface Settings {
   /** 默认转场时长 */
   transitionDurUs?: number;
   snapOff?: boolean;
+  /** 预览文件：不写 = 读不动的素材才做，all 全部视频，off 不做 */
+  previewFiles?: "" | "all" | "off";
+  /** 预览文件最多占多少 GB */
+  previewLimitGB?: number;
   splashOff?: boolean;
   /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
   confirmCost?: number;
@@ -159,13 +174,20 @@ export interface Settings {
 
 /** 新建向导的选项 */
 export interface ProjectOptions { name?: string; ratio: string; shortSide?: number; fps?: number; script?: string; template?: string }
-export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number; uploadBytes: number; unusedBytes: number }
+export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; /** 预览文件，已算在缓存里 */ playBytes: number; aiBytes: number; uploadBytes: number; unusedBytes: number }
 
 export interface ExportOptions {
   name?: string;
   dir?: string;
   resolution: "source" | "480" | "720" | "1080" | "1440" | "2160";
+  /** 0 = 跟随工程 */
   fps: number;
+  /** 画面比例，不填 = 跟随工程；只影响这次导出 */
+  ratio?: string;
+  /** 比例和工程不同时：裁切填满 / 完整显示 */
+  fit?: "crop" | "contain";
+  /** 完整显示时的空白处 */
+  fill?: "black" | "blur";
   quality: "low" | "standard" | "high" | "max";
   format: "mp4" | "mov" | "mp3" | "wav" | "jianying";
   codec: "h264" | "hevc";
@@ -188,6 +210,8 @@ export interface ExportJob {
   width: number;
   height: number;
   fps: number;
+  /** 实际的画面比例，声音没有 */
+  ratio?: string;
   durationUs: number;
   status: "queued" | "running" | "done" | "failed" | "canceled";
   stage?: string;
@@ -203,6 +227,9 @@ export interface ExportJob {
   startedAt?: string;
   finishedAt?: string;
 }
+
+/** 导出页预览：换比例以后的成片大小，和按新画幅摆好文字的轨道 */
+export interface ExportFrame { width: number; height: number; tracks: Track[]; notes?: string[]; /** 折行、缩小后仍放不下的文字有几条 */ longText?: number; /** 会被裁到的画中画有几段 */ cutPictures?: number }
 
 export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean; jianyingDir?: string; jianyingApp?: boolean }
 
@@ -249,7 +276,7 @@ export interface CloudState { balanceStatus?:"loading"|"ready"|"offline"|"signed
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
-export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string; workspace?: import("./workspace").Workspace }
+export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string; /** 只读素材的端口 */ lanes?: string[]; workspace?: import("./workspace").Workspace }
 
 /* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
 export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }

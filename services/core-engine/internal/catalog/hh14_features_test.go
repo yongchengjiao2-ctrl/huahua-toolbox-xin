@@ -24,6 +24,10 @@ func TestHH14FeatureBindings(t *testing.T) {
 				t.Fatal("duplicate or invalid route", key)
 			}
 			routes[key] = f.ID
+		} else if f.Billing == "sound" { // 收积分，但不走剪辑网关；只有这两个
+			if f.ID != "cut.sound.design" && f.ID != "cut.sound.split" || f.Category != "resource" || f.Capability != "" {
+				t.Fatal("unexpected charge", f.ID)
+			}
 		} else if f.Capability != "" || f.Category != "member" && f.Billing != "free" {
 			t.Fatal("unexpected charge", f.ID)
 		}
@@ -50,6 +54,12 @@ func TestHH14FeatureBindings(t *testing.T) {
 					t.Fatal("missing dynamic entry", e)
 				}
 			}
+		}
+	}
+	for id, feature := range map[string]string{"left.music.design": "cut.sound.design", "left.sound.design": "cut.sound.design", "timeline.menu.sound": "cut.sound.design",
+		"left.music.split": "cut.sound.split", "left.sound.split": "cut.sound.split"} {
+		if got := Features(FeatureQuery{AppID: "cut", EntryID: id}, false); len(got) != 1 || got[0].ID != feature {
+			t.Fatal("sound entry", id, got)
 		}
 	}
 	if len(routes) != 11 || len(kinds) != 4 {

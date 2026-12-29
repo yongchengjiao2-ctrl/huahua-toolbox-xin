@@ -1,0 +1,2 @@
+.pv-say.bad { white-space: normal; width: max-content; max-width: min(520px, 90%); text-align: center; line-height: 1.5; border-radius: 9px; }
+.pv-work { margin-left: 10px; font-size: 11px; color: var(--hh-text-3); white-space: nowrap; }

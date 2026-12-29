@@ -6,6 +6,7 @@ import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import type { ExportJob } from "@/lib/types";
 import { shortDur } from "@/lib/util";
+import { ratioLabel } from "@/home/NewWizard";
 import { fmtBytes } from "./ExportModal";
 import { stamp } from "./region";
 
@@ -20,8 +21,13 @@ function eta(s?: number) {
 function spec(j: ExportJob) {
   const o = j.options;
   if (o.format === "mp3" || o.format === "wav") return `${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
-  if (o.format === "jianying") return `剪映草稿 · ${j.width}×${j.height} · ${shortDur(j.durationUs)}`;
-  return `${j.width}×${j.height} · ${j.fps}fps · ${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
+  return [o.format === "jianying" ? "剪映草稿" : o.format.toUpperCase(), j.ratio && ratioLabel(j.ratio), `${j.width}×${j.height}`, `${j.fps} 帧`, shortDur(j.durationUs)].filter(Boolean).join(" · ");
+}
+
+/** 比例和工程不同时画面怎么处理的 */
+function reshaped({ options: o }: ExportJob) {
+  if (!o.ratio || !o.fit) return "";
+  return o.fit === "crop" ? "画面裁切填满" : `画面完整显示，空白处${o.fill === "blur" ? "模糊背景" : "黑色"}`;
 }
 
 function Row({ j }: { j: ExportJob }) {
@@ -39,6 +45,7 @@ function Row({ j }: { j: ExportJob }) {
           {spec(j)}
           {j.by && j.by !== "ui" && <span className="xq-by">{j.by}</span>}
         </div>
+        {reshaped(j) && <div className="xq-sub">{reshaped(j)}</div>}
         {!!j.options.endUs && <div className="xq-sub">选定区域 {stamp(j.options.startUs || 0)}–{stamp(j.options.endUs)}</div>}
         {live && (
           <>

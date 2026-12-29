@@ -11,6 +11,10 @@ import (
 // A release policy, never an environment, cached catalog or account setting.
 const mcpOnlyRelease = true
 
+// cloudLocked 是所有云端入口的唯一判断。cloudFixture 只有 _test.go 会置真，
+// 正式代码里没有赋值的地方，由 TestCloudLockCannotBeOpened 把守。
+func (e *Engine) cloudLocked() bool { return mcpOnlyRelease && (e == nil || !e.cloudFixture) }
+
 var errMCPOnly = errors.New("此版本仅开放本机 MCP 剪辑，不支持云端 AI 和扣费")
 
 type disabledCutTransport struct{}
@@ -85,13 +89,19 @@ func (h *AIHub) localCatalog() *AICatalog {
 	return h.decorate(out)
 }
 
-// Consume the existing one-shot desktop handoff without importing credentials.
+// Consume the existing one-shot desktop handoff. This hub keeps the name only; the credential
+// goes to the sound design link (sound_link.go), which can reach nothing but its own endpoints.
 // The toolbox remains the only authority for login, logout and account state.
 func (h *AIHub) toolboxIdentity() CloudState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	path := h.toolboxSessionPath()
-	if raw, err := os.ReadFile(path); err == nil {
+	if _, err := os.Lstat(path); err == nil && !ownFile(path) {
+		_ = os.Remove(path)
+	} else if raw, err := os.ReadFile(path); err == nil {
+		if h.e.Sound != nil {
+			h.e.Sound.link.handoff(raw)
+		}
 		_ = os.Remove(path)
 		var info struct {
 			User *struct{ Username, DisplayName string }

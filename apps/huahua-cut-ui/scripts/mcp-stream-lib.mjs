@@ -227,6 +227,7 @@ export const toSteps = (rows, group) => rows.map(([label, type, args]) => ({ lab
 /** 去掉编号和时间后的全部内容：编号按出现先后改成序号，引用关系仍可比 */
 export function canonical(p) {
   const { id: _, name: _n, rev: _r, updatedAt: _u, createdAt: _c, cover: _v, ...rest } = p;
+  rest.media = p.media.map(({ addedAt: _a, ...m }) => m); // 导入的时刻，两份草稿本来就不同
   const names = new Map();
   const s = JSON.stringify({ ...rest, media: rest.media.map((m) => ({ ...m, id: "m:" + m.name })), markers: [...(rest.markers ?? [])].sort((a, b) => a.atUs - b.atUs) });
   const media = new Map(p.media.map((m) => [m.id, "m:" + m.name]));

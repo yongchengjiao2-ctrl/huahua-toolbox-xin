@@ -5,6 +5,7 @@ import { api } from "@/api/endpoints";
 import type { FinanceRow } from "@/api/types";
 import { channelName, yuan } from "@/lib/format";
 import { displayName, useApp } from "@/store/app";
+import { MIGRATED } from "@/access";
 import { PAGES } from "@/nav";
 
 const STATUS: Record<string, string> = { credited: "已到账", pending_review: "待核实", pending: "待支付", created: "待支付", cancelled: "已取消" };
@@ -101,8 +102,8 @@ export function GlobalSearch() {
         });
       }
     }
-    for (const p of pages.slice(0, s ? 5 : 14))
-      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: p.owner === "UI-04" ? p.subtitle : "迁移中 · 暂用旧版", onSelect: () => go(p.key) });
+    for (const p of pages.slice(0, s ? 5 : PAGES.length))
+      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: MIGRATED.has(p.key) ? p.subtitle : "迁移中 · 暂用旧版", onSelect: () => go(p.key) });
     if (!s && !userHits.length) out.unshift({ key: "u:all", group: "用户", icon: <User />, label: "查看全部用户", hint: `${users?.length ?? "…"} 人`, onSelect: () => go("users") });
     return out;
   }, [term, users, orders, owners, go]);

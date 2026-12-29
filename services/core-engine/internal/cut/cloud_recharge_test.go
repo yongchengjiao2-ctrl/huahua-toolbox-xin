@@ -106,7 +106,7 @@ func rechargeCall(t *testing.T, h http.Handler, method, path string, body any) (
 }
 
 func TestCloudRechargeNeedsLogin(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, ""
 	h := NewServer(e, "local", "").Handler()
@@ -135,7 +135,7 @@ func TestCloudRechargeNeedsLogin(t *testing.T) {
 }
 
 func TestCloudMembershipProxy(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, "tok"
 	h := NewServer(e, "local", "").Handler()
@@ -167,7 +167,7 @@ func TestCloudMembershipProxy(t *testing.T) {
 }
 
 func TestCloudOrderProxy(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, "tok"
 	h := NewServer(e, "local", "").Handler()
@@ -229,7 +229,7 @@ func TestCloudOrderProxy(t *testing.T) {
 }
 
 func TestCloudStatusRole(t *testing.T) {
-	e := testEngine(t)
+	e := openTestEngine(t)
 	g := newRechargeGateway(t)
 	e.AI.CloudURL, e.AI.CloudTok = g.srv.URL, "tok"
 	e.AI.cloudUser = &CloudUser{ID: "u1", Username: "siteadmin"} // 旧会话文件没有 role
