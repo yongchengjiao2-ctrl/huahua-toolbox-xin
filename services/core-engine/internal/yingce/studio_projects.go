@@ -820,7 +820,7 @@ func (ds *DramaStudioStore) seedDemoShortDramaProjectLocked() {
 		{
 			RoomID:                 "room-main-studio",
 			OwnerID:                "local-admin",
-			NameCache:              "影策·第一集多人协同分镜主画布",
+			NameCache:              "花花画布·第一集多人协同分镜主画布",
 			ProjectID:              projID,
 			IsPrimaryProjectCanvas: true,
 			ChapterIDs:             []string{ch1ID},
@@ -1210,7 +1210,7 @@ func (ds *DramaStudioStore) CreateProject(userID, displayName string, in CreateP
 		ID:                projID,
 		OwnerID:           defaultStr(userID, "local-admin"),
 		Name:              name,
-		Description:       defaultStr(desc, "影策标准 AI 漫剧与短剧全流程制作项目"),
+		Description:       defaultStr(desc, "标准 AI 漫剧与短剧全流程制作项目"),
 		AspectRatio:       ratio,
 		StylePresetID:     styleID,
 		CustomStylePrompt: strings.TrimSpace(in.CustomStylePrompt),
@@ -1776,7 +1776,7 @@ func (ds *DramaStudioStore) ImportProjectZip(userID, displayName string, rawZip 
 
 	var manifest projectBundleManifest
 	if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil || manifest.Format != "yingce-project-bundle" {
-		return nil, errors.New("不是有效的花花/影策短剧项目包（缺少 yingce-project-bundle manifest.json）")
+		return nil, errors.New("不是有效的花花短剧项目包（缺少 yingce-project-bundle manifest.json）")
 	}
 
 	var proj DramaProject

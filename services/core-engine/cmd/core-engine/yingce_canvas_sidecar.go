@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -41,14 +40,46 @@ type yingceSidecarManager struct {
 
 	ssoSecret     string
 	gatewaySecret string
-	lastActiveUID string
+
+	// HC-21：本机模式接云端时，官方网关要用操作者自己的云端登录令牌转发（只在内存，按账号记）。
+	userTokenMu  sync.Mutex
+	userTokens   map[string]string
+	remoteURL    func() string   // 官方云端地址；空串表示纯本机
+	officialURLs func() []string // 测试用；为空时取 officialCloudOrigins
+	cloudMu      sync.Mutex
+	cloudIDs     map[string]cloudIdentity // 令牌 SHA-256 → 云端账号，见 yingce_cloud_identity.go
 
 	cmd        *exec.Cmd
+	exited     chan struct{} // cmd.Wait 返回后关闭
+	stopped    bool          // Stop 之后不再拉起
 	targetURL  *url.URL
 	proxy      *httputil.ReverseProxy
 	lastSyncAt time.Time
-	binMissing bool
+	// HC-25：定期同步进行中。打开画布时几十个接口并发到达，没有这个标记会各自触发一次全量同步。
+	autoSyncing bool
+	binMissing  bool
+
+	// HC-07：同步状态（站长后台「花花画布 · 同步」分区展示）
+	syncMu    sync.Mutex
+	syncState canvasSyncState
 }
+
+// canvasSyncState 记录最近一次向画布引擎下发 huahua-sync 的情况。
+type canvasSyncState struct {
+	LastAttemptAt  time.Time         `json:"lastAttemptAt"`
+	LastSuccessAt  time.Time         `json:"lastSuccessAt"`
+	LastResult     string            `json:"lastResult"` // ok | partial（送达但有模型失败）| failed | engine_not_running | ""（还没同步过）
+	LastError      string            `json:"lastError,omitempty"`
+	LastTrigger    string            `json:"lastTrigger,omitempty"` // startup | periodic | manual | auto
+	LastModelCount int               `json:"lastModelCount"`
+	LastDefaults   map[string]string `json:"lastDefaults,omitempty"`
+	// HC-17：引擎返回的失败模型（数量与原因）
+	LastFailedCount int                 `json:"lastFailedCount"`
+	LastFailures    []canvasSyncFailure `json:"lastFailures,omitempty"`
+}
+
+// yingcePublicResourcePrefix 是引擎签名资源地址的根路径前缀（见 registerEmbeddedYingceCanvasRoutes）。
+const yingcePublicResourcePrefix = "/api/public/resources/"
 
 var (
 	globalYingceSidecarMu sync.RWMutex
@@ -87,43 +118,6 @@ func newYingceSidecarManager(
 	globalYingceSidecar = mgr
 	globalYingceSidecarMu.Unlock()
 	return mgr
-}
-
-// authenticateYingceInternalGateway checks if an incoming /api/v1/yingce/official-gateway/* call
-// carries the cryptographic in-memory gateway token issued to the local Yingce sidecar.
-func authenticateYingceInternalGateway(r *http.Request, mode string) (string, string, bool) {
-	globalYingceSidecarMu.RLock()
-	mgr := globalYingceSidecar
-	globalYingceSidecarMu.RUnlock()
-	if mgr == nil || mgr.gatewaySecret == "" {
-		return "", "", false
-	}
-	tok := strings.TrimSpace(auth.ExtractTokenFromRequest(r))
-	if tok == "" {
-		return "", "", false
-	}
-	if subtle.ConstantTimeCompare([]byte(tok), []byte(mgr.gatewaySecret)) != 1 {
-		return "", "", false
-	}
-	uid := strings.TrimSpace(r.Header.Get("X-Huahua-Acting-User"))
-	if uid == "" {
-		mgr.mu.Lock()
-		uid = mgr.lastActiveUID
-		mgr.mu.Unlock()
-	}
-	if uid == "" && mode != "server" {
-		uid = "local-admin"
-	}
-	if uid == "" {
-		return "", "", false
-	}
-	disp := "花花画布创作者"
-	if mgr.authSvc != nil {
-		if u, ok := mgr.authSvc.FindUser(uid); ok && u != nil && u.DisplayName != "" {
-			disp = u.DisplayName
-		}
-	}
-	return uid, disp, true
 }
 
 func resolveYingceEngineBinary() string {
@@ -190,17 +184,20 @@ func resolveCoreLoopbackOrigin(r *http.Request) string {
 			}
 		}
 	}
-	return "http://127.0.0.1:18321"
+	return coreLoopbackFallback()
 }
 
 func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.ReverseProxy, error) {
 	m.mu.Lock()
-	if m.proxy != nil && m.cmd != nil && (m.cmd.ProcessState == nil || !m.cmd.ProcessState.Exited()) {
-		needResync := time.Since(m.lastSyncAt) > 20*time.Second
+	if m.proxy != nil && m.cmd != nil && !m.engineExitedLocked() {
 		target := m.targetURL
+		needResync := target != nil && !m.autoSyncing && time.Since(m.lastSyncAt) > 20*time.Second
+		if needResync {
+			m.autoSyncing = true
+		}
 		proxy := m.proxy
 		m.mu.Unlock()
-		if needResync && target != nil {
+		if needResync {
 			go m.syncOfficialConfig(target.String(), resolveCoreLoopbackOrigin(r))
 		}
 		return proxy, nil
@@ -209,6 +206,10 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	if m.binMissing {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("yingce-engine binary not installed")
+	}
+	if m.stopped {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("yingce-engine stopped: core-engine is shutting down")
 	}
 
 	binPath := resolveYingceEngineBinary()
@@ -230,44 +231,49 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	}
 	_ = os.MkdirAll(sidecarDataDir, 0o755)
 
-	officialPluginDir := filepath.Join(sidecarDataDir, "plugin-packages")
-	for _, cand := range []string{
-		filepath.Join(filepath.Dir(binPath), "..", "..", "plugins", "yingce-core"),
-		filepath.Join(".", "plugins", "yingce-core"),
-		filepath.Join("..", "..", "plugins", "yingce-core"),
-		filepath.Join("..", "..", "..", "..", "plugins", "yingce-core"),
-	} {
-		if info, sErr := os.Stat(cand); sErr == nil && info.IsDir() {
-			if abs, aErr := filepath.Abs(cand); aErr == nil {
-				officialPluginDir = abs
-				break
-			}
-		}
-	}
-	_ = os.MkdirAll(officialPluginDir, 0o755)
+	// HC-05：官方插件目录指向 *.yingce-plugin 所在目录（安装包 tools/yingce-engine/plugin-packages，
+	// 源码树 plugins/huahua-canvas-packages）。不再指向旧格式的 plugins/yingce-core，也不再兜底到
+	// <数据目录>/plugin-packages（那是引擎自己的已安装插件仓库）。见 yingce_engine_layout.go。
+	layout := resolveYingceEngineLayout(binPath)
 
+	databaseEnv, _, err := yingceDatabaseEnv(os.Getenv) // HC-21：可选 PostgreSQL
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	cmd := exec.Command(binPath)
+	if m.mode == "server" {
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	}
 	cmd.Dir = sidecarDataDir
-	env := os.Environ()
+	env := yingceEngineEnv(yingceEngineBaseEnv(os.Environ()), layout)
+	env = append(env, databaseEnv...)
 	env = append(env,
 		"CANVAS_BACKEND_ADDR="+addr,
 		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
-		"CANVAS_OFFICIAL_PLUGIN_DIR="+officialPluginDir,
-		"CANVAS_DATABASE_DRIVER=sqlite",
 		"CANVAS_AUTO_MIGRATE=true",
-		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
+		// HC-14：只放行本机（官方算力网关、引擎素材地址），不再用 CANVAS_ALLOW_PRIVATE_UPSTREAMS 放开整个内网（SSRF）。
+		// 站长确实要让引擎访问内网服务时，可在启动 core-engine 前自行设置该变量。
 		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
 		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
 		"HUAHUA_YINGCE_FAST_BOOT=1",
+		// HC-11：引擎给 JSON 视频协议（图生视频首帧、参考图）签发素材地址时要有根地址，否则一律失败
+		// 「服务器本地存储尚未配置服务器访问地址」。花花里取素材的是同机 core-engine 官方网关，给引擎自己的本机地址即可；
+		// 网关转给真实上游前会把本机地址的素材内联成 data URL（official_gateway_huahua.go inlineLoopbackMedia）。
+		// 只影响素材地址，不设 CANVAS_PUBLIC_BASE_URL（那个还影响 LibTV 回调、邮件链接等）。
+		"HUAHUA_YINGCE_RESOURCE_BASE_URL=http://"+addr,
 		"GIN_MODE=release",
 	)
 	cmd.Env = env
+	// HC-11：网关只内联引擎签发的素材地址（引擎本机地址，或经 core-engine 转发的 /api/public/resources/）。
+	yingce.SetTrustedMediaHosts(addr, strings.TrimPrefix(resolveCoreLoopbackOrigin(r), "http://"))
 	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("start yingce-engine failed: %w", err)
 	}
+	attachYingceSidecarProcess(cmd)
 	exitedCh := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
@@ -294,7 +300,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	coreOrigin := resolveCoreLoopbackOrigin(r)
 	// Keep m.mu held during initial startup so concurrent first-frame requests wait for readiness cleanly
 	client := &http.Client{Timeout: 1200 * time.Millisecond}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(m.startupTimeout())
 	ready := false
 	for time.Now().Before(deadline) {
 		select {
@@ -317,6 +323,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
+		<-exitedCh
 		m.mu.Unlock()
 		return nil, fmt.Errorf("yingce-engine readiness timeout on %s", addr)
 	}
@@ -325,6 +332,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		m.lastSyncAt = time.Now()
 	}
 	m.cmd = cmd
+	m.exited = exitedCh
 	m.targetURL = target
 	m.proxy = proxy
 	m.mu.Unlock()
@@ -332,121 +340,159 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 	return proxy, nil
 }
 
+// buildSyncedModels 只输出已上架的模型，每项带 isDefault（每种能力一个默认模型）。
+// 目录的来源、售价与上下架规则见 internal/yingce/canvas_models.go。
 func (m *yingceSidecarManager) buildSyncedModels() []map[string]any {
-	var models []map[string]any
-	seen := make(map[string]bool)
-
-	addModel := func(key, label, capName string, basePoints int64) {
-		key = strings.TrimSpace(key)
-		if key == "" || seen[key] {
-			return
-		}
-		seen[key] = true
-		capClean := strings.ToLower(strings.TrimSpace(capName))
-		if capClean != "image" && capClean != "video" && capClean != "audio" && capClean != "text" {
-			switch {
-			case strings.Contains(strings.ToLower(key), "image") || strings.Contains(strings.ToLower(key), "flux"):
-				capClean = "image"
-			case strings.Contains(strings.ToLower(key), "video") || strings.Contains(strings.ToLower(key), "seedance") || strings.Contains(strings.ToLower(key), "veo") || strings.Contains(strings.ToLower(key), "kling"):
-				capClean = "video"
-			case strings.Contains(strings.ToLower(key), "tts") || strings.Contains(strings.ToLower(key), "audio") || strings.Contains(strings.ToLower(key), "speech"):
-				capClean = "audio"
-			default:
-				capClean = "text"
-			}
-		}
-		if label == "" {
-			label = key
-		}
-		micros := basePoints * membership.MicrocreditScale
-		if micros <= 0 {
-			micros = 2 * membership.MicrocreditScale
-		}
-		billingMode := "fixed_request"
-		var unitMicros, inMicros, outMicros int64
-		switch capClean {
-		case "text":
-			billingMode = "token"
-			inMicros = micros
-			outMicros = micros * 2
-		case "video":
-			billingMode = "per_second"
-			unitMicros = micros
-		default:
-			billingMode = "fixed_request"
-			unitMicros = micros
-		}
-		models = append(models, map[string]any{
-			"modelKey":                     key,
-			"displayName":                  label,
-			"capability":                   capClean,
-			"billingMode":                  billingMode,
-			"unitPriceMicrocredits":        unitMicros,
-			"inputTokenPriceMicrocredits":  inMicros,
-			"outputTokenPriceMicrocredits": outMicros,
-		})
-	}
-
-	if m.yingceCh != nil {
-		for _, ch := range m.yingceCh.ListVisibleChannels("admin", true) {
-			if !ch.Enabled {
-				continue
-			}
-			if ch.DefaultModel != "" {
-				addModel(ch.DefaultModel, ch.Name+" · "+ch.DefaultModel, "", 3)
-			}
-		}
-	}
-	if m.yingceReg != nil {
-		for _, rec := range m.yingceReg.RecommendedModels() {
-			addModel(rec.ModelID, rec.Label, string(rec.Capability), rec.BasePoints)
-		}
-	}
-
-	// Ensure all 4 capabilities always have clean selectable models for the user
-	addModel("gpt-4.1", "GPT-4.1 官方旗舰文本", "text", 2)
-	addModel("deepseek-v3", "DeepSeek-V3 剧本与分镜推理", "text", 1)
-	addModel("gemini-2.5-pro", "Gemini 2.5 Pro 多模态导演", "text", 2)
-	addModel("claude-sonnet-4-20250514", "Claude Sonnet 4 创作精修", "text", 3)
-	addModel("gpt-image-1", "GPT-Image-1 影视分镜生图", "image", 4)
-	addModel("doubao-seedance-2.0", "即梦 Seedance 2.0 动态视频", "video", 5)
-	addModel("gpt-4o-mini-tts", "花花官方多情感配音 TTS", "audio", 2)
-
-	return models
+	return yingce.CanvasSyncedModels(yingce.BuildCanvasModelCatalog(m.yingcePrice, m.yingceCh, m.yingceReg))
 }
 
-func (m *yingceSidecarManager) doSyncOfficialConfig(sidecarBase, coreOrigin string) bool {
-	payload := map[string]any{
+// buildSyncPayload 组装 POST /api/internal/huahua-sync 的请求体。
+func (m *yingceSidecarManager) buildSyncPayload(coreOrigin string) map[string]any {
+	catalog := yingce.BuildCanvasModelCatalog(m.yingcePrice, m.yingceCh, m.yingceReg)
+	return map[string]any{
 		"channelName":    "花花官方统一算力网关",
 		"gatewayBaseUrl": strings.TrimRight(coreOrigin, "/") + "/api/v1/yingce/official-gateway/v1",
 		"gatewayApiKey":  m.gatewaySecret,
-		"models":         m.buildSyncedModels(),
+		"models":         yingce.CanvasSyncedModels(catalog),
+		"defaultModels":  yingce.CanvasDefaultModelMap(catalog),
 	}
+}
+
+func (m *yingceSidecarManager) doSyncOfficialConfig(sidecarBase, coreOrigin string) bool {
+	ok, _ := m.postSync(sidecarBase, coreOrigin, "startup")
+	return ok
+}
+
+// postSync 发送一次 huahua-sync 并记录结果。调用方可能持有 m.mu，所以这里用独立的 syncMu 记录状态。
+func (m *yingceSidecarManager) postSync(sidecarBase, coreOrigin, trigger string) (bool, error) {
+	payload := m.buildSyncPayload(coreOrigin)
+	models, _ := payload["models"].([]map[string]any)
+	defaults, _ := payload["defaultModels"].(map[string]string)
 	body, _ := json.Marshal(payload)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
-	if err == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
+	var failures []canvasSyncFailure
+	failedCount := 0
+	err := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
+		client := &http.Client{Timeout: 5 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, canvasSyncResponseLimit))
 		_ = resp.Body.Close()
-		return resp.StatusCode >= 200 && resp.StatusCode < 300
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("画布引擎返回 HTTP %d：%s", resp.StatusCode, clampBytes(strings.TrimSpace(string(respBody)), 4<<10))
+		}
+		failures, failedCount, err = parseCanvasSyncFailures(respBody)
+		return err
+	}()
+	now := time.Now()
+	m.syncMu.Lock()
+	m.syncState.LastAttemptAt = now
+	m.syncState.LastTrigger = trigger
+	m.syncState.LastModelCount = len(models)
+	m.syncState.LastDefaults = defaults
+	m.syncState.LastFailedCount = failedCount
+	m.syncState.LastFailures = failures
+	if err != nil {
+		m.syncState.LastResult = "failed"
+		m.syncState.LastError = err.Error()
+	} else if failedCount > 0 {
+		m.syncState.LastResult = "partial"
+		m.syncState.LastError = ""
+	} else {
+		m.syncState.LastResult = "ok"
+		m.syncState.LastError = ""
+		m.syncState.LastSuccessAt = now
 	}
-	return false
+	m.syncMu.Unlock()
+	return err == nil, err
 }
 
 func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
-	if m.doSyncOfficialConfig(sidecarBase, coreOrigin) {
+	ok, _ := m.postSync(sidecarBase, coreOrigin, "periodic")
+	m.mu.Lock()
+	m.autoSyncing = false // 失败时不更新 lastSyncAt，下一个请求会再试
+	if ok {
+		m.lastSyncAt = time.Now()
+	}
+	m.mu.Unlock()
+}
+
+// errCanvasEngineNotRunning：引擎没有在运行，配置会在它下次启动时自动下发。
+var errCanvasEngineNotRunning = fmt.Errorf("引擎未启动，下次启动时自动同步")
+
+// engineExitedLocked 判断引擎进程是否已结束。不能用 ProcessState.Exited()：被信号杀掉（崩溃、内存不足）时它返回 false，
+// 会一直以为引擎还在，不再重启（HC-21）。
+func (m *yingceSidecarManager) engineExitedLocked() bool {
+	select {
+	case <-m.exited: // 没启动过时是 nil，永远不就绪
+		return true
+	default:
+		return false
+	}
+}
+
+// runningTarget 返回正在运行的引擎地址；没在运行返回空串。
+func (m *yingceSidecarManager) runningTarget() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.proxy == nil || m.cmd == nil || m.targetURL == nil || m.engineExitedLocked() {
+		return ""
+	}
+	return m.targetURL.String()
+}
+
+// TriggerSync 立即向正在运行的引擎下发一次配置（站长后台「立即同步」与改模型/售价后的自动同步）。
+// 引擎未运行时不拉起它，只记录 engine_not_running 并返回 errCanvasEngineNotRunning。
+func (m *yingceSidecarManager) TriggerSync(coreOrigin, trigger string) error {
+	target := m.runningTarget()
+	if target == "" {
+		m.syncMu.Lock()
+		m.syncState.LastAttemptAt = time.Now()
+		m.syncState.LastTrigger = trigger
+		m.syncState.LastResult = "engine_not_running"
+		m.syncState.LastError = errCanvasEngineNotRunning.Error()
+		m.syncMu.Unlock()
+		return errCanvasEngineNotRunning
+	}
+	ok, err := m.postSync(target, coreOrigin, trigger)
+	if ok {
 		m.mu.Lock()
 		m.lastSyncAt = time.Now()
 		m.mu.Unlock()
 	}
+	return err
+}
+
+// SyncStatus 返回同步状态快照与引擎是否在运行。
+func (m *yingceSidecarManager) SyncStatus() (canvasSyncState, bool) {
+	running := m.runningTarget() != ""
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	st := m.syncState
+	if st.LastDefaults != nil {
+		cp := make(map[string]string, len(st.LastDefaults))
+		for k, v := range st.LastDefaults {
+			cp[k] = v
+		}
+		st.LastDefaults = cp
+	}
+	return st, running
+}
+
+// currentYingceSidecar 返回本进程的 sidecar 管理器（没注册时为 nil）。
+func currentYingceSidecar() *yingceSidecarManager {
+	globalYingceSidecarMu.RLock()
+	defer globalYingceSidecarMu.RUnlock()
+	return globalYingceSidecar
 }
 
 func decodeCookieVal(r *http.Request, name string) string {
@@ -477,49 +523,12 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		return p.ID, p.Username, p.DisplayName, rStr, isAdmin
 	}
 
-	// In local desktop mode, if the user signed into Huahua Toolbox against the official cloud server,
-	// EmbeddedYingceCanvasHost forwards their real Huahua account (hh_uid / hh_uname / hh_disp / hh_role) via query/cookies.
-	if m.mode != "server" && r != nil {
-		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
-		if cUID == "" {
-			cUID = decodeCookieVal(r, "huahua_canvas_uid")
-		}
-		cUname := strings.TrimSpace(r.URL.Query().Get("hh_uname"))
-		if cUname == "" {
-			cUname = decodeCookieVal(r, "huahua_canvas_uname")
-		}
-		cDisp := strings.TrimSpace(r.URL.Query().Get("hh_disp"))
-		if cDisp == "" {
-			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
-		}
-		cRole := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("hh_role")))
-		if cRole == "" {
-			cRole = strings.ToLower(decodeCookieVal(r, "huahua_canvas_role"))
-		}
-		if cUID != "" || cUname != "" {
-			if cUID == "" {
-				cUID = "hh_" + cUname
-			}
-			if cUname == "" {
-				cUname = cUID
-			}
-			if cDisp == "" {
-				cDisp = cUname
-			}
-			adm := cRole == "admin"
-			rStr := "user"
-			if adm {
-				rStr = "admin"
-			}
-			return cUID, cUname, cDisp, rStr, adm
-		}
-	}
-
-	if m.authSvc != nil {
-		// Also accept ?hh_token= or Cookie huahua_canvas_token set by iframe host
-		if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+	// 1. 能在本机验证的工具箱令牌优先（EmbeddedYingceCanvasHost 传 ?hh_token=，本路由把它写成 HttpOnly Cookie）。
+	//    角色只取账号本身的角色。
+	if m.authSvc != nil && r != nil {
+		if tok := m.canvasTokenFromRequest(r); tok != "" {
 			clone := r.Clone(r.Context())
-			clone.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.Value))
+			clone.Header.Set("Authorization", "Bearer "+tok)
 			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
 				isAdmin = u.Role == auth.RoleAdmin
 				rStr := "user"
@@ -529,6 +538,42 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
 			}
 		}
+		if auth.ExtractTokenFromRequest(r) != "" {
+			if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil && u.ID != "local-admin" {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+	}
+
+	// 2. 本机模式下工具箱登录的是云端账号：由云端确认令牌属于谁，身份以云端返回的为准。
+	//    hh_uid / hh_uname 谁都能写进地址栏或 Cookie，不能证明身份；这条路一律当普通用户，hh_role=admin 不给站长权限。
+	//    站长要用画布运维，用本机能验证的站长账号登录，或在云端（server 模式）打开。
+	if m.mode != "server" && r != nil {
+		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
+		if cUID == "" {
+			cUID = decodeCookieVal(r, "huahua_canvas_uid")
+		}
+		cUname := strings.TrimSpace(r.URL.Query().Get("hh_uname"))
+		if cUname == "" {
+			cUname = decodeCookieVal(r, "huahua_canvas_uname")
+		}
+		if id, ok := m.verifyCanvasToken(m.canvasTokenFromRequest(r), m.isLocalAccount(cUID)); ok {
+			return id.UserID, defaultStr(id.Username, id.UserID), defaultStr(id.DisplayName, defaultStr(id.Username, id.UserID)), "user", false
+		}
+		// 自称某个账号却拿不出能证明它的令牌：不认，返回空 uid，接口据此回 401 让宿主重新登录。
+		// 即使只给普通权限，也会读到对方在这台电脑上的画布和素材。没登录任何账号（local-admin）走下面的兜底。
+		if (cUID != "" || cUname != "") && cUID != "local-admin" {
+			return "", "", "", "user", false
+		}
+	}
+
+	// 3. 兜底：沿用原来的认证（本机模式无令牌时是 local-admin，不算站长）。
+	if m.authSvc != nil && r != nil {
 		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
 			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
 			rStr := "user"
@@ -541,7 +586,23 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 	if m.mode != "server" {
 		return "local-admin", "huahua_creator", "花花创作者", "user", false
 	}
-	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+	return canvasGuestUserID, "huahua_guest", "访客创作者", "user", false
+}
+
+func (m *yingceSidecarManager) isLocalAccount(idOrName string) bool {
+	if m.authSvc == nil || idOrName == "" {
+		return false
+	}
+	_, ok := m.authSvc.FindUser(idOrName)
+	return ok
+}
+
+// canvasTokenFromRequest 取宿主交给画布的工具箱令牌：Cookie huahua_canvas_token，或首个请求地址里的 hh_token。
+func (m *yingceSidecarManager) canvasTokenFromRequest(r *http.Request) string {
+	if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	return strings.TrimSpace(r.URL.Query().Get("hh_token"))
 }
 
 func (m *yingceSidecarManager) serveFallbackAPI(w http.ResponseWriter, r *http.Request, apiSubpath string) {
@@ -617,6 +678,8 @@ func registerEmbeddedYingceCanvasRoutes(
 ) {
 	mgr := newYingceSidecarManager(mode, dataDir, webDir, authSvc, memberEngine, yingceReg, yingceCh, yingcePrice)
 
+	registerCanvasHealthRoute(mux, mgr) // HC-21
+
 	// Only pre-warm yingce-engine on startup when explicitly opted in via HUAHUA_PREWARM_YINGCE=1
 	if flag.Lookup("test.v") == nil && os.Getenv("HUAHUA_PREWARM_YINGCE") == "1" {
 		go func() {
@@ -624,6 +687,9 @@ func registerEmbeddedYingceCanvasRoutes(
 			_, _ = mgr.ensureRunning(nil)
 		}()
 	}
+
+	resources := newCanvasResourceStore(webDir, dataDir) // HC-19
+	mux.HandleFunc(canvasResourceStatusPath, resources.serveStatus)
 
 	mux.HandleFunc("/yingce-canvas", func(w http.ResponseWriter, r *http.Request) {
 		target := "/yingce-canvas/"
@@ -633,15 +699,30 @@ func registerEmbeddedYingceCanvasRoutes(
 		http.Redirect(w, r, target, http.StatusFound)
 	})
 
+	// 引擎签名的资源地址是根路径 /api/public/resources/<id>/file?expires=&signature=（上游前后端同源部署的约定），
+	// 画布前端原样拿去播放、下载、拆帧和本机导出；花花把引擎挂在 /yingce-canvas/api 下，不转发的话这些请求全是 404
+	// （HC-15：成片剪辑里的分段视频、原声波形、缩略图都读不到）。这类地址自带签名和有效期，引擎自己校验，
+	// 这里只转发 GET/HEAD，不注入任何花花身份头。
+	mux.HandleFunc(yingcePublicResourcePrefix, yingcePublicResourceHandler(mgr.ensureRunning))
+	registerYingceBridgeRoutes(mux, mgr.ensureRunning, mgr.ssoSecret) // HC-23：「本地连接」桌面客户端
+
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
 		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account
 		q := r.URL.Query()
+		if r.URL.Path == canvasLogoutPath {
+			mgr.serveCanvasLogout(w, r)
+			return
+		}
 		if hhTok := strings.TrimSpace(q.Get("hh_token")); hhTok != "" {
+			if old, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(old.Value) != hhTok {
+				mgr.forgetUserToken(strings.TrimSpace(old.Value)) // 切换账号或换了新令牌
+			}
 			http.SetCookie(w, &http.Cookie{
 				Name:     "huahua_canvas_token",
 				Value:    hhTok,
 				Path:     "/yingce-canvas",
 				HttpOnly: true,
+				Secure:   isHTTPSRequest(r),
 				SameSite: http.SameSiteLaxMode,
 			})
 		}
@@ -657,6 +738,7 @@ func registerEmbeddedYingceCanvasRoutes(
 					Value:    url.QueryEscape(v),
 					Path:     "/yingce-canvas",
 					HttpOnly: true,
+					Secure:   isHTTPSRequest(r),
 					SameSite: http.SameSiteLaxMode,
 				})
 			}
@@ -670,9 +752,31 @@ func registerEmbeddedYingceCanvasRoutes(
 			}
 			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
 
+			// HC-17：引擎内部接口（huahua-sync 等）只凭 SSO 密钥放行，而下面的反代会替所有人带上密钥，
+			// 所以绝不能从用户侧转发，否则任何登录用户都能改写官方渠道。站长也只能走 core-engine 自己的同步接口。
+			if apiSub == "/internal" || strings.HasPrefix(apiSub, "/internal/") {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"code": http.StatusForbidden,
+					"data": nil,
+					"msg":  "这是花花工具箱的内部接口，不对外开放",
+				})
+				return
+			}
+
+			if (uid == "" || (mode == "server" && uid == canvasGuestUserID)) && r.Method == http.MethodGet && apiSub == "/auth/session" {
+				// 与上游约定一致：没登录时会话为空，前端据此显示「请从花花工具箱打开」。
+				writeCanvasEnvelope(w, http.StatusOK, map[string]any{"user": nil}, "")
+				return
+			}
+			// HC-21：云端必须登录；没登录的只放行只读公开接口，不共用访客账号。
+			if mode == "server" && uid == canvasGuestUserID && !allowAnonymousCanvasAPI(r.Method, apiSub) {
+				writeCanvasEnvelope(w, http.StatusUnauthorized, nil, "请先登录花花工具箱，再打开花花画布")
+				return
+			}
+
 			// Enforce admin-only channel management: users select preferred models, never raw API channels
 			if !isAdmin {
-				if strings.HasPrefix(apiSub, "/admin/") ||
+				if apiSub == "/admin" || strings.HasPrefix(apiSub, "/admin/") ||
 					(strings.HasPrefix(apiSub, "/channels") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) {
 					writeJSON(w, http.StatusForbidden, map[string]any{
 						"code": http.StatusForbidden,
@@ -683,9 +787,26 @@ func registerEmbeddedYingceCanvasRoutes(
 				}
 			}
 
-			mgr.mu.Lock()
-			mgr.lastActiveUID = uid
-			mgr.mu.Unlock()
+			if uid == "" {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"code": http.StatusUnauthorized,
+					"data": nil,
+					"msg":  "登录已失效，请在花花工具箱重新登录后再打开画布",
+				})
+				return
+			}
+
+			// HC-17：「画布运维」里的模型同步状态（只有站长能走到这里）。
+			if isAdmin && mgr.serveCanvasOpsSync(w, r, apiSub) {
+				return
+			}
+
+			mgr.rememberUserToken(uid, mgr.canvasTokenFromRequest(r)) // HC-21
+
+			// HC-09：团队钱包读花花小组积分池，由 core-engine 直接回答。
+			if mgr.serveHuahuaTeamAPI(w, r, apiSub, uid) {
+				return
+			}
 
 			proxy, err := mgr.ensureRunning(r)
 			if err != nil || proxy == nil {
@@ -697,11 +818,16 @@ func registerEmbeddedYingceCanvasRoutes(
 			outReq.URL.Path = "/api" + apiSub
 			outReq.URL.RawPath = ""
 			outReq.RequestURI = ""
+			// HC-21：引擎按 Origin 是否等于访问域名判断跨域（含 WebSocket），反代后 Host 是本机地址，要把原域名带过去。
+			outReq.Header.Set("X-Forwarded-Host", r.Host)
+			outReq.Header.Del(headerActingUser) // HC-21：操作者只由引擎按任务归属填写，浏览器带来的一律丢弃
+			outReq.Header.Del(headerActingTeam)
 			outReq.Header.Set("X-Huahua-SSO-Secret", mgr.ssoSecret)
 			outReq.Header.Set("X-Huahua-User-ID", uid)
 			outReq.Header.Set("X-Huahua-Username", url.QueryEscape(uname))
 			outReq.Header.Set("X-Huahua-Display-Name", url.QueryEscape(disp))
 			outReq.Header.Set("X-Huahua-Role", role)
+			outReq.Header.Set(huahuaTeamsHeader, mgr.huahuaTeamsHeaderValue(uid)) // HC-09：所在花花团队与角色
 			// Prevent stale guest expected-user header from tripping account switch check
 			if exp := strings.TrimSpace(outReq.Header.Get("X-Canvas-Expected-User")); exp == "guest" || exp != uid {
 				outReq.Header.Del("X-Canvas-Expected-User")
@@ -729,6 +855,9 @@ func registerEmbeddedYingceCanvasRoutes(
 				return
 			}
 		}
+		if resources.serve(w, r) { // HC-19：精简安装包里按需下载的大文件
+			return
+		}
 		indexFile := filepath.Join(canvasRoot, "index.html")
 		if info, err := os.Stat(indexFile); err != nil || info.IsDir() {
 			http.NotFound(w, r)
@@ -737,4 +866,75 @@ func registerEmbeddedYingceCanvasRoutes(
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, indexFile)
 	})
+}
+
+// Stop 结束 yingce-engine 子进程（core-engine 退出时由 AppComponents.Shutdown 调用），之后不再拉起。
+// 先请求优雅退出（Unix 发 SIGTERM，引擎走上游原有停机流程），grace 内没退出就强制结束。
+// 另外两道兜底：Linux 用 Pdeathsig、Windows 用作业对象（core-engine 被强杀也能带走引擎）；
+// 引擎侧 huahua_parent_watch 发现父进程没了也会自己退出。
+func (m *yingceSidecarManager) Stop(grace time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.stopped = true
+	cmd, exited := m.cmd, m.exited
+	m.cmd, m.exited, m.proxy, m.targetURL = nil, nil, nil, nil
+	m.mu.Unlock()
+	if cmd == nil || cmd.Process == nil || exited == nil {
+		return
+	}
+	select {
+	case <-exited:
+		return
+	default:
+	}
+	if err := requestYingceSidecarExit(cmd); err == nil && grace > 0 {
+		select {
+		case <-exited:
+			log.Printf("[yingce-canvas] yingce-engine (pid %d) 已退出", cmd.Process.Pid)
+			return
+		case <-time.After(grace):
+		}
+	}
+	_ = cmd.Process.Kill()
+	select {
+	case <-exited:
+	case <-time.After(2 * time.Second):
+	}
+	log.Printf("[yingce-canvas] yingce-engine (pid %d) 已强制结束", cmd.Process.Pid)
+}
+
+// stopYingceSidecar 结束当前 core-engine 拉起的画布引擎（没有拉起过则什么都不做）。
+func stopYingceSidecar() {
+	if mgr := currentYingceSidecar(); mgr != nil {
+		grace := 1500 * time.Millisecond
+		if mgr.mode == "server" {
+			grace = canvasServerStopGrace
+		}
+		mgr.Stop(grace)
+	}
+}
+
+// yingcePublicResourceHandler 转发引擎签名的根路径资源地址（/api/public/resources/…）。
+// 地址自带签名和有效期，由引擎校验；这里只放行 GET/HEAD，并去掉身份相关的请求头。
+func yingcePublicResourceHandler(ensure func(*http.Request) (*httputil.ReverseProxy, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		proxy, err := ensure(r)
+		if err != nil || proxy == nil {
+			http.Error(w, "花花画布本地引擎组件 (yingce-engine) 未就绪", http.StatusServiceUnavailable)
+			return
+		}
+		outReq := r.Clone(r.Context())
+		outReq.RequestURI = ""
+		for _, h := range []string{"Authorization", "Cookie", "X-Huahua-SSO-Secret", "X-Huahua-User-ID", "X-Huahua-Username", "X-Huahua-Display-Name", "X-Huahua-Role"} {
+			outReq.Header.Del(h)
+		}
+		proxy.ServeHTTP(w, outReq)
+	}
 }

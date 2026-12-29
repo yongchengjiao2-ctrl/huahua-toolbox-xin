@@ -23,7 +23,7 @@ var (
 	dramaAuthor = regexp.MustCompile(`^[\w.]{1,40}$`)
 )
 
-// Same catalog as yingce-host's tiktok-import.cjs. Keep 64-bit IDs as text
+// Same catalog as the retired 1.3.23 host's tiktok-import.cjs. Keep 64-bit IDs as text
 // throughout, including when the API returns JSON numbers instead of strings.
 func scanDramaCatalog(ctx context.Context, client *http.Client, id, start string) (string, []scannedEpisode, error) {
 	ref := "https://www.tiktok.com/shortdrama/episode/" + id + "/" + start

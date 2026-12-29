@@ -11,6 +11,7 @@ import { Button, Card, Checkbox, Chip, Dialog, EmptyState, Field, IconButton, In
 import { api, finance } from "@/api/endpoints";
 import type { CatalogPlan, CatalogProduct, EntitlementRule, FeatureItem, PriceConfig, PriceRule } from "@/api/types";
 import { CutLockBanner, useCutLock } from "@/components/CutLock";
+import { PointsBillingCard } from "@/components/PointsBilling";
 import { PageHeader } from "@/components/PageHeader";
 import { parseFen, parseMicros } from "@/lib/billing";
 import { points, yuan } from "@/lib/format";
@@ -22,24 +23,25 @@ interface Change {
   before: string;
   after: string;
 }
-type Section = "tiers" | "products" | "tools" | "features" | "schemes";
+type Section = "billing" | "tiers" | "products" | "tools" | "features" | "schemes";
 
 export function PricingPage() {
   const role = useAuth((s) => s.role);
-  const [section, setSection] = useState<Section>("tiers");
+  const [section, setSection] = useState<Section>("billing");
   const jump = (s: Section) => {
     setSection(s);
     document.getElementById("price-" + s)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
     <div className="adm-page">
-      <PageHeader title="价格中心" subtitle="会员档位、积分套餐、工具收费、功能单价、剪辑方案报价 · 改价前先看前后对比" />
+      <PageHeader title="价格中心" subtitle="积分收费开关、会员档位、积分套餐、工具收费、功能单价、剪辑方案报价 · 改价前先看前后对比" />
       <div className="adm-scrollx">
         <Seg<Section>
           aria-label="跳到"
           value={section}
           onChange={jump}
           options={[
+            { value: "billing", label: "积分收费" },
             { value: "tiers", label: "会员档位" },
             { value: "products", label: "积分套餐" },
             { value: "tools", label: "工具收费" },
@@ -48,6 +50,7 @@ export function PricingPage() {
           ]}
         />
       </div>
+      <PointsBillingCard />
       <Catalog />
       {/* UI-06 追加 2：工具收费规则（admin/entitlement/rules）只对站长开放，岗位账号显示只读说明、不发请求 */}
       {role === "super" ? <Tools /> : <ToolsLocked />}

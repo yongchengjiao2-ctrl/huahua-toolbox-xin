@@ -1,0 +1,237 @@
+/* 花花画布全局覆盖：上游用 /logo.svg 做遮罩画内置字形（加载页、侧栏、登录框、欢迎页），统一换成花花小猫。
+   路径写成 /brand/…，构建时由 huahuaPublicBase 补上 /yingce-canvas 前缀。 */
+.loader-brand-glyph,
+.app-user-workspace .app-workspace-brand-glyph,
+.auth-dialog-brand-mark,
+.welcome-brand-logo.is-fallback {
+    background: url("/brand/huahua-logo-128.png") center / contain no-repeat !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    border-radius: 22%;
+}
+
+.app-user-workspace .app-workspace-brand-mark.is-builtin,
+.full-screen-loader-mark {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+
+.huahua-about-license {
+    max-height: 52vh;
+    overflow: auto;
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--muted, rgba(127, 127, 127, 0.06));
+    font: 12px/1.6 var(--font-mono, ui-monospace, monospace);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* 个人信息里的「设置登录密码 / 更换邮箱」属于画布本地账号；花花画布用花花工具箱账号登录，这两项不显示。 */
+.profile-security-heading,
+.profile-security-grid {
+    display: none !important;
+}
+
+/*
+ * 世界引擎（HC-16）：上游属性面板里「常用焦段」与动画分步引导用了 previs-focal-chip(s)、previs-anim-guide/step
+ * 这些类名，但上游没有对应样式，焦段按钮会挤成一串数字（"1824355085135"）、步骤编号和标题粘在一起。
+ * 这里只补排版，颜色沿用世界引擎自己的 --pd-* 变量。
+ */
+.previs-focal-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+.previs-focal-chip {
+    min-width: 36px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--pd-b0, rgba(127, 127, 127, 0.25));
+    border-radius: var(--pd-r-sm, 6px);
+    background: var(--pd-s1, transparent);
+    color: var(--pd-t1, inherit);
+    font-size: var(--pd-ts-sm, 12px);
+    font-variant-numeric: tabular-nums;
+}
+.previs-focal-chip:hover {
+    background: var(--pd-s2, rgba(127, 127, 127, 0.1));
+}
+.previs-focal-chip.is-active {
+    border-color: var(--pd-a-bd, currentColor);
+    background: var(--pd-a-bg, rgba(127, 127, 127, 0.12));
+    color: var(--pd-a0, inherit);
+    font-weight: 600;
+}
+.previs-anim-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.previs-anim-step__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.previs-anim-step__index {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--pd-s2, rgba(127, 127, 127, 0.15));
+    font-size: 11px;
+    font-weight: 600;
+}
+.previs-anim-step.is-done .previs-anim-step__index {
+    background: var(--pd-a-bg, rgba(127, 127, 127, 0.15));
+    color: var(--pd-a0, inherit);
+}
+.previs-anim-step__title {
+    font-weight: 600;
+}
+.previs-anim-step__state {
+    margin-left: auto;
+    color: var(--pd-t2, rgba(127, 127, 127, 0.9));
+    font-size: 11px;
+}
+.previs-anim-step__hint {
+    margin: 4px 0 6px;
+    color: var(--pd-t2, rgba(127, 127, 127, 0.9));
+    font-size: 12px;
+    line-height: 1.5;
+}
+.previs-anim-guide__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+/* HC-06 · 花花积分弹窗与「积分不足 · 去充值」 */
+.huahua-wallet { display: flex; flex-direction: column; gap: 14px; }
+.huahua-wallet-balance { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--ant-color-primary, #1f56b8) 8%, transparent); }
+.huahua-wallet-label { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: .75; }
+.huahua-wallet-amount { font-size: 30px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.huahua-wallet-sub { font-size: 12px; opacity: .65; margin-top: 2px; }
+.huahua-wallet-actions { display: flex; gap: 8px; }
+.huahua-wallet-note { font-size: 12px; opacity: .75; }
+.huahua-wallet-error { display: flex; align-items: center; gap: 6px; color: var(--ant-color-error, #d4380d); font-size: 13px; }
+.huahua-wallet-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.huahua-wallet-list > li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.huahua-wallet-entry-title { font-size: 14px; }
+.huahua-wallet-entry-note { font-size: 12px; opacity: .6; }
+.huahua-wallet-entry-right { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.huahua-wallet-entry-right .is-out { color: var(--ant-color-error, #d4380d); }
+.huahua-wallet-entry-right .is-in { color: var(--ant-color-success, #389e0d); }
+.huahua-wallet-entry-time { font-size: 12px; opacity: .55; }
+.huahua-wallet-empty { justify-content: center !important; opacity: .6; }
+.huahua-wallet-foot { font-size: 12px; opacity: .6; }
+.huahua-quote-shortfall { border: 0; background: transparent; color: var(--ant-color-error, #d4380d); font-size: 12px; cursor: pointer; padding: 0 6px; white-space: nowrap; }
+.huahua-quote-shortfall:hover { text-decoration: underline; }
+
+/* HC-17：画布运维 */
+.huahua-admin-managed { margin-top: 12px; }
+.huahua-ops-sync { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.huahua-ops-sync ~ .ant-alert { margin-top: 12px; }
+.huahua-ops-failures { margin: 4px 0 0; padding-left: 18px; list-style: disc; max-height: 220px; overflow: auto; }
+.huahua-ops-search { width: 280px; margin: 16px 0 12px; }
+.huahua-ops-key { font-size: 12px; opacity: 0.6; }
+@media (max-width: 900px) { .huahua-ops-sync { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+main.admin-unauthorized { display: grid; place-items: center; height: 100%; min-height: 100%; }
+.admin-unauthorized-card a { display: inline-block; margin-top: 12px; text-decoration: underline; }
+
+/* HC-27：花花小猫形象。正脸接近正方形，状态点贴着右耳上方，呼吸沿用上游静态形象的动画。 */
+.huahua-cat {
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+}
+
+.huahua-cat.is-welcome {
+    margin: 0 auto var(--space-5);
+}
+
+.canvas-agent-launcher > .huahua-cat {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+
+.canvas-agent-launcher.is-capsule > .huahua-cat {
+    position: static;
+    margin: 0;
+}
+
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-image {
+    filter: drop-shadow(0 8px 12px rgb(0 0 0 / 16%));
+}
+
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-status {
+    top: 4%;
+    right: 4%;
+}
+
+/* HC-27：「入画布」选择放进哪张画布。 */
+.huahua-incoming {
+    display: grid;
+    gap: 8px;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px;
+}
+
+.huahua-incoming-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--foreground);
+    text-align: left;
+    cursor: pointer;
+}
+
+.huahua-incoming-item:hover,
+.huahua-incoming-item:focus-visible {
+    border-color: color-mix(in srgb, var(--foreground) 36%, transparent);
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    outline: none;
+}
+
+.huahua-incoming-item.is-primary {
+    font-weight: 600;
+}
+
+.huahua-incoming-item svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+}
+
+.huahua-incoming-item span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.huahua-incoming-item small,
+.huahua-incoming-label {
+    margin: 0;
+    color: color-mix(in srgb, var(--foreground) 60%, transparent);
+    font-size: 12px;
+}
+
+/* 正脸到下巴就结束，入口文字贴着下巴放，不会掉到屏幕外。 */
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-label:not(.canvas-agent-launcher-loading) {
+    bottom: -8px;
+}

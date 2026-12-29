@@ -1,0 +1,46 @@
+# 花花画布改用 PostgreSQL（可选）。与主文件一起使用：
+#   docker compose --env-file .env.server -f docker-compose.server.yml -f docker-compose.canvas-postgres.yml up -d --build
+# 或直接：./install-server.sh --canvas-db postgres
+# 只存画布数据；账号、积分等仍在 /data。画布使用 PostgreSQL 时必须有 Redis（限流、并发与熔断协调）。
+services:
+  huahua-server:
+    environment:
+      HUAHUA_CANVAS_DATABASE_URL: "postgres://huahua_canvas:${HUAHUA_CANVAS_DB_PASSWORD:?请先运行 install-server.sh --canvas-db postgres 生成密码}@canvas-postgres:5432/huahua_canvas?sslmode=disable"
+      HUAHUA_CANVAS_REDIS_URL: "redis://canvas-redis:6379/0"
+    depends_on:
+      canvas-postgres:
+        condition: service_healthy
+      canvas-redis:
+        condition: service_healthy
+
+  canvas-postgres:
+    image: postgres:17-alpine
+    container_name: huahua-canvas-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: huahua_canvas
+      POSTGRES_PASSWORD: "${HUAHUA_CANVAS_DB_PASSWORD}"
+      POSTGRES_DB: huahua_canvas
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - huahua_canvas_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U huahua_canvas -d huahua_canvas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  canvas-redis:
+    image: redis:7-alpine
+    container_name: huahua-canvas-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]  # 只放限流与并发计数，不需要落盘
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  huahua_canvas_postgres:
+    driver: local

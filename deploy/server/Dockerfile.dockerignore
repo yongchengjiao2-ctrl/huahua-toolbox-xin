@@ -1,0 +1,10 @@
+# 只对 deploy/server/Dockerfile 生效（BuildKit）：本机构建残留和密钥不进镜像构建
+.git
+build
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+apps/webmaster-admin/next
+services/core-engine/data

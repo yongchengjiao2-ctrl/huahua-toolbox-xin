@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 )
 
 // runtimeIsTesting indirection allows unit tests to deterministically verify non-test production behavior.
@@ -273,15 +275,15 @@ type sceneMetaSpec struct {
 }
 
 var builtinSceneSpecs = []sceneMetaSpec{
-	{Scene: "canvas_ai_gen", Label: "AI 画布生成", Category: "影策创作", DefaultPoints: 10, Description: "无限画布多模态节点单次生成"},
-	{Scene: "831_video_gen", Label: "831 批量生视频", Category: "影策创作", DefaultPoints: 25, Description: "831 短剧工作流单镜头视频生成"},
+	{Scene: "canvas_ai_gen", Label: "AI 画布生成", Category: "画布创作", DefaultPoints: 10, Description: "无限画布多模态节点单次生成"},
+	{Scene: "831_video_gen", Label: "831 批量生视频", Category: "画布创作", DefaultPoints: 25, Description: "831 短剧工作流单镜头视频生成"},
 	{Scene: "ai_roughcut", Label: "AI 剧本粗剪", Category: "智能剪辑", DefaultPoints: 15, Description: "国内/海外短剧人声对齐粗剪"},
 	{Scene: "codex_mcp_edit", Label: "Codex 自然语言精剪", Category: "智能剪辑", DefaultPoints: 8, Description: "Codex MCP 时间轴自动剪辑指令"},
 	{Scene: "tts_synth", Label: "云端配音合成", Category: "语音音频", DefaultPoints: 5, Description: "平台云端 TTS 语音合成单次调用"},
 	{Scene: "video_inpaint", Label: "视频去字幕/重绘", Category: "画面增强", DefaultPoints: 20, Description: "视频画面修复与局部重绘"},
 	{Scene: "llm_prompt", Label: "文案脚本大模型", Category: "文本创作", DefaultPoints: 2, Description: "短剧脚本拆解与爆款文案生成"},
-	{Scene: "image_gen", Label: "分镜图像生成", Category: "影策创作", DefaultPoints: 6, Description: "角色资产与分镜画面单张生成"},
-	{Scene: "manga_gen", Label: "漫剧分镜合成", Category: "影策创作", DefaultPoints: 12, Description: "海外/国内动态漫剧单镜生成"},
+	{Scene: "image_gen", Label: "分镜图像生成", Category: "画布创作", DefaultPoints: 6, Description: "角色资产与分镜画面单张生成"},
+	{Scene: "manga_gen", Label: "漫剧分镜合成", Category: "画布创作", DefaultPoints: 12, Description: "海外/国内动态漫剧单镜生成"},
 	{Scene: "pet_llm_chat", Label: "桌宠 AI 对话调度", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠智能助手单轮官方大模型对话"},
 	{Scene: "pet_voice_asr", Label: "桌宠语音识别 (ASR)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠麦克风语音转文字单次调用"},
 	{Scene: "pet_voice_tts", Label: "桌宠语音播报 (TTS)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠回复语音播报合成单次调用"},
@@ -296,30 +298,47 @@ func defaultScenePricingPoints() map[string]int64 {
 }
 
 type Engine struct {
-	mu                     sync.Mutex
-	storageFile            string
-	plans                  map[PlanTier]MembershipPlan
-	products               map[string]TopupProduct
-	scenePricing           map[string]int64 // base points per invocation in microcredits
-	leasePrivKey           ed25519.PrivateKey
-	leasePubKey            ed25519.PublicKey
-	trustedLeasePubKey     ed25519.PublicKey
-	trustedLeasePubKeys    map[string]ed25519.PublicKey
-	envPinnedPubKey        bool
-	leaseSharedSecret      []byte
-	localMachineID         string
-	firstMonthFreeNoPoints bool
-	spendObserver          SpendObserver
-	now                    func() time.Time
-	data                   persistentSnapshot
+	mu                  sync.Mutex
+	storageFile         string
+	plans               map[PlanTier]MembershipPlan
+	products            map[string]TopupProduct
+	scenePricing        map[string]int64 // base points per invocation in microcredits
+	leasePrivKey        ed25519.PrivateKey
+	leasePubKey         ed25519.PublicKey
+	trustedLeasePubKey  ed25519.PublicKey
+	trustedLeasePubKeys map[string]ed25519.PublicKey
+	envPinnedPubKey     bool
+	leaseSharedSecret   []byte
+	localMachineID      string
+	freeFlag            *billingpolicy.Flag
+	spendObserver       SpendObserver
+	now                 func() time.Time
+	data                persistentSnapshot
 }
 
 // SetFirstMonthFreeNoPoints enables the "First-Month All-Access Free & Zero-Points" policy:
 // all tools waive credit charges (0 points deducted) and accounts within their 30-day launch window receive full access.
 func (e *Engine) SetFirstMonthFreeNoPoints(enabled bool) {
 	e.mu.Lock()
-	e.firstMonthFreeNoPoints = enabled
+	if e.freeFlag == nil {
+		e.freeFlag = new(billingpolicy.Flag)
+	}
+	e.freeFlag.SetFree(enabled)
 	e.mu.Unlock()
+}
+
+// ShareFirstMonthFree 改用共享标志。会员、授权、权益共用同一份，改任意一处三处一起变（HC-28）。
+func (e *Engine) ShareFirstMonthFree(flag *billingpolicy.Flag) {
+	e.mu.Lock()
+	e.freeFlag = flag
+	e.mu.Unlock()
+}
+
+// FirstMonthFreeNoPoints 返回当前是否「首月全开放、不扣积分」。
+func (e *Engine) FirstMonthFreeNoPoints() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.freeFlag.Free()
 }
 
 func NewEngine(dataDir string) (*Engine, error) {
@@ -1518,7 +1537,7 @@ func (e *Engine) UpdateScenePricing(updates map[string]int64) error {
 }
 
 func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
-	if e.firstMonthFreeNoPoints {
+	if e.freeFlag.Free() {
 		return 0, 0, 10000
 	}
 	base := customBaseMicros

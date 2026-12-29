@@ -283,7 +283,11 @@ func (g *Gateway) DraftReferences() (refs []DraftReference, err error) {
 
 // SelectedPlans follows the editor's legacy rule: missing selected means
 // selected only if the feature has already been bound to a workflow.
+// 本机模式没有剪辑网关（g 为 nil），也就没有流程配置，返回空。
 func (g *Gateway) SelectedPlans(feature string) ([]string, error) {
+	if g == nil {
+		return nil, nil
+	}
 	channelMu.Lock()
 	defer channelMu.Unlock()
 	d, err := readChannels(filepath.Join(filepath.Dir(g.store.path), "channels.json"))

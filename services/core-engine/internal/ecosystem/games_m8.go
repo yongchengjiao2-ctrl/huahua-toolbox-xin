@@ -1052,7 +1052,7 @@ func buildStudioMonopolyBoard() []*MonopolyTile {
 		{Index: 8, Name: "剧集命运卡", Kind: "chance", OwnerSeat: -1},
 		{Index: 9, Name: "831生视频矩阵", Kind: "estate", ColorGroup: "#7c3aed", Price: 260, BaseRent: 68, OwnerSeat: -1},
 		{Index: 10, Name: "红果爆款广场", Kind: "rest", OwnerSeat: -1},
-		{Index: 11, Name: "影策无限画布城", Kind: "estate", ColorGroup: "#d97706", Price: 300, BaseRent: 80, OwnerSeat: -1},
+		{Index: 11, Name: "花花画布城", Kind: "estate", ColorGroup: "#d97706", Price: 300, BaseRent: 80, OwnerSeat: -1},
 		{Index: 12, Name: "算力维护税", Kind: "tax", Price: 120, OwnerSeat: -1},
 		{Index: 13, Name: "剪映草稿研究院", Kind: "estate", ColorGroup: "#d97706", Price: 320, BaseRent: 88, OwnerSeat: -1},
 		{Index: 14, Name: "海外漫剧出海港", Kind: "estate", ColorGroup: "#dc2626", Price: 360, BaseRent: 98, OwnerSeat: -1},

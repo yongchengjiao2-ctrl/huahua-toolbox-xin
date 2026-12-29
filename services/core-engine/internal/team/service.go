@@ -1451,7 +1451,7 @@ func (s *Service) findLedgerByRef(teamID, refID string) (*SpendLedgerEntry, bool
 	var e SpendLedgerEntry
 	err := s.db.QueryRow(`
 		SELECT l.id, l.team_id, l.owner_user_id, l.member_id, l.member_name, COALESCE(tm.seat_code, ''),
-		       l.machine_id, l.entry_type, l.tool_id, l.tool_name, l.scene, l.action_desc,
+		       l.machine_id, l.entry_type, l.tool_id, `+ledgerToolNameSQL+`, l.scene, `+ledgerActionSQL+`,
 		       l.points_micros, l.amount_fen, l.balance_after_micros, l.ref_id, l.created_at
 		FROM team_spend_ledger l
 		LEFT JOIN team_members tm ON tm.id = l.member_id
@@ -1547,7 +1547,7 @@ func (s *Service) ObserveYingceUsage(r *http.Request, userID, action, model, tas
 		}
 	}
 
-	desc := fmt.Sprintf("影策画布 [%s]", defaultNonEmpty(action, "canvas_ai"))
+	desc := fmt.Sprintf("花花画布 [%s]", defaultNonEmpty(action, "canvas_ai"))
 	if strings.TrimSpace(model) != "" {
 		desc += " · 模型 " + strings.TrimSpace(model)
 	}
@@ -1562,7 +1562,7 @@ func (s *Service) ObserveYingceUsage(r *http.Request, userID, action, model, tas
 		MachineID:    machineID,
 		EntryType:    EntryTypeSpend,
 		ToolID:       "yingce-collab-canvas",
-		ToolName:     "影策无限画布",
+		ToolName:     "花花画布",
 		Scene:        defaultNonEmpty(action, "canvas_ai_gen"),
 		ActionDesc:   desc,
 		PointsMicros: units * membership.MicrocreditScale,
@@ -1635,10 +1635,10 @@ func (s *Service) GetExpenseSummary(teamID, rangeKey, fromStr, toStr string) (*E
 	// 2. Top tool per member
 	topToolByMember := make(map[string]string)
 	topToolQuery := `
-		SELECT member_id, tool_name, COALESCE(SUM(amount_fen), 0) AS s
+		SELECT member_id, ` + ledgerToolNameSQL + ` AS shown_tool, COALESCE(SUM(amount_fen), 0) AS s
 		FROM team_spend_ledger
 		WHERE team_id = ? AND entry_type = 'spend'` + bareCond + `
-		GROUP BY member_id, tool_name
+		GROUP BY member_id, shown_tool
 		ORDER BY member_id ASC, s DESC, COUNT(*) DESC
 	`
 	if rows, qErr := s.db.Query(topToolQuery, append([]any{t.ID}, bareArgs...)...); qErr == nil {
@@ -1704,13 +1704,13 @@ func (s *Service) GetExpenseSummary(teamID, rangeKey, fromStr, toStr string) (*E
 
 	// 4. Per-tool breakdown
 	toolQuery := `
-		SELECT tool_id, tool_name,
+		SELECT tool_id, ` + ledgerToolNameSQL + ` AS shown_tool,
 			COALESCE(SUM(amount_fen), 0) AS spend_fen,
 			COALESCE(SUM(points_micros), 0) AS spend_micros,
 			COUNT(*) AS tx_count
 		FROM team_spend_ledger
 		WHERE team_id = ? AND entry_type = 'spend'` + bareCond + `
-		GROUP BY tool_id, tool_name
+		GROUP BY tool_id, shown_tool
 		ORDER BY spend_fen DESC, tx_count DESC
 	`
 	tRows, err := s.db.Query(toolQuery, append([]any{t.ID}, bareArgs...)...)
@@ -1786,7 +1786,7 @@ func (s *Service) ListLedger(teamID string, f LedgerFilter) ([]SpendLedgerEntry,
 
 	q := `
 		SELECT l.id, l.team_id, l.owner_user_id, l.member_id, l.member_name, COALESCE(tm.seat_code, ''),
-		       l.machine_id, l.entry_type, l.tool_id, l.tool_name, l.scene, l.action_desc,
+		       l.machine_id, l.entry_type, l.tool_id, ` + ledgerToolNameSQL + `, l.scene, ` + ledgerActionSQL + `,
 		       l.points_micros, l.amount_fen, l.balance_after_micros, l.ref_id, l.created_at
 		FROM team_spend_ledger l
 		LEFT JOIN team_members tm ON tm.id = l.member_id
@@ -1826,7 +1826,7 @@ func (s *Service) ExportLedgerCSV(teamID string, f LedgerFilter) ([]byte, error)
 
 	rows, err := s.db.Query(`
 		SELECT l.created_at, l.member_name, COALESCE(tm.seat_code, ''), l.entry_type,
-		       l.tool_name, l.action_desc, l.points_micros, l.amount_fen, l.ref_id, l.machine_id
+		       `+ledgerToolNameSQL+`, `+ledgerActionSQL+`, l.points_micros, l.amount_fen, l.ref_id, l.machine_id
 		FROM team_spend_ledger l
 		LEFT JOIN team_members tm ON tm.id = l.member_id
 		WHERE `+where+`
@@ -2087,7 +2087,7 @@ func buildLedgerWhere(teamID string, f LedgerFilter) (string, []any) {
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + q + "%"
-		clauses = append(clauses, "(l.member_name LIKE ? OR l.tool_name LIKE ? OR l.action_desc LIKE ? OR l.ref_id LIKE ?)")
+		clauses = append(clauses, "(l.member_name LIKE ? OR (l.tool_name || ' ' || "+ledgerToolNameSQL+") LIKE ? OR (l.action_desc || ' ' || "+ledgerActionSQL+") LIKE ? OR l.ref_id LIKE ?)")
 		args = append(args, like, like, like, like)
 	}
 	if from := normalizeBound(f.From, false); from != "" {
@@ -2101,9 +2101,18 @@ func buildLedgerWhere(teamID string, f LedgerFilter) (string, []any) {
 	return strings.Join(clauses, " AND "), args
 }
 
+// 账本里花花画布的历史记录写的是旧工具名。读取时统一显示成新名并合并统计，库里的原始数据不改（HC-20）。
+const (
+	ledgerToolNameSQL = `CASE WHEN tool_id = 'yingce-collab-canvas' AND tool_name IN ('影策无限画布', '影策画布') THEN '花花画布' ELSE tool_name END`
+	ledgerActionSQL   = `CASE WHEN tool_id = 'yingce-collab-canvas' THEN REPLACE(REPLACE(action_desc, '影策无限画布', '花花画布'), '影策画布', '花花画布') ELSE action_desc END`
+)
+
 func resolveToolInfo(toolID, toolName, scene string) (string, string) {
 	tid := strings.TrimSpace(toolID)
 	tname := strings.TrimSpace(toolName)
+	if tname == "影策无限画布" || tname == "影策画布" { // 旧客户端仍会传旧名字
+		tname = "花花画布"
+	}
 	sc := strings.ToLower(strings.TrimSpace(scene))
 	// 场景名带秒数（如「声音设计 · 9.96 秒」），归到花花剪辑，免得每个秒数变成一个工具。
 	if strings.HasPrefix(sc, "声音设计 · ") || strings.HasPrefix(sc, "拆分声音 · ") {
@@ -2112,12 +2121,12 @@ func resolveToolInfo(toolID, toolName, scene string) (string, string) {
 
 	type pair struct{ id, name string }
 	known := map[string]pair{
-		"canvas_ai_gen":        {"yingce-collab-canvas", "影策无限画布"},
-		"image_gen":            {"yingce-collab-canvas", "影策无限画布"},
-		"video_gen":            {"yingce-collab-canvas", "影策无限画布"},
-		"storyboard":           {"yingce-collab-canvas", "影策无限画布"},
-		"llm_chat":             {"yingce-collab-canvas", "影策无限画布"},
-		"yingce-collab-canvas": {"yingce-collab-canvas", "影策无限画布"},
+		"canvas_ai_gen":        {"yingce-collab-canvas", "花花画布"},
+		"image_gen":            {"yingce-collab-canvas", "花花画布"},
+		"video_gen":            {"yingce-collab-canvas", "花花画布"},
+		"storyboard":           {"yingce-collab-canvas", "花花画布"},
+		"llm_chat":             {"yingce-collab-canvas", "花花画布"},
+		"yingce-collab-canvas": {"yingce-collab-canvas", "花花画布"},
 		"831_video_gen":        {"831-episode-download", "831 助手工作台"},
 		"831-episode-download": {"831-episode-download", "831 助手工作台"},
 		"ai_roughcut":          {"huahua-edit", "花花剪辑"},
@@ -2249,4 +2258,24 @@ func newID(prefix string) string {
 		return hex.EncodeToString(b)
 	}
 	return prefix + "_" + hex.EncodeToString(b)
+}
+
+// BoundSeatRole 只读查询：ownerUserID 名下（已开启的）团队里，绑定到 boundUserID 的启用席位角色
+// （owner / admin / member）；没有时返回空串。花花画布（HC-09）用它把席位上的“管理员”带进画布团队。
+func (s *Service) BoundSeatRole(ownerUserID, boundUserID string) string {
+	owner, bound := strings.TrimSpace(ownerUserID), strings.TrimSpace(boundUserID)
+	if s == nil || s.db == nil || owner == "" || bound == "" {
+		return ""
+	}
+	var role string
+	err := s.db.QueryRow(`
+		SELECT tm.role FROM team_members tm
+		INNER JOIN teams t ON t.id = tm.team_id
+		WHERE t.owner_user_id = ? AND t.enabled = 1 AND tm.bound_user_id = ? AND tm.status = 'active'
+		ORDER BY CASE tm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END
+		LIMIT 1`, owner, bound).Scan(&role)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(role)
 }

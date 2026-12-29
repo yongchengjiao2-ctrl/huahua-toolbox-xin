@@ -1,0 +1,153 @@
+{
+  "projectId": "12086b9464a36695f218ad10a945d309",
+  "episodeId": "139df169d44d78f6e38100fc743912f8",
+  "readopted": [],
+  "results": [
+    {
+      "id": "T01",
+      "name": "打开「成片」页：时间线按分镜排好 3 段、缩略图与预览可解码",
+      "ok": true,
+      "note": "时间线 3 段 · 0:12.0；截图 01-T01.png"
+    },
+    {
+      "id": "T02",
+      "name": "原声波形：点击原声块读取波形（服务器素材按需读取，避免一打开就下载全部源文件）",
+      "ok": true,
+      "note": "截图 02-T02.png"
+    },
+    {
+      "id": "T03",
+      "name": "播放 / 暂停、逐帧、上一片段 / 下一片段",
+      "ok": true,
+      "note": "播放 1.5 秒后 00:00:01:20，下一帧 00:00:01:21，下一片段 00:00:04:00；截图 03-T03.png"
+    },
+    {
+      "id": "T04",
+      "name": "时间线播放头拖动、放大 / 缩小、吸附开关",
+      "ok": true,
+      "note": "播放头 00:00:06:00，缩放 1×→4×→1×，吸附 true→false；截图 04-T04.png"
+    },
+    {
+      "id": "T05",
+      "name": "在播放头拆分（按钮与 Ctrl+B）",
+      "ok": true,
+      "note": "拆分后 5 段，总长不变 0:12.0；截图 05-T05.png"
+    },
+    {
+      "id": "T06",
+      "name": "撤销 / 重做（按钮与快捷键）",
+      "ok": true,
+      "note": "5→4→3→4→5；截图 06-T06.png"
+    },
+    {
+      "id": "T07",
+      "name": "等分当前片段",
+      "ok": true,
+      "note": "6 段 · 0:12.0；截图 07-T07.png"
+    },
+    {
+      "id": "T08",
+      "name": "复制片段、移除片段（按钮与 Delete）",
+      "ok": true,
+      "note": "6→7（0:14.0）→6；截图 08-T08.png"
+    },
+    {
+      "id": "T09",
+      "name": "精剪：入点 / 出点、片段字幕、原声音量",
+      "ok": true,
+      "note": "总长 0:12.0 → 0:13.5；截图 09-T09.png"
+    },
+    {
+      "id": "T10",
+      "name": "画面：播放速度、构图（裁剪 / 铺满、缩放、关键帧）、淡入淡出",
+      "ok": true,
+      "note": "2 倍速：0:13.5→0:11.8；构图关键帧 1 个；截图 10-T10.png"
+    },
+    {
+      "id": "T11",
+      "name": "黑底字卡：在播放头插入",
+      "ok": true,
+      "note": "6→7 段；截图 11-T11.png"
+    },
+    {
+      "id": "T12",
+      "name": "字幕：在播放头新增、编辑、删除",
+      "ok": true,
+      "note": "字幕轨 1 条；截图 12-T12.png"
+    },
+    {
+      "id": "T13",
+      "name": "字幕：导入 SRT、导出 SRT",
+      "ok": true,
+      "note": "导出 download，3 条；截图 13-T13.png"
+    },
+    {
+      "id": "T14",
+      "name": "混音：导入配乐、配乐起点 / 音量、移除配乐",
+      "ok": true,
+      "note": "配乐已上轨：调整配乐 music.mp3；截图 14-T14.png"
+    },
+    {
+      "id": "T15",
+      "name": "混音：渲染混音试听（ffmpeg.wasm）",
+      "ok": true,
+      "note": "截图 15-T15.png"
+    },
+    {
+      "id": "T16",
+      "name": "画中画：导入视频叠加、调整位置与大小",
+      "ok": true,
+      "note": "画中画已上轨；截图 16-T16.png"
+    },
+    {
+      "id": "T17",
+      "name": "素材：追加本集分镜段、导入本机视频",
+      "ok": true,
+      "note": "7→9 段；截图 17-T17.png"
+    },
+    {
+      "id": "T18",
+      "name": "草稿：自动保存到本机，刷新后恢复",
+      "ok": true,
+      "note": "9 段 · 0:23.0，字幕 3 条，状态「已恢复本机草稿」；截图 18-T18.png"
+    },
+    {
+      "id": "T19",
+      "name": "下载工程（Timeline Studio .timeline）",
+      "ok": true,
+      "note": "download，1226 KB；截图 19-T19.png"
+    },
+    {
+      "id": "T20",
+      "name": "本机导出 MP4（ffmpeg.wasm 合成剪辑版）",
+      "ok": true,
+      "note": "download：stream|codec_name=h264|codec_type=video|width=1080|height=1920；stream|codec_name=aac|codec_type=audio；format|duration=23.000000；截图 20-T20.png"
+    },
+    {
+      "id": "T21",
+      "name": "上传并保存为本集成片 → 预览原始成片 / 下载成片",
+      "ok": true,
+      "note": "成片资源 eb818469ab07cc9654542ffa0f8ce2d0，本集阶段 done，下载 download 9885 KB；截图 21-T21.png"
+    },
+    {
+      "id": "T22",
+      "name": "继续剪辑 / 预览版本切换",
+      "ok": true,
+      "note": "剪辑 ⇄ 原始成片切换正常，时间线 9 段；截图 22-T22.png"
+    },
+    {
+      "id": "T23",
+      "name": "分镜合成：按分镜在本机合成 MP4",
+      "ok": true,
+      "note": "download，时长 12.000000 秒；截图 23-T23.png"
+    },
+    {
+      "id": "T24",
+      "name": "导出剪映草稿",
+      "ok": true,
+      "note": "可导出 3 / 3 段 · 12.0 秒 · 媒体约 833 KB；download 895 KB（914314                     9 files）；截图 24-T24.png"
+    }
+  ],
+  "pageErrors": [],
+  "badResponses": []
+}

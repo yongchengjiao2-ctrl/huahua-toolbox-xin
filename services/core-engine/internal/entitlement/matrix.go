@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/catalog"
 )
 
@@ -29,13 +30,13 @@ type persistedRulesStore struct {
 // Service is the unified server-authoritative feature entitlement matrix,
 // 3-level anti-AI-reverse-engineering controller, and encrypted CloudVault engine.
 type Service struct {
-	mu                     sync.RWMutex
-	dataDir                string
-	rulesFile              string
-	defaultMachineTrial    int
-	firstMonthFreeNoPoints bool
-	now                    func() time.Time
-	masterKey              []byte
+	mu                  sync.RWMutex
+	dataDir             string
+	rulesFile           string
+	defaultMachineTrial int
+	freeFlag            *billingpolicy.Flag
+	now                 func() time.Time
+	masterKey           []byte
 
 	order     []string
 	rules     map[string]*FeatureRule
@@ -46,8 +47,25 @@ type Service struct {
 // SetFirstMonthFreeNoPoints unlocks all active features during the first-month free launch period without points gates.
 func (s *Service) SetFirstMonthFreeNoPoints(enabled bool) {
 	s.mu.Lock()
-	s.firstMonthFreeNoPoints = enabled
+	if s.freeFlag == nil {
+		s.freeFlag = new(billingpolicy.Flag)
+	}
+	s.freeFlag.SetFree(enabled)
 	s.mu.Unlock()
+}
+
+// ShareFirstMonthFree 改用共享标志。会员、授权、权益共用同一份，改任意一处三处一起变（HC-28）。
+func (s *Service) ShareFirstMonthFree(flag *billingpolicy.Flag) {
+	s.mu.Lock()
+	s.freeFlag = flag
+	s.mu.Unlock()
+}
+
+// FirstMonthFreeNoPoints 返回当前是否「首月全开放、不扣积分」。
+func (s *Service) FirstMonthFreeNoPoints() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.freeFlag.Free()
 }
 
 // NewService initializes the entitlement matrix, anti-crack controller, and AES-256-GCM CloudVault.
@@ -584,7 +602,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 // Zero user privacy fields, admin identities, CloudVault asset IDs, or anti-crack internals are exposed.
 func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 	s.mu.RLock()
-	firstMonthFree := s.firstMonthFreeNoPoints
+	firstMonthFree := s.freeFlag.Free()
 	items := make([]PublicCatalogFeature, 0, len(s.order))
 	var summary PublicCatalogSummary
 	for _, id := range s.order {

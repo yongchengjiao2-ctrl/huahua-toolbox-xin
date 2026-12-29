@@ -1,0 +1,188 @@
+import localforage from "localforage";
+
+import { nanoid } from "nanoid";
+import { readFileAsDataUrl, readImageMeta } from "@/lib/image-utils";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { getResourceAccess, importResourceFromUrl, isResourceUrl, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, ResourceUploadError, uploadResourceFile } from "@/services/api/resources";
+import { getCachedResourceBlob, primeResourceBlobCache } from "@/services/resource-blob-cache";
+import { assertLocalMediaSession, localMediaSession, peekLocalMediaObjectUrl, releaseLocalMediaObjectUrls, storeLocalMediaObjectUrl } from "@/services/local-media-object-urls";
+
+export type UploadedImage = {
+    url: string;
+    storageKey: string;
+    width: number;
+    height: number;
+    bytes: number;
+    mimeType: string;
+    /**
+     * true 表示直传失败、文件当前只存在于本机 IndexedDB。
+     * 云端数据同步会用同一幂等键重传，但在那之前它不是一份已持久化的服务端资源：
+     * `url` 是页面级 objectURL，刷新即失效。UI 不得把这种结果说成"已保存"。
+     */
+    pendingRemoteUpload?: boolean;
+    /** 直传失败原因，仅在 pendingRemoteUpload 为 true 时有值，供 UI 如实告知用户。 */
+    remoteUploadError?: string;
+};
+
+const store = localforage.createInstance({ name: "yingce", storeName: "image_files" });
+
+export async function uploadImage(input: string | Blob, onProgress?: (uploadedBytes: number, totalBytes: number) => void, knownSize?: { width: number; height: number }): Promise<UploadedImage> {
+    // 同一个逻辑上传在直传失败后会退回 IndexedDB，并由云端数据同步再次提交。
+    // 提前生成本地 key，确保两条路径向后端发送相同的幂等标识。
+    const session = localMediaSession();
+    const storageKey = `image:${session.scope}:${nanoid()}`;
+    if (typeof input === "string" && shouldImportRemoteImage(input)) {
+        try {
+            const resource = await importResourceFromUrl(input, "image", { idempotencyKey: storageKey });
+            assertLocalMediaSession(session);
+            return {
+                url: resource.publicUrl || resourceFileUrl(resource.id),
+                storageKey: resourceStorageKey(resource.id),
+                width: resource.width || 1024,
+                height: resource.height || 1024,
+                bytes: resource.size || 0,
+                mimeType: resource.mimeType || "image/png",
+            };
+        } catch {
+            // Keep the browser-side path as a fallback for CORS-enabled HTTPS images.
+        }
+    }
+    const blob = typeof input === "string" ? await fetchImageBlob(input) : await normalizeImageBlob(input);
+    assertLocalMediaSession(session);
+    const previewUrl = URL.createObjectURL(blob);
+    let retained = false;
+    try {
+        // 调用方已解码过真实尺寸时直接复用，避免同一张大图在上传前再完整解码一次。
+        const meta = knownSize?.width && knownSize.height ? { ...knownSize, mimeType: blob.type || "image/png" } : await readImageMeta(previewUrl);
+        let remoteUploadError = "";
+        try {
+            const resource = await uploadResourceFile(blob, "image", { width: meta.width, height: meta.height, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey }, onProgress);
+            assertLocalMediaSession(session);
+            await primeResourceBlobCache(resourceStorageKey(resource.id), blob).catch(() => "");
+            return {
+                url: resource.publicUrl || resourceFileUrl(resource.id),
+                storageKey: resourceStorageKey(resource.id),
+                width: resource.width || meta.width,
+                height: resource.height || meta.height,
+                bytes: resource.size || blob.size,
+                mimeType: resource.mimeType || blob.type || meta.mimeType,
+            };
+        } catch (error) {
+            // 鉴权失效、越权、体积超限这类失败重传也是同样结果，不能退化成"稍后自动同步"。
+            if (error instanceof ResourceUploadError && error.permanent) throw error;
+            remoteUploadError = error instanceof Error ? error.message : "图片直传失败";
+        }
+        // 瞬时失败退回本机：文件仍可用，且云端数据同步会用同一幂等键重传。
+        assertLocalMediaSession(session);
+        await store.setItem(storageKey, blob);
+        const url = storeLocalMediaObjectUrl("image", storageKey, blob, session, { replace: true, url: previewUrl });
+        retained = true;
+        return { url, storageKey, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type || meta.mimeType, pendingRemoteUpload: true, remoteUploadError };
+    } finally {
+        if (!retained) URL.revokeObjectURL(previewUrl);
+    }
+}
+
+function shouldImportRemoteImage(input: string) {
+    return /^https?:\/\//i.test(input) && !isResourceUrl(input);
+}
+
+export async function resolveImageUrl(storageKey?: string, fallback = "", options?: { cacheMiss?: boolean }) {
+    if (!storageKey) return fallback;
+    const resourceId = resourceIdFromStorageKey(storageKey);
+    if (resourceId) {
+        // 远程资源展示直接使用 OSS/CDN 授权地址，不把媒体内容读进浏览器 Blob。
+        return resolveResourceAccessURL((await getResourceAccess(storageKey, "display")).url);
+    }
+    const session = localMediaSession();
+    const cached = peekLocalMediaObjectUrl("image", storageKey);
+    if (cached) return cached;
+    const blob = await store.getItem<Blob>(storageKey);
+    assertLocalMediaSession(session);
+    if (!blob) return fallback;
+    return storeLocalMediaObjectUrl("image", storageKey, blob, session);
+}
+
+export async function getImageBlob(storageKey: string) {
+    if (resourceIdFromStorageKey(storageKey)) return getCachedResourceBlob(storageKey);
+    return store.getItem<Blob>(storageKey);
+}
+
+export async function setImageBlob(storageKey: string, blob: Blob) {
+    if (resourceIdFromStorageKey(storageKey)) return primeResourceBlobCache(storageKey, blob);
+    const session = localMediaSession();
+    await store.setItem(storageKey, blob);
+    return storeLocalMediaObjectUrl("image", storageKey, blob, session, { replace: true });
+}
+
+export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string; name?: string; type?: string; mimeType?: string }) {
+    if (image.storageKey) {
+        const blob = await getImageBlob(image.storageKey);
+        if (blob) return readFileAsDataUrl(await normalizeImageBlob(blob));
+    }
+    const url = image.dataUrl || (await resolveImageUrl(image.storageKey, image.url || ""));
+    if (!url) return url;
+    if (url.startsWith("data:")) return readFileAsDataUrl(await fetchImageBlob(url));
+    const blob = await fetchImageBlob(url, { credentials: isResourceUrl(url) ? "include" : "same-origin" });
+    return readFileAsDataUrl(blob);
+}
+
+export async function deleteStoredImages(keys: Iterable<string>) {
+    await Promise.all(
+        Array.from(new Set(keys)).map(async (key) => {
+            if (resourceIdFromStorageKey(key)) return;
+            await store.removeItem(key);
+            releaseLocalMediaObjectUrls("image", key);
+        }),
+    );
+}
+
+export async function cleanupUnusedImages(usedData: unknown, scope = getActiveUserScope()) {
+    const usedKeys = collectImageStorageKeys(usedData);
+    const currentPrefixes = [`image:${scope}:`, `generation-image:${scope}:`];
+    const unused: string[] = [];
+    await store.iterate((_value, key) => {
+        if (currentPrefixes.some((prefix) => key.startsWith(prefix)) && !usedKeys.has(key)) unused.push(key);
+    });
+    await deleteStoredImages(unused);
+}
+
+export function collectImageStorageKeys(value: unknown, keys = new Set<string>()) {
+    if (!value || typeof value !== "object") return keys;
+    if ("storageKey" in value && typeof value.storageKey === "string" && (value.storageKey.startsWith("image:") || value.storageKey.startsWith("generation-image:") || resourceIdFromStorageKey(value.storageKey))) keys.add(value.storageKey);
+    Object.values(value).forEach((item) => (Array.isArray(item) ? item.forEach((child) => collectImageStorageKeys(child, keys)) : collectImageStorageKeys(item, keys)));
+    return keys;
+}
+
+async function fetchImageBlob(input: string, init?: RequestInit) {
+    const response = await fetch(input, init);
+    if (!response.ok) throw new Error(`读取图片失败（HTTP ${response.status}）`);
+    return normalizeImageBlob(await response.blob());
+}
+
+async function normalizeImageBlob(blob: Blob) {
+    if (blob.size === 0) throw new Error("图片响应为空");
+    const mimeType = blob.type.toLowerCase();
+    const bytes = new Uint8Array(await blob.slice(0, 128).arrayBuffer());
+    const prefix = new TextDecoder().decode(bytes).trimStart().toLowerCase();
+    if (mimeType.includes("json") || mimeType.startsWith("text/") || prefix.startsWith("<!doctype html") || prefix.startsWith("<html") || prefix.startsWith("{") || prefix.startsWith("[")) {
+        throw new Error("图片响应返回了网页或 JSON，而不是图片");
+    }
+    const isSvg = mimeType === "image/svg+xml" || prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.includes("<svg"));
+    if (!isSvg && (mimeType.includes("xml") || prefix.startsWith("<?xml") || prefix.startsWith("<error"))) {
+        throw new Error("图片响应返回了 XML 错误，而不是图片");
+    }
+    if (mimeType.startsWith("image/")) return blob;
+    const detectedMimeType = detectImageMimeType(bytes);
+    if (!detectedMimeType) throw new Error("无法识别参考图片格式，请重新上传 PNG、JPEG、WebP 或 GIF 图片");
+    return blob.slice(0, blob.size, detectedMimeType);
+}
+
+function detectImageMimeType(bytes: Uint8Array) {
+    if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+    if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).startsWith("GIF8")) return "image/gif";
+    if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+    if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return "image/bmp";
+    return "";
+}

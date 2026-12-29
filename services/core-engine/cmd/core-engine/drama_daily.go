@@ -32,6 +32,8 @@ var (
 	dramaDailyMu    sync.Mutex
 	dramaDailyStat  dramaDailyState
 	dramaDailyClock = time.Now
+	// 启动后多久补采当天错过的一次
+	dramaDailyStartupDelay = 90 * time.Second
 )
 
 func dramaDailyLocation() *time.Location {
@@ -60,13 +62,12 @@ func dramaDailyDue(now time.Time, loc *time.Location, lastRunDate string) bool {
 
 func saveDramaDailyStateLocked(file string) {
 	b, _ := json.MarshalIndent(dramaDailyStat, "", "  ")
-	// 先写临时文件再换名，写到一半断电或关闭也不会弄坏原来的记录
 	if os.WriteFile(file+".tmp", b, 0o644) == nil {
 		_ = os.Rename(file+".tmp", file)
 	}
 }
 
-func runDramaDailyCollect(ctx context.Context, file string, svc *studio.Service, loc *time.Location) {
+func runDramaDailyCollect(ctx context.Context, svc *studio.Service, loc *time.Location, file string) {
 	dramaDailyMu.Lock()
 	if dramaDailyStat.Running {
 		dramaDailyMu.Unlock()
@@ -92,7 +93,8 @@ func runDramaDailyCollect(ctx context.Context, file string, svc *studio.Service,
 	now := dramaDailyClock().In(loc)
 	dramaDailyMu.Lock()
 	dramaDailyStat.Running = false
-	if ctx.Err() != nil { // 采集到一半软件关闭：不算今天采过，下次启动再补
+	if ctx.Err() != nil {
+		// 程序正在退出：这次没采完，不记成当天已采，也不再写数据目录
 		dramaDailyMu.Unlock()
 		return
 	}
@@ -107,16 +109,17 @@ func runDramaDailyCollect(ctx context.Context, file string, svc *studio.Service,
 	log.Printf("drama daily collect: %d/%d dramas updated", matched, total)
 }
 
-// startDramaDailyCollector 返回停止函数：取消采集并等它退出，之后不会再写日报文件。
-func startDramaDailyCollector(dataDir string, svc *studio.Service) (stop func()) {
+// startDramaDailyCollector 返回停止函数：取消后台采集并等它退出，之后不会再写数据目录。
+// 状态文件路径跟着各自的采集任务走，不用全局变量，避免写进别的实例的数据目录。
+func startDramaDailyCollector(ctx context.Context, dataDir string, svc *studio.Service) (stop func()) {
 	if svc == nil {
 		return func() {}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	file := filepath.Join(dataDir, "drama-daily-collect.json")
 	loc := dramaDailyLocation()
 	dramaDailyMu.Lock()
-	file := filepath.Join(dataDir, "drama-daily-collect.json")
 	if b, err := os.ReadFile(file); err == nil {
 		_ = json.Unmarshal(b, &dramaDailyStat)
 	}
@@ -131,10 +134,10 @@ func startDramaDailyCollector(dataDir string, svc *studio.Service) (stop func())
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(90 * time.Second):
+		case <-time.After(dramaDailyStartupDelay):
 		}
 		if dramaDailyDue(dramaDailyClock(), loc, last) {
-			runDramaDailyCollect(ctx, file, svc, loc)
+			runDramaDailyCollect(ctx, svc, loc, file)
 		}
 		for {
 			wait := time.Until(nextDramaDailyRun(dramaDailyClock(), loc))
@@ -142,7 +145,7 @@ func startDramaDailyCollector(dataDir string, svc *studio.Service) (stop func())
 			case <-ctx.Done():
 				return
 			case <-time.After(wait):
-				runDramaDailyCollect(ctx, file, svc, loc)
+				runDramaDailyCollect(ctx, svc, loc, file)
 			}
 		}
 	}()
@@ -150,7 +153,7 @@ func startDramaDailyCollector(dataDir string, svc *studio.Service) (stop func())
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second): // 网络请求迟迟不返回时，不拖住软件关闭
+		case <-time.After(5 * time.Second): // 个别网络请求不理会取消时，不拖住退出
 		}
 	}
 }

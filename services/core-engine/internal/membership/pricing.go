@@ -26,7 +26,7 @@ func (e *Engine) PricingAccount(id string, now time.Time) PricingAccount {
 }
 
 func (e *Engine) pricingAccountLocked(id string, now time.Time) PricingAccount {
-	a := PricingAccount{Plan: e.plans[TierFree], NoPoints: e.firstMonthFreeNoPoints}
+	a := PricingAccount{Plan: e.plans[TierFree], NoPoints: e.freeFlag.Free()}
 	if e.data.Users[id] == nil {
 		a.Trial = trialDays() > 0
 		return a

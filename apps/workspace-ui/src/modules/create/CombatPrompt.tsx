@@ -13,7 +13,7 @@ import {
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg } from "@/core/api";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
-import { navigate } from "@/core/router";
+import { openTextsInCanvas } from "@/core/canvasHandoff";
 import {
   Badge,
   Button,
@@ -147,7 +147,6 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
   });
 
   const gen = useGeneration<CombatResult>("combat");
-  const [pushing, setPushing] = useState(false);
 
   useEffect(() => {
     api
@@ -197,22 +196,16 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePushCanvas = async () => {
+  const handlePushCanvas = () => {
     const segments = gen.result?.segments;
     if (!segments?.length) return;
-    setPushing(true);
-    try {
-      const res = await api.post<{ addedNodeIds: string[] }>("/api/v1/creation/combat-prompt/push-canvas", {
-        roomId: "room-main-studio",
-        segments,
-      });
-      toast.success(`已推送 ${res.addedNodeIds?.length || segments.length} 个连续分镜节点至协作画布`);
-      navigate("yingce-collab-canvas");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setPushing(false);
-    }
+    openTextsInCanvas(
+      `打戏分镜 · ${segments.length} 段`,
+      segments.map((seg) => ({
+        title: `${seg.index}. ${seg.title}${seg.timeRangeLabel ? `（${seg.timeRangeLabel}）` : ""}`,
+        content: seg.fullPrompt,
+      }))
+    );
   };
 
   const handleSendToMangaHost = (text: string) => {
@@ -302,7 +295,7 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="直连本地 27 文件 Seedance 2.0 真实武学/兵器/SD-05 资料库（含已修复战术枪战分类），自由组合动作/运镜/节奏，支持导出标准 Skill ZIP 与一键安装至 Claude/Codex/影策"
+        description="直连本地 27 文件 Seedance 2.0 真实武学/兵器/SD-05 资料库（含已修复战术枪战分类），自由组合动作/运镜/节奏，支持导出标准 Skill ZIP 与一键安装至 Claude/Codex/WorkBuddy"
         badge={
           <Badge tone={lib?.available ? "success" : "accent"} icon={<BookOpen size={13} />}>
             {lib?.available ? `真实武学库 ${lib.fileCount} 文件 · 单段 ≤ 15s` : "单段 ≤ 15s 连续衔接"}
@@ -314,7 +307,7 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
               导出标准 Skill ZIP
             </Button>
             <Button variant="soft" icon={<Package size={14} />} onClick={() => setInstallOpen(true)}>
-              一键安装到 Claude / Codex / 影策
+              一键安装到 Claude / Codex / WorkBuddy
             </Button>
           </>
         }
@@ -486,8 +479,8 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
                   >
                     导出 .md
                   </Button>
-                  <Button size="sm" variant="soft" icon={<Waypoints size={13} />} loading={pushing} onClick={handlePushCanvas}>
-                    推送画布
+                  <Button size="sm" variant="soft" icon={<Waypoints size={13} />} onClick={handlePushCanvas}>
+                    入画布
                   </Button>
                 </>
               )
@@ -567,7 +560,7 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         title="安装 / 导出 Seedance 2.0 打戏 Skill（完整 27 文件）"
-        description="将完整 27 文件武学/兵器/SD-05 Skill 安装到本机 Claude / Codex / 影策，或导出通用 ZIP 包"
+        description="将完整 27 文件武学/兵器/SD-05 Skill 安装到本机 Claude / Codex / WorkBuddy，或导出通用 ZIP 包"
         size="md"
         footer={
           <>
@@ -586,7 +579,7 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
             <div className="hh-col hh-gap-2">
               <Checkbox label="Claude Code (%USERPROFILE%\.claude\skills\seedance-combat-prompt)" checked={installPlatforms.includes("claude")} onChange={() => toggleInstallPlat("claude")} />
               <Checkbox label="Codex / ChatGPT 桌面 (%USERPROFILE%\.agents\skills\seedance-combat-prompt)" checked={installPlatforms.includes("codex")} onChange={() => toggleInstallPlat("codex")} />
-              <Checkbox label="影策 / WorkBuddy (%USERPROFILE%\.workbuddy\skills\seedance-combat-prompt)" checked={installPlatforms.includes("yingce")} onChange={() => toggleInstallPlat("yingce")} />
+              <Checkbox label="WorkBuddy (%USERPROFILE%\.workbuddy\skills\seedance-combat-prompt)" checked={installPlatforms.includes("yingce")} onChange={() => toggleInstallPlat("yingce")} />
               <Checkbox label="OpenClaw (%USERPROFILE%\.openclaw\skills\seedance-combat-prompt)" checked={installPlatforms.includes("openclaw")} onChange={() => toggleInstallPlat("openclaw")} />
             </div>
           </Field>

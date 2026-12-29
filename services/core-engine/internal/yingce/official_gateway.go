@@ -2,8 +2,6 @@ package yingce
 
 import (
 	"bytes"
-	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,10 +62,23 @@ func (g *OfficialGateway) ServeSubpath(w http.ResponseWriter, r *http.Request, s
 		g.handleResponsesAPI(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/images/generations" || cleanPath == "/images/generations") && r.Method == http.MethodPost:
 		g.handleImageGenerations(w, r, userID, actorName, teamID)
+	case (cleanPath == "/v1/images/edits" || cleanPath == "/images/edits") && r.Method == http.MethodPost:
+		g.handleImageEdits(w, r, userID, actorName, teamID) // HC-11：带参考图的图片生成（画布图生图、工作台商品图）
 	case (cleanPath == "/v1/videos/generations" || cleanPath == "/videos/generations") && r.Method == http.MethodPost:
 		g.handleVideoGenerations(w, r, userID, actorName, teamID)
 	case (cleanPath == "/v1/audio/speech" || cleanPath == "/audio/speech") && r.Method == http.MethodPost:
 		g.handleAudioSpeech(w, r, userID, actorName, teamID)
+	case r.Method == http.MethodGet && gatewayVideoPathRe.MatchString(cleanPath):
+		g.handleVideoQuery(w, r, gatewayVideoPathRe.FindStringSubmatch(cleanPath)[1], userID)
+	case (cleanPath == "/v1/huahua/wallet" || cleanPath == "/huahua/wallet") && r.Method == http.MethodGet:
+		g.handleHuahuaWallet(w, r, userID)
+	case (cleanPath == "/v1/huahua/quote" || cleanPath == "/huahua/quote") && r.Method == http.MethodPost:
+		g.handleHuahuaQuote(w, r, userID, teamID)
+	case (cleanPath == "/v1/huahua/price-state" || cleanPath == "/huahua/price-state") && r.Method == http.MethodGet:
+		g.handlePriceState(w, userID)
+	case (cleanPath == "/v1/huahua/price-ack" || cleanPath == "/huahua/price-ack") && r.Method == http.MethodPost:
+		g.handlePriceAck(w, r, userID)
+	case gatewayMediaPathRe.MatchString(cleanPath) && g.ServeSignedMedia(w, r, cleanPath):
 	default:
 		writeOpenAIError(w, http.StatusNotFound, "unsupported_endpoint", "花花官方算力网关暂未开放该子路径: "+cleanPath)
 	}
@@ -212,7 +223,7 @@ func (g *OfficialGateway) resolveOfficialTextChannel(userID, selectedModel strin
 }
 
 func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
-	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_body", "读取请求体失败")
 		return
@@ -248,11 +259,21 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	baseMicros := g.priceForTextModel(selectedModel, len([]rune(promptText)))
+	// HC-13：引擎签发的本机素材地址云端上游拿不到，转发前内联；读取失败时还没有冻结积分。
+	if chRec.ExecutionMode != "local_synth" {
+		if err := inlineChatImages(r.Context(), msgs); err != nil {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_image", err.Error())
+			return
+		}
+	}
+
 	reqID := "ogw_" + randHex(8)
-	res, err := g.membership.ReserveCreditsWithTeam(userID, teamID, "llm_prompt", reqID, baseMicros, false)
+	res, err := g.reserveTextCredits(userID, teamID, selectedModel, promptText, reqID, PriceSeenFrom(r.Header))
 	if err != nil {
-		writeOpenAIError(w, http.StatusPaymentRequired, "insufficient_quota", err.Error())
+		if writePriceChanged(w, err) {
+			return
+		}
+		writeOpenAIError(w, http.StatusPaymentRequired, "insufficient_quota", insufficientCreditsMessage(err))
 		return
 	}
 
@@ -266,9 +287,18 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 	if chRec.ExecutionMode == "local_synth" {
 		synthText := fmt.Sprintf("【花花官方算力网关 · %s】已完成剧本/画布分析与创作响应：\n%s", selectedModel, truncateRunes(promptText, 260))
 		if rf, ok := payload["response_format"].(map[string]any); ok && strings.EqualFold(fmt.Sprint(rf["type"]), "json_object") {
-			synthText = `{"status":"ok","summary":"花花官方算力网关已完成结构化提取","items":[]}`
+			synthText = rehearsalStructuredJSON(promptText)
+		} else if rehearsalWantsJSON(msgs) {
+			synthText = rehearsalStructuredJSON(promptText) // HC-12：画布短剧流水线的结构化工序（作品圣经、拆集、分镜脚本）
+		}
+		if doc, ok := rehearsalEcommerceJSON(msgs); ok {
+			synthText = doc // HC-17：电商 Agent 的商品理解、创意方向、整套策划
 		}
 		_, _, _ = g.membership.SettleReservation(res.ID, res.ReservedMicros)
+		if turn, ok := parseRehearsalAgentTurn(payload); ok {
+			writeRehearsalAgentStep(w, r, rawBody, turn, reqID, selectedModel, stream) // HC-13：画布 Agent（带 tools）
+			return
+		}
 		if stream {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
@@ -510,61 +540,28 @@ func (g *OfficialGateway) handleImageGenerations(w http.ResponseWriter, r *http.
 		Resolution:    req.Size,
 		AspectRatio:   req.AspectRatio,
 		ImageCount:    req.N,
+		Seen:          PriceSeenFrom(r.Header),
 	})
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
 			status = http.StatusPaymentRequired
 		}
-		writeOpenAIError(w, status, "image_generation_failed", err.Error())
+		writeOpenAIError(w, status, "image_generation_failed", insufficientCreditsMessage(err))
 		return
 	}
-	item := map[string]any{"url": task.MediaURL}
-	if strings.EqualFold(req.ResponseFormat, "b64_json") && g.tasks != nil && strings.HasPrefix(task.MediaURL, "/api/v1/yingce/media/") {
-		fn := filepath.Base(task.MediaURL)
-		if raw, rErr := os.ReadFile(filepath.Join(g.tasks.MediaDir(), fn)); rErr == nil {
-			item["b64_json"] = base64.StdEncoding.EncodeToString(raw)
-		}
-	}
+	// HC-06：结果给签名绝对地址（引擎下载不带登录态）；演练网关的 SVG 预览换成 PNG；按需附 b64_json
+	// HC-11：n 张图都返回（之前只回第一张）
+	items := g.imageItemsFor(r, task, req.Size, strings.EqualFold(req.ResponseFormat, "b64_json"), req.N)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"created": time.Now().Unix(),
-		"data":    []map[string]any{item},
+		"data":    items,
 		"task":    task,
-	})
-}
-
-func (g *OfficialGateway) handleVideoGenerations(w http.ResponseWriter, r *http.Request, userID, actorName, teamID string) {
-	var req SubmitTaskInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid_json", "视频生成请求参数无效")
-		return
-	}
-	req.UserID = userID
-	req.TeamID = teamID
-	req.ActorName = actorName
-	req.NodeKind = "video"
-	if idx := strings.LastIndex(req.SelectedModel, "::"); idx >= 0 {
-		req.SelectedModel = req.SelectedModel[idx+2:]
-	}
-	task, err := g.tasks.Submit(context.Background(), req)
-	if err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
-			status = http.StatusPaymentRequired
-		}
-		writeOpenAIError(w, status, "video_generation_failed", err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"id":        task.ID,
-		"status":    task.Status,
-		"video_url": task.MediaURL,
-		"data":      []map[string]any{{"url": task.MediaURL}},
-		"task":      task,
 	})
 }
 
@@ -593,13 +590,17 @@ func (g *OfficialGateway) handleAudioSpeech(w http.ResponseWriter, r *http.Reque
 		NodeKind:      "audio",
 		Prompt:        prompt,
 		SelectedModel: model,
+		Seen:          PriceSeenFrom(r.Header),
 	})
+	if writePriceChanged(w, err) {
+		return
+	}
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "积分") || strings.Contains(err.Error(), "配额") || strings.Contains(err.Error(), "余额") || strings.Contains(err.Error(), "停用") {
 			status = http.StatusPaymentRequired
 		}
-		writeOpenAIError(w, status, "audio_generation_failed", err.Error())
+		writeOpenAIError(w, status, "audio_generation_failed", insufficientCreditsMessage(err))
 		return
 	}
 	if g.tasks != nil && strings.HasPrefix(task.MediaURL, "/api/v1/yingce/media/") {

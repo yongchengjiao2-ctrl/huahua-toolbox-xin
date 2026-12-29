@@ -581,12 +581,32 @@ func registerTeamAndOfficialGatewayRoutes(
 	mux.HandleFunc("/api/v1/yingce/official-gateway/", func(w http.ResponseWriter, r *http.Request) {
 		subpath := strings.TrimPrefix(r.URL.Path, "/api/v1/yingce/official-gateway")
 		teamID := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
+		// HC-06：生成结果的签名下载地址（引擎取结果时不带登录态，只认签名）
+		if officialGw.ServeSignedMedia(w, r, subpath) {
+			return
+		}
 
 		// When running on client desktop (--mode local) connected to a remote Official Cloud Server,
 		// forward transparently so official upstream API keys NEVER reside on the client machine!
 		remoteURL := resolveRemoteOfficialServerURL(licEng)
 		rawTok := auth.ExtractTokenFromRequest(r)
+
+		// HC-21：画布引擎的请求（网关 Key 校验通过）必须写明真实操作者，缺了直接拒绝，不猜、不兜底。
+		caller, internal := authenticateYingceInternalGateway(r)
+		if internal {
+			if status, msg := caller.reject(mode, r.Method, subpath); status != 0 {
+				writeErr(w, status, msg)
+				return
+			}
+		}
 		if mode == "local" && remoteURL != "" {
+			if internal {
+				// 本机网关 Key 云端不认，也不该发给云端；换成操作者自己的登录令牌，由云端按令牌扣本人的积分。
+				if rawTok = caller.userToken; rawTok == "" {
+					writeErr(w, http.StatusUnauthorized, "请先在花花工具箱登录，再重新打开花花画布")
+					return
+				}
+			}
 			bodyBytes, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 			target := remoteURL + "/api/v1/yingce/official-gateway" + subpath
 			if r.URL.RawQuery != "" {
@@ -606,6 +626,11 @@ func registerTeamAndOfficialGatewayRoutes(
 			}
 			if teamID != "" {
 				upReq.Header.Set("X-Huahua-Team-Id", teamID)
+			}
+			for _, h := range []string{yingce.HeaderMaxCharge, yingce.HeaderPriceConfirm} { // HC-28：用户看到的价格
+				if v := r.Header.Get(h); v != "" {
+					upReq.Header.Set(h, v)
+				}
 			}
 			if mID := r.Header.Get(licensing.HeaderMachineID); mID != "" {
 				upReq.Header.Set(licensing.HeaderMachineID, mID)
@@ -640,8 +665,8 @@ func registerTeamAndOfficialGatewayRoutes(
 			return
 		}
 
-		if sidecarUID, sidecarActor, ok := authenticateYingceInternalGateway(r, mode); ok {
-			officialGw.ServeSubpath(w, r, subpath, sidecarUID, sidecarActor, teamID)
+		if internal {
+			officialGw.ServeSubpath(w, r, subpath, caller.userID, caller.displayName, teamID)
 			return
 		}
 

@@ -251,7 +251,13 @@ try {
         "tools\huahua-film\film.js",
         "tools\huahua-film\film-ui.js",
         "tools\huahua-film\film.css",
-        "tools\yingce-host\host-v3.cjs",
+        "花花画布.exe",
+        "tools\yingce-engine\yingce-engine.exe",
+        "tools\yingce-engine\agent-runtime\pi\agent-runtime.mjs",
+        "tools\yingce-engine\node\node.exe",
+        "third_party\open-ai-canvas\LICENSE",
+        "third_party\open-ai-canvas\NOTICE",
+        "ui\yingce-canvas\index.html",
         "tools\tts-patches\webui.py",
         "tools\jianying-draft-library\library.py",
         "tools\seedance-combat-prompt\SKILL.md",
@@ -428,8 +434,8 @@ try {
             throw "M32A 短剧情报大盘 /api/v1/drama-intel/dashboard 返回异常: $($dramaDash | ConvertTo-Json -Compress)"
         }
         $rtStatus = Invoke-RestMethod -Uri "$origin/api/v1/runtimes/status" -Method Get -TimeoutSec 5
-        if (-not $rtStatus.ok -or -not $rtStatus.status.components.yingce -or -not $rtStatus.status.components.libvlc) {
-            throw "M29 运行库状态 /api/v1/runtimes/status 缺少 yingce/libvlc 项"
+        if (-not $rtStatus.ok -or -not $rtStatus.status.components.libvlc) {
+            throw "M29 运行库状态 /api/v1/runtimes/status 缺少 libvlc 项"
         }
         $pluginsResp = Invoke-RestMethod -Uri "$origin/api/v1/yingce/plugins" -Method Get -TimeoutSec 5
         if ($pluginsResp.plugins.Count -lt 100) {

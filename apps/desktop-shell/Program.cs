@@ -421,7 +421,6 @@ namespace HuahuaToolboxV6
         private readonly Dictionary<string, StandaloneChildWebForm> detachedToolForms =
             new Dictionary<string, StandaloneChildWebForm>(StringComparer.OrdinalIgnoreCase);
         private ChatToastForm activeChatToast;
-        private YingceHostController yingceHost;
         private Browser831HostController browser831Host;
         private string cached831Appearance = "";
         private string cached831Accent = "";
@@ -1441,36 +1440,6 @@ namespace HuahuaToolboxV6
                         RestoreMainShellAndOpenTool(toolId, paramsObj);
                         break;
                     }
-                    case "open_real_yingce":
-                    case "yingceDock":
-                    case "yingceOpen":
-                    {
-                        bool vis = !root.ContainsKey("visible") || JsonHelper.GetBool(root, "visible", true);
-                        string mode = JsonHelper.GetString(root, "mode", string.Equals(msgType, "yingceOpen", StringComparison.OrdinalIgnoreCase) ? "window" : "dock");
-                        string tok = JsonHelper.GetString(root, "token", "");
-                        string uid = JsonHelper.GetString(root, "userId", "");
-                        string tid = JsonHelper.GetString(root, "teamId", "");
-                        Rectangle bounds = ParseOverlayBounds(root);
-                        EnsureYingceHost().SyncSession(coreOrigin, tok, uid, tid);
-                        if (!vis)
-                        {
-                            if (yingceHost != null) yingceHost.HideDock();
-                            break;
-                        }
-                        ObserveTask(HandleOpenRealYingceAsync(mode, bounds));
-                        break;
-                    }
-                    case "sync_yingce_session":
-                    {
-                        string tok = JsonHelper.GetString(root, "token", "");
-                        string uid = JsonHelper.GetString(root, "userId", "");
-                        string tid = JsonHelper.GetString(root, "teamId", "");
-                        if (yingceHost != null)
-                        {
-                            yingceHost.SyncSession(coreOrigin, tok, uid, tid);
-                        }
-                        break;
-                    }
                     case "update_overlay_bounds":
                     {
                         string target = JsonHelper.GetString(root, "target", "");
@@ -2146,41 +2115,6 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private YingceHostController EnsureYingceHost()
-        {
-            if (yingceHost == null)
-            {
-                yingceHost = new YingceHostController(
-                    this,
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    delegate(string linkedPath)
-                    {
-                        var pickedMsg = new Dictionary<string, object>();
-                        pickedMsg["type"] = "runtime_folder_picked";
-                        pickedMsg["component"] = "yingce";
-                        pickedMsg["ok"] = true;
-                        pickedMsg["cancelled"] = false;
-                        pickedMsg["path"] = linkedPath ?? "";
-                        PostMessageToMainWebView(pickedMsg);
-                        PushNativeCapabilities("", null);
-                    },
-                    delegate(string mode, bool visible)
-                    {
-                        string yingcePath = RuntimeLinksStore.ResolveYingceDir(AppDomain.CurrentDomain.BaseDirectory);
-                        var state = new Dictionary<string, object>();
-                        state["type"] = "native_overlay_state";
-                        state["target"] = "yingce";
-                        state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
-                        state["visible"] = visible;
-                        state["detected"] = !string.IsNullOrEmpty(yingcePath);
-                        state["path"] = yingcePath;
-                        PostMessageToMainWebView(state);
-                    });
-                yingceHost.SyncSession(coreOrigin, "", "", "");
-            }
-            return yingceHost;
-        }
-
         private Browser831HostController EnsureBrowser831Host()
         {
             if (browser831Host == null)
@@ -2346,10 +2280,6 @@ namespace HuahuaToolboxV6
 
         private void HideOtherDockHosts(string keepTarget)
         {
-            if (!string.Equals(keepTarget, "yingce", StringComparison.OrdinalIgnoreCase) && yingceHost != null)
-            {
-                yingceHost.HideDock();
-            }
             if (!string.Equals(keepTarget, "browser831", StringComparison.OrdinalIgnoreCase) && browser831Host != null)
             {
                 browser831Host.HideDock();
@@ -2414,26 +2344,6 @@ namespace HuahuaToolboxV6
                 (int)Math.Round(y * scale),
                 (int)Math.Round(w * scale),
                 (int)Math.Round(h * scale));
-        }
-
-        private async Task HandleOpenRealYingceAsync(string mode, Rectangle bounds)
-        {
-            if (IsDisposed) return;
-            bool isWindow = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-
-            YingceHostController host = EnsureYingceHost();
-            await host.OpenAsync(isWindow ? "window" : "dock", bounds);
-
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string yingcePath = RuntimeLinksStore.ResolveYingceDir(baseDir);
-            var state = new Dictionary<string, object>();
-            state["type"] = "native_overlay_state";
-            state["target"] = "yingce";
-            state["mode"] = isWindow ? "window" : "dock";
-            state["visible"] = isWindow;
-            state["detected"] = !string.IsNullOrEmpty(yingcePath);
-            state["path"] = yingcePath;
-            PostMessageToMainWebView(state);
         }
 
         private async Task HandleOpen831BrowserAsync(string mode, string url, Rectangle bounds)
@@ -2562,11 +2472,7 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed || bounds.IsEmpty) return;
             string t = (target ?? "").Trim().ToLowerInvariant();
-            if (t == "yingce" && yingceHost != null)
-            {
-                yingceHost.UpdateDockBounds(bounds);
-            }
-            else if ((t == "browser831" || t == "831") && browser831Host != null)
+            if ((t == "browser831" || t == "831") && browser831Host != null)
             {
                 browser831Host.UpdateDockBounds(bounds);
             }
@@ -2603,11 +2509,7 @@ namespace HuahuaToolboxV6
             if (t == "codex-edit") t = "codex";
             if (t == "tiktokdownloader") t = "tiktok_downloader";
 
-            if (t == "yingce")
-            {
-                if (yingceHost != null) yingceHost.HideDock();
-            }
-            else if (t == "browser831")
+            if (t == "browser831")
             {
                 if (browser831Host != null) browser831Host.HideDock();
             }
@@ -2638,7 +2540,6 @@ namespace HuahuaToolboxV6
             else
             {
                 t = "all";
-                if (yingceHost != null) yingceHost.HideDock();
                 if (browser831Host != null) browser831Host.HideDock();
                 if (ttsHost != null) ttsHost.HideDock();
                 if (codexEditHost != null) codexEditHost.HideDock();
@@ -3407,13 +3308,6 @@ namespace HuahuaToolboxV6
         {
             ScriptViewerHostManager.CloseIfOpen();
             ArcadeHostManager.DisposeAll();
-
-            YingceHostController yh = yingceHost;
-            yingceHost = null;
-            if (yh != null)
-            {
-                try { yh.Dispose(); } catch { }
-            }
 
             Browser831HostController bh = browser831Host;
             browser831Host = null;

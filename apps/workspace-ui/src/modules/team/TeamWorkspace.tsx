@@ -65,7 +65,7 @@ type SubTab = "overview" | "ledger" | "members" | "resources";
 type RangeKey = "today" | "7d" | "30d" | "month" | "all";
 
 const TOOL_PRESETS = [
-  { value: "yingce-collab-canvas", label: "影策无限画布" },
+  { value: "yingce-collab-canvas", label: "花花画布" },
   { value: "tts-studio", label: "TTS 配音工坊" },
   { value: "huahua-edit", label: "花花剪辑" },
   { value: "series-workflow", label: "智能分集" },
@@ -80,7 +80,7 @@ const RESOURCE_TYPE_OPTIONS = [
   { value: "drama", label: "剧集台账 / 成片" },
   { value: "audio", label: "配乐 / 音效库" },
   { value: "skill", label: "Skill / 提示词资产" },
-  { value: "canvas", label: "影策画布房间" },
+  { value: "canvas", label: "花花画布房间" },
   { value: "script", label: "831 剧本 / 分镜" },
   { value: "asset", label: "通用共享素材" },
 ];
@@ -633,7 +633,7 @@ export function TeamWorkspace() {
         </span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <strong className="hh-sm">③ 影策实时协同画布 & 审片协同</strong>
+        <strong className="hh-sm">③ 花花画布 & 审片协同</strong>
         <span className="hh-xs hh-subtle" style={{ lineHeight: 1.55 }}>
           通过房间邀请码多人同屏编辑无限分镜画布（实时光标与节点锁），以及在「审片工作台」共享剧本、逐帧时间轴问题打点与修改意见文档。
         </span>
@@ -724,7 +724,7 @@ export function TeamWorkspace() {
                 <Switch checked={cfgShareSkills} onChange={setCfgShareSkills} />
               </div>
               <div className={s.switchTile}>
-                <span>共享影策画布</span>
+                <span>共享花花画布</span>
                 <Switch checked={cfgShareCanvas} onChange={setCfgShareCanvas} />
               </div>
               <div className={s.switchTile}>
@@ -1153,7 +1153,7 @@ export function TeamWorkspace() {
                 <span className={s.cardSub}>SQL GROUP BY tool_id</span>
               </div>
               {!summary || summary.tools.length === 0 ? (
-                <EmptyState compact title="本期暂无工具消费" description="影策画布、TTS 配音、花花剪辑等工具消费会自动汇总在这里" />
+                <EmptyState compact title="本期暂无工具消费" description="花花画布、TTS 配音、花花剪辑等工具消费会自动汇总在这里" />
               ) : (
                 <div>
                   {summary.tools.map((tl) => (
@@ -1440,7 +1440,7 @@ export function TeamWorkspace() {
                 <Switch checked={cfgShareSkills} onChange={setCfgShareSkills} />
               </div>
               <div className={s.switchTile}>
-                <span>共享影策画布</span>
+                <span>共享花花画布</span>
                 <Switch checked={cfgShareCanvas} onChange={setCfgShareCanvas} />
               </div>
               <div className={s.switchTile}>
@@ -1622,7 +1622,7 @@ export function TeamWorkspace() {
             <div>
               <div className={s.cardTitle}>主账号实时共享资源池</div>
               <div className={s.cardSub}>
-                所有团队成员登录后自动共用同一套剧集台账、音乐音效库、Skill 技能、影策画布与 831 剧本资产
+                所有团队成员登录后自动共用同一套剧集台账、音乐音效库、Skill 技能、花花画布与 831 剧本资产
               </div>
             </div>
             <div className={s.toolbarGroup}>

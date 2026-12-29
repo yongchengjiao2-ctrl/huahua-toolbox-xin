@@ -311,6 +311,8 @@ type CanvasImportRequest struct {
 	AnchorX      float64 `json:"anchorX"`
 	AnchorY      float64 `json:"anchorY"`
 	SyncYingce   *bool   `json:"syncYingce,omitempty"`
+	// RecordOnly（HC-27）：花花画布已经自己把技能放好，这里只核对权限并记一次使用次数，不写旧协作房间。
+	RecordOnly bool `json:"recordOnly,omitempty"`
 }
 
 // CanvasImportPayload contains the translated/synthesized nodes, edges, ID map, and import status.

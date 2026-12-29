@@ -26,7 +26,6 @@ import {
   Star,
   User,
   Users,
-  Waypoints,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
@@ -36,6 +35,7 @@ import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useTeamStore } from "@/core/team";
 import { SPACES, type ResolvedTool, type ToolPageProps } from "@/registry/tools";
+import { HuahuaCanvasIcon } from "@/registry/huahuaCanvasIcon";
 import { formatCountdownHms, formatCurrencyValue, useHourlyWageLive } from "@/modules/settings/hourlyWage";
 import { launchHuahuaEditIfDesktop, showSettings } from "@/shell/deskStore";
 import { PinnedPickerDialog, togglePinnedSync, useShellContextMenu } from "@/shell/PinnedPicker";
@@ -94,7 +94,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
     primaryToolId: "yingce-collab-canvas",
     primaryCta: "打开花花画布",
     accent: "#C96A2B",
-    icon: Waypoints,
+    icon: HuahuaCanvasIcon,
     subSteps: [{ label: "资产与 Skill 库", toolId: "skill-hub" }],
   },
   {

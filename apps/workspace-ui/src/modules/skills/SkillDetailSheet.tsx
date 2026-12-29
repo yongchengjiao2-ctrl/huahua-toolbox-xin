@@ -7,7 +7,6 @@ import s from "./SkillHub.module.css";
 
 interface Props {
   skill: SkillItem | null;
-  importing: boolean;
   onClose: () => void;
   onImport: (skill: SkillItem) => void;
   onOpenAIInstall: (skill: SkillItem) => void;
@@ -18,7 +17,6 @@ interface Props {
 
 export function SkillDetailSheet({
   skill,
-  importing,
   onClose,
   onImport,
   onOpenAIInstall,
@@ -74,8 +72,8 @@ export function SkillDetailSheet({
             </Button>
           </div>
           <div className="hh-row-wrap hh-gap-2">
-            <Button size="sm" variant="soft" icon={<Zap />} loading={importing} onClick={() => onImport(skill)}>
-              入影策画布
+            <Button size="sm" variant="soft" icon={<Zap />} onClick={() => onImport(skill)}>
+              入花花画布
             </Button>
             <Button variant="primary" size="sm" icon={<Bot />} onClick={() => onOpenAIInstall(skill)}>
               一键导入 AI 工具

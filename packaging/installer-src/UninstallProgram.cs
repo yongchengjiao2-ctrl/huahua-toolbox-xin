@@ -549,7 +549,7 @@ namespace HuahuaUninstall
         private static void StopProcessesInDirectory(string targetDir)
         {
             string prefix = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            foreach (string procName in new[] { "HuahuaToolbox", "HuahuaFilm", "core-engine" })
+            foreach (string procName in new[] { "HuahuaToolbox", "HuahuaFilm", "core-engine", "yingce-engine", "node" })
             {
                 try
                 {
@@ -1350,6 +1350,12 @@ namespace HuahuaUninstall
         private async void OnUninstallClick(object sender, EventArgs e)
         {
             if (isRunning) return;
+            if (purgeUserDataChk.Checked &&
+                MessageBox.Show(this, "你勾选了清理个人数据。所有画布、素材、聊天记录和账号信息都会从这台电脑永久删除，无法恢复。\n\n确定要一起删除吗？",
+                    "花花工具箱 卸载", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
             isRunning = true;
             uninstallBtn.Enabled = false;
             cancelBtn.Enabled = false;

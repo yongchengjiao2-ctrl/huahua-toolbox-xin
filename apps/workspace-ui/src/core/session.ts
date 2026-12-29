@@ -11,7 +11,7 @@ import {
   AUTH_EXPIRED_MESSAGE,
 } from "./conn";
 import { useUi } from "./ui-store";
-import { setHuahuaCutSessionProvider, setYingceSessionContextProvider, syncYingceSession } from "./desktop";
+import { setHuahuaCutSessionProvider } from "./desktop";
 
 export interface CatalogTool {
   id: string;
@@ -159,13 +159,6 @@ export const useSession = create<SessionStore>((set, get) => ({
     }
     if (token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) return null;
     set({ membership: data });
-    const isPersonalPref = data?.user?.billingPreference === "personal_only";
-    syncYingceSession({
-      token: useConn.getState().token || "",
-      userId: effectiveUserId(),
-      teamId: isPersonalPref ? "" : data?.activeTeam?.id || data?.user?.activeTeamId || "",
-      apiBase: apiBase() || location.origin,
-    });
     return data;
   },
 
@@ -230,18 +223,7 @@ setHuahuaCutSessionProvider(() => {
   };
 });
 
-setYingceSessionContextProvider(() => {
-  const m = useSession.getState().membership;
-  const isPersonalPref = m?.user?.billingPreference === "personal_only";
-  return {
-    token: useConn.getState().token || "",
-    userId: effectiveUserId(),
-    teamId: isPersonalPref ? "" : m?.activeTeam?.id || m?.user?.activeTeamId || "",
-    apiBase: apiBase() || (typeof location !== "undefined" ? location.origin : ""),
-  };
-});
-
-// 任意业务 POST 成功后，节流刷新一次授权额度与会员/小组余额（与影策画布实时金额联动）
+// 任意业务 POST 成功后，节流刷新一次授权额度与会员/小组余额
 setAfterMutationHook(() => {
   if (licenseRefreshTimer) window.clearTimeout(licenseRefreshTimer);
   licenseRefreshTimer = window.setTimeout(() => {

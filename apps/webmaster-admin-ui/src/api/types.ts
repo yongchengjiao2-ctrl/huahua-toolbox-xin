@@ -796,3 +796,18 @@ export interface LedgerReport {
   LifetimeRefundFen: number;
   LifetimeNetMicros: number;
 }
+
+/** GET / PUT webmaster/points-billing（HC-28） */
+export interface PointsBillingState {
+  enabled: boolean;
+  /** env：没在后台设置过，由环境变量决定；admin：以后台为准；damaged：设置文件损坏，先不扣 */
+  source: "env" | "admin" | "damaged";
+  rev: number;
+  updatedAt?: string | null;
+  updatedBy?: string;
+  envEnabled: boolean;
+  mode: "local" | "server";
+  /** 本机版已连接的云端地址，没有连接时为空 */
+  cloudServer: string;
+  canEdit: boolean;
+}

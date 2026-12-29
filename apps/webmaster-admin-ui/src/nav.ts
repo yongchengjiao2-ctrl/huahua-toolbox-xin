@@ -4,23 +4,31 @@
  */
 import type { LucideIcon } from "lucide-react";
 import { MIGRATED, hashOf, mapLegacy } from "@/access";
+import { OPS_KEYS, OPS_PAGES, type OpsPageKey } from "@/pages/canvas/ops-pages";
 import {
   AudioLines,
+  Activity,
   Bot,
   ChartLine,
   Coins,
   Cpu,
   Globe,
+  Images,
   LayoutGrid,
   Layers,
   Link2,
+  Megaphone,
   MessageSquare,
   ReceiptText,
   Settings,
   ShieldCheck,
+  ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Users,
   Wallet,
+  Wand2,
+  Waypoints,
 } from "lucide-react";
 
 export type PageKey =
@@ -38,6 +46,8 @@ export type PageKey =
   | "agents"
   | "sound"
   | "channels"
+  | "canvas"
+  | OpsPageKey
   | "website"
   | "system";
 
@@ -46,11 +56,13 @@ export interface NavPage {
   label: string;
   subtitle: string;
   icon: LucideIcon;
-  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02" | "SD-03";
+  owner: "UI-04" | "UI-05" | "UI-06" | "AE-02" | "SD-03" | "HC-07" | "HC-18";
   /** 旧版页面：/admin/#<hash> */
   legacy: { hash: string; label: string }[];
   keywords?: string[];
 }
+
+const OPS_ICON: Record<OpsPageKey, LucideIcon> = { canvasData: Activity, canvasPeople: Megaphone, canvasContent: Images, canvasSkills: Wand2, canvasCommerce: ShoppingBag, canvasSettings: SlidersHorizontal };
 
 export const NAV: { title: string; pages: NavPage[] }[] = [
   {
@@ -149,6 +161,30 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
         ],
         keywords: ["qdmxycb"],
       },
+    ],
+  },
+  // HC-18：画布的模型同步（HC-07）与从画布「画布运维」迁来的页面，只对站长
+  {
+    title: "花花画布",
+    pages: [
+      {
+        key: "canvas",
+        label: "模型与同步",
+        subtitle: "画布模型上下架、默认模型、渠道与同步",
+        icon: Waypoints,
+        owner: "HC-07",
+        legacy: [{ hash: "channels", label: "渠道与模型" }],
+        keywords: ["hhhb", "huabu", "canvas", "yingce", "花花画布"],
+      },
+      ...OPS_KEYS.map((key): NavPage => ({
+        key,
+        label: OPS_PAGES[key].label,
+        subtitle: OPS_PAGES[key].subtitle,
+        icon: OPS_ICON[key],
+        owner: "HC-18",
+        legacy: [],
+        keywords: ["花花画布", "画布运维", ...OPS_PAGES[key].tabs.flatMap((t) => [t.label, t.keywords || ""])],
+      })),
     ],
   },
   {

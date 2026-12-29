@@ -20,7 +20,6 @@ import { navigate } from "@/core/router";
 import { Badge, Button, Divider, KeyValue, SectionTitle, Select, Sheet, Tag, toast } from "@/ui";
 import {
   ASSET_VISIBILITY_OPTIONS,
-  IMAGE_NODE_KIND_OPTIONS,
   formatBytesShort,
   formatDurationShort,
   visibilityLabel,
@@ -31,11 +30,10 @@ import s from "./SkillHub.module.css";
 
 interface Props {
   asset: MediaAsset | null;
-  importing: boolean;
   savingLocal: boolean;
   changingVis: boolean;
   onClose: () => void;
-  onImportCanvas: (asset: MediaAsset, nodeKind?: string) => void;
+  onImportCanvas: (asset: MediaAsset) => void;
   onSaveLocal: (asset: MediaAsset) => void;
   onChangeVisibility: (asset: MediaAsset, nextVis: AssetVisibility) => void;
   onDownload: (asset: MediaAsset, fileId?: string) => void;
@@ -45,7 +43,6 @@ interface Props {
 
 export function MediaAssetDetailSheet({
   asset,
-  importing,
   savingLocal,
   changingVis,
   onClose,
@@ -57,18 +54,15 @@ export function MediaAssetDetailSheet({
   onDelete,
 }: Props) {
   const [activeFileIdx, setActiveFileIdx] = useState(0);
-  const [importNodeKind, setImportNodeKind] = useState<string>("character");
 
   useEffect(() => {
     setActiveFileIdx(0);
-    if (asset) {
-      setImportNodeKind(asset.canvasNodeKind || (asset.kind === "voice" ? "audio" : "character"));
-    }
-  }, [asset?.id, asset?.canvasNodeKind, asset?.kind]);
+  }, [asset?.id]);
 
   if (!asset) return null;
 
   const isVoice = asset.kind === "voice";
+  const isVideo = asset.kind === "video";
   const files = asset.files || [];
   const currentFile = files[activeFileIdx] || files[0];
   const currentMediaUrl = authMediaUrl(currentFile?.mediaUrl || asset.mediaUrl);
@@ -135,8 +129,8 @@ export function MediaAssetDetailSheet({
                 去配音工坊
               </Button>
             )}
-            <Button variant="soft" size="sm" icon={<Zap />} disabled title="花花画布即将开放">
-              入画布（即将开放）
+            <Button variant="soft" size="sm" icon={<Zap />} onClick={() => onImportCanvas(asset)}>
+              {files.length > 1 ? `入画布 (${files.length})` : "入画布"}
             </Button>
           </div>
         </div>
@@ -145,7 +139,7 @@ export function MediaAssetDetailSheet({
       <div className="hh-col hh-gap-4">
         {/* 状态与共享徽标 */}
         <div className="hh-row-wrap hh-gap-2">
-          <Badge tone={isVoice ? "warning" : "info"}>{isVoice ? "声音资产" : "视觉资产图"}</Badge>
+          <Badge tone={isVoice ? "warning" : isVideo ? "accent" : "info"}>{isVoice ? "声音资产" : isVideo ? "视频素材" : "视觉资产图"}</Badge>
           <Badge tone="neutral">{asset.category}</Badge>
           <Badge
             tone={asset.visibility === "local" ? "success" : asset.visibility === "team" ? "info" : "accent"}
@@ -189,7 +183,18 @@ export function MediaAssetDetailSheet({
         ) : (
           <div className="hh-col hh-gap-2">
             <div className={s.detailImageStage}>
-              <img src={currentMediaUrl} alt={asset.name} className={s.detailImageMain} />
+              {asset.kind === "video" ? (
+                <video
+                  key={currentMediaUrl}
+                  src={currentMediaUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className={s.detailImageMain}
+                />
+              ) : (
+                <img src={currentMediaUrl} alt={asset.name} className={s.detailImageMain} />
+              )}
             </div>
             {files.length > 1 && (
               <div className={s.detailThumbStrip}>
@@ -209,21 +214,8 @@ export function MediaAssetDetailSheet({
           </div>
         )}
 
-        {/* 画布连接模式选择 + 共享/本地私存一键切换 */}
+        {/* 共享/本地私存一键切换 */}
         <div className={s.detailControlBox}>
-          {!isVoice && (
-            <div className="hh-row-wrap hh-between hh-gap-2">
-              <span className="hh-xs hh-muted">连入画布节点类型</span>
-              <Select
-                size="sm"
-                value={importNodeKind}
-                options={IMAGE_NODE_KIND_OPTIONS}
-                onChange={(e) => setImportNodeKind(e.target.value)}
-                style={{ minWidth: 210 }}
-              />
-            </div>
-          )}
-
           {canManage && (
             <div className="hh-row-wrap hh-between hh-gap-2">
               <span className="hh-xs hh-muted">共享 / 私存状态（随时切换）</span>
@@ -275,12 +267,12 @@ export function MediaAssetDetailSheet({
           items={[
             ["作者", asset.authorName || "团队"],
             [
-              isVoice ? "音频规格" : "图片规格",
-              isVoice
-                ? `${formatDurationShort(asset.durationSec)} · ${formatBytesShort(asset.sizeBytes)} · ${(currentFile?.format || "wav").toUpperCase()}`
+              isVoice ? "音频规格" : isVideo ? "视频规格" : "图片规格",
+              isVoice || isVideo
+                ? `${formatDurationShort(asset.durationSec)} · ${formatBytesShort(asset.sizeBytes)} · ${(currentFile?.format || (isVideo ? "mp4" : "wav")).toUpperCase()}`
                 : `${asset.width || "--"}×${asset.height || "--"}${asset.aspectRatio ? ` (${asset.aspectRatio})` : ""} · ${formatBytesShort(asset.sizeBytes)}`,
             ],
-            ["推荐模型", asset.recommendedModel || (isVoice ? "Index-TTS2" : "gpt-image-1")],
+            ["推荐模型", asset.recommendedModel || (isVoice ? "Index-TTS2" : isVideo ? "—" : "gpt-image-1")],
             ["互动统计", `入画布 ${asset.importsCount || 0} · 下载 ${asset.downloads || 0} · 点赞 ${asset.likes || 0}`],
             ["更新时间", fmtDateTime(asset.updatedAt || asset.createdAt)],
           ]}

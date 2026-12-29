@@ -9,10 +9,13 @@ import {
   Sparkles,
   Wand2,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { copyText } from "@/core/format";
 import { Alert, Badge, Button, Checkbox, Dialog, LoadingBlock, toast } from "@/ui";
+import { openSkillInCanvas } from "@/core/canvasHandoff";
+import { skillToMarkdown } from "./skillMarkdown";
 import type { AIToolInstallResult, AIToolTarget, SkillItem } from "./types";
 import s from "./SkillHub.module.css";
 
@@ -24,42 +27,9 @@ const FALLBACK_AI_TARGETS: AIToolTarget[] = [
   { id: "antigravity", name: "Antigravity", description: "~/.gemini/config/skills", skillsDir: "~/.gemini/config/skills", detected: false, kind: "disk" },
   { id: "openclaw", name: "OpenClaw", description: "~/.openclaw/skills", skillsDir: "~/.openclaw/skills", detected: false, kind: "disk" },
   { id: "agents", name: "通用 Agent 目录", description: "~/.agents/skills", skillsDir: "~/.agents/skills", detected: false, kind: "disk" },
-  { id: "yingce", name: "影策无限画布", description: "影策本地 Skill 目录", skillsDir: "", detected: false, kind: "yingce" },
 ];
 
 const CORE_FOUR_IDS = new Set(["claude", "codex", "cursor"]);
-
-function buildLocalPromptBundle(skill: SkillItem): string {
-  const lines: string[] = [];
-  lines.push(`# ${skill.name}`);
-  lines.push("");
-  if (skill.purpose) {
-    lines.push("## 适用场景与目标");
-    lines.push(skill.purpose);
-    lines.push("");
-  }
-  if (skill.usageGuide) {
-    lines.push("## 使用说明与执行规范");
-    lines.push(skill.usageGuide);
-    lines.push("");
-  }
-  if (skill.sopSteps && skill.sopSteps.length > 0) {
-    lines.push("## 标准执行步骤 (SOP)");
-    skill.sopSteps.forEach((st, idx) => {
-      lines.push(`${st.stepNo || idx + 1}. **${st.title}**${st.role ? ` (${st.role})` : ""}`);
-      if (st.inputSpec) lines.push(`   - 输入：${st.inputSpec}`);
-      if (st.actionDetail) lines.push(`   - 动作：${st.actionDetail}`);
-      if (st.outputSpec) lines.push(`   - 输出：${st.outputSpec}`);
-      if (st.qualityGate) lines.push(`   - 验收：${st.qualityGate}`);
-    });
-    lines.push("");
-  }
-  if (skill.promptTemplate) {
-    lines.push("## 核心系统提示词");
-    lines.push(skill.promptTemplate);
-  }
-  return lines.join("\n").trim();
-}
 
 interface Props {
   skill: SkillItem | null;
@@ -83,7 +53,10 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
         skipAuthPrompt: true,
         skipLicensePrompt: true,
       });
-      const list = Array.isArray(res?.targets) && res.targets.length > 0 ? res.targets : FALLBACK_AI_TARGETS;
+      const list = Array.isArray(res?.targets) && res.targets.length > 0
+        // 旧版画布的本机技能目录，现在的花花画布不读它；在画布里用技能走下面的「在花花画布里用」。
+        ? res.targets.filter((t) => t.kind !== "yingce")
+        : FALLBACK_AI_TARGETS;
       setTargets(list);
       // 只默认勾选本机已安装的 AI 工具；未安装的不导入
       setSelectedIds(new Set(list.filter((t) => t.detected).map((t) => t.id)));
@@ -151,7 +124,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
 
   const handleCopyWebPrompt = async () => {
     if (!skill) return;
-    const text = result?.promptBundle || buildLocalPromptBundle(skill);
+    const text = result?.promptBundle || skillToMarkdown(skill);
     const ok = await copyText(text);
     if (ok) {
       setCopiedPrompt(true);
@@ -184,6 +157,17 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
             {copiedPrompt ? "已复制提示词" : "复制提示词（网页版 AI 用）"}
           </Button>
           <div className="hh-row-wrap hh-gap-2">
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<Zap size={14} />}
+              onClick={() => {
+                onClose();
+                openSkillInCanvas(skill.id);
+              }}
+            >
+              在花花画布里用
+            </Button>
             <Button size="sm" variant="ghost" onClick={onClose}>
               关闭
             </Button>

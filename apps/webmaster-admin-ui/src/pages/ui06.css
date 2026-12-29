@@ -1069,3 +1069,10 @@
 .adm-drawer .hh-drawer__foot {
   flex-wrap: wrap;
 }
+
+/* HC-28 积分收费确认框里的影响范围 */
+.adm-impact {
+  margin: var(--hh-sp-2) 0 0;
+  padding-left: 1.2em;
+  line-height: 1.8;
+}

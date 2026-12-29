@@ -429,13 +429,15 @@ func (s *Service) CreateAssetFromUploads(actor Actor, input CreateAssetInput, up
 	if kind == "" {
 		kind = DetectAssetKindByExt(uploads[0].Filename)
 	}
-	if kind != KindImage && kind != KindVoice {
-		return nil, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, "资产类型必须为 image（资产图）或 voice（声音）", nil)
+	if kind != KindImage && kind != KindVoice && kind != KindVideo {
+		return nil, newAssetError(http.StatusBadRequest, ErrCodeInvalidRequest, "资产类型必须为 image（资产图）、voice（声音）或 video（视频）", nil)
 	}
 
 	maxSize := int64(MaxImageFileBytes)
 	if kind == KindVoice {
 		maxSize = int64(MaxVoiceFileBytes)
+	} else if kind == KindVideo {
+		maxSize = int64(MaxVideoFileBytes)
 	}
 
 	name := strings.TrimSpace(input.Name)
@@ -445,9 +447,12 @@ func (s *Service) CreateAssetFromUploads(actor Actor, input CreateAssetInput, up
 	}
 	name = truncateRunes(strings.TrimSpace(name), MaxNameRunes)
 	if name == "" {
-		if kind == KindImage {
+		switch kind {
+		case KindImage:
 			name = "未命名资产图"
-		} else {
+		case KindVideo:
+			name = "未命名视频"
+		default:
 			name = "未命名声音"
 		}
 	}
@@ -460,9 +465,12 @@ func (s *Service) CreateAssetFromUploads(actor Actor, input CreateAssetInput, up
 	canvasNodeKind := normalizeCanvasNodeKind(kind, category, input.CanvasNodeKind)
 	recommendedModel := strings.TrimSpace(input.RecommendedModel)
 	if recommendedModel == "" {
-		if kind == KindImage {
+		switch kind {
+		case KindImage:
 			recommendedModel = "gpt-image-1"
-		} else {
+		case KindVideo:
+			recommendedModel = ""
+		default:
 			recommendedModel = "Index-TTS2"
 		}
 	}
@@ -594,6 +602,7 @@ func (s *Service) CreateAssetFromUploads(actor Actor, input CreateAssetInput, up
 		VoiceMeta:        vmeta,
 		Tags:             normalizeTags(input.Tags),
 		Visibility:       visibility,
+		Source:           normalizeAssetSource(input.Source),
 		Files:            assetFiles,
 		CoverFileID:      assetFiles[0].ID,
 		MediaURL:         assetFiles[0].MediaURL,
@@ -1140,7 +1149,7 @@ func (s *Service) SyncAssetToYingceDisk(actor Actor, assetID string) (*YingceAss
 
 	dirs := s.resolveWritableYingceAssetsDirs()
 	if len(dirs) == 0 {
-		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "未能解析影策资产落盘目录", nil)
+		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "未能解析花花画布资产落盘目录", nil)
 	}
 
 	s.mu.RLock()
@@ -1186,7 +1195,7 @@ func (s *Service) SyncAssetToYingceDisk(actor Actor, assetID string) (*YingceAss
 	}
 
 	if len(syncedPaths) == 0 {
-		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "同步媒体资产到影策目录失败", nil)
+		return nil, newAssetError(http.StatusInternalServerError, ErrCodeInternal, "同步媒体资产到花花画布目录失败", nil)
 	}
 
 	return &YingceAssetSyncResult{
@@ -1206,6 +1215,17 @@ func (s *Service) ImportAssetToCanvas(actor Actor, req CanvasImportRequest, onIm
 	item, err := s.GetAsset(actor, req.AssetID)
 	if err != nil {
 		return nil, err
+	}
+	if req.RecordOnly {
+		res := &CanvasImportResult{AssetID: item.ID, AssetName: item.Name, AssetKind: item.Kind, Nodes: []CanvasImportNode{}, Edges: []CanvasImportEdge{}, ImportedAt: s.now()}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if cur, ok := s.assets[item.ID]; ok {
+			cur.ImportsCount++
+			res.ImportsCount = cur.ImportsCount
+			_ = s.persistLocked()
+		}
+		return res, nil
 	}
 	roomID := strings.TrimSpace(req.TargetRoomID)
 	if roomID == "" {
@@ -1634,6 +1654,9 @@ func defaultCategoryForKind(kind string) string {
 	if kind == KindVoice {
 		return "角色配音"
 	}
+	if kind == KindVideo {
+		return "视频片段"
+	}
 	return "角色设定"
 }
 
@@ -1651,6 +1674,9 @@ func normalizeVisibility(v string) string {
 func normalizeCanvasNodeKind(kind, category, requested string) string {
 	if kind == KindVoice {
 		return "audio"
+	}
+	if kind == KindVideo {
+		return "video"
 	}
 	switch strings.ToLower(strings.TrimSpace(requested)) {
 	case "character", "scene", "image", "storyboard":
@@ -1737,7 +1763,29 @@ func cloneMediaAsset(in *MediaAsset) *MediaAsset {
 	if len(in.Files) > 0 {
 		cp.Files = append([]AssetFile(nil), in.Files...)
 	}
+	if in.Source != nil {
+		src := *in.Source
+		cp.Source = &src
+	}
 	return &cp
+}
+
+// normalizeAssetSource trims and bounds the optional "saved from" metadata; empty input yields nil.
+func normalizeAssetSource(in *AssetSource) *AssetSource {
+	if in == nil {
+		return nil
+	}
+	out := &AssetSource{
+		App:        truncateRunes(strings.TrimSpace(in.App), 64),
+		CanvasID:   truncateRunes(strings.TrimSpace(in.CanvasID), 128),
+		CanvasName: truncateRunes(strings.TrimSpace(in.CanvasName), MaxNameRunes),
+		NodeID:     truncateRunes(strings.TrimSpace(in.NodeID), 128),
+		Model:      truncateRunes(strings.TrimSpace(in.Model), 128),
+	}
+	if *out == (AssetSource{}) {
+		return nil
+	}
+	return out
 }
 
 func slugify(s string) string {
@@ -1805,9 +1853,18 @@ func extFromMIME(mimeType, kind string) string {
 		return ".flac"
 	case "audio/ogg":
 		return ".ogg"
+	case "video/mp4":
+		return ".mp4"
+	case "video/webm":
+		return ".webm"
+	case "video/quicktime":
+		return ".mov"
 	}
 	if kind == KindVoice {
 		return ".wav"
+	}
+	if kind == KindVideo {
+		return ".mp4"
 	}
 	return ".png"
 }

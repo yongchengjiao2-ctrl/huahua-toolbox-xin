@@ -76,8 +76,12 @@ type PricingConfig struct {
 	CategoryFallbacks []ModelPricingRule `json:"categoryFallbacks"`
 	ModelRules        []ModelPricingRule `json:"modelRules"`
 	CurrencyUnitName  string             `json:"currencyUnitName"`
-	UpdatedBy         string             `json:"updatedBy,omitempty"`
-	UpdatedAt         time.Time          `json:"updatedAt"`
+	// HC-07：花花画布模型上下架与默认模型（站长后台「花花画布」页维护，经 huahua-sync 下发）
+	CanvasDelisted      []string          `json:"canvasDelisted,omitempty"`      // 已下架的模型 modelKey（小写比较）
+	CanvasDefaultModels map[string]string `json:"canvasDefaultModels,omitempty"` // 能力 image/video/audio/text → modelKey
+	CanvasImageInput    map[string]bool   `json:"canvasImageInput,omitempty"`    // HC-13：站长明确设定的「支持图片输入」，modelKey（小写）→ 是否支持
+	UpdatedBy           string            `json:"updatedBy,omitempty"`
+	UpdatedAt           time.Time         `json:"updatedAt"`
 }
 
 type NodeConnectionStatus struct {
@@ -170,6 +174,7 @@ type PricingStore struct {
 	mu          sync.RWMutex
 	storageFile string
 	config      PricingConfig
+	onRaise     func()
 }
 
 func DefaultPricingConfig() PricingConfig {
@@ -560,17 +565,22 @@ type UpdatePricingInput struct {
 func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (PricingConfig, error) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
+	before := clonePricingConfig(ps.config)
 
 	if strings.TrimSpace(actor) == "" {
 		actor = "admin"
 	}
 	if in.ResetDefaults {
+		// 恢复默认售价时保留画布模型的上下架与默认模型设置
+		keepDelisted, keepDefaults, keepImageInput := ps.config.CanvasDelisted, ps.config.CanvasDefaultModels, ps.config.CanvasImageInput
 		ps.config = DefaultPricingConfig()
+		ps.config.CanvasDelisted, ps.config.CanvasDefaultModels, ps.config.CanvasImageInput = keepDelisted, keepDefaults, keepImageInput
 		ps.config.UpdatedBy = actor
 		ps.config.UpdatedAt = time.Now()
 		if err := ps.saveLocked(); err != nil {
 			return PricingConfig{}, err
 		}
+		ps.notifyRaiseLocked(before)
 		return clonePricingConfig(ps.config), nil
 	}
 
@@ -652,6 +662,7 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 	if err := ps.saveLocked(); err != nil {
 		return PricingConfig{}, err
 	}
+	ps.notifyRaiseLocked(before)
 	return clonePricingConfig(ps.config), nil
 }
 
@@ -781,41 +792,34 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 			Detail: fmt.Sprintf("%s %s / %s", fmtPtsFloat(rule.BasePoints), cfg.CurrencyUnitName, defaultStr(rule.UnitLabel, "次")),
 		})
 
-		// 1. Video duration scaling
+		// 1. Video duration scaling（HC-06：视频单价 = 5 秒 / 720P 基准价，按 时长/5 线性折算）
 		if capKind == CapabilityVideo {
 			dur := in.DurationSec
 			if dur <= 0 {
-				dur = rule.BaseDurationSec
+				dur = VideoBaseDurationSec
 			}
-			if dur <= 0 {
-				dur = 5
-			}
-			baseDur := rule.BaseDurationSec
-			if baseDur <= 0 {
-				baseDur = 5
-			}
-			if dur != baseDur {
-				if rule.PerExtraSecPts > 0 && dur > baseDur {
-					extra := float64(dur-baseDur) * rule.PerExtraSecPts
-					points += extra
-					items = append(items, QuoteLineItem{
-						Label:  fmt.Sprintf("视频时长 (%d秒)", dur),
-						Detail: fmt.Sprintf("+%s %s", fmtPtsFloat(extra), cfg.CurrencyUnitName),
-					})
-				} else {
-					ratio := float64(dur) / float64(baseDur)
-					prev := points
-					points = points * ratio
-					items = append(items, QuoteLineItem{
-						Label:  fmt.Sprintf("视频时长折算 (%d秒 / %d秒基准 ×%.2g)", dur, baseDur, ratio),
-						Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
-					})
-				}
+			if dur != VideoBaseDurationSec {
+				ratio := float64(dur) / float64(VideoBaseDurationSec)
+				prev := points
+				points = points * ratio
+				items = append(items, QuoteLineItem{
+					Label:  fmt.Sprintf("视频时长折算 (%d秒 / %d秒基准 ×%.3g)", dur, VideoBaseDurationSec, ratio),
+					Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
+				})
 			}
 		}
 
-		// 2. Resolution multiplier (Image 1K/2K/4K or Video 720P/1080P/2K)
-		if resKey := normalizeResKey(in.Resolution); resKey != "" && len(rule.ResMultipliers) > 0 {
+		// 2. Resolution multiplier（视频用代码常量 VideoResolutionCoefficients；图片仍按规则 1K/2K/4K 倍率）
+		if capKind == CapabilityVideo {
+			if resKey, mult := VideoResolutionCoefficient(in.Resolution); math.Abs(mult-1.0) > 1e-6 {
+				prev := points
+				points = points * mult
+				items = append(items, QuoteLineItem{
+					Label:  fmt.Sprintf("分辨率系数 (%s ×%.2g)", strings.ToUpper(resKey), mult),
+					Detail: fmt.Sprintf("%s → %s %s", fmtPtsFloat(prev), fmtPtsFloat(points), cfg.CurrencyUnitName),
+				})
+			}
+		} else if resKey := normalizeResKey(in.Resolution); resKey != "" && len(rule.ResMultipliers) > 0 {
 			if mult, ok := lookupCaseInsensitiveFloat(rule.ResMultipliers, resKey); ok && mult > 0 && math.Abs(mult-1.0) > 1e-6 {
 				prev := points
 				points = points * mult
@@ -1329,6 +1333,8 @@ func normalizeResKey(res string) string {
 		return "1080p"
 	case strings.Contains(s, "720"):
 		return "720p"
+	case strings.Contains(s, "480"):
+		return "480p"
 	case strings.Contains(s, "1k") || strings.Contains(s, "1024"):
 		return "1k"
 	default:

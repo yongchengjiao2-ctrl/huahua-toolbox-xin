@@ -1,4 +1,23 @@
-export type MediaAssetKind = "image" | "voice";
+export type MediaAssetKind = "image" | "voice" | "video";
+
+/** 素材库默认分类（与 core-engine assethub 的默认分类一致）。 */
+export function defaultAssetCategory(kind?: string): string {
+  if (kind === "voice") return "角色配音";
+  if (kind === "video") return "视频片段";
+  return "角色设定";
+}
+
+/** 卡片上的类型短名。 */
+export function assetKindLabel(kind?: string): string {
+  if (kind === "voice") return "声音";
+  if (kind === "video") return "视频";
+  return "资产图";
+}
+
+/** 视频封面：浏览器按 #t= 取第一帧附近的画面作封面（只预读元数据与首帧，不整段下载）。 */
+export function videoPosterSrc(url: string): string {
+  return url.includes("#") ? url : `${url}#t=0.1`;
+}
 export type AssetVisibility = "public" | "team" | "local";
 export type AssetScopeFilter = "all" | "shared" | "local";
 
@@ -89,21 +108,6 @@ export interface AssetLocalSaveResult {
   savedAt: string;
 }
 
-export interface AssetCanvasImportResult {
-  assetId: string;
-  assetName: string;
-  assetKind: MediaAssetKind;
-  targetRoomId: string;
-  nodes: any[];
-  edges: any[];
-  importedToRoom: boolean;
-  syncedToYingce: boolean;
-  yingceAssetPath?: string;
-  yingceSyncedPaths?: string[];
-  yingceSyncWarning?: string;
-  importsCount: number;
-}
-
 export const DEFAULT_IMAGE_CATEGORIES = [
   "角色设定",
   "场景原画",
@@ -121,7 +125,7 @@ export const DEFAULT_VOICE_CATEGORIES = [
 ];
 
 export const ASSET_VISIBILITY_OPTIONS: Array<{ value: AssetVisibility; label: string; short: string }> = [
-  { value: "public", label: "公开共享（社区所有创作者可见、保存与连画布）", short: "公开共享" },
+  { value: "public", label: "公开共享（社区所有创作者可见、保存与放进画布）", short: "公开共享" },
   { value: "team", label: "团队共享（团队/登录成员共享使用）", short: "团队共享" },
   { value: "local", label: "仅自己本地私存（不对外公开，同时留存本机目录）", short: "本地私存" },
 ];

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/membership"
 )
 
@@ -98,6 +99,7 @@ type SubmitTaskInput struct {
 	SourceMeta    *TaskSourceMeta           `json:"sourceMeta,omitempty"`
 	SimulateFail  bool                      `json:"simulateFail,omitempty"`
 	Async         bool                      `json:"async,omitempty"`
+	Seen          PriceSeen                 `json:"-"` // 用户看到的价格，只从网关请求头来
 }
 
 // UnmarshalJSON provides resilient bidirectional compatibility for frontend/API field aliases
@@ -293,6 +295,7 @@ type TaskManager struct {
 	channels        *ChannelStore
 	membership      *membership.Engine
 	pricing         *PricingStore
+	notice          *billingpolicy.Notice
 	broadcaster     CanvasBroadcaster
 	httpClient      *http.Client
 	tasks           map[string]*GenerationTask
@@ -441,86 +444,22 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	userID := defaultStr(in.UserID, "local-admin")
 	actor := defaultStr(in.ActorName, userID)
 
-	capKind, providerID, selectedModel, scene, baseMicros := tm.resolveProviderAndPricing(in)
-
-	chRec, creds, err := tm.channels.ResolveForTaskWithModel(userID, in.ChannelID, providerID, selectedModel)
+	// HC-06：报价与扣费同源——/pricing/estimate 也调用 QuoteForTask，冻结金额就是报价里的应付积分。
+	plan, err := tm.QuoteForTask(in)
 	if err != nil {
 		return nil, err
 	}
-	// Critical connectivity fix: when a concrete channel is selected (either explicitly via channelId
-	// or auto-routed to a compatible relay channel) and it binds a specific protocol provider (not "*"),
-	// use that channel's canonical provider protocol rather than mismatching against another vendor's manifest!
-	if chRec.ProviderID != "" && chRec.ProviderID != "*" {
-		chCanon := chRec.ProviderID
-		if tm.registry != nil {
-			chCanon = tm.registry.CanonicalProviderID(chCanon)
+	capKind, providerID, selectedModel, scene := plan.Capability, plan.ProviderID, plan.SelectedModel, plan.Scene
+	chRec, creds, quotePtr, baseMicros := plan.Channel, plan.Creds, plan.Quote, plan.ChargeMicros
+
+	if quotePtr != nil {
+		// 报价里已经是要扣的钱，说明开关已经打开；这之后再读确认状态，不会漏掉刚刚的涨价。
+		if err := tm.checkPriceSeen(userID, quotePtr.PayableMicros, in.Seen); err != nil {
+			return nil, err
 		}
-		if strings.TrimSpace(in.ChannelID) != "" || strings.TrimSpace(in.ProviderID) == "" {
-			providerID = chCanon
-		}
-	}
-	if strings.TrimSpace(in.SelectedModel) == "" && strings.TrimSpace(chRec.DefaultModel) != "" {
-		selectedModel = strings.TrimSpace(chRec.DefaultModel)
 	}
 
 	taskID := "ytask_" + randHex(6)
-
-	var quotePtr *PriceQuote
-	tm.mu.Lock()
-	ps := tm.pricing
-	tm.mu.Unlock()
-	if ps != nil {
-		discBps := int64(10000)
-		acctScope := "personal"
-		if tm.membership != nil {
-			if _, plan, _, _ := tm.membership.GetState(userID); plan.DiscountBps > 0 {
-				discBps = int64(plan.DiscountBps)
-			}
-			if _, activeTeam, _ := tm.membership.ListUserTeams(userID); activeTeam != nil && (in.TeamID != "" || activeTeam.ID != "") {
-				acctScope = "team"
-				if activeTeam.DiscountBps > 0 {
-					discBps = int64(activeTeam.DiscountBps)
-				}
-			}
-		}
-		genMode := strings.TrimSpace(in.GenMode)
-		if genMode == "" && capKind == CapabilityVideo && len(in.Images) > 0 {
-			hasFirst, hasLast := false, false
-			for _, im := range in.Images {
-				if im.Role == "first_frame" {
-					hasFirst = true
-				} else if im.Role == "last_frame" {
-					hasLast = true
-				}
-			}
-			if hasFirst && hasLast {
-				genMode = "flf_control"
-			} else if len(in.Images) >= 2 {
-				genMode = "multi_ref"
-			} else {
-				genMode = "i2v_first"
-			}
-		}
-		q := ps.EstimateQuote(QuoteInput{
-			NodeKind:              defaultStr(in.NodeKind, string(capKind)),
-			SelectedModel:         selectedModel,
-			GenMode:               genMode,
-			Resolution:            in.Resolution,
-			Quality:               in.Quality,
-			AspectRatio:           in.AspectRatio,
-			ImageCount:            in.ImageCount,
-			DurationSec:           in.Duration,
-			GenerateAudio:         in.GenerateAudio,
-			PromptChars:           len([]rune(in.Prompt)),
-			RefImageCount:         len(in.Images),
-			ExecutionMode:         chRec.ExecutionMode,
-			ChannelRateMultiplier: chRec.RateMultiplier,
-			DiscountBps:           discBps,
-			AccountScope:          acctScope,
-		})
-		quotePtr = &q
-		baseMicros = q.FormalMicros
-	}
 
 	var resID, resScope, resTeamID, resTeamName string
 	var reservedMicros int64
@@ -538,6 +477,10 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 		resTeamID = res.TeamID
 		resTeamName = res.TeamName
 		reservedMicros = res.ReservedMicros
+		if reservedMicros == 0 && quotePtr != nil && quotePtr.PayableMicros > 0 && tm.membership.FirstMonthFreeNoPoints() {
+			// 报价之后、冻结之前站长关掉了收费：实际没有冻结，任务里的报价跟着改成免扣（HC-28）。
+			waiveQuote(quotePtr, defaultStr(tm.PricingStore().GetConfig().CurrencyUnitName, "积分"))
+		}
 	}
 
 	now := time.Now()
@@ -808,6 +751,13 @@ func (tm *TaskManager) loadPersistedTasks() {
 		if t.Status == "generating" || t.Status == "pending" {
 			t.Status = "failed"
 			t.ErrorMessage = "服务重启导致运行中任务中断"
+			// HC-28：中断的任务要退回冻结，否则积分一直冻着。已结算或已退回的不会重复退；
+			// 任务文件没来得及保存也没关系，下次启动再退一次是空操作。
+			if t.ReservationID != "" && tm.membership != nil {
+				if res, _, err := tm.membership.RefundReservation(t.ReservationID, t.ErrorMessage); err == nil && res != nil {
+					t.RefundedMicros = res.RefundedMicros
+				}
+			}
 			t.CompletedAt = &now
 		}
 		tm.tasks[t.ID] = t

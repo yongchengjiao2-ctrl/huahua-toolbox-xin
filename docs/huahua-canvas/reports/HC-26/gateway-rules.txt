@@ -1,0 +1,55 @@
+nginx version: nginx/1.27.5
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+v2.11.9 h1:bhZtcRKQOq0fuLvEgCdPYvUxXyGn9kzjG4lh2332DTE=
+Valid configuration
+v2.11.9 h1:bhZtcRKQOq0fuLvEgCdPYvUxXyGn9kzjG4lh2332DTE=
+Valid configuration
+✅ [nginx] WebSocket /yingce-canvas/api/collab/ws 握手并双向收发：{"s":101,"echo":true,"host":"hh.test:8088"}
+✅ [nginx] WebSocket /api/bridge/v1/connect 握手并双向收发：{"s":101,"echo":true,"host":"hh.test:8088"}
+✅ [nginx] WebSocket /ws/collab 握手并双向收发：{"s":101,"echo":true,"host":"hh.test"}
+✅ [aws-Caddy] WebSocket /yingce-canvas/api/collab/ws 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:9443"}
+✅ [aws-Caddy] WebSocket /api/bridge/v1/connect 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:9443"}
+✅ [aws-Caddy] WebSocket /ws/collab 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:9443"}
+✅ [us-Caddy] WebSocket /yingce-canvas/api/collab/ws 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:8443"}
+✅ [us-Caddy] WebSocket /api/bridge/v1/connect 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:8443"}
+✅ [us-Caddy] WebSocket /ws/collab 握手并双向收发：{"s":101,"echo":true,"host":"hh.internal:8443"}
+✅ [nginx] 流式输出 /yingce-canvas/api/agent/stream 逐段到达：3/504/1005/1506 ms
+✅ [aws-Caddy] 流式输出 /yingce-canvas/api/agent/stream 逐段到达：7/9/504/1004/1505/2004 ms
+✅ [us-Caddy] 流式输出 /yingce-canvas/api/agent/stream 逐段到达：4/4/504/1012/1508/2012 ms
+✅ [nginx] 流式输出 /api/v1/yingce/official-gateway/v1/stream 逐段到达：2/502/1002/1502 ms
+✅ [nginx] GET /yingce-canvas/api/resources/r1/file/a.png：地址和签名原样，Host=hh.test:8088，协议=http，断点续传头在，没有公开缓存头（无）
+✅ [nginx] PATCH /yingce-canvas-admin/api/admin/settings/features：地址和签名原样，Host=hh.test:8088，协议=http，断点续传头在，没有公开缓存头（无）
+✅ [nginx] GET /api/public/resources/r1/file/a.png?expires=1&signature=a%2Bb%3D：地址和签名原样，Host=hh.test:8088，协议=http，断点续传头在，没有公开缓存头（无）
+✅ [nginx] POST /api/bridge/device-authorizations：地址和签名原样，Host=hh.test:8088，协议=http，断点续传头在，没有公开缓存头（无）
+✅ [nginx] GET /api/v1/yingce/official-gateway/v1/models：地址和签名原样，Host=hh.test:8088，协议=http，断点续传头在，没有公开缓存头（无）
+✅ [nginx] 方舟回跳转发到后端
+✅ [nginx] 画布页面转发到后端
+✅ [aws-Caddy] 流式输出 /api/v1/yingce/official-gateway/v1/stream 逐段到达：2/2/504/1005/1506/2012 ms
+✅ [aws-Caddy] GET /yingce-canvas/api/resources/r1/file/a.png：地址和签名原样，Host=hh.internal:9443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [aws-Caddy] PATCH /yingce-canvas-admin/api/admin/settings/features：地址和签名原样，Host=hh.internal:9443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [aws-Caddy] GET /api/public/resources/r1/file/a.png?expires=1&signature=a%2Bb%3D：地址和签名原样，Host=hh.internal:9443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [aws-Caddy] POST /api/bridge/device-authorizations：地址和签名原样，Host=hh.internal:9443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [aws-Caddy] GET /api/v1/yingce/official-gateway/v1/models：地址和签名原样，Host=hh.internal:9443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [aws-Caddy] 方舟回跳转发到后端
+✅ [aws-Caddy] 画布页面转发到后端
+✅ [us-Caddy] 流式输出 /api/v1/yingce/official-gateway/v1/stream 逐段到达：5/5/507/1004/1511/2011 ms
+✅ [us-Caddy] GET /yingce-canvas/api/resources/r1/file/a.png：地址和签名原样，Host=hh.internal:8443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [us-Caddy] PATCH /yingce-canvas-admin/api/admin/settings/features：地址和签名原样，Host=hh.internal:8443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [us-Caddy] GET /api/public/resources/r1/file/a.png?expires=1&signature=a%2Bb%3D：地址和签名原样，Host=hh.internal:8443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [us-Caddy] POST /api/bridge/device-authorizations：地址和签名原样，Host=hh.internal:8443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [us-Caddy] GET /api/v1/yingce/official-gateway/v1/models：地址和签名原样，Host=hh.internal:8443，协议=https，断点续传头在，没有公开缓存头（无）
+✅ [us-Caddy] 方舟回跳转发到后端
+✅ [us-Caddy] 画布页面转发到后端
+✅ [nginx] 上传 120 MB：HTTP 200，后端收到 120 MB
+✅ [aws-Caddy] 上传 120 MB：HTTP 200，后端收到 120 MB
+✅ [us-Caddy] 上传 120 MB：HTTP 200，后端收到 120 MB
+✅ [nginx] 130 秒的慢接口 /yingce-canvas/api/generate/slow：HTTP 200
+✅ [nginx] 130 秒的慢接口 /api/v1/yingce/official-gateway/v1/slow：HTTP 200
+[nginx] 全部通过
+✅ [aws-Caddy] 130 秒的慢接口 /yingce-canvas/api/generate/slow：HTTP 200
+✅ [aws-Caddy] 130 秒的慢接口 /api/v1/yingce/official-gateway/v1/slow：HTTP 200
+[aws-Caddy] 全部通过
+✅ [us-Caddy] 130 秒的慢接口 /yingce-canvas/api/generate/slow：HTTP 200
+✅ [us-Caddy] 130 秒的慢接口 /api/v1/yingce/official-gateway/v1/slow：HTTP 200
+[us-Caddy] 全部通过

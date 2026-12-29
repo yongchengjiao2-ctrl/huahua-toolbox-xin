@@ -24,6 +24,7 @@ import { openSpaceDirect, showDesk } from "./deskStore";
 import { goSpace, useMac } from "./mac/macStore";
 import { useSplashStore } from "./SplashIntro";
 import type { SpaceId } from "@/registry/tools";
+import { HuahuaCanvasIcon } from "@/registry/huahuaCanvasIcon";
 
 export const ONBOARDING_SEEN_KEY = "huahua_onboarding_v694_interactive";
 export const OPEN_ONBOARDING_EVENT = "huahua:open-onboarding";
@@ -86,8 +87,8 @@ interface InteractiveTourStep {
 }
 
 /**
- * 严格按左侧导航栏从上到下的真实顺序排列（自动跳过灰态「花花画布 · 敬请期待」占位）：
- * 01 前期选片 → 02 数据汇总 → 03 花花剪辑（封面/粗剪/配音/去字幕）→ 04 后期成片 → 05 资产与 Skill → 06 831 工具箱
+ * 严格按左侧导航栏从上到下的真实顺序排列：
+ * 01 前期选片 → 02 数据汇总 → 03 花花画布 → 04 花花剪辑（封面/粗剪/配音/去字幕）→ 05 后期成片 → 06 资产与 Skill → 07 831 工具箱
  */
 const TOUR_STEPS: InteractiveTourStep[] = [
   {
@@ -126,12 +127,29 @@ const TOUR_STEPS: InteractiveTourStep[] = [
   },
   {
     num: "03",
-    tag: "STEP 3 · 文案·粗剪·配音·去字幕",
+    tag: "STEP 3 · 无限画布创作",
+    targetSelector: '[data-tour-id="tour-nav-create"]',
+    spaceId: "create",
+    targetName: "花花画布",
+    clickPrompt: "点击左侧高亮的「花花画布」",
+    title: "第三步：点击打开「花花画布」",
+    summary:
+      "无限节点 AI 画布：分镜、生图生视频、短剧流水线和画布 Agent，用花花账号直接进入。",
+    highlights: [
+      "画布顶栏「独立大窗」可以单独开一个大窗口",
+      "生成按花花积分计费，充值走工具箱充值中心",
+    ],
+    icon: HuahuaCanvasIcon,
+    accent: "#C96A2B",
+  },
+  {
+    num: "04",
+    tag: "STEP 4 · 文案·粗剪·配音·去字幕",
     targetSelector: '[data-tour-id="tour-nav-aiedit"]',
     spaceId: "aiedit",
     targetName: "花花剪辑",
     clickPrompt: "点击左侧高亮的「花花剪辑」",
-    title: "第三步：点击打开「花花剪辑」工具组",
+    title: "第四步：点击打开「花花剪辑」工具组",
     summary:
       "文案处理、剧集粗剪、TTS 配音、音乐音效库、去字幕和黑边检测。",
     highlights: [
@@ -142,13 +160,13 @@ const TOUR_STEPS: InteractiveTourStep[] = [
     accent: "#E05263",
   },
   {
-    num: "04",
-    tag: "STEP 4 · 后期批量成片",
+    num: "05",
+    tag: "STEP 5 · 后期批量成片",
     targetSelector: '[data-tour-id="tour-nav-post"]',
     spaceId: "post",
     targetName: "后期成片",
     clickPrompt: "点击左侧高亮的「后期成片」",
-    title: "第四步：点击打开「后期成片」",
+    title: "第五步：点击打开「后期成片」",
     summary:
       "智能分集、封面生成、智能混剪、审片交付、首帧替换、视频重命名和剪映草稿库。",
     highlights: [
@@ -159,13 +177,13 @@ const TOUR_STEPS: InteractiveTourStep[] = [
     accent: "#149B6E",
   },
   {
-    num: "05",
-    tag: "STEP 5 · 资产与实战 Skills",
+    num: "06",
+    tag: "STEP 6 · 资产与实战 Skills",
     targetSelector: '[data-tour-id="tour-nav-skills"]',
     spaceId: "skills",
     targetName: "资产与 Skill",
     clickPrompt: "点击左侧高亮的「资产与 Skill」",
-    title: "第五步：点击打开「资产与 Skill」",
+    title: "第六步：点击打开「资产与 Skill」",
     summary:
       "短剧和漫剧的实战 Skill、拉片解析、提示词与 BGM。",
     highlights: [
@@ -176,13 +194,13 @@ const TOUR_STEPS: InteractiveTourStep[] = [
     accent: "#C96A2B",
   },
   {
-    num: "06",
-    tag: "STEP 6 · 831 工具箱",
+    num: "07",
+    tag: "STEP 7 · 831 工具箱",
     targetSelector: '[data-tour-id="tour-nav-script"]',
     spaceId: "script",
     targetName: "831 工具箱",
     clickPrompt: "最后一步：点击左侧高亮的「831 工具箱」",
-    title: "第六步：点击打开「831 工具箱」",
+    title: "第七步：点击打开「831 工具箱」",
     summary:
       "内嵌 831 网页工作台，右侧是配套工具。",
     highlights: [

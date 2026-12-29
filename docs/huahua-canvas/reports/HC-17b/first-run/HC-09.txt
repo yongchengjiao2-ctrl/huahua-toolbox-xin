@@ -1,0 +1,62 @@
+✅ 爱丽丝 打开画布即为本人：hh_alice
+✅ 鲍勃 打开画布即为本人：hh_bob
+locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('[data-tour-id="tour-nav-create"]').first()[22m
+[2m    - locator resolved to <button title="花花画布" type="button" data-tour-id="tour-nav-create" class="hh-sb__item hh-sb__item--top">…</button>[22m
+[2m  - attempting click action[22m
+[2m    2 × waiting for element to be visible, enabled and stable[22m
+[2m      - element is visible, enabled and stable[22m
+[2m      - scrolling into view if needed[22m
+[2m      - done scrolling[22m
+[2m      - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events[22m
+[2m    - retrying click action[22m
+[2m    - waiting 20ms[22m
+[2m    2 × waiting for element to be visible, enabled and stable[22m
+[2m      - element is visible, enabled and stable[22m
+[2m      - scrolling into view if needed[22m
+[2m      - done scrolling[22m
+[2m      - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events[22m
+[2m    - retrying click action[22m
+[2m      - waiting 100ms[22m
+[2m    17 × waiting for element to be visible, enabled and stable[22m
+[2m       - element is visible, enabled and stable[22m
+[2m       - scrolling into view if needed[22m
+[2m       - done scrolling[22m
+[2m       - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events[22m
+[2m     - retrying click action[22m
+[2m       - waiting 500ms[22m
+[2m    - waiting for element to be visible, enabled and stable[22m
+
+    at openCanvas (/home/user/huahua-toolbox-xin/scripts/huahua-canvas-hc09-e2e.cjs:33:63)
+    at /home/user/huahua-toolbox-xin/scripts/huahua-canvas-hc09-e2e.cjs:63:21 {
+  log: [
+    `  - waiting for locator('[data-tour-id="tour-nav-create"]').first()`,
+    '    - locator resolved to <button title="花花画布" type="button" data-tour-id="tour-nav-create" class="hh-sb__item hh-sb__item--top">…</button>',
+    '  - attempting click action',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is visible, enabled and stable',
+    '      - scrolling into view if needed',
+    '      - done scrolling',
+    '      - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events',
+    '    - retrying click action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is visible, enabled and stable',
+    '      - scrolling into view if needed',
+    '      - done scrolling',
+    '      - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events',
+    '    - retrying click action',
+    '      - waiting 100ms',
+    '    17 × waiting for element to be visible, enabled and stable',
+    '       - element is visible, enabled and stable',
+    '       - scrolling into view if needed',
+    '       - done scrolling',
+    '       - <canvas width="1280" height="720" class="hh-sd-layer"></canvas> from <div role="dialog" data-accent="warm" class="hh-sd-splash" data-appearance="dark" aria-label="花花工具箱星点开屏动画">…</div> subtree intercepts pointer events',
+    '     - retrying click action',
+    '       - waiting 500ms',
+    '    - waiting for element to be visible, enabled and stable'
+  ],
+  name: 'TimeoutError'
+}
+EXIT 1

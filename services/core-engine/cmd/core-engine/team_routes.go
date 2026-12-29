@@ -37,6 +37,7 @@ func initAndRegisterTeam(
 	if err != nil {
 		return nil, fmt.Errorf("init team sqlite service: %w", err)
 	}
+	setYingceTeamSeatSource(teamSvc) // HC-09：花花画布团队角色读取席位上的“管理员”
 
 	// Hook 1: Membership settle/refund/recharge -> Team SQLite spend ledger
 	if memberEngine != nil {
@@ -182,11 +183,11 @@ func initAndRegisterTeam(
 					Count:       skillsCount,
 					Enabled:     shareSkills,
 					ToolID:      "skill-hub",
-					Extra:       "支持一键同步到影策与剪辑流",
+					Extra:       "支持一键同步到花花画布与剪辑流",
 				},
 				{
 					Type:        "canvas",
-					Title:       "共享影策无限画布房间",
+					Title:       "共享花花画布房间",
 					Description: "多人同屏协同分镜、资产出图与实时画布协作",
 					Count:       canvasRooms,
 					Enabled:     shareCanvas,

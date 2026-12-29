@@ -25,6 +25,7 @@ import (
 	"huahua-toolbox/core-engine/internal/assethub"
 	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/billingpolicy"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/chat"
 	"huahua-toolbox/core-engine/internal/collab"
@@ -73,15 +74,15 @@ type AppConfig struct {
 	PluginsDir             string
 	PublicURL              string
 	YingceOnly             bool
-	FirstMonthFreeNoPoints bool
+	FirstMonthFreeNoPoints bool // 后台没有设置过积分收费开关时的默认值（来自环境变量）
 	HTTPClient             *http.Client
 	soundPipeline          func(*soundgw.ServiceOptions) // 只有测试会设置
 }
 
 type AppComponents struct {
-	stopDramaDaily func()
 	applications   *catalog.Registry
 	adminAccess    *adminaccess.Store
+	stopDramaDaily func()
 	CutGateway     *cutgw.Gateway
 	Sound          *soundgw.Service
 	Handler        http.Handler
@@ -119,6 +120,8 @@ func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
 	}
+	// HC-05：花花画布引擎（yingce-engine 子进程）随 core-engine 一起退出。
+	stopYingceSidecar()
 	if a.stopDramaDaily != nil {
 		a.stopDramaDaily()
 	}
@@ -283,6 +286,10 @@ func main() {
 	}
 
 	serverCtx, serverCancel := context.WithCancel(context.Background())
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok {
+		coreListenPort.Store(int32(tcpAddr.Port))
+	}
+	startCanvasSupervisor(serverCtx, mode) // HC-21：云端模式随服务拉起画布引擎
 	if app.DramaIntel != nil && strings.TrimSpace(os.Getenv("HUAHUA_DISABLE_AUTO_SCHEDULER")) != "1" {
 		app.DramaIntel.StartScheduler(serverCtx)
 	}
@@ -672,10 +679,39 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	if err != nil {
 		return nil, fmt.Errorf("init entitlement service: %w", err)
 	}
-	if cfg.FirstMonthFreeNoPoints {
-		memberEngine.SetFirstMonthFreeNoPoints(true)
-		licEng.SetFirstMonthFreeNoPoints(true)
-		entSvc.SetFirstMonthFreeNoPoints(true)
+	// HC-28 积分收费开关：三处共用一个标志；切换时经会员引擎的锁写入，不会插在一次冻结或结算中间。
+	freeFlag := new(billingpolicy.Flag)
+	memberEngine.ShareFirstMonthFree(freeFlag)
+	licEng.ShareFirstMonthFree(freeFlag)
+	entSvc.ShareFirstMonthFree(freeFlag)
+	pointsBilling, err := billingpolicy.Open(cfg.DataDir, !cfg.FirstMonthFreeNoPoints, memberEngine.SetFirstMonthFreeNoPoints)
+	if err != nil {
+		return nil, fmt.Errorf("init points billing switch: %w", err)
+	}
+	priceNotice, err := billingpolicy.OpenNotice(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init price notice: %w", err)
+	}
+	priceNotice.SetAccountCreated(func(uid string) time.Time {
+		if u, ok := authSvc.FindUser(uid); ok && u != nil && u.ID == uid {
+			return u.CreatedAt
+		}
+		return time.Time{}
+	})
+	if err := pointsBilling.BindNotice(priceNotice); err != nil {
+		return nil, fmt.Errorf("init price notice: %w", err)
+	}
+	yingceTasks.SetPriceNotice(priceNotice)
+	yingceTasks.PricingStore().SetRaiseObserver(func() {
+		if freeFlag.Free() {
+			return
+		}
+		if err := priceNotice.Raise(); err != nil {
+			log.Printf("记录画布涨价失败：%v", err)
+		}
+	})
+	if pointsBilling.State().Source == billingpolicy.SourceDamaged {
+		log.Printf("积分收费设置文件 %s 已损坏，先按不扣积分运行，请站长在后台重新设置", billingpolicy.FileName)
 	}
 	// U1: Real In-App Update Checker, Streaming Downloader & PE/SHA-256 Verifier
 	defaultUpdateServer := ""
@@ -1708,6 +1744,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
 	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
+	currentYingceSidecar().remoteURL = func() string { return resolveRemoteOfficialServerURL(licEng) } // HC-21
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
 		return nil, fmt.Errorf("init yingce drama studio store: %w", err)
 	}
@@ -2643,7 +2680,7 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
 	registerDramaDailyRoutes(mux, mode)
-	stopDramaDaily := startDramaDailyCollector(cfg.DataDir, studioSvc)
+	stopDramaDaily := startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
@@ -2954,6 +2991,9 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 			return nil, "", "", false
 		},
 	})
+
+	// HC-08 花花画布 ↔ 工具箱素材库：/yingce-canvas/hh-assets/*（同源，带画布 Cookie）
+	registerYingceCanvasAssetRoutes(mux, mode, authSvc, assetSvc)
 
 	// M17 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
 	entSvc.RegisterRoutes(mux, entitlement.RouteOptions{
@@ -3772,6 +3812,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		return nil, fmt.Errorf("init admin access: %w", err)
 	}
 	access.CutReadOnly = cutGateway.MCPOnly()
+	registerPointsBilling(mux, mode, pointsBilling, !cfg.FirstMonthFreeNoPoints, func() string { return resolveRemoteOfficialServerURL(licEng) })
+	registerCanvasOpsRoutes(mux, cfg.WebDir, authSvc, access.RecordOperation) // HC-18：站长后台里的画布运维
 	apps, err := catalog.OpenRegistry(cfg.DataDir)
 	if err != nil {
 		_ = access.Close()
@@ -3986,6 +4028,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/yingce/channels/probe",
 		"/api/v1/portal/admin/yingce/channels/delete",
 		"/api/v1/yingce/canvas-bootstrap",
+		canvasHealthPath, // HC-21：部署脚本与监控用，只返回是否正常
 		"/api/v1/yingce/pricing",
 		"/api/v1/yingce/pricing/estimate",
 		"/api/v1/yingce/studio/templates":
@@ -4023,7 +4066,7 @@ func authGuardMiddleware(authSvc *auth.Service, next http.Handler) http.Handler 
 			strings.Contains(r.URL.Path, `\`) ||
 			(strings.Contains(rawURI, "/api/v1/chat/media/") && (strings.Contains(rawURI, "..") || strings.Contains(rawURI, "%2e") || strings.Contains(rawURI, `\`)))
 
-		if (isPublicRoute(r.URL.Path) || isS2SVerified(r)) && !hasTraversal {
+		if (isPublicRoute(r.URL.Path) || isCanvasSelfAuthRequest(r.Method, r.URL.Path) || isS2SVerified(r)) && !hasTraversal {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -4189,6 +4232,8 @@ func writeYingceErr(w http.ResponseWriter, err error, task *yingce.GenerationTas
 		code = http.StatusForbidden
 	case errors.Is(err, yingce.ErrChannelNotFound), errors.Is(err, yingce.ErrTaskNotFound):
 		code = http.StatusNotFound
+	case errors.As(err, new(*yingce.PriceChangedError)):
+		code = http.StatusConflict
 	case strings.Contains(err.Error(), "积分余额不足"):
 		code = http.StatusPaymentRequired
 	}

@@ -223,7 +223,13 @@ func (cs *ChannelStore) ensureDefaultSystemChannel() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	const defaultID = "sys-yingce-studio"
-	if _, ok := cs.channels[defaultID]; ok {
+	// 用户看得到的名字一律叫「花花画布」（HC-07）；旧版本存下的名字顺手改掉
+	const defaultName = "花花画布内置多模态演练算力网关"
+	if rec, ok := cs.channels[defaultID]; ok {
+		if rec.Name == "花花·影策内置多模态演练算力网关" {
+			rec.Name = defaultName
+			_ = cs.saveLocked()
+		}
 		return
 	}
 	cipherText, digest, _ := payment.EncryptConfigMap(cs.masterKey, "yingce_ch_"+defaultID, payment.Config{
@@ -232,7 +238,7 @@ func (cs *ChannelStore) ensureDefaultSystemChannel() {
 	cs.channels[defaultID] = &ChannelRecord{
 		ID:            defaultID,
 		Scope:         ScopeSystem,
-		Name:          "花花·影策内置多模态演练算力网关",
+		Name:          defaultName,
 		ProviderID:    "*",
 		BaseURL:       "local://yingce-synth",
 		ExecutionMode: "local_synth",
@@ -268,7 +274,7 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	if providerID != "*" && cs.registry != nil {
 		desc, ok := cs.registry.FindProvider(providerID)
 		if !ok {
-			return nil, fmt.Errorf("未找到已注册的影策协议插件: %s", providerID)
+			return nil, fmt.Errorf("未找到已注册的协议插件: %s", providerID)
 		}
 		provDesc = desc
 		if desc.Provider.ID != "" {

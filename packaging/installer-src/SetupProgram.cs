@@ -183,6 +183,8 @@ namespace HuahuaSetup
         internal const string ManifestFileName = "managed-files.sha256";
         internal const string PreviousManifestFileName = "previous-managed-files.sha256";
         internal const string ShortcutDisplayName = "花花工具箱";
+        // 花花画布独立启动器（packaging/installer-src/YingceLauncherProgram.cs → HuahuaToolbox.exe --canvas）
+        internal const string CanvasLauncherFileName = "花花画布.exe";
 
         [STAThread]
         private static int Main(string[] args)
@@ -564,6 +566,16 @@ namespace HuahuaSetup
                     }
                 }
 
+                // HC-24：画布 Agent 依赖的路径很深。安装目录过长时在动任何文件之前就说清楚，而不是装到一半才失败回滚。
+                foreach (string relPath in newManifest.Keys)
+                {
+                    int over = targetDir.TrimEnd('\\').Length + 1 + relPath.Length + ".setup.tmp".Length - 259;
+                    if (over > 0)
+                    {
+                        throw new PathTooLongException("安装目录太长，请换一个更短的文件夹（至少缩短 " + over.ToString(CultureInfo.InvariantCulture) + " 个字符），例如 D:\\HuahuaToolbox。");
+                    }
+                }
+
                 // Package is 100% verified intact! Stop ALL running processes inside targetDir before updating files.
                 StopProcessesInDirectory(targetDir);
                 Directory.CreateDirectory(targetDir);
@@ -734,6 +746,7 @@ namespace HuahuaSetup
                 string uninstExePath = Path.Combine(targetDir, "Uninstall.exe");
 
                 string cutExePath = Path.Combine(targetDir, "HuahuaCut.exe");
+                string canvasExePath = Path.Combine(targetDir, CanvasLauncherFileName);
                 CleanupObsoleteStandaloneShortcutsAndLaunchers(targetDir);
 
                 if (createDesktopShortcut)
@@ -748,6 +761,7 @@ namespace HuahuaSetup
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
                         if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(desktopDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
+                        if (File.Exists(canvasExePath)) CreateShortcut(Path.Combine(desktopDir, "花花画布.lnk"), canvasExePath, targetDir, canvasExePath, "打开花花画布");
                     }
                 }
 
@@ -759,6 +773,7 @@ namespace HuahuaSetup
                         string groupDir = Path.Combine(programsDir, ShortcutDisplayName);
                         Directory.CreateDirectory(groupDir);
                         if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(groupDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
+                        if (File.Exists(canvasExePath)) CreateShortcut(Path.Combine(groupDir, "花花画布.lnk"), canvasExePath, targetDir, canvasExePath, "打开花花画布");
                         CreateShortcut(
                             Path.Combine(groupDir, ShortcutDisplayName + ".lnk"),
                             mainExePath,
@@ -799,7 +814,8 @@ namespace HuahuaSetup
                 }
             }
 
-            string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花影策.lnk", "影策画布.lnk" };
+            // 「花花画布.lnk」从 HC-05 起重新启用（指向 花花画布.exe），不再当作旧快捷方式删除。
+            string[] obsoleteShortcuts = new string[] { "花花影策.lnk", "影策画布.lnk" };
             string[] shortcutFolders = new string[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
@@ -1298,6 +1314,18 @@ namespace HuahuaSetup
             }
         }
 
+        // core-engine 及其拉起的花花画布引擎（tools\yingce-engine\yingce-engine.exe，HC-05）：
+        // 覆盖文件前都要等它们退出，否则 yingce-engine.exe / node.exe 被占用会导致更新失败。
+        private static Process[] GetEngineProcesses()
+        {
+            var list = new List<Process>();
+            foreach (string name in new string[] { "core-engine", "yingce-engine" })
+            {
+                try { list.AddRange(Process.GetProcessesByName(name)); } catch { }
+            }
+            return list.ToArray();
+        }
+
         private static void WaitOrStopCoreEngineInDirectory(string targetDir, Action<string, int> onProgress)
         {
             string prefix;
@@ -1316,7 +1344,7 @@ namespace HuahuaSetup
                 bool anyInDir = false;
                 try
                 {
-                    foreach (Process p in Process.GetProcessesByName("core-engine"))
+                    foreach (Process p in GetEngineProcesses())
                     {
                         using (p)
                         {
@@ -1819,18 +1847,18 @@ namespace HuahuaSetup
                 new FeatureSlide
                 {
                     IndexLabel = "01 / 05",
-                    Tag = "无限画布 · 影策个人版",
-                    ShortSummary = "原版画布真机嵌入，AI 读接口文档一键部署 105+ 模型",
-                    Headline = "原版影策画布真机嵌入 + AI 读接口文档一键部署",
+                    Tag = "无限画布 · 花花画布",
+                    ShortSummary = "内置完整无限画布，AI 读接口文档一键部署 105+ 模型",
+                    Headline = "内置花花画布 + AI 读接口文档一键部署",
                     Bullets = new string[]
                     {
-                        "真机内嵌原版影策个人版无限画布，支持停靠秒切与独立大窗；",
+                        "内置花花画布无限画布，支持工具箱内使用与独立大窗；",
                         "粘贴 OpenAPI/cURL/接口文档由 AI 自动解析部署新模型插件，105+ 渠道一键测活；",
                         "Skill 技能库自由上传下载并一键导入画布，支持云端多人实时协作。"
                     },
                     BadgeTitle = "105+ 渠道",
-                    BadgeSub = "影策画布 · AI 读文档部署",
-                    TipText = "支持停靠秒切与多人实时协作",
+                    BadgeSub = "花花画布 · AI 读文档部署",
+                    TipText = "支持独立大窗与多人实时协作",
                     Accent = Color.FromArgb(230, 138, 46),
                     SoftBg = Color.FromArgb(253, 242, 227),
                     SoftBorder = Color.FromArgb(243, 216, 178),
@@ -1886,7 +1914,7 @@ namespace HuahuaSetup
                     {
                         "内置 WebView2 分屏浏览器直接展示原版 831 Chrome 扩展插件，剧集/剧本一键采集；",
                         "独立启动原版「花花影视」与「洛雪音乐」（10 音源管理），原汁原味不阉割；",
-                        "FFmpeg / TTS / 影策 / 洛雪 / LibVLC 统一运行库中心，本机有则自动链接、无则按需下载。"
+                        "FFmpeg / TTS / 洛雪 / LibVLC 统一运行库中心，本机有则自动链接、无则按需下载。"
                     },
                     BadgeTitle = "原汁原味",
                     BadgeSub = "831 扩展 · 花花影视 · 洛雪音乐",
@@ -2757,7 +2785,7 @@ namespace HuahuaSetup
 
                     DrawMiniNode(g, n1, 56f * scale, 30f * scale, "AI 文档", slide, whiteBrush, accentBrush, miniFont, sf);
                     DrawMiniNode(g, n2, 56f * scale, 30f * scale, "模型插件", slide, whiteBrush, accentBrush, miniFont, sf);
-                    DrawMiniNode(g, n3, 70f * scale, 32f * scale, "影策画布", slide, accentBrush, whiteBrush, miniFont, sf);
+                    DrawMiniNode(g, n3, 70f * scale, 32f * scale, "花花画布", slide, accentBrush, whiteBrush, miniFont, sf);
                 }
                 else if (slide.VisualKind == 1)
                 {
@@ -3652,7 +3680,7 @@ namespace HuahuaSetup
             using (var sb = new SolidBrush(ThemePalette.InkSecondary))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
             {
-                g.DrawString("把剪辑、剧本、影策无限画布、剧查查情报、\nAI 创作与好友聊天装进一个清爽工作台", subFont, sb,
+                g.DrawString("把剪辑、剧本、花花画布、剧查查情报、\nAI 创作与好友聊天装进一个清爽工作台", subFont, sb,
                     new RectangleF(leftCard.X + Sf(18f), leftCard.Y + Sf(300f), leftCard.Width - Sf(36f), Sf(46f)), sf);
             }
 
