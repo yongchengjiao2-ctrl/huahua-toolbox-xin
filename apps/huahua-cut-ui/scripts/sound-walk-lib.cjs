@@ -26,7 +26,7 @@ module.exports = async (BIN, UI, M, OUT, MOCK) => {
   let off = false; const socks = new Set(), net = require('net'), wire = net.createServer((a) => { if (off) return a.destroy(); const z = net.connect(port, '127.0.0.1'); for (const x of [a, z]) { socks.add(x); x.on('error', () => 0).on('close', () => { socks.delete(x); a.destroy(); z.destroy(); }); } a.pipe(z).pipe(a); });
   w0.cut = (v) => { off = v; if (v) for (const x of socks) x.destroy(); };
   w0.mock = (v) => fetch(`http://127.0.0.1:${port}/mock`, v && { method: 'POST', body: JSON.stringify(v) }).then((r) => r.json());
-  w0.login = () => fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: 'demo', user: { id: 'demo', username: 'demo' } }), { mode: 0o600 });
+  w0.login = (u = 'demo') => fs.writeFileSync(data + '/toolbox-session.json', JSON.stringify({ mode: 'remote', url: `http://127.0.0.1:${wire.address().port}`, token: u, user: { id: u, username: u } }), { mode: 0o600 });
   if (MOCK) { await w0.mockStart(); await new Promise((ok) => wire.listen(0, '127.0.0.1', ok)); w0.login(); }
   let [E, eng] = await start(BIN, ['--data', data, '--ui', UI, '--addr', '127.0.0.1:0']), token = JSON.parse(fs.readFileSync(data + '/engine.json')).token;
   /** 强杀引擎，在同一个端口用同一份数据再开；页面不刷新 */

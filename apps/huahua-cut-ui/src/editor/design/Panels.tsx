@@ -12,7 +12,7 @@ import { type AnyKind, isKind, KIND_ICONS, KIND_NAMES, kindColor, KINDS, type Ki
 import { type Action, type Config, estimate, kindOpen, kindRate, pts, rate } from "./price";
 import { check, lenOf, type Range, secs, stampOf } from "./range";
 import { RangeCard, SplitCard } from "./RangeCard";
-import { boundOf, chosenKinds, currentClip, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, runningOn, sameRequest, setRange, submit, useQuote, useSound } from "./state";
+import { boundOf, chosenKinds, currentClip, elsewhere, fetchQuote, isLive, keyOf, loadConfig, loadJobs, openSound, pickTab, quoteFresh, rangeOf, runningOn, sameRequest, setRange, submit, useQuote, useSound } from "./state";
 import { More } from "./More";
 import { PayAgain, Press } from "./Press";
 import { Bars, usePeaks } from "./Wave";
@@ -71,7 +71,7 @@ export function EditPanel({ p }: { p: Project }) {
   const shown = quote ? { ...quote } : guess, payable = shown?.payableMicros ?? 0, balance = config?.balanceMicros ?? 0;
   const short = usable && !!shown && payable > balance;
   const [busy, setBusy] = useState(false), [note, setNote] = useState("");
-  const live = runningOn(s.jobs, p.id, action, range), verb = action === "design" ? "生成" : "拆分";
+  const live = runningOn(s.jobs, p.id, action, range, again?.id), other = !!live && elsewhere(live), verb = action === "design" ? "生成" : "拆分";
   /** 点过以后价格涨了：停一下再确认新价格 */
   const [raised, setRaised] = useState(0), [asking, setAsking] = useState(0);
   const sending = useRef(false); // 同一帧里的两下点击也只算一次
@@ -146,20 +146,20 @@ export function EditPanel({ p }: { p: Project }) {
     <More />
     <div className="snd-pay">
       {!usable ? <Closed config={config} error={s.configError} action={action} /> : <>
-        {live ? <div className="snd-live"><span>这一段还在{verb}，做好会自动写入</span><button type="button" disabled={!input || busy || locked || short || !shown} title={short ? "余额不够再做一份" : undefined} onClick={() => setAsking(payable)}>另外再{verb}一份</button></div>
+        {live ? <div className="snd-live"><span title={other ? "换回原账号会自动继续" : undefined}>{other ? "另一个账号的任务没做完" : `这一段还在${verb}，做好会自动写入`}</span><button type="button" disabled={!input || busy || locked || short || !shown} title={short ? "余额不够再做一份" : undefined} onClick={() => setAsking(payable)}>{other ? `用现在的账号${verb}` : `另外再${verb}一份`}</button></div>
           : shown && !!shown.lines.length && <div className="snd-lines">{shown.lines.filter((l) => l.micros > 0 || l.id !== "base").map((l) => <span key={l.id} style={tint(isKind(l.id) ? l.id : "full")}><i />{lineName(l.id)} {pts(l.micros)}</span>)}</div>}
         <div className="snd-sum">
-          <b data-total>{shown ? pts(payable) : "—"}</b>{live ? "积分，另做一份的价格" : "积分"}
+          <b data-total>{shown ? pts(payable) : "—"}</b>{other ? "积分，现在的账号付" : live ? "积分，另做一份的价格" : "积分"}
           {shown && shown.totalMicros > payable && <s title="会员折扣前">{pts(shown.totalMicros)}</s>}
           <span title={shown ? `余额 ${pts(balance)} 积分` : undefined}>余额 {pts(balance)}{shown && !live && ` · ${action === "design" ? "生成 " : ""}${shown.tracks} 条轨道`}</span>
         </div>
         {(note || (q.key === key && q.error)) && <p className="snd-warn" role="alert">{note || q.error}</p>}
-        {live ? <Press id="watch" soft onPress={() => useSound.setState({ view: "run", viewTab: action, jobId: live.jobId })}><i className="snd-spin" />这一段正在{verb} · 查看进度</Press>
+        {live ? <Press id="watch" soft onPress={() => useSound.setState({ view: "run", viewTab: action, jobId: live.jobId })}>{other ? "这一段有别的账号在做 · 查看" : <><i className="snd-spin" />这一段正在{verb} · 查看进度</>}</Press>
           : short ? <Press id="recharge" onPress={recharge}><Wallet />去充值 · 还差 {pts(payable - balance)} 积分</Press>
           : <Press id={raised ? "order-new-price" : "order"} entry={"left.sound." + action} disabled={!input || busy || locked} onPress={() => { setRaised(0); void go(); }}>
             {busy ? <><i className="snd-spin" />正在提交</> : locked ? "正在执行剪辑计划" : !range ? (action === "design" ? "先选一段画面" : "先选一段声音") : trouble ? trouble.why.split("，")[0] : !kinds.length ? (action === "design" ? "先选要生成的声音" : "先选要拆出的声音") : raised && shown ? <><Sparkles />按 {pts(payable)} 积分{verb}</> : action === "design" ? <><Sparkles />生成声音</> : <><Split />拆分声音</>}
           </Press>}
-        {!!asking && createPortal(<PayAgain points={pts(asking)} name={verb} onNo={() => setAsking(0)} onYes={() => { setAsking(0); if (payable !== asking) return newPrice(payable); void go(true); }} />, document.body)}
+        {!!asking && createPortal(<PayAgain points={pts(asking)} name={verb} other={other} onNo={() => setAsking(0)} onYes={() => { setAsking(0); if (payable !== asking) return newPrice(payable); void go(true); }} />, document.body)}
       </>}
     </div>
   </>;
@@ -202,7 +202,7 @@ export function RunPanel({ p, job }: { p: Project; job: LocalJob }) {
         <svg className={"snd-ring" + (job.paused ? " off" : "")} viewBox="0 0 76 76" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={job.estimated ? "预计进度" : "进度"}>
           <circle cx="38" cy="38" r="32" /><circle className="on" cx="38" cy="38" r="32" pathLength="100" strokeDasharray={`${pct} 100`} transform="rotate(-90 38 38)" /><text x="38" y="43" textAnchor="middle">{pct}%</text>
         </svg>
-        <div><b>{job.paused ? "先停在这一步" : `正在${split ? "拆分" : "生成"} ${secs(job.durationUs)} 秒的声音`}</b><span>{job.paused ? job.error?.message || "条件恢复后会自动继续" : `${job.estimated ? "预计进度 · " : ""}可以继续剪辑，好了会提醒您`}</span></div>
+        <div><b>{job.paused ? "先停在这一步" : `正在${split ? "拆分" : "生成"} ${secs(job.durationUs)} 秒的声音`}</b><span>{job.paused ? (job.error?.message || "条件恢复后会自动继续") + (elsewhere(job) ? `。想用现在的账号做：先收起，再点「用现在的账号${split ? "拆分" : "生成"}」` : "") : `${job.estimated ? "预计进度 · " : ""}可以继续剪辑，好了会提醒您`}</span></div>
       </div>
       <ol className="snd-steps">
         {steps.map(([id, name], i) => {

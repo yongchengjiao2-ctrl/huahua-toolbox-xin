@@ -275,7 +275,11 @@ export async function submit(q: Quote, b: { projectId: string; rev: number; prom
   }
 }
 /** 这一段正在做的任务：时间有重叠、动作一样、还没做完。引擎下单时还会再查一遍 */
-export const runningOn = (jobs: Record<string, LocalJob>, projectId: string, action: Action, r: Range | undefined) =>
-  r && Object.values(jobs).filter((j) => j.projectId === projectId && j.action === action && isLive(j) && j.startUs < r.endUs && r.startUs < j.startUs + j.durationUs).at(-1);
+export const runningOn = (jobs: Record<string, LocalJob>, projectId: string, action: Action, r: Range | undefined, /** 再生成一版：同一个设计也算 */ designId = "") => {
+  const on = r ? Object.values(jobs).filter((j) => j.projectId === projectId && j.action === action && isLive(j) && (j.startUs < r.endUs && r.startUs < j.startUs + j.durationUs || !!designId && j.designId === designId)) : [];
+  return on.findLast((j) => !elsewhere(j)) || on.at(-1);
+};
+/** 另一个账号的任务，要换回原账号才会继续 */
+export const elsewhere = (j: LocalJob) => !!j.paused && j.error?.code === "other_account";
 /** 能选的里面选了哪几类 */
 export const chosenKinds = (s: State): Kind[] => (s.tab === "split" ? s.splitKinds : s.kinds).filter((k) => kindOpen(s.config, k, actionOf(s)));

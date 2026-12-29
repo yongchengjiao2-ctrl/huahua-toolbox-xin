@@ -25,7 +25,7 @@ func soundFail(w http.ResponseWriter, err error) {
 	var run *soundRunning
 	switch {
 	case errors.As(err, &run):
-		writeJSON(w, 409, map[string]string{"error": run.Error(), "code": "same_running", "jobId": run.JobID})
+		writeJSON(w, 409, map[string]any{"error": run.Error(), "code": "same_running", "jobId": run.JobID, "otherAccount": run.Other})
 	case errors.As(err, &conflict):
 		writeJSON(w, 409, map[string]any{"error": "时间线刚刚改过，请再试一次", "code": "rev", "rev": conflict.Rev})
 	case errors.As(err, &busy):

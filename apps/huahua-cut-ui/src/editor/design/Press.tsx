@@ -38,7 +38,7 @@ export function useSettled(view: string) {
 }
 
 /** 另外再扣一次积分的确认。不放在刚才点的地方；默认停在「取消」，回车连按不会确认；一秒后才能点确认 */
-export function PayAgain({ points, name, onYes, onNo }: { points: string; name: string; onYes: () => void; onNo: () => void }) {
+export function PayAgain({ points, name, other, onYes, onNo }: { points: string; name: string; /** 没做完的那份是另一个账号的 */ other?: boolean; onYes: () => void; onNo: () => void }) {
   const [ready, setReady] = useState(false), no = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     no.current?.focus();
@@ -48,13 +48,13 @@ export function PayAgain({ points, name, onYes, onNo }: { points: string; name: 
     return () => { window.clearTimeout(t); window.removeEventListener("keydown", esc, true); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="modal-mask confirm-mask" role="dialog" aria-modal="true" aria-label={`另外再${name}一份`} onKeyDown={(e) => { if (e.key !== "Tab") e.stopPropagation(); if (e.repeat) e.preventDefault(); }}>
+    <div className="modal-mask confirm-mask" role="dialog" aria-modal="true" aria-label={other ? `用现在的账号${name}` : `另外再${name}一份`} onKeyDown={(e) => { if (e.key !== "Tab") e.stopPropagation(); if (e.repeat) e.preventDefault(); }}>
       <div className="modal confirm-box">
-        <b>另外再{name}一份？</b>
-        <p>这一段正在{name}。再做一份会<b className="snd-cost">另外再扣 {points} 积分</b>，和正在做的那一份分开算。</p>
+        <b>{other ? `用现在的账号${name}？` : `另外再${name}一份？`}</b>
+        {other ? <p>会从现在的账号<b className="snd-cost">扣 {points} 积分</b>。另一个账号那份换回去以后还会接着做，单独算。</p> : <p>这一段正在{name}。再做一份会<b className="snd-cost">另外再扣 {points} 积分</b>，和正在做的那一份分开算。</p>}
         <div className="confirm-ft">
-          <button type="button" ref={no} className="btn" onClick={onNo}>取消，只做一份</button>
-          <button type="button" className="btn" disabled={!ready} onClick={onYes}>再扣 {points} 积分，另做一份</button>
+          <button type="button" ref={no} className="btn" onClick={onNo}>{other ? "取消" : "取消，只做一份"}</button>
+          <button type="button" className="btn" disabled={!ready} onClick={onYes}>{other ? `扣 ${points} 积分，${name}` : `再扣 ${points} 积分，另做一份`}</button>
         </div>
       </div>
     </div>
