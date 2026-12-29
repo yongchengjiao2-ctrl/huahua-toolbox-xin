@@ -29,14 +29,14 @@ const VISIBILITY_CARDS: Array<{
   {
     value: "public",
     title: "🌐 共享给所有人",
-    desc: "全员共享技能库可见，支持所有人浏览、打包下载与一键连入画布",
+    desc: "全员共享技能库可见，支持所有人浏览、打包下载与一键放进画布",
     badge: "public",
     icon: <Globe2 size={15} />,
   },
   {
     value: "local",
     title: "🔒 仅自己私密保存",
-    desc: "仅保存在本机/个人技能库，不对外公开，仅自己可见与连入画布",
+    desc: "仅保存在本机/个人技能库，不对外公开，仅自己可见、可放进自己的画布",
     badge: "local",
     icon: <Lock size={15} />,
   },
@@ -173,7 +173,7 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
       onClose={onClose}
       size="lg"
       title={editing ? `编辑：${editing.name}` : "发布新 Skill / 制作流程规范 SOP"}
-      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，支持打包下载（.zip / .md / .json）并一键连入无限画布"
+      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，支持打包下载（.zip / .md / .json）并一键放进花花画布"
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
@@ -297,7 +297,7 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
           />
         </Field>
 
-        <Field label="核心提示词模板" hint="可选：一键导入无限画布时自动注入节点 Prompt">
+        <Field label="核心提示词模板" hint="可选：放进花花画布时会一起交给画布助手">
           <Textarea
             rows={3}
             mono

@@ -328,11 +328,11 @@ test("HC-13 三组：技能、记忆、偏好、设置（C01–C10）", async ({
         await settings(page, /^上下文/);
         await expect(panel(page)).toContainText("画布节点目录");
         await button(page, "返回设置").click();
-        await panel(page).getByRole("button", { name: /Agent 小人/ }).click();
+        await panel(page).getByRole("button", { name: /^助手形象/ }).click();
         await panel(page).getByRole("button", { name: /动态球/ }).click();
         await page.waitForTimeout(500);
         await shot(page, "C08-avatar");
-        await panel(page).getByRole("button", { name: /跟随站点/ }).click();
+        await panel(page).getByRole("button", { name: /^花花小猫/ }).click();
         await leaveSettings(page);
     });
     await step("C09", "工具与连接：MCP 连接列表与市场", async () => {

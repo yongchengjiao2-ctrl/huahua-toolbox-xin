@@ -8,6 +8,7 @@ export type HuahuaHostMessage =
     | { type: "huahua:request-login"; next: string }
     | { type: "huahua:open-team"; teamId: string }
     | { type: "huahua:canvas-ready"; path: string }
+    | { type: "huahua:use-in-canvas-result"; id: string; status: "inserted" | "cancelled" | "failed"; inserted: number; total: number }
     | { type: "huahua:assets-changed"; assetId: string; kind: string };
 
 function inIframe() {
@@ -27,6 +28,11 @@ export function postToHost(message: HuahuaHostMessage): boolean {
     } catch {
         return false;
     }
+}
+
+/** 宿主发来的消息：必须同源，并且来自外层的工具箱窗口。 */
+export function isHostWindowMessage(event: Pick<MessageEvent, "origin" | "source">) {
+    return inIframe() && event.origin === window.location.origin && event.source === window.parent;
 }
 
 /** 当前画布 id（地址 …/canvas/<id>）。 */

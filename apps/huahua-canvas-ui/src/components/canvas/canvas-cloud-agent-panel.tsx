@@ -70,6 +70,7 @@ import {
     type AgentRun,
 } from "@/services/api/agent";
 import { agentApprovalMatchesSettings, agentApprovalTargetGenerating } from "@/lib/canvas/agent-media-approval";
+import { dropUnsentSkillPrefill } from "@/huahua/incoming";
 import { appendAgentPromptPrefill, resolveAgentPromptPrefill } from "@/lib/canvas/agent-prompt-prefill";
 import type { AgentMediaSettings } from "@/services/api/agent";
 import { addSkill, listAddedSkills, listSkillLibraryCategories, listSkills, listSkillPresets, setSkillAgentMode, type Skill, type SkillAgentMode, type SkillCategory, type SkillLibraryCategory, type SkillPreset } from "@/services/api/skills";
@@ -796,7 +797,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             if (enqueueOutboxItem(outboxItemFromDraft(prepared.text, prepared))) return;
             void appMessage.warning(`排队消息已满 ${AGENT_OUTBOX_MAX_ITEMS} 条，这条已放进输入框`);
         }
-        setPrompt((current) => {
+        setPrompt((draft) => {
+            const current = dropUnsentSkillPrefill(draft, prepared.text);
             const shown = appendAgentPromptPrefill(current, prepared.displayText || prepared.text);
             prefilledSubmissionRef.current = { ...prepared, text: appendAgentPromptPrefill(current, prepared.text), displayText: shown };
             return shown;

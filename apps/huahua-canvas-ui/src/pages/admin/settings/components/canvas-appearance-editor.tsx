@@ -17,6 +17,7 @@ import {
 } from "@/lib/canvas/agent-appearance";
 import { agentAvatarBundleFileURL, live2DModelURL, uploadAgentAvatarBundle, uploadLive2D } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
+import { HuahuaCat, huahuaCatHeight } from "@/huahua/cat-avatar";
 
 export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading }: { value: CanvasAppearance; onChange: (value: CanvasAppearance) => void; disabled: boolean; onUploading: (value: boolean) => void }) {
     const { message } = App.useApp();
@@ -39,7 +40,7 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
     const previewBundleURL = previewFile ? (bundleID ? agentAvatarBundleFileURL(bundleID, previewFile, "admin") : `/doll/${encodeURIComponent(previewFile)}`) : "";
     const change = (patch: Partial<CanvasAppearance>) => onChange({ ...value, ...patch });
     useEffect(() => {
-        if (value.avatarType !== "bundle") return;
+        if (value.avatarType !== "bundle" || !bundleID) return;
         const controller = new AbortController();
         setBundleLoading(true);
         setBundleError("");
@@ -58,7 +59,7 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
             }
         })();
         return () => controller.abort();
-    }, [value.avatarType, bundleManifestURL, attempt]);
+    }, [value.avatarType, bundleID, bundleManifestURL, attempt]);
     async function upload(file?: File) {
         if (!file) return;
         if (!file.name.toLowerCase().endsWith(".zip") || file.size > 128 * 1024 * 1024) {
@@ -131,15 +132,22 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
             <div className="grid content-start gap-4">
                 <h3 className="font-semibold">Agent 形象</h3>
                 <Radio.Group
-                    value={value.avatarType}
+                    value={value.avatarType === "bundle" && !bundleID ? "cat" : value.avatarType}
                     disabled={disabled || uploading}
                     options={[
-                        { label: "默认动态球", value: "orb" },
+                        { label: "花花小猫（默认）", value: "cat" },
+                        { label: "动态球", value: "orb" },
                         { label: "Live2D", value: "live2d", disabled: !url || readyURL !== url },
-                        { label: "状态动画包", value: "bundle" },
+                        { label: "状态动画包", value: "bundle", disabled: !bundleID },
                     ]}
                     onChange={(event) => {
                         const type = event.target.value;
+                        if (type === "cat") {
+                            setBundleManifest(null);
+                            setBundleError("");
+                            change({ avatarType: "bundle", avatarBundleResourceId: "", avatarClipStates: DEFAULT_AGENT_AVATAR_CLIP_STATES });
+                            return;
+                        }
                         change(type === "bundle" ? { avatarType: type, avatarClipStates: value.avatarClipStates || DEFAULT_AGENT_AVATAR_CLIP_STATES } : { avatarType: type });
                     }}
                 />
@@ -174,11 +182,12 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
                                         setBundleError("");
                                     }}
                                 >
-                                    恢复内置动画包
+                                    恢复花花小猫
                                 </Button>
                             ) : null}
                         </div>
-                        <div className="grid gap-3 border-t border-border pt-3">
+                        {!bundleID ? <p className="text-sm text-foreground/60">默认形象是花花小猫。导入动画包后，可以给每个运行状态单独选动画。</p> : null}
+                        <div className={bundleID ? "grid gap-3 border-t border-border pt-3" : "hidden"}>
                             <Radio.Group
                                 className="flex flex-wrap"
                                 optionType="button"
@@ -204,7 +213,7 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
                                 />
                             </label>
                         </div>
-                        {bundleManifest ? (
+                        {bundleID && bundleManifest ? (
                             <p className="text-xs text-foreground/60">
                                 {Object.keys(bundleManifest.clips).length} 个动画 · {bundleManifest.width} × {bundleManifest.height}
                             </p>
@@ -292,6 +301,8 @@ export function CanvasAppearanceEditor({ value, onChange, disabled, onUploading 
                                 setError(reason);
                             }}
                         />
+                    ) : value.avatarType === "bundle" && !bundleID ? (
+                        <HuahuaCat size={huahuaCatHeight(value.avatarHeight)} />
                     ) : value.avatarType === "bundle" && previewBundleURL && bundleManifest ? (
                         <div
                             className="relative mx-auto overflow-hidden"

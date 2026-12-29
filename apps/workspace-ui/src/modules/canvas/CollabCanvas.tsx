@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ToolPageProps } from "@/registry/tools";
 import { useRoute } from "@/core/router";
 import { Page } from "@/ui";
@@ -12,36 +12,18 @@ import { EmbeddedYingceCanvasHost } from "./EmbeddedYingceCanvasHost";
  */
 export default function CollabCanvas(_props: ToolPageProps) {
   const routeSub = useRoute((st) => st.sub);
-  const handledNonceRef = useRef("");
-  const [targetRoomId, setTargetRoomId] = useState<string | undefined>(undefined);
-  const [importedText, setImportedText] = useState<string | undefined>(undefined);
-
+  const roomId = String(routeSub.roomId || "").trim();
+  // 只在打开时带上要进的画布；之后路由参数变化不重新加载画布，免得打断正在编辑的内容。
+  const [targetRoomId, setTargetRoomId] = useState(roomId || undefined);
   useEffect(() => {
-    const skillId = String(routeSub.importedSkillId || "").trim();
-    const rid = String(routeSub.roomId || "").trim();
-    if (!skillId && !rid) return;
-    const nonce = String(routeSub.importNonce || skillId || rid);
-    if (handledNonceRef.current === nonce) return;
-    handledNonceRef.current = nonce;
-
-    if (rid) setTargetRoomId(rid);
-    if (skillId) {
-      const name = String(routeSub.importedSkillName || skillId);
-      setImportedText(`已载入技能「${name}」`);
-    }
-  }, [
-    routeSub.importNonce,
-    routeSub.importedSkillId,
-    routeSub.importedSkillName,
-    routeSub.roomId,
-  ]);
+    if (roomId) setTargetRoomId(roomId);
+  }, [roomId]);
 
   return (
     <Page width="flush">
       <EmbeddedYingceCanvasHost
         mode="embedded"
         initialRoomId={targetRoomId}
-        importedBannerText={importedText}
       />
     </Page>
   );

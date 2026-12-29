@@ -37,14 +37,14 @@ const ASSET_VISIBILITY_CARDS: Array<{
   {
     value: "public",
     title: "🌐 共享给所有人 (public)",
-    desc: "发布至全员共享资产库，所有人均可浏览、试听、下载与一键连入画布",
+    desc: "发布至全员共享资产库，所有人均可浏览、试听、下载与一键放进画布",
     badge: "public",
     icon: <Globe2 size={15} />,
   },
   {
     value: "local",
     title: "🔒 仅自己私密保存 (local)",
-    desc: "仅存入本机私密资产库，不对外公开，仅自己可见与连入画布",
+    desc: "仅存入本机私密资产库，不对外公开，仅自己可见、可放进自己的画布",
     badge: "local",
     icon: <Lock size={15} />,
   },
@@ -325,7 +325,7 @@ export function MediaAssetPublishDialog({
           ? "（已留存本地私库，仅自己可见）"
           : visibility === "team"
             ? "（已共享至团队资产库）"
-            : "（已公开共享，随时可连接画布）";
+            : "（已公开共享，随时可放进画布）";
       toast.success(`已入库「${res?.asset?.name || cleanName}」${modeTip}`);
       onSaved(res?.asset || null);
       onClose();
@@ -348,7 +348,7 @@ export function MediaAssetPublishDialog({
             ? "上传并发布声音资产"
             : "上传并发布资产图（支持多图三视图）"
       }
-      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，并可随时一键连入花花画布与协作画布"
+      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，并可随时一键放进花花画布"
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
@@ -558,7 +558,7 @@ export function MediaAssetPublishDialog({
 
           {kind === "image" ? (
             <>
-              <Field label="连入画布默认节点类型">
+              <Field label="素材用途">
                 <Select
                   value={canvasNodeKind}
                   options={IMAGE_NODE_KIND_OPTIONS}
@@ -603,7 +603,7 @@ export function MediaAssetPublishDialog({
         </FormGrid>
 
         {kind === "voice" && (
-          <Field label="参考台词文本" hint="克隆音色或连入画布音频节点时自动附带此文本">
+          <Field label="参考台词文本" hint="克隆音色时自动附带此文本">
             <Textarea
               rows={2}
               value={voiceSampleText}
@@ -615,7 +615,7 @@ export function MediaAssetPublishDialog({
 
         <Field
           label={kind === "image" ? "复现 / 一致性提示词 Prompt（可选）" : "配音语气指令（可选）"}
-          hint="一键连入画布时将自动注入节点 Prompt，方便直接二次生图或生视频"
+          hint="随素材一起保存，可在素材详情里复制，方便二次生图或生视频"
         >
           <Textarea
             rows={3}

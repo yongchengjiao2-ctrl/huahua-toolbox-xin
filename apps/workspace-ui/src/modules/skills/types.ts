@@ -61,32 +61,6 @@ export interface SkillCategorySummary {
   sopCount?: number;
 }
 
-export interface CollabRoomSummary {
-  id: string;
-  name?: string;
-}
-
-export interface CanvasImportResult {
-  skillId?: string;
-  skillName?: string;
-  targetRoomId?: string;
-  nodes?: any[];
-  edges?: any[];
-  importedToRoom?: boolean;
-  syncedToYingce?: boolean;
-  yingcePackagePath?: string;
-  yingceSyncedPaths?: string[];
-  yingceSyncWarning?: string;
-  importsCount?: number;
-}
-
-export interface YingceSyncStatus {
-  detected: boolean;
-  primaryDir: string;
-  detectedDirs?: string[];
-  existingPkgCount: number;
-}
-
 export interface AIToolTarget {
   id: string;
   name: string;

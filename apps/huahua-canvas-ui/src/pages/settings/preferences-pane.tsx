@@ -6,12 +6,14 @@ import { useTranslation } from "react-i18next";
 import { LanguageOptionGrid } from "@/components/layout/language-menu";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { Switch } from "@/components/ui/base/switch";
+import { HUAHUA_CAT_CHOICE, HUAHUA_CAT_ID } from "@/huahua/cat-avatar";
+import { AGENT_AVATAR_PRESETS } from "@/lib/canvas/agent-appearance";
 import { SettingsRow } from "@/components/ui/product/settings-row";
 import { playGenerationSuccessSound } from "@/services/notification-sound";
 import { defaultConfig, useConfigStore } from "@/stores/use-config-store";
 import { useNotificationPreferencesStore } from "@/stores/use-notification-preferences-store";
 import { useThemeStore, type ThemeName } from "@/stores/use-theme-store";
-import { useAppearancePreferencesStore, usePersonalAppearancePreferences, type PersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
+import { useAppearancePreferencesStore, usePersonalAppearancePreferences, useSiteUsesHuahuaCat, type PersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { registeredThemePacks } from "@/themes/registry";
 
@@ -30,6 +32,7 @@ export function PreferencesPane() {
     const setGenerationSound = useNotificationPreferencesStore((state) => state.setGenerationSound);
     const userId = useUserStore((state) => state.user?.id);
     const preferences = usePersonalAppearancePreferences();
+    const siteUsesCat = useSiteUsesHuahuaCat();
     const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
     const updateAppearance = (patch: Partial<PersonalAppearancePreferences>) => {
         if (userId) useAppearancePreferencesStore.getState().update(userId, patch);
@@ -86,11 +89,15 @@ export function PreferencesPane() {
                                     aria-label={t("personalAppearance.avatar")}
                                     className="min-w-[160px] flex-1"
                                     disabled={!userId}
-                                    value={preferences.avatar}
+                                    value={siteUsesCat && preferences.avatar === HUAHUA_CAT_CHOICE ? "site" : preferences.avatar}
                                     onChange={(avatar: PersonalAppearancePreferences["avatar"]) => updateAppearance({ avatar })}
                                     options={[
-                                        { value: "site", label: t("personalAppearance.site") },
-                                        { value: "classic", label: t("personalAppearance.whale") },
+                                        // 站点没有自己的形象时，「跟随站点」就是花花小猫。
+                                        { value: "site", label: t(siteUsesCat ? "personalAppearance.cat" : "personalAppearance.site") },
+                                        ...AGENT_AVATAR_PRESETS.filter((preset) => !(siteUsesCat && preset.id === HUAHUA_CAT_ID)).map((preset) => ({
+                                            value: `preset:${preset.id}` as const,
+                                            label: preset.id === HUAHUA_CAT_ID ? t("personalAppearance.cat") : preset.label,
+                                        })),
                                         { value: "orb", label: t("personalAppearance.orb") },
                                         ...(preferences.customAvatar ? [{ value: "custom", label: t("personalAvatar.custom") }] : []),
                                     ]}

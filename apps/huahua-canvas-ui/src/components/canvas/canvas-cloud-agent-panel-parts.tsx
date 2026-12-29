@@ -8,6 +8,7 @@ import type { CanvasTheme } from "@/lib/canvas-theme";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useEffectiveCanvasAppearance, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
+import { HuahuaCat, huahuaCatHeight, isHuahuaCat } from "@/huahua/cat-avatar";
 import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useAgentLauncherPosition } from "./use-agent-launcher-position";
@@ -74,8 +75,9 @@ export const AgentLauncher = memo(function AgentLauncher({
     const appearanceRevision = useAppearanceStore((state) => state.appearance.revision);
     const pack = useThemePack();
     const { avatar: avatarPreference } = usePersonalAppearancePreferences();
-    const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
+    const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && isHuahuaCat(appearance);
     const live = appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
+    const cat = isHuahuaCat(appearance);
     const imageAvatar = appearance.avatarType === "image" && Boolean(appearance.avatarImage);
     const avatarState = agentAvatarStateForRunStatus(status);
     const assetScope = appearance.avatarAssetScope ?? "public";
@@ -146,7 +148,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     // 动作切换保留上一帧，只在首次加载或更换动画包时展示占位。
     const avatarLoading = !collapsed && (bundleManifestLoading || !appearanceResolved || (media && readyBundleURL !== bundleManifestURL));
     const showBuiltinPoster = appearanceResolved && !collapsed && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (bundleManifestLoading || media);
-    const aspectRatio = live ? 0.75 : imageAvatar ? 0.72 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
+    const aspectRatio = live ? 0.75 : cat ? 1 : imageAvatar ? 0.72 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
     const largeAvatar = live || media || bundleManifestLoading || imageAvatar;
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
@@ -156,7 +158,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     const minRight = matchPath("/admin/channels", pathname) ? 44 : 0;
     // 收起后只留小圆球入口：不加载 Live2D / 动画，也不挡画布。位置以右下角为锚点，收起展开不跳位。
     const keepsAvatarSize = largeAvatar && !collapsed;
-    const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor) : 76;
+    const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? resolveAgentLauncherAvatarHeight(cat ? huahuaCatHeight(appearance.avatarHeight) : appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor) : 76;
     const width = capsule ? Math.min(180, 52 + Array.from(capsuleText).length * 14) : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
     const compactParser = inParser && viewport.width < 768 && collapsed;
     const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, inCanvasEditor, minRight, compactParser ? 20 : undefined);
@@ -164,7 +166,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     // 大形象的外框大多是透明像素：外框不接收指针，只有身体热区可点、可拖，透明处的点击落到下面的页面。
     // 键盘聚焦与激活仍在按钮上；小圆球和默认 76px 入口整块可点。
     const bodyHitOnly = keepsAvatarSize;
-    const hitInset = bodyHitOnly && (!avatarLoading || showBuiltinPoster) ? AGENT_LAUNCHER_HIT_INSET : null;
+    const hitInset = bodyHitOnly && (!avatarLoading || showBuiltinPoster) ? (cat ? HUAHUA_CAT_HIT_INSET : AGENT_LAUNCHER_HIT_INSET) : null;
     const showToggle = !hidden && (largeAvatar || collapsed) && (!avatarLoading || showBuiltinPoster);
     return (
         <>
@@ -181,6 +183,7 @@ export const AgentLauncher = memo(function AgentLauncher({
                     avatarLoading && "is-loading",
                     reducedMotion && "is-reduced-motion",
                     bodyHitOnly && "is-body-hit",
+                    keepsAvatarSize && cat && "is-huahua-cat",
                     keepsAvatarSize && live && "canvas-agent-launcher-live2d",
                     keepsAvatarSize && (media || bundleManifestLoading || imageAvatar) && "canvas-agent-launcher-media",
                 )}
@@ -201,9 +204,11 @@ export const AgentLauncher = memo(function AgentLauncher({
                 {showBuiltinPoster ? <img src="/doll/mascot-idle.webp" className="canvas-agent-launcher-poster" alt="" aria-hidden="true" draggable={false} width={320} height={288} /> : null}
                 {capsule ? (
                     <>
-                        <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={22} />
+                        {cat ? <HuahuaCat size={28} /> : <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={22} />}
                         <span className="canvas-agent-launcher-capsule-text">{capsuleText}</span>
                     </>
+                ) : cat && (collapsed || compactOrb) ? (
+                    <HuahuaCat size={38} />
                 ) : collapsed || compactOrb ? (
                     <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={30} color="#7164f6" />
                 ) : !appearanceResolved ? null : imageAvatar ? (
@@ -277,6 +282,8 @@ export const AgentLauncher = memo(function AgentLauncher({
 const AGENT_LAUNCHER_COLLAPSED_KEY = "canvas:agent-launcher-collapsed:v1";
 const AGENT_LAUNCHER_COLLAPSED_SIZE = 48;
 /** 大形象身体热区相对外框的内缩比例（上 / 左右 / 下），大致覆盖人物躯干与头部。 */
+/** 小猫正脸几乎占满外框，只让出耳朵两侧和下巴的透明处。 */
+const HUAHUA_CAT_HIT_INSET = { top: 0.08, side: 0.04, bottom: 0.08 };
 const AGENT_LAUNCHER_HIT_INSET = { top: 0.15, side: 0.22, bottom: 0.04 };
 
 function readAgentLauncherCollapsed() {
@@ -365,7 +372,7 @@ export function AgentHeader({
             <div className="min-w-0 flex-1">
                 <button type="button" className="agent-panel-title-button" onClick={onHistory} aria-label={`历史对话，当前：${title}`} title="切换历史对话">
                     <span className="agent-panel-mark" aria-hidden="true">
-                        <Clapperboard className="size-4" />
+                        {isHuahuaCat(appearance) ? <HuahuaCat size={22} /> : <Clapperboard className="size-4" />}
                     </span>
                     <span className="agent-panel-title">{title}</span>
                     <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />

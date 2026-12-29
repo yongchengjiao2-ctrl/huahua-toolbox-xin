@@ -57,6 +57,7 @@ export type AgentAvatarPreset = {
 
 /** 内置静态卡通形象：不依赖上传动画包，只用 WebP + CSS 呼吸。 */
 export const AGENT_AVATAR_PRESETS: AgentAvatarPreset[] = [
+    { id: "huahua-cat", label: "花花小猫", description: "花花的 Logo 小猫，默认形象", image: "/doll/presets/huahua-cat.webp", accent: "#e8963f" },
     { id: "bluefox", label: "蓝狐", description: "蓝发兽耳少女，清爽活泼", image: "/doll/presets/bluefox.webp", accent: "#5d8df5" },
     { id: "orangecat", label: "橘猫管家", description: "戴领结的圆脸橘猫，稳重机灵", image: "/doll/presets/orangecat.webp", accent: "#e48b3a" },
     { id: "robot", label: "小绿机器人", description: "绿色圆头机器人，轻量可靠", image: "/doll/presets/robot.webp", accent: "#37b56b" },

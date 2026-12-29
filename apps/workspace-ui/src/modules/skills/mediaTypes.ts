@@ -108,21 +108,6 @@ export interface AssetLocalSaveResult {
   savedAt: string;
 }
 
-export interface AssetCanvasImportResult {
-  assetId: string;
-  assetName: string;
-  assetKind: MediaAssetKind;
-  targetRoomId: string;
-  nodes: any[];
-  edges: any[];
-  importedToRoom: boolean;
-  syncedToYingce: boolean;
-  yingceAssetPath?: string;
-  yingceSyncedPaths?: string[];
-  yingceSyncWarning?: string;
-  importsCount: number;
-}
-
 export const DEFAULT_IMAGE_CATEGORIES = [
   "角色设定",
   "场景原画",
@@ -140,7 +125,7 @@ export const DEFAULT_VOICE_CATEGORIES = [
 ];
 
 export const ASSET_VISIBILITY_OPTIONS: Array<{ value: AssetVisibility; label: string; short: string }> = [
-  { value: "public", label: "公开共享（社区所有创作者可见、保存与连画布）", short: "公开共享" },
+  { value: "public", label: "公开共享（社区所有创作者可见、保存与放进画布）", short: "公开共享" },
   { value: "team", label: "团队共享（团队/登录成员共享使用）", short: "团队共享" },
   { value: "local", label: "仅自己本地私存（不对外公开，同时留存本机目录）", short: "本地私存" },
 ];

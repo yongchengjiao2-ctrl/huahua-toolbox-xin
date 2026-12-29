@@ -6,6 +6,8 @@ import { ArrowUpRight, FolderOpen, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { AgentOrb } from "@/components/ui/agent-orb";
+import { HuahuaCat, isHuahuaCat } from "@/huahua/cat-avatar";
+import { useEffectiveCanvasAppearance } from "@/stores/use-appearance-preferences-store";
 import { canvasDraftNavigationState, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
@@ -14,6 +16,7 @@ import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
 export function CreationAgentEntry() {
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const appearance = useEffectiveCanvasAppearance();
     const { openAuth } = useAuthEntry();
     const { message } = App.useApp();
     const hydrated = useCanvasStore((state) => state.hydrated);
@@ -55,7 +58,7 @@ export function CreationAgentEntry() {
     return (
         <section className="creation-agent-entry" aria-label={t("create.agentEntry.region")}>
             <div className="creation-agent-orb" aria-hidden>
-                <AgentOrb size={88} />
+                {isHuahuaCat(appearance) ? <HuahuaCat size={88} /> : <AgentOrb size={88} />}
             </div>
             <div className="creation-agent-copy">
                 <span className="creation-agent-eyebrow">CANVAS AGENT</span>

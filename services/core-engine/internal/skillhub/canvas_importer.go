@@ -49,6 +49,10 @@ func (s *Service) ImportSkillToCanvas(actor Actor, req CanvasImportRequest, onIm
 	if roomID == "" {
 		roomID = "default"
 	}
+	// 和详情接口同一套权限：别人的本地私存技能不能借「入画布」读到。
+	if _, err := s.GetSkill(actor, id); err != nil {
+		return nil, err
+	}
 
 	s.mu.RLock()
 	skill, ok := s.skills[id]
@@ -63,6 +67,18 @@ func (s *Service) ImportSkillToCanvas(actor Actor, req CanvasImportRequest, onIm
 	// Cloud-core skills may only be invoked by authenticated users via controlled cloud canvas import.
 	if snapshot.Visibility == VisibilityPaidCloudOnly && !actor.LoggedIn {
 		return nil, newSkillError(http.StatusUnauthorized, ErrCodeUnauthorized, "云端核心受控规范需登录后方可在花花画布中受控调用", nil)
+	}
+
+	if req.RecordOnly {
+		payload := &CanvasImportPayload{SkillID: snapshot.ID, SkillName: snapshot.Name, SkillKind: snapshot.Kind, NodeIDMap: map[string]string{}, Nodes: []CanvasImportNode{}, Edges: []CanvasImportEdge{}, ImportedAt: s.now()}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if cur, exists := s.skills[id]; exists {
+			cur.ImportsCount++
+			payload.ImportsCount = cur.ImportsCount
+			_ = s.persistLocked()
+		}
+		return payload, nil
 	}
 
 	payload := buildCanvasPayloadFromSkill(snapshot, roomID, req.AnchorX, req.AnchorY, s.now())

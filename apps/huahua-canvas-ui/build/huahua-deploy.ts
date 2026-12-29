@@ -154,6 +154,23 @@ export function huahuaOrphanPublicDirs(webDir: string): Plugin {
     };
 }
 
+/** HC-27：默认助手形象换成花花小猫后，上游蓝发小人的视频和占位图不再使用，不进产物；源码目录保留，方便跟进上游。 */
+export function isLegacyMascotFile(name: string) {
+    return name === "avatar.json" || /^mascot-[\w-]+\.(?:mp4|webp)$/.test(name);
+}
+
+export function huahuaLegacyMascot(): Plugin {
+    return {
+        name: "huahua-legacy-mascot",
+        apply: "build",
+        writeBundle(options) {
+            const doll = options.dir ? resolve(options.dir, "doll") : "";
+            if (!doll || !existsSync(doll)) return;
+            for (const name of readdirSync(doll)) if (isLegacyMascotFile(name)) rmSync(resolve(doll, name), { force: true });
+        },
+    };
+}
+
 /**
  * 欢迎页的贡献者名单读取上游仓库根目录的 README.md（HC-01 没有引入，花花画布也关闭了欢迎页）。
  * 文件不存在时给一个空字符串模块，名单为空，构建照常进行。

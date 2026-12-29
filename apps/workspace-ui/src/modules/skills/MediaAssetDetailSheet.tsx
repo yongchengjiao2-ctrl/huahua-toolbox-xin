@@ -20,7 +20,6 @@ import { navigate } from "@/core/router";
 import { Badge, Button, Divider, KeyValue, SectionTitle, Select, Sheet, Tag, toast } from "@/ui";
 import {
   ASSET_VISIBILITY_OPTIONS,
-  IMAGE_NODE_KIND_OPTIONS,
   formatBytesShort,
   formatDurationShort,
   visibilityLabel,
@@ -31,11 +30,10 @@ import s from "./SkillHub.module.css";
 
 interface Props {
   asset: MediaAsset | null;
-  importing: boolean;
   savingLocal: boolean;
   changingVis: boolean;
   onClose: () => void;
-  onImportCanvas: (asset: MediaAsset, nodeKind?: string) => void;
+  onImportCanvas: (asset: MediaAsset) => void;
   onSaveLocal: (asset: MediaAsset) => void;
   onChangeVisibility: (asset: MediaAsset, nextVis: AssetVisibility) => void;
   onDownload: (asset: MediaAsset, fileId?: string) => void;
@@ -45,7 +43,6 @@ interface Props {
 
 export function MediaAssetDetailSheet({
   asset,
-  importing,
   savingLocal,
   changingVis,
   onClose,
@@ -57,14 +54,10 @@ export function MediaAssetDetailSheet({
   onDelete,
 }: Props) {
   const [activeFileIdx, setActiveFileIdx] = useState(0);
-  const [importNodeKind, setImportNodeKind] = useState<string>("character");
 
   useEffect(() => {
     setActiveFileIdx(0);
-    if (asset) {
-      setImportNodeKind(asset.canvasNodeKind || (asset.kind === "voice" ? "audio" : "character"));
-    }
-  }, [asset?.id, asset?.canvasNodeKind, asset?.kind]);
+  }, [asset?.id]);
 
   if (!asset) return null;
 
@@ -136,8 +129,8 @@ export function MediaAssetDetailSheet({
                 去配音工坊
               </Button>
             )}
-            <Button variant="soft" size="sm" icon={<Zap />} disabled title="暂不支持从这里直接放进画布。图片和视频可以在画布的素材选择里，从「花花素材库」选用">
-              入画布（暂不支持）
+            <Button variant="soft" size="sm" icon={<Zap />} onClick={() => onImportCanvas(asset)}>
+              {files.length > 1 ? `入画布 (${files.length})` : "入画布"}
             </Button>
           </div>
         </div>
@@ -221,21 +214,8 @@ export function MediaAssetDetailSheet({
           </div>
         )}
 
-        {/* 画布连接模式选择 + 共享/本地私存一键切换 */}
+        {/* 共享/本地私存一键切换 */}
         <div className={s.detailControlBox}>
-          {!isVoice && !isVideo && (
-            <div className="hh-row-wrap hh-between hh-gap-2">
-              <span className="hh-xs hh-muted">连入画布节点类型</span>
-              <Select
-                size="sm"
-                value={importNodeKind}
-                options={IMAGE_NODE_KIND_OPTIONS}
-                onChange={(e) => setImportNodeKind(e.target.value)}
-                style={{ minWidth: 210 }}
-              />
-            </div>
-          )}
-
           {canManage && (
             <div className="hh-row-wrap hh-between hh-gap-2">
               <span className="hh-xs hh-muted">共享 / 私存状态（随时切换）</span>
