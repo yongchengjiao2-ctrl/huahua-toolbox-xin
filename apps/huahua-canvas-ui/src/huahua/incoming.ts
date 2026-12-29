@@ -94,6 +94,29 @@ export function incomingTotal(request: IncomingRequest) {
     return request.assets.reduce((sum, asset) => sum + asset.files.length, 0) + request.texts.length + (request.skill ? 1 : 0);
 }
 
+const SKILL_PREFILL = /[ \t]*请按技能「[^」]*」@\[node:[^\]]+\] 的步骤来做：[ \t]*/gu;
+
+/** 技能放好后预填到助手输入框的话。 */
+export function skillPrefill(name: string, token: string) {
+    // 名字写在前面：对话标题取开头几个字，不会显示成一串节点编号。
+    return `请按技能「${name.replace(/[「」]/g, "").slice(0, 60)}」${token} 的步骤来做：`;
+}
+
+/** 又用了一个技能时，去掉上一条还没发出去的技能引用（它可能指着另一张画布的节点），用户自己写的字保留。 */
+export function dropUnsentSkillPrefill(draft: string, next: string) {
+    return next.match(SKILL_PREFILL) ? draft.replace(SKILL_PREFILL, " ").trim() : draft;
+}
+
+type Box = { position: { x: number; y: number }; width: number; height: number };
+
+/** 画布里已有内容时放到最右边的空处，不盖住原来的节点；空画布返回 undefined，用默认的视野中央。 */
+export function freeSpotBeside(nodes: readonly Box[] | undefined) {
+    if (!nodes?.length) return undefined;
+    const right = Math.max(...nodes.map((node) => node.position.x + node.width));
+    const top = Math.min(...nodes.map((node) => node.position.y));
+    return { x: right + 400, y: top + 260 };
+}
+
 export type InsertedNode = { nodeId: string };
 export type IncomingCanvas = {
     insertAssets: (payloads: InsertAssetPayload[]) => Promise<InsertedNode[]>;

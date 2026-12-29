@@ -1,9 +1,10 @@
 // HC-27：接收工具箱「入画布」的内容，让用户选放进哪张画布，然后真正放进去。
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { App, Modal } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { FilePlus2, PanelsTopLeft } from "lucide-react";
 import { useNavigate } from "react-router";
+import { create } from "zustand";
 
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
@@ -13,7 +14,7 @@ import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { huahuaAssetToInsertPayload } from "./canvas-assets";
 import { isHostWindowMessage, postToHost } from "./host-bridge";
-import { incomingTotal, insertIncoming, parseIncomingRequest, type IncomingRequest, type IncomingStatus } from "./incoming";
+import { freeSpotBeside, incomingTotal, insertIncoming, parseIncomingRequest, skillPrefill, type IncomingRequest, type IncomingStatus } from "./incoming";
 import { consumeHuahuaAutoOpen } from "./sso";
 
 const OPEN_TIMEOUT_MS = 45_000;
@@ -37,15 +38,15 @@ function waitForCanvas(canvasId: string): Promise<void> {
     });
 }
 
+// 从画布列表进到画布时整个工作台会重新挂载，队列放在组件外面，选择框和进行中的放入才不会丢。
+const useIncomingStore = create<{ queue: IncomingRequest[]; busy: boolean }>(() => ({ queue: [], busy: false }));
 const handled = new Set<string>();
 
 export function HuahuaIncomingHost() {
     const { message } = App.useApp();
     const navigate = useNavigate();
-    const [queue, setQueue] = useState<IncomingRequest[]>([]);
-    const [busy, setBusy] = useState(false);
-    const busyRef = useRef(false);
-    const request = queue[0];
+    const request = useIncomingStore((state) => state.queue[0]);
+    const busy = useIncomingStore((state) => state.busy);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const sessionHydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
@@ -64,7 +65,7 @@ export function HuahuaIncomingHost() {
             const incoming = parseIncomingRequest(event.data);
             if (!incoming || handled.has(incoming.id)) return;
             handled.add(incoming.id);
-            setQueue((items) => [...items, incoming]);
+            useIncomingStore.setState((state) => ({ queue: [...state.queue, incoming] }));
         };
         window.addEventListener("message", onMessage);
         postToHost({ type: "huahua:canvas-ready", path: window.location.pathname });
@@ -73,13 +74,12 @@ export function HuahuaIncomingHost() {
 
     const finish = (target: IncomingRequest, status: IncomingStatus, inserted = 0) => {
         postToHost({ type: "huahua:use-in-canvas-result", id: target.id, status, inserted, total: incomingTotal(target) });
-        setQueue((items) => items.filter((item) => item.id !== target.id));
+        useIncomingStore.setState((state) => ({ queue: state.queue.filter((item) => item.id !== target.id) }));
     };
 
     const place = async (target: IncomingRequest, canvasId: string) => {
-        if (busyRef.current) return;
-        busyRef.current = true;
-        setBusy(true);
+        if (useIncomingStore.getState().busy) return;
+        useIncomingStore.setState({ busy: true });
         const key = `huahua-incoming-${target.id}`;
         message.loading({ key, content: `正在把「${target.title}」放进画布…`, duration: 0 });
         try {
@@ -97,12 +97,12 @@ export function HuahuaIncomingHost() {
                     insertAssets: async (payloads) => {
                         const insert = live()?.insertAgentAssets;
                         if (!insert) throw new Error("这张画布现在不能放入内容");
-                        return insert(payloads);
+                        return insert(payloads, freeSpotBeside(live()?.canvasNodes));
                     },
                     insertMarkdown: (markdown, title) => {
                         const insert = live()?.insertAgentMarkdown;
                         if (!insert) throw new Error("这张画布现在不能放入内容");
-                        return insert(markdown, title);
+                        return insert(markdown, title, freeSpotBeside(live()?.canvasNodes));
                     },
                 },
                 huahuaAssetToInsertPayload,
@@ -113,7 +113,7 @@ export function HuahuaIncomingHost() {
             // 新节点要等画布渲染一次才能定位。
             window.setTimeout(() => live()?.onFocusNode?.(first), 300);
             const canUseAgent = Boolean(result.skillNodeId) && !workspaceTeamId;
-            if (result.skillNodeId && canUseAgent) useGlobalAgentStore.getState().requestPrefill({ text: `请按技能 ${canvasNodeMentionToken(result.skillNodeId)} 的步骤来做：` });
+            if (result.skillNodeId && canUseAgent) useGlobalAgentStore.getState().requestPrefill({ text: skillPrefill(target.skill!.name, canvasNodeMentionToken(result.skillNodeId)) });
             const notes = [
                 result.failures.length ? `有 ${result.failures.length} 个没有放入：${result.failures[0]}` : "",
                 target.skill?.notice || "",
@@ -127,8 +127,7 @@ export function HuahuaIncomingHost() {
             message.error({ key, content: error instanceof Error ? error.message : "放入画布失败", duration: 8 });
             finish(target, "failed");
         } finally {
-            busyRef.current = false;
-            setBusy(false);
+            useIncomingStore.setState({ busy: false });
         }
     };
 

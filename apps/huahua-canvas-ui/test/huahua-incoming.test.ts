@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { incomingAssetFiles, incomingTotal, insertIncoming, parseIncomingRequest } from "../src/huahua/incoming";
+import { dropUnsentSkillPrefill, freeSpotBeside, incomingAssetFiles, incomingTotal, insertIncoming, parseIncomingRequest, skillPrefill } from "../src/huahua/incoming";
 
 const message = (request: unknown) => ({ type: "huahua:use-in-canvas", request });
 const image = { id: "ast_1", name: "女主", kind: "image", files: [{ id: "f1", label: "正面", width: 640, height: 480 }, { id: "f 2", label: "侧面" }] };
@@ -45,5 +45,21 @@ describe("HC-27 入画布消息", () => {
         const canvas = { insertAssets: async () => (calls++, []), insertMarkdown: () => "x" };
         await expect(insertIncoming(request, canvas, async (asset) => ({ kind: "image", dataUrl: "", title: asset.name }), () => false)).rejects.toThrow("画布已经切换");
         expect(calls).toBe(0);
+    });
+
+    test("画布里已有内容时放到右边空处", () => {
+        expect(freeSpotBeside([])).toBeUndefined();
+        const spot = freeSpotBeside([
+            { position: { x: 0, y: 100 }, width: 400, height: 300 },
+            { position: { x: -200, y: -50 }, width: 300, height: 300 },
+        ])!;
+        expect(spot).toEqual({ x: 800, y: 210 });
+    });
+
+    test("再用一个技能时去掉上一条没发的引用，用户自己写的字保留", () => {
+        const first = skillPrefill("分镜", "@[node:a]");
+        expect(dropUnsentSkillPrefill(first, skillPrefill("配「乐」", "@[node:b]"))).toBe("");
+        expect(dropUnsentSkillPrefill(`${first} 给我三个镜头`, skillPrefill("配「乐」", "@[node:b]"))).toBe("给我三个镜头");
+        expect(dropUnsentSkillPrefill(first, "@[node:c] ")).toBe(first);
     });
 });

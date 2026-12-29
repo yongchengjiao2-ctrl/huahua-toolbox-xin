@@ -191,7 +191,7 @@ function SettingsHome({ props, theme, onOpen }: { props: AgentSettingsProps; the
             <section>
                 <SettingLabel label="助手形象" hint="仅影响你的界面" />
                 <div className="space-y-1">
-                    <SettingRow theme={theme} icon={<UserRound className="size-4" />} title="Agent 小人" summary={`${avatarSummary} · 可切换默认、动态球、内置卡通或自定义`} onClick={() => onOpen("appearance")} />
+                    <SettingRow theme={theme} icon={<UserRound className="size-4" />} title="助手形象" summary={`${avatarSummary} · 可切换内置卡通、动态球或自定义`} onClick={() => onOpen("appearance")} />
                 </div>
             </section>
             <section>

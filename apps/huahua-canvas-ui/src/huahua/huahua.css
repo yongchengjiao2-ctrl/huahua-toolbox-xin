@@ -230,3 +230,8 @@ main.admin-unauthorized { display: grid; place-items: center; height: 100%; min-
     color: color-mix(in srgb, var(--foreground) 60%, transparent);
     font-size: 12px;
 }
+
+/* 正脸到下巴就结束，入口文字贴着下巴放，不会掉到屏幕外。 */
+.canvas-agent-launcher.is-huahua-cat > .canvas-agent-launcher-label:not(.canvas-agent-launcher-loading) {
+    bottom: -8px;
+}
