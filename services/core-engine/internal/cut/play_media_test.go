@@ -453,3 +453,106 @@ func TestPlayFileComesBack(t *testing.T) {
 		return v.Bad == "" && len(v.Picture) > 0 && v.Picture[0].Status == "ready"
 	})
 }
+
+// 做的时候原片坏着、回头看又在：分不清是闪断还是真坏。整份和小段先后失败，也都要自动再试；一直坏的试几次就停。
+func TestPlayFileFlickers(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	old := playAgain
+	playAgain = []time.Duration{200 * time.Millisecond, 300 * time.Millisecond, 400 * time.Millisecond}
+	defer func() { e.StopPlayJobs(""); playAgain = old }()
+	dir := t.TempDir()
+	p, _ := e.CreateProject("闪断", "16:9")
+	add := func(name string) (*Media, string, []byte) {
+		f := filepath.Join(dir, name+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=20:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		good, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID, "inUs": 8 * Second, "durationUs": Second})}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("读到一半断了"), 0o644); err != nil { // 文件在，但做不成
+			t.Fatal(err)
+		}
+		return ms[0], f, good
+	}
+	flick, path, good := add("闪断")
+	broken, _, _ := add("真坏")
+	// 格式是断开之前看过的
+	e.play.mu.Lock()
+	e.playReadyLocked()
+	for _, m := range []*Media{flick, broken} {
+		e.play.probes[playKey(m, false)] = &playProbe{done: true, ok: true, at: time.Now(), hasVideo: true, codec: "h264", pix: "yuv420p", wrap: "mp4", w: 640, h: 360, fps: 24, keyGap: 10}
+	}
+	e.play.mu.Unlock()
+	tried := func(m *Media) (files, most int) {
+		e.play.mu.Lock()
+		defer e.play.mu.Unlock()
+		for path, n := range e.play.tries {
+			if strings.HasPrefix(filepath.Base(path), playKey(m, false)) || strings.HasPrefix(filepath.Base(path), pieceKey(m)) {
+				files, most = files+1, max(most, n)
+			}
+		}
+		return
+	}
+	fixed := false
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 0, nil, nil)
+		if err != nil || time.Now().After(end) {
+			t.Fatalf("没做完：%+v %+v %v", m[flick.ID], m[broken.ID], err)
+		}
+		if n, _ := tried(flick); !fixed && n == 2 { // 整份和小段都失败过了，文件才回来
+			fixed = true
+			if err := os.WriteFile(path, good, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all := func(v *PlayMedia, status string) bool {
+			for _, f := range v.Picture {
+				if f.Status != status {
+					return false
+				}
+			}
+			return len(v.Picture) > 0
+		}
+		if fixed && all(m[flick.ID], "ready") && all(m[broken.ID], "failed") {
+			break
+		}
+	}
+	if _, n := tried(broken); n != len(playAgain) {
+		t.Errorf("真坏的重试了 %d 次，应为 %d 次", n, len(playAgain))
+	}
+	time.Sleep(800 * time.Millisecond) // 比最长的间隔久：不能还在重做
+	m, _ := e.PlayMedia(p.ID, 0, nil, nil)
+	if _, n := tried(broken); n != len(playAgain) || m[broken.ID].Picture[0].Status != "failed" {
+		t.Errorf("真坏的还在一直重做：%+v", m[broken.ID])
+	}
+}
+
+// 开工时原片不在：不算做不了，清掉重新看格式再做，不占重试次数。
+func TestPlayFileGoneAtStart(t *testing.T) {
+	e := testEngine(t)
+	e.play.mu.Lock()
+	e.playReadyLocked()
+	m := Media{ID: "m", Path: filepath.Join(t.TempDir(), "不在.mp4")}
+	j := &playJob{PlayFile: PlayFile{Status: "working"}, project: "p", media: m, ctx: context.Background(), path: filepath.Join(t.TempDir(), "x.mp4"), started: true}
+	e.play.jobs[j.path], e.play.probes[playKey(&m, false)] = j, &playProbe{done: true, ok: true}
+	e.play.busy++
+	e.play.mu.Unlock()
+	e.makePlayFile(context.Background(), j, laneWhole)
+	e.play.mu.Lock()
+	defer e.play.mu.Unlock()
+	if len(e.play.jobs) != 0 || len(e.play.probes) != 0 || len(e.play.tries) != 0 {
+		t.Errorf("应该清掉、重新看格式：%v %v %v", e.play.jobs, e.play.probes, e.play.tries)
+	}
+}

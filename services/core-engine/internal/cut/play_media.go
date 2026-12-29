@@ -119,6 +119,7 @@ type playJob struct {
 	ctx           context.Context
 	rank          int64 // 离播放头多远，近的先做
 	started       bool
+	waiting       bool // 没做成，过一会儿再试
 }
 
 type playWait struct {
@@ -135,6 +136,7 @@ type playJobs struct {
 	stop   map[string]context.CancelFunc
 	ctx    map[string]context.Context
 	at     map[string]int64    // 草稿 → 播放头最近在哪
+	tries  map[string]int      // 输出文件 → 没做成过几次
 	unseen map[string]playWait // 草稿 → 还没看过格式的素材里，离播放头最近的有多远
 	active [3]bool             // 小段画面、声音、整份画面，各一次只做一个，不和播放抢
 	pace   playPace
@@ -174,6 +176,7 @@ func (e *Engine) StopPlayJobs(keep string) {
 	for path, j := range e.play.jobs {
 		if j.project != keep || keep == "" {
 			delete(e.play.jobs, path)
+			delete(e.play.tries, path)
 		}
 	}
 	e.play.mu.Unlock()
@@ -184,6 +187,15 @@ func (e *Engine) StopPlayJobs(keep string) {
 		if n == 0 {
 			return
 		}
+	}
+}
+
+func (e *Engine) playReadyLocked() {
+	if e.play.jobs == nil {
+		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
+		e.play.slow, e.play.unseen, e.play.at = map[string]bool{}, map[string]playWait{}, map[string]int64{}
+		e.play.tries = map[string]int{}
+		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
 	}
 }
 
@@ -228,11 +240,7 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 	}
 	e.play.mu.Lock()
 	defer e.play.mu.Unlock()
-	if e.play.jobs == nil {
-		e.play.jobs, e.play.probes, e.play.broken = map[string]*playJob{}, map[string]*playProbe{}, map[string]bool{}
-		e.play.slow, e.play.unseen, e.play.at = map[string]bool{}, map[string]playWait{}, map[string]int64{}
-		e.play.stop, e.play.ctx = map[string]context.CancelFunc{}, map[string]context.Context{}
-	}
+	e.playReadyLocked()
 	for _, id := range broken {
 		if m := p.FindMedia(id); m != nil {
 			key := playKey(m, false)
@@ -390,7 +398,7 @@ func (e *Engine) piecesLeftLocked() bool {
 		return false
 	}
 	for _, j := range e.play.jobs {
-		if j.piece && j.Status == "working" && j.ctx.Err() == nil {
+		if j.piece && j.Status == "working" && !j.waiting && j.ctx.Err() == nil {
 			return true
 		}
 	}
@@ -639,8 +647,9 @@ func (e *Engine) probePlay(ctx context.Context, projectID string, m Media, pr *p
 	if v.bad != "" { // 不是格式的问题：文件回来以后照常播，之前没做成的也重新做
 		delete(e.play.broken, playKey(&m, false))
 		for path, j := range e.play.jobs {
-			if j.Status == "failed" && j.media.ID == m.ID && j.project == projectID {
+			if (j.Status == "failed" || j.waiting) && j.media.ID == m.ID && j.project == projectID {
 				delete(e.play.jobs, path)
+				delete(e.play.tries, path)
 			}
 		}
 	}
@@ -759,21 +768,56 @@ func (e *Engine) makePlayFile(ctx context.Context, j *playJob, lane int) {
 		}
 	}
 	began := time.Now()
-	err := e.encodePlay(ctx, j, func(v float64) { set(func() { j.Progress = v }) })
+	// 开工前和失败后都看一眼原片在不在：只看失败后的，文件刚好回来就会当成「真做不了」
+	_, gone := os.Stat(j.media.Path)
+	err := gone
+	if gone == nil {
+		if err = e.encodePlay(ctx, j, func(v float64) { set(func() { j.Progress = v }) }); err != nil && ctx.Err() == nil {
+			_, gone = os.Stat(j.media.Path)
+		}
+	}
 	set(func() {
-		if err != nil && ctx.Err() == nil {
-			j.Status = "failed"
-			if _, gone := os.Stat(j.media.Path); gone != nil { // 不是做不了，是原片被挪走、网络盘断了：重新看一眼，文件回来再做
-				delete(e.play.probes, playKey(&j.media, false))
-			}
+		if e.play.jobs[j.path] != j || ctx.Err() != nil {
+			return // 已经不要了，或切走了
+		}
+		if err != nil && gone == nil {
+			e.playFailedLocked(ctx, j)
 			return
 		}
-		if j.piece && err == nil {
+		delete(e.play.jobs, j.path)
+		if err != nil { // 不是做不了，是原片被挪走、网络盘断了：重新看一眼，文件回来再排队
+			delete(e.play.probes, playKey(&j.media, false))
+			return
+		}
+		delete(e.play.tries, j.path)
+		if j.piece {
 			e.play.pace.saw(j.work, time.Since(began))
 		}
-		if e.play.jobs[j.path] == j {
-			delete(e.play.jobs, j.path)
+	})
+}
+
+// playAgain 原片在、却没做成：可能是网络盘闪了一下，也可能真坏了，分不清。隔这么久自动再试，都不成才算做不了。
+var playAgain = []time.Duration{3 * time.Second, 10 * time.Second, 30 * time.Second}
+
+func (e *Engine) playFailedLocked(ctx context.Context, j *playJob) {
+	n := e.play.tries[j.path]
+	if n >= len(playAgain) {
+		j.Status = "failed"
+		return
+	}
+	e.play.tries[j.path] = n + 1
+	j.waiting, j.Progress = true, 0
+	time.AfterFunc(playAgain[n], func() {
+		e.play.mu.Lock()
+		if ctx.Err() != nil || e.play.jobs[j.path] != j {
+			e.play.mu.Unlock()
+			return
 		}
+		delete(e.play.jobs, j.path)
+		at := e.play.at[j.project]
+		e.play.mu.Unlock()
+		_, _ = e.PlayMedia(j.project, at, nil, nil)
+		e.sayPlay(j.project)
 	})
 }
 
