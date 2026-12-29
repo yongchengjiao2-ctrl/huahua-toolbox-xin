@@ -236,7 +236,12 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
 		s.E.uiOpened()
-		reply(w, map[string]bool{"ok": true}, s.E.SetActive(r.PathValue("id")))
+		id := r.PathValue("id")
+		err := s.E.SetActive(id)
+		if err == nil {
+			go func() { _, _ = s.E.PlayMedia(id, 0, nil, nil) }() // 界面还在画的时候就开始准备预览，早两秒
+		}
+		reply(w, map[string]bool{"ok": true}, err)
 	})
 	api("POST /api/cut/projects/{id}/local-edit", s.localEdit)
 	api("POST /api/cut/projects/{id}/ops", func(w http.ResponseWriter, r *http.Request) {
@@ -351,10 +356,11 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/projects/{id}/play/{name}", s.playFile)
 	api("POST /api/cut/playing", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
-			On bool `json:"on"`
+			On    bool `json:"on"`
+			Agent bool `json:"agent"`
 		}
 		if readJSON(w, r, &a) {
-			s.E.SetPlaying(a.On)
+			s.E.SetPlaying(a.On, a.Agent)
 			writeJSON(w, 200, map[string]bool{"ok": true})
 		}
 	})

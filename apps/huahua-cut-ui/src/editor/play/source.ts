@@ -59,9 +59,20 @@ export function reportSlow(p: Project, mid: string, weight: number) {
   slow.add(mid);
   askSources(p.id);
 }
-/** 直接播要等一秒以上、预览文件又正在做：播放时先垫引擎抽的画面往下走，不每次都停下来等 */
+/** 直接播要等半秒以上、预览文件又正在做：播放时先垫引擎抽的画面往下走，不每次都停下来等 */
 const heavy = new Set<string>();
-export const waitsPreview = (p: Project, mid?: string) => !!mid && heavy.has(mid) && !!playInfo(p, mid)?.picture?.some((f) => f.status === "working");
+/** 有做好的预览文件盖住这一段 */
+const covered = (list: PlayFile[] | undefined, c: Clip) => {
+  const a = c.inUs, b = c.kind === "freeze" ? a : a + sourceSpan(c);
+  return list?.find((x) => x.status === "ready" && x.file && x.fromUs <= a + 1000 && x.toUs >= b - 1000);
+};
+/** 这一段的预览还在做 */
+export const cooking = (p: Project, c: Clip) => {
+  const list = playInfo(p, c.mediaId)?.picture;
+  return !!list?.some((f) => f.status === "working") && !covered(list, c);
+};
+/** 有一份等过半秒以上，说明这台电脑解不动这类素材：其余要做预览文件的也不再硬解原片，省下来给编码 */
+export const waitsPreview = (p: Project, c: Clip) => heavy.size > 0 && cooking(p, c);
 export const playInfo = (p: Project, mid?: string): PlayMedia | undefined => {
   const s = useSources.getState();
   return s.id === p.id && mid ? s.media[mid] : undefined;
@@ -77,8 +88,7 @@ export function sourceOf(p: Project, c: Clip, kind: "video" | "audio", back: boo
   const rev = back ? reversedFile(p, c) : undefined;
   if (rev) return { src: rev.src, at: (x, t) => reversedFile(p, x)?.at(t) ?? rev.at(t), own: false };
   const info = playInfo(p, c.mediaId), list = kind === "audio" ? info?.sound : info?.picture;
-  const a = c.inUs, b = c.kind === "freeze" ? a : a + sourceSpan(c);
-  const f = list?.find((x) => x.status === "ready" && x.file && x.fromUs <= a + 1000 && x.toUs >= b - 1000);
+  const f = covered(list, c);
   if (!f) return { src: laneUrl(c.mediaId!, mediaUrl(p.id, c.mediaId!)), own: true };
   return {
     src: laneUrl(c.mediaId!, playUrl(p.id, f.file!)), own: false,
@@ -101,19 +111,19 @@ export function badSay(p: Project, mid: string): string {
   return `${name}暂时读不出来，正在重试`;
 }
 /** 后台还在做预览文件：好了几份、一共几份；没有在做的返回 undefined */
-export function preparing(s: { media: Record<string, PlayMedia> }): { done: number; total: number; part: number } | undefined {
-  const all = Object.values(s.media).flatMap((m) => m.picture || []), on = all.filter((f) => f.status === "working");
-  return on.length ? { done: all.length - on.length, total: all.length, part: Math.max(...on.map((f) => f.progress)) } : undefined;
+export function preparing(s: { media: Record<string, PlayMedia> }): { done: number; total: number } | undefined {
+  const all = Object.values(s.media).filter((m) => m.picture?.length), on = all.filter((m) => m.picture!.some((f) => f.status === "working")); // 按素材数，不按做了几小段
+  return on.length ? { done: all.length - on.length, total: all.length } : undefined;
 }
 
 /** 正在播放、外接工具正在剪、或用户手上正在动：告诉引擎后台编码让出 CPU；都歇下来再全速 */
 export function yieldWhileBusy() {
-  let told: boolean | undefined, hands = -Infinity;
+  let told = "", hands = -Infinity;
   const look = () => {
-    const s = useCut.getState(), busy = s.playing || !!livePlan(s) || performance.now() - hands < 2500;
-    if (busy === told) return;
-    told = busy;
-    void api.setPlaying(busy).catch(() => { told = undefined; });
+    const s = useCut.getState(), agent = !s.playing && !!livePlan(s), busy = s.playing || agent || performance.now() - hands < 2500, now = `${busy}${agent}`;
+    if (now === told) return;
+    told = now;
+    void api.setPlaying(busy, agent).catch(() => { told = ""; });
   };
   const touch = () => { hands = performance.now(); look(); };
   const kinds = ["pointerdown", "pointermove", "keydown", "wheel"] as const;

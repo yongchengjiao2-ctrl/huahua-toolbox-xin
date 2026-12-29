@@ -150,7 +150,7 @@ export class Pool {
 
   /** 播到这里等了很久：原片读不动 */
   slow(p: Project, mid: string, ms: number) {
-    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.source.own && s.kind === "video") return reportSlow(p, mid, ms > 1000 ? 100 : 2);
+    for (const s of this.slots.values()) if (s.mid === mid && s.live && s.source.own && s.kind === "video") return reportSlow(p, mid, ms > 500 ? 100 : 2);
   }
 
   ready(p: Project, mid: string, at: number) {

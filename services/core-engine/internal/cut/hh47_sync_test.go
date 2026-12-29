@@ -89,6 +89,17 @@ func TestHH47LegacyLoopback(t *testing.T) {
 	h.client = server.Client()
 	registerCloudRunners(h)
 	h.CloudURL, h.CloudTok, h.cloudUser = server.URL, "first", &CloudUser{ID: "one"}
+	t.Cleanup(func() { // 后台可能还在刷新目录、写缓存：连着 0.1 秒没有动静再删临时目录
+		for idle, end := 0, time.Now().Add(5*time.Second); idle < 5 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			h.mu.Lock()
+			if h.fetching || h.release != nil && h.release.fetching {
+				idle = 0
+			} else {
+				idle++
+			}
+			h.mu.Unlock()
+		}
+	})
 	events, stop := e.Hub.Subscribe()
 	defer stop()
 	wait := func(n int32, done func(*AICatalog) bool) {
@@ -96,8 +107,12 @@ func TestHH47LegacyLoopback(t *testing.T) {
 		state.Store(n)
 		h.syncedCatalog(true)
 		timeout := time.After(3 * time.Second)
+		again := time.NewTicker(100 * time.Millisecond) // 上一次刷新还没回来时，这次会被合并掉；软件里也是定时再查
+		defer again.Stop()
 		for {
 			select {
+			case <-again.C:
+				h.syncedCatalog(true)
 			case <-events:
 				cat := h.syncedCatalog(false)
 				if cat.Release != nil && done(cat) {

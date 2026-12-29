@@ -148,7 +148,7 @@ export const api = {
   /** 识别草稿里还没听过的视频，全部听完才返回 */
   hearAll: (pid: string, mediaId?: string) => req<{ count: number }>("POST", `/api/cut/projects/${pid}/speech`, { mediaId }),
   /** 告诉引擎正在播放：后台编码让出 CPU */
-  setPlaying: (on: boolean) => req("POST", "/api/cut/playing", { on }),
+  setPlaying: (on: boolean, agent: boolean) => req("POST", "/api/cut/playing", { on, agent }),
   clearPreviews: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-previews"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */

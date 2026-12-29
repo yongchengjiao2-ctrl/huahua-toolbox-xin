@@ -71,8 +71,8 @@ func TestPlayYield(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.SetPlaying(true)
-	defer e.SetPlaying(false)
+	e.SetPlaying(true, false)
+	defer e.SetPlaying(false, false)
 	first := ""
 	for end := time.Now().Add(60 * time.Second); ; time.Sleep(30 * time.Millisecond) {
 		m, err := e.PlayMedia(p.ID, 17*Second, nil, nil) // 播放头在第三段里
@@ -260,4 +260,299 @@ func TestPlayMedia(t *testing.T) {
 	wait("说明文件不在", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "missing" })
 	_ = os.Rename(small+".x", small)
 	wait("文件回来后恢复", func(m map[string]*PlayMedia) bool { return m[b.ID].Bad == "" })
+}
+
+// 先做马上要用的一小段，它和整份分开放；整份好了小段就删掉。
+func TestPlayPieces(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	dir := t.TempDir()
+	p, _ := e.CreateProject("小段", "16:9")
+	add := func(name string, ins ...int) *Media {
+		f := filepath.Join(dir, name+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=24:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, in := range ins {
+			if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID, "inUs": int64(in) * Second, "durationUs": Second})}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return ms[0]
+	}
+	e.SetPlaying(true, true) // 外接工具正在剪：不起小段，不和落片动画抢；剪完马上补
+	one, many := add("一处", 11), add("多处", 5, 8, 11, 14, 17, 20)
+	begun := func() (n int) {
+		e.play.mu.Lock()
+		defer e.play.mu.Unlock()
+		for _, j := range e.play.jobs {
+			if j.piece && j.started {
+				n++
+			}
+		}
+		return
+	}
+	for range 40 {
+		if _, err := e.PlayMedia(p.ID, 0, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if begun() > 0 {
+			t.Fatal("外接工具正在剪，不该做小段")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.SetPlaying(false, false)
+	if begun() == 0 {
+		t.Error("剪完了，应该马上开始做小段")
+	}
+	sawPiece := false
+	for end := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 0, nil, nil)
+		if err != nil || time.Now().After(end) {
+			t.Fatal("没做完", err)
+		}
+		for _, f := range m[one.ID].Picture {
+			if f.ToUs-f.FromUs < 4*Second {
+				sawPiece = true
+				if f.FromUs > 11*Second || f.ToUs < 12*Second {
+					t.Fatalf("小段 %d–%d 没盖住要用的 11–12 秒", f.FromUs, f.ToUs)
+				}
+			}
+		}
+		whole := func(x *Media) bool {
+			v := m[x.ID].Picture
+			return len(v) == 1 && v[0].Status == "ready" && v[0].FromUs == 0 && strings.HasPrefix(v[0].File, playKey(x, false))
+		}
+		if whole(one) && whole(many) {
+			break
+		}
+	}
+	if !sawPiece {
+		t.Error("没有先做马上要用的那一小段")
+	}
+	left, _ := filepath.Glob(filepath.Join(e.playDir(p.ID), "*.mp4"))
+	if len(left) != 2 {
+		t.Errorf("整份好了以后小段没删：%v", left)
+	}
+}
+
+// 播放中轮到时做不完的让给后面的：按刚做完的几段估快慢。
+func TestPlayPace(t *testing.T) {
+	var p playPace
+	hd, uhd := playProbe{w: 1920, h: 1080, fps: 24}, playProbe{w: 3840, h: 2160, fps: 24, keyGap: 10}
+	if a, b := hd.work(playRange{0, 4 * Second}), uhd.work(playRange{8 * Second, 12 * Second}); a != 4 || b != 32 {
+		t.Fatalf("要花的力气 %.1f、%.1f，应为 4 和 32", a, b)
+	}
+	for _, x := range []struct {
+		name        string
+		p           playProbe
+		times, cpus int
+		want        bool
+	}{
+		{"4K 用了四处，4 核", uhd, 4, 4, true},
+		{"4K 只用一处", uhd, 1, 4, false},
+		{"4K 用了四处，32 核跟得上", uhd, 4, 32, false},
+		{"1080P 关键帧隔 10 秒，用了十处", playProbe{w: 1920, h: 1080, fps: 24, keyGap: 10}, 10, 4, false},
+	} { // 每处播 1.5 秒，前后多留的一共 1.8 秒，素材 20 秒
+		one := x.p.work(playRange{8 * Second, 8*Second + 3300000})
+		if got := playAtOnce(one*float64(x.times), 1.5*float64(x.times), x.p.work(playRange{0, 20 * Second}), x.cpus); got != x.want {
+			t.Errorf("%s：做整份 %v，应为 %v", x.name, got, x.want)
+		}
+	}
+	p.saw(4, 2*time.Second)
+	if p.need(8) != 4*Second {
+		t.Fatalf("4 份花了 2 秒，8 份估成 %d 微秒", p.need(8))
+	}
+	p.saw(4, 6*time.Second)
+	if p.need(8) != 8*Second {
+		t.Fatalf("变慢以后应估成 8 秒，实际 %d 微秒", p.need(8))
+	}
+}
+
+// 引擎退出时，播放中被暂停的后台分析也要结束，不能残留。
+func TestStopQuiet(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	e.SetPlaying(true, false)
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.quietOutput(context.Background(), "-re", "-f", "lavfi", "-i", "testsrc2=d=600", "-f", "null", "-")
+		done <- err
+	}()
+	time.Sleep(600 * time.Millisecond) // 已经停住
+	select {
+	case err := <-done:
+		t.Fatal("不该这么快结束", err)
+	default:
+	}
+	e.StopQuiet()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("被结束的分析不能当成做完了")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("被暂停的进程没有结束")
+	}
+	if _, err := e.quietOutput(context.Background(), "-version"); err == nil {
+		t.Error("正在退出，不该再起新的")
+	}
+}
+
+// 做到一半原片被挪走：要说找不到，文件回来以后接着做好，不能一直停在失败。
+func TestPlayFileComesBack(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	f := filepath.Join(t.TempDir(), "a.mp4")
+	if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=6:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+		t.Fatal(string(b))
+	}
+	p, _ := e.CreateProject("回来", "16:9")
+	_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID})}); err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, ok func(*PlayMedia) bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+			m, err := e.PlayMedia(p.ID, 0, nil, nil)
+			if err != nil || time.Now().After(end) {
+				t.Fatalf("没等到%s：%+v %v", what, m[ms[0].ID], err)
+			}
+			if ok(m[ms[0].ID]) {
+				return
+			}
+		}
+	}
+	key := playKey(ms[0], false)
+	_ = os.Rename(f, f+".away")
+	e.play.mu.Lock() // 格式早就看过了，轮到做的时候文件刚好不在
+	if e.play.jobs == nil {
+		e.play.mu.Unlock()
+		_, _ = e.PlayMedia(p.ID, 0, nil, nil)
+		e.play.mu.Lock()
+	}
+	e.play.probes[key] = &playProbe{done: true, ok: true, at: time.Now(), hasVideo: true, codec: "h264", pix: "yuv420p", wrap: "mp4", w: 640, h: 360, fps: 24, keyGap: 6}
+	e.play.mu.Unlock()
+	until("找不到", func(v *PlayMedia) bool { return v.Bad == "missing" })
+	_ = os.Rename(f+".away", f)
+	until("重新做好", func(v *PlayMedia) bool {
+		return v.Bad == "" && len(v.Picture) > 0 && v.Picture[0].Status == "ready"
+	})
+}
+
+// 做的时候原片坏着、回头看又在：分不清是闪断还是真坏。整份和小段先后失败，也都要自动再试；一直坏的试几次就停。
+func TestPlayFileFlickers(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available {
+		t.Skip("没有 ffmpeg")
+	}
+	old := playAgain
+	playAgain = []time.Duration{200 * time.Millisecond, 300 * time.Millisecond, 400 * time.Millisecond}
+	defer func() { e.StopPlayJobs(""); playAgain = old }()
+	dir := t.TempDir()
+	p, _ := e.CreateProject("闪断", "16:9")
+	add := func(name string) (*Media, string, []byte) {
+		f := filepath.Join(dir, name+".mp4")
+		if b, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=20:r=24", "-c:v", "libx264", "-preset", "ultrafast", "-g", "250", "-pix_fmt", "yuv420p", f).CombinedOutput(); err != nil {
+			t.Fatal(string(b))
+		}
+		good, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ms, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("add_clip", map[string]any{"mediaId": ms[0].ID, "inUs": 8 * Second, "durationUs": Second})}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("读到一半断了"), 0o644); err != nil { // 文件在，但做不成
+			t.Fatal(err)
+		}
+		return ms[0], f, good
+	}
+	flick, path, good := add("闪断")
+	broken, _, _ := add("真坏")
+	// 格式是断开之前看过的
+	e.play.mu.Lock()
+	e.playReadyLocked()
+	for _, m := range []*Media{flick, broken} {
+		e.play.probes[playKey(m, false)] = &playProbe{done: true, ok: true, at: time.Now(), hasVideo: true, codec: "h264", pix: "yuv420p", wrap: "mp4", w: 640, h: 360, fps: 24, keyGap: 10}
+	}
+	e.play.mu.Unlock()
+	tried := func(m *Media) (files, most int) {
+		e.play.mu.Lock()
+		defer e.play.mu.Unlock()
+		for path, n := range e.play.tries {
+			if strings.HasPrefix(filepath.Base(path), playKey(m, false)) || strings.HasPrefix(filepath.Base(path), pieceKey(m)) {
+				files, most = files+1, max(most, n)
+			}
+		}
+		return
+	}
+	fixed := false
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		m, err := e.PlayMedia(p.ID, 0, nil, nil)
+		if err != nil || time.Now().After(end) {
+			t.Fatalf("没做完：%+v %+v %v", m[flick.ID], m[broken.ID], err)
+		}
+		if n, _ := tried(flick); !fixed && n == 2 { // 整份和小段都失败过了，文件才回来
+			fixed = true
+			if err := os.WriteFile(path, good, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all := func(v *PlayMedia, status string) bool {
+			for _, f := range v.Picture {
+				if f.Status != status {
+					return false
+				}
+			}
+			return len(v.Picture) > 0
+		}
+		if fixed && all(m[flick.ID], "ready") && all(m[broken.ID], "failed") {
+			break
+		}
+	}
+	if _, n := tried(broken); n != len(playAgain) {
+		t.Errorf("真坏的重试了 %d 次，应为 %d 次", n, len(playAgain))
+	}
+	time.Sleep(800 * time.Millisecond) // 比最长的间隔久：不能还在重做
+	m, _ := e.PlayMedia(p.ID, 0, nil, nil)
+	if _, n := tried(broken); n != len(playAgain) || m[broken.ID].Picture[0].Status != "failed" {
+		t.Errorf("真坏的还在一直重做：%+v", m[broken.ID])
+	}
+}
+
+// 开工时原片不在：不算做不了，清掉重新看格式再做，不占重试次数。
+func TestPlayFileGoneAtStart(t *testing.T) {
+	e := testEngine(t)
+	e.play.mu.Lock()
+	e.playReadyLocked()
+	m := Media{ID: "m", Path: filepath.Join(t.TempDir(), "不在.mp4")}
+	j := &playJob{PlayFile: PlayFile{Status: "working"}, project: "p", media: m, ctx: context.Background(), path: filepath.Join(t.TempDir(), "x.mp4"), started: true}
+	e.play.jobs[j.path], e.play.probes[playKey(&m, false)] = j, &playProbe{done: true, ok: true}
+	e.play.busy++
+	e.play.mu.Unlock()
+	e.makePlayFile(context.Background(), j, laneWhole)
+	e.play.mu.Lock()
+	defer e.play.mu.Unlock()
+	if len(e.play.jobs) != 0 || len(e.play.probes) != 0 || len(e.play.tries) != 0 {
+		t.Errorf("应该清掉、重新看格式：%v %v %v", e.play.jobs, e.play.probes, e.play.tries)
+	}
 }

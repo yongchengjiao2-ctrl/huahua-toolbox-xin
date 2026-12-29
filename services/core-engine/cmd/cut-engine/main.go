@@ -118,6 +118,7 @@ func main() {
 	}
 	go func() {
 		<-stop
+		eng.StopQuiet()
 		eng.StopPlayJobs("")
 		for _, l := range lanes {
 			_ = l.Close()

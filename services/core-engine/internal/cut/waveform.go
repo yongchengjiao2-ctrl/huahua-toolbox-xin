@@ -92,7 +92,7 @@ func (e *Engine) scanWave(ctx context.Context, path string, win int) ([]float32,
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startQuiet(cmd); err != nil {
 		return nil, fmt.Errorf("提取波形失败: %w", err)
 	}
 	peaks, readErr := wavePeaks(bufio.NewReaderSize(pipe, 1<<16), win)

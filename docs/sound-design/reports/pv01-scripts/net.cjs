@@ -14,6 +14,7 @@ module.exports = (engine, mode) => new Promise((done) => {
     const go = () => {
       const u = http.request({ host: '127.0.0.1', port: engine, path: q.url, method: q.method, headers: { ...q.headers, host: '127.0.0.1:' + engine, ...(q.headers.origin && { origin: 'http://127.0.0.1:' + engine }) }, agent }, (r) => {
         if (/\/api\/cut\/info/.test(q.url)) { const b = []; r.on('data', (x) => b.push(x)); return void r.on('end', async () => { let j = JSON.parse(Buffer.concat(b)); if (j.lanes) j.lanes = await Promise.all(j.lanes.map(lane)); s.writeHead(r.statusCode, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); }); }
+        if (q.headers.origin && r.headers['access-control-allow-origin']) r.headers['access-control-allow-origin'] = q.headers.origin; // 引擎只认自己的页面地址；不改回来，素材端口全被浏览器拒掉，退回去和别的请求挤一个端口
         s.writeHead(r.statusCode, r.headers);
         if (!(raw && nas)) { r.on('data', (b) => { if (clip) st.bytes += b.length; }); return void r.pipe(s); }
         r.on('data', (b) => { r.pause(); st.bytes += b.length; waiters.push({ n: b.length, go: () => { if (s.destroyed) return; if (s.write(b)) r.resume(); else s.once('drain', () => r.resume()); } }); }); r.on('end', () => waiters.push({ n: 0, go: () => s.end() }));
