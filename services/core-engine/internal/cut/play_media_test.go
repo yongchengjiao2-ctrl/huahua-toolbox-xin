@@ -71,8 +71,8 @@ func TestPlayYield(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.SetPlaying(true)
-	defer e.SetPlaying(false)
+	e.SetPlaying(true, false)
+	defer e.SetPlaying(false, false)
 	first := ""
 	for end := time.Now().Add(60 * time.Second); ; time.Sleep(30 * time.Millisecond) {
 		m, err := e.PlayMedia(p.ID, 17*Second, nil, nil) // 播放头在第三段里
@@ -286,7 +286,31 @@ func TestPlayPieces(t *testing.T) {
 		}
 		return ms[0]
 	}
+	e.SetPlaying(true, true) // 外接工具正在剪：不起小段，不和落片动画抢；剪完马上补
 	one, many := add("一处", 11), add("多处", 5, 8, 11, 14, 17, 20)
+	begun := func() (n int) {
+		e.play.mu.Lock()
+		defer e.play.mu.Unlock()
+		for _, j := range e.play.jobs {
+			if j.piece && j.started {
+				n++
+			}
+		}
+		return
+	}
+	for range 40 {
+		if _, err := e.PlayMedia(p.ID, 0, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if begun() > 0 {
+			t.Fatal("外接工具正在剪，不该做小段")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.SetPlaying(false, false)
+	if begun() == 0 {
+		t.Error("剪完了，应该马上开始做小段")
+	}
 	sawPiece := false
 	for end := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		m, err := e.PlayMedia(p.ID, 0, nil, nil)
@@ -357,7 +381,7 @@ func TestStopQuiet(t *testing.T) {
 	if !e.FFmpeg.Available {
 		t.Skip("没有 ffmpeg")
 	}
-	e.SetPlaying(true)
+	e.SetPlaying(true, false)
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.quietOutput(context.Background(), "-re", "-f", "lavfi", "-i", "testsrc2=d=600", "-f", "null", "-")

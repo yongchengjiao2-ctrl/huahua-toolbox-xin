@@ -118,12 +118,12 @@ export function preparing(s: { media: Record<string, PlayMedia> }): { done: numb
 
 /** 正在播放、外接工具正在剪、或用户手上正在动：告诉引擎后台编码让出 CPU；都歇下来再全速 */
 export function yieldWhileBusy() {
-  let told: boolean | undefined, hands = -Infinity;
+  let told = "", hands = -Infinity;
   const look = () => {
-    const s = useCut.getState(), busy = s.playing || !!livePlan(s) || performance.now() - hands < 2500;
-    if (busy === told) return;
-    told = busy;
-    void api.setPlaying(busy).catch(() => { told = undefined; });
+    const s = useCut.getState(), agent = !s.playing && !!livePlan(s), busy = s.playing || agent || performance.now() - hands < 2500, now = `${busy}${agent}`;
+    if (now === told) return;
+    told = now;
+    void api.setPlaying(busy, agent).catch(() => { told = ""; });
   };
   const touch = () => { hands = performance.now(); look(); };
   const kinds = ["pointerdown", "pointermove", "keydown", "wheel"] as const;

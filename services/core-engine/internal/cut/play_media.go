@@ -140,7 +140,7 @@ type playJobs struct {
 	pace   playPace
 	busy   int // 还在做的有几个
 	// playing：界面正在播放，编码要让出 CPU
-	playing atomic.Bool
+	playing, agent atomic.Bool
 	// quiet：播放时会被暂停的后台进程。引擎退出时要一起结束，被暂停的自己不会退
 	quiet   sync.Map
 	leaving atomic.Bool // 正在退出，不再起新的
@@ -338,7 +338,10 @@ func (e *Engine) PlayMedia(projectID string, atUs int64, broken, slow []string) 
 // pumpPlayLocked 空着就挑离播放头最近的一份开始做。
 func (e *Engine) pumpPlayLocked() {
 	for lane := range e.play.active {
-		if e.play.active[lane] || lane == laneWhole && e.play.active[lanePiece] {
+		if e.play.active[lane] || lane == lanePiece && e.play.agent.Load() { // 外接工具在剪：不起小段，剪完再补
+			continue
+		}
+		if lane == laneWhole && e.play.active[lanePiece] {
 			continue
 		}
 		var next *playJob
@@ -383,6 +386,9 @@ func (j *playJob) lane() int {
 
 // piecesLeftLocked 还有没做完的小段。
 func (e *Engine) piecesLeftLocked() bool {
+	if e.play.agent.Load() {
+		return false
+	}
 	for _, j := range e.play.jobs {
 		if j.piece && j.Status == "working" && j.ctx.Err() == nil {
 			return true
@@ -484,8 +490,15 @@ func (e *Engine) nearerUnseenLocked(j *playJob) bool {
 	return ok && w.rank < j.rank && time.Now().Before(w.until)
 }
 
-// SetPlaying 界面开始或停下播放。
-func (e *Engine) SetPlaying(on bool) { e.play.playing.Store(on) }
+// SetPlaying 界面在忙（播放、外接工具在剪、用户在动手）或歇下来。agent：外接工具正在剪、又没在播：不做小段，别的也让路，不和落片动画抢。
+func (e *Engine) SetPlaying(on, agent bool) {
+	e.play.playing.Store(on)
+	if was := e.play.agent.Swap(on && agent); was && !(on && agent) {
+		e.play.mu.Lock()
+		e.pumpPlayLocked()
+		e.play.mu.Unlock()
+	}
+}
 
 type playRange struct{ from, to int64 }
 
@@ -833,7 +846,7 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 		return err
 	}
 	start := startQuiet
-	if j.sound || j.piece { // 马上要用的：声音早做好就不用为了听它去读视频，小段晚了就赶不上
+	if (j.sound || j.piece) && !e.play.agent.Load() { // 马上要用的：声音早做好就不用为了听它去读视频，小段晚了就赶不上
 		start = startOwned
 	}
 	if err := start(cmd); err != nil {
@@ -842,7 +855,9 @@ func (e *Engine) encodePlay(ctx context.Context, j *playJob, progress func(float
 	done := make(chan struct{})
 	defer close(done)
 	if j.lane() == laneWhole {
-		go e.yieldToPlayer(cmd.Process, done, 60*time.Millisecond)
+		go e.yieldToPlayer(cmd.Process, done, 60*time.Millisecond, &e.play.playing, e.piecesLeft)
+	} else {
+		go e.yieldToPlayer(cmd.Process, done, 60*time.Millisecond, &e.play.agent, func() bool { return false })
 	}
 	last := time.Now()
 	for sc := bufio.NewScanner(pipe); sc.Scan(); {
@@ -912,8 +927,8 @@ func (e *Engine) ClearPlayFiles() (freed int64) {
 	return freed
 }
 
-// yieldToPlayer 界面在播放时把 CPU 让出来：每 200 毫秒只走 run 这么久，run 是 0 就停着；小段还没做完时也停着。停止播放就全速。
-func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Duration) {
+// yieldToPlayer busy 时把 CPU 让出来：每 200 毫秒只走 run 这么久，stay 成立时一直停着。歇下来就全速。
+func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Duration, busy *atomic.Bool, stay func() bool) {
 	e.play.quiet.Store(p, true)
 	if e.play.leaving.Load() {
 		_ = p.Kill()
@@ -931,7 +946,7 @@ func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Dur
 		}
 	}
 	for {
-		if !e.play.playing.Load() {
+		if !busy.Load() {
 			if !wait(100 * time.Millisecond) {
 				return
 			}
@@ -941,7 +956,7 @@ func (e *Engine) yieldToPlayer(p *os.Process, done <-chan struct{}, run time.Dur
 			return // 系统不让暂停：靠低优先级
 		}
 		ok := wait(200*time.Millisecond - run)
-		for ok && e.play.playing.Load() && (run == 0 || e.piecesLeft()) {
+		for ok && busy.Load() && stay() {
 			ok = wait(100 * time.Millisecond)
 		}
 		_ = holdProcess(p, false)
@@ -982,7 +997,7 @@ func (e *Engine) quietOutput(ctx context.Context, args ...string) (string, error
 		return "", err
 	}
 	done := make(chan struct{})
-	go e.yieldToPlayer(cmd.Process, done, 0)
+	go e.yieldToPlayer(cmd.Process, done, 0, &e.play.playing, func() bool { return true })
 	err := cmd.Wait()
 	close(done)
 	if ctx.Err() != nil {

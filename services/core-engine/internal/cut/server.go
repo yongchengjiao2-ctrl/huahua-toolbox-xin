@@ -356,10 +356,11 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/projects/{id}/play/{name}", s.playFile)
 	api("POST /api/cut/playing", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
-			On bool `json:"on"`
+			On    bool `json:"on"`
+			Agent bool `json:"agent"`
 		}
 		if readJSON(w, r, &a) {
-			s.E.SetPlaying(a.On)
+			s.E.SetPlaying(a.On, a.Agent)
 			writeJSON(w, 200, map[string]bool{"ok": true})
 		}
 	})
