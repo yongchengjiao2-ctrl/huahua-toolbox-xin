@@ -1,3 +1,4 @@
+import { previewSkin } from "./skin";
 import { useKeys } from "./Shortcuts";
 import { ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
@@ -109,7 +110,7 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
   ctx.translate(W / 2 + tr.x * W / 2 + (Math.random() - 0.5) * shake * W, H / 2 - tr.y * H / 2 + (Math.random() - 0.5) * shake * H);
   ctx.rotate((tr.rotation * Math.PI) / 180);
   const fx = clipFxNow(c0, t, st.fps);
-  if (fx.length) {
+  if (fx.length || (c.grade?.beauty ?? 0) > 0) {
     // 有特效：画面先单独画好、做完特效，再摆到位。大小同导出：没有缩放关键帧时按缩放后的画
     const dpr = ctx.getTransform().a ? Math.hypot(ctx.getTransform().a, ctx.getTransform().b) : 1;
     const k0 = hasKeys(c, "x", "y", "scale", "rotation") || tr.scale > 4 ? 1 : tr.scale, k = Math.min(k0 * dpr, 4096 / Math.max(pw, ph));
@@ -123,6 +124,7 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
         if (src) g.drawImage(src, sx, sy, sw, sh, -cw / 2, -ch / 2, cw, ch);
         else { g.fillStyle = color!; g.fillRect(-cw / 2, -ch / 2, cw, ch); }
         g.filter = "none";
+        if (c.grade?.beauty) previewSkin(g, c.grade.beauty);
         if (c.grade?.vignette) shadeCorners(g, cw, ch, gradeAngle(c.grade.vignette));
       });
       ctx.drawImage(pic, (-pw * tr.scale) / 2, (-ph * tr.scale) / 2, pw * tr.scale, ph * tr.scale);

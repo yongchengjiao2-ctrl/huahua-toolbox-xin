@@ -15,6 +15,8 @@ export interface Cursor extends CrewStep {
   leaves?: number;
   /** 起点，第一帧时按素材卡片或落点附近算出 */
   origin?: { x: number; y: number };
+  preview?: boolean;
+  position?: { x: number; y: number };
 }
 
 export const crew = new Map<string, Cursor>();
@@ -123,3 +125,23 @@ export const timeline: { current?: TimelineProbe } = {};
 
 /** 跟随执行要缩放时，顺便告诉时间线缩完停在哪，同一帧里一起生效 */
 export const afterZoom: { scroll?: number } = {};
+
+// Preview cursors inspect existing clips or imported media; they do not
+// emit landing events, move the playhead or compete with an approved plan.
+export function previewDialogCrew(owner: string, steps: CrewStep[], travelMs: number) {
+  if (still() || [...crew.values()].some(c => !c.preview)) {
+    clearCrew(owner);
+    return;
+  }
+  const keys = new Set<string>();
+  steps.forEach((s, i) => {
+    const key = `${owner}:${i}`;
+    keys.add(key);
+    const previous = crew.get(key)?.position;
+    const c = add(key, s, travelMs);
+    c.preview = true;
+    c.origin = previous;
+  });
+  for (const key of crew.keys()) if (key.startsWith(owner + ":") && !keys.has(key)) crew.delete(key);
+  changed();
+}

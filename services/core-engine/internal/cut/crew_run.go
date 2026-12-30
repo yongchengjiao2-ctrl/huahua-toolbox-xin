@@ -704,6 +704,7 @@ func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, faile
 	e.mu.Lock()
 	pid := plan.ProjectID
 	var exports []ExportOptions
+	var dialogSnapshot *Project
 	undo := func(status, why string) {
 		e.restorePlanLocked(plan, before)
 		plan.Status, plan.Error = status, why
@@ -736,8 +737,21 @@ func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, faile
 		}
 		e.histFor(pid).pushUndo(before, "计划："+plan.Title, plan.ID)
 		plan.Status = "done"
+		note := plan.Notice
 		e.notePlanLocked(plan)
-		exports = planExports(plan)
+		if note != "" {
+			plan.Notice = note + plan.Notice
+		}
+		if plan.deferred != nil {
+			plan.deferredRev = e.projects[pid].Rev
+			plan.ExportLater = dialogResolution(plan.deferred.Resolution)
+		}
+		if plan.DialogExport {
+			// Pin the committed revision before allowing another queued edit.
+			dialogSnapshot = cloneProject(e.projects[pid])
+		} else {
+			exports = planExports(plan)
+		}
 		if plan.stream != nil {
 			plan.endHash = timelineHash(e.projects[pid])
 			plan.stream.learn(plan.Steps)
@@ -750,6 +764,10 @@ func (e *Engine) finishPlan(plan *EditPlan, before []byte, applied []bool, faile
 	plan.DoneAt, plan.paused = &now, false
 	e.releasePlanLocked(plan, finished)
 	e.mu.Unlock()
+	if dialogSnapshot != nil {
+		e.enqueueDialogExport(plan, dialogSnapshot)
+		return
+	}
 	e.publishPlan(plan.ID, pid)
 	for _, o := range exports {
 		if _, err := e.Export.Enqueue(pid, plan.Source, o); err != nil {

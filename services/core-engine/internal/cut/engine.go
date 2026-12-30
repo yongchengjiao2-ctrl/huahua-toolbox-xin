@@ -110,6 +110,7 @@ type Settings struct {
 	SoundMode           string  `json:"soundMode,omitempty"`
 	ConfirmMethod       bool    `json:"confirmMethod,omitempty"` // 一次性确认，不写入偏好文件
 	EditingSkill        string  `json:"editingSkill,omitempty"`
+	DialogAutoApply     bool    `json:"dialogAutoApply"`          // 对话改片默认预览，独立于 MCP
 	RequirePlanApproval bool    `json:"requirePlanApproval"`      // MCP 提交的剪辑计划需要在界面上点「执行」
 	Cursors             int     `json:"cursors"`                  // 1-16
 	Pace                float64 `json:"pace"`                     // 1 | 1.5 | 2 | 5

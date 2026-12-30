@@ -43,10 +43,16 @@ var models = []Pack{
 		Files:  []packFile{{"model.int8.onnx", 239233841}, {"tokens.txt", 315894}}},
 	{ID: packVAD, Path: "asr-models/silero_vad.onnx", Size: 643854,
 		SHA256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"},
-	{ID: packEnglish, Path: "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", Size: 482440461,
-		SHA256: "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
-		Files:  []packFile{{"encoder.int8.onnx", 652282309}, {"decoder.int8.onnx", 7257753}, {"joiner.int8.onnx", 1739080}, {"tokens.txt", 9384}}},
+	{ID: packEnglish, Path: "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", Size: 482423982,
+		SHA256: "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775",
+		Files:  []packFile{{"encoder.int8.onnx", 42502569}, {"encoder.int8.weights", 609820416}, {"decoder.int8.onnx", 7257753}, {"joiner.int8.onnx", 1739080}, {"tokens.txt", 9384}}},
 }
+
+// Prior Parakeet releases stored the weights in the encoder. Keep signed-off
+// offline archives and installed copies usable without a 482 MB redownload.
+var previousEnglish = Pack{ID: packEnglish, Path: "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", Size: 482440461,
+	SHA256: "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+	Files:  []packFile{{"encoder.int8.onnx", 652282309}, {"decoder.int8.onnx", 7257753}, {"joiner.int8.onnx", 1739080}, {"tokens.txt", 9384}}}
 
 var engines = []Pack{
 	{Platform: "windows/amd64", Path: "v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-no-tts.tar.bz2", Size: 32427158,
@@ -61,6 +67,9 @@ var engines = []Pack{
 }
 
 func init() {
+	for _, f := range previousEnglish.Files {
+		previousEnglish.Unpacked += f.Size
+	}
 	for _, list := range [][]Pack{models, engines} {
 		for i := range list {
 			p := &list[i]
@@ -106,10 +115,14 @@ func Packs(platform string, english bool) ([]Pack, bool) {
 func ThisPlatform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 func packBySum(sum string) (Pack, bool) {
-	all := append(slices.Clone(engines), models...)
+	all := importablePacks()
 	i := slices.IndexFunc(all, func(p Pack) bool { return p.SHA256 == sum })
 	if i < 0 {
 		return Pack{}, false
 	}
 	return all[i], true
+}
+
+func importablePacks() []Pack {
+	return append(append(slices.Clone(engines), models...), previousEnglish)
 }

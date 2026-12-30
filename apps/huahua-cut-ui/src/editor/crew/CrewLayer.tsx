@@ -239,7 +239,7 @@ export function CrewLayer() {
       if (!el) return;
       const now = performance.now();
       const live = [...crew.values()];
-      if (live.some((c) => !c.origin)) reveal(live.flatMap((c) => (c.target && c.landed === undefined ? [c.target] : [])));
+      if (live.some((c) => !c.origin && !c.preview)) reveal(live.flatMap((c) => (!c.preview && c.target && c.landed === undefined ? [c.target] : [])));
       const items = live.map((c) => {
         const to = place(c.target, c.landed !== undefined) ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.7 };
         c.origin ??= originOf(c, to);
@@ -248,6 +248,7 @@ export function CrewLayer() {
         const side = c.ordinal % 2 ? 1 : -1, origin = c.origin;
         const at = (t: number) => arc(origin, to, c.landed !== undefined && t >= c.landed ? 1 : ease(Math.min(1, Math.max(0, (t - c.born) / c.travelMs))), side);
         const pos = arc(origin, to, ease(k), side);
+        if (c.preview) c.position = pos;
         const node = el.querySelector<HTMLElement>(`[data-crew="${CSS.escape(c.key)}"]`);
         const label = node?.querySelector<HTMLElement>(".crew-label");
         return { c, node, label, k, to, at, x: pos.x, y: pos.y, w: label?.offsetWidth ?? 0, h: label?.offsetHeight ?? 0, dx: w * 0.7, dy: h * 0.9 };
@@ -294,12 +295,12 @@ export function CrewLayer() {
           <div key={c.key} style={color}>
             {landed && <i className="crew-box" data-crew-box={c.key} style={{ display: "none" }} />}
             {landed && <i className="crew-ring" data-crew-ring={c.key} style={{ display: "none" }} />}
-            {media && !landed && ( // 单独一层，垫在所有光标下面，不挡别人
+            {media && !landed && !c.preview && ( // 单独一层，垫在所有光标下面，不挡别人
               <span className="crew-carry" data-crew-carry={c.key} style={{ opacity: 0 }}>
                 <span className="crew-thumb">{media.kind === "audio" ? <AudioLines /> : <img src={thumbUrl(project.id, media.id, 0, 160)} alt="" />}</span>
               </span>
             )}
-            <div className="crew-cursor" data-crew={c.key} data-role={c.role} data-phase={landed ? "land" : "travel"} style={{ opacity: 0 }}>
+            <div className="crew-cursor" data-crew={c.key} data-role={c.role} data-phase={c.preview ? "preview" : landed ? "land" : "travel"} style={{ opacity: 0 }}>
               <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={cross ? { left: -w / 2, top: -h / 2 } : undefined}>{SHAPES[style]}</svg>
               <span className="crew-label"><Icon aria-hidden /><b>{c.roleName}{count[c.role] > 1 ? c.ordinal : ""}</b> {c.verb}</span>
             </div>

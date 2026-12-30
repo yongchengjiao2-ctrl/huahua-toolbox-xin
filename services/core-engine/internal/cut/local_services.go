@@ -203,6 +203,19 @@ func scenePlan(ctx context.Context, e *Engine, p *Project, in clipInput, progres
 	if len(clips) == 0 {
 		return nil, errors.New("没有可分割的视频，请选中视频并解锁对应轨道")
 	}
+	steps, err := e.sceneSteps(ctx, p, clips, in, progress, manual)
+	if err != nil {
+		return nil, err
+	}
+	if manual && len(steps) == 0 {
+		return json.Marshal(map[string]string{"message": "未发现新镜头切点，未改动时间线"})
+	}
+	return finishSceneCuts(e, p, clips, steps, "花花镜头分割", manual)
+}
+
+// Share real local detection, including source offsets and speed mapping, with
+// a dialog plan without applying or publishing an intermediate plan.
+func (e *Engine) sceneSteps(ctx context.Context, p *Project, clips []*Clip, in clipInput, progress func(float64), manual bool) ([]*PlanStep, error) {
 	var steps []*PlanStep
 	for ci, c := range clips {
 		m := p.FindMedia(c.MediaID)
@@ -253,10 +266,7 @@ func scenePlan(ctx context.Context, e *Engine, p *Project, in clipInput, progres
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if manual && len(steps) == 0 {
-		return json.Marshal(map[string]string{"message": "未发现新镜头切点，未改动时间线"})
-	}
-	return finishSceneCuts(e, p, clips, steps, "花花镜头分割", manual)
+	return steps, nil
 }
 
 func mustOp(typ string, args any) Op {

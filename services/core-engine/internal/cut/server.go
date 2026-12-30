@@ -530,12 +530,19 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/plans/{id}/sounds/{n}", s.planSound)
 	api("POST /api/cut/plans/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
-			Cursors int     `json:"cursors"`
-			Pace    float64 `json:"pace"`
-			Still   bool    `json:"still"` // 系统开启了减少动态效果：不演示移动
+			Cursors    int     `json:"cursors"`
+			Pace       float64 `json:"pace"`
+			WithExport bool    `json:"withExport"`
+			Still      bool    `json:"still"` // 系统开启了减少动态效果：不演示移动
 		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a)
-		reply(w, map[string]bool{"ok": true}, s.E.approvePlan(r.PathValue("id"), a.Cursors, a.Pace, a.Still))
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a); err != nil && err != io.EOF {
+			fail(w, 400, errors.New("确认参数有误"))
+			return
+		}
+		reply(w, map[string]bool{"ok": true}, s.E.approvePlan(r.PathValue("id"), a.Cursors, a.Pace, a.Still, a.WithExport))
+	})
+	api("POST /api/cut/plans/{id}/dialog-export", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.confirmDialogExport(r.PathValue("id")))
 	})
 	api("POST /api/cut/plans/{id}/discard", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.DiscardPlan(r.PathValue("id")))

@@ -35,7 +35,7 @@ export interface Grade {
   look?: string; intensity: number; /** 滤镜按 intensity 打折；没有的是老数据，照旧全强度。用 looks.ts 的 lookLevel 读 */ lookMix?: boolean; exposure: number; contrast: number; saturation: number;
   temperature: number; tint: number; highlights: number; midtones?: number; shadows: number;
   shadowWheel?: WheelPoint | null; midtoneWheel?: WheelPoint | null; highlightWheel?: WheelPoint | null;
-  sharpen?: number; vignette?: number;
+  sharpen?: number; vignette?: number; beauty?: number;
 }
 export interface Transition { kind: string; durationUs: number }
 export interface TextStyle {
@@ -113,6 +113,7 @@ export interface EditPlan {
   notes?: { title: string; text: string }[];
   /** 从空时间线剪出了成片，完成后提示导出 */
   offerExport?: boolean;
+  notice?: string; dialogExport?: boolean; dialogDirect?: boolean; exportLater?: string; exportJobId?: string; exportError?: string;
   /** 已整组撤销 */
   undone?: boolean;
   marks?: PlanMark[];
@@ -142,12 +143,13 @@ export interface ChatMsg {
   id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;
 }
 export interface ChatState {
+  live?: { text?: string; kinds?: string[]; translated?: number };
   /** 正在规划时已经看过的画面、排到第几步（AE-04 提供） */
   frames?: LookedFrame[]; draftSteps?: number; interrupted?: boolean;
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
-  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number;
+  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; dialogAutoApply?: boolean; cursors: number; pace: number;
   /** 执行时的光标样式 */
   cursorStyle?: "arrow" | "compact" | "crosshair";
   /** 执行时时间线不自动跟随 */

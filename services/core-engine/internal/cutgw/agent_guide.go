@@ -106,7 +106,11 @@ func checkAgentTarget(t agentTurn, in cutjob.Input) error {
 }
 
 func agentActionError(actions []cutjob.Action, in cutjob.Input) error {
-	switch cutjob.ValidateActions(actions, in) {
+	return actionIssue(cutjob.ValidateActions(actions, in))
+}
+
+func actionIssue(issue cutjob.ActionIssue) error {
+	switch issue {
 	case cutjob.ActionOK:
 		return nil
 	case cutjob.ActionTooMany:

@@ -184,6 +184,7 @@ func opSetBilingualCaptions(p *Project, raw json.RawMessage) (*OpResult, error) 
 		Replace bool           `json:"replace"`
 		Y       *float64       `json:"y"` // 中文那行的位置，0 最上，1 最下
 		Exact   bool           `json:"exact"`
+		Wrap    bool           `json:"wrap,omitempty"` // 对话字幕保留听写断句，只在同一条里换行。
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -258,12 +259,29 @@ func opSetBilingualCaptions(p *Project, raw json.RawMessage) (*OpResult, error) 
 	h := float64(max(p.Height, 1))
 	enY := y - (enPx+zhPx)*bilingualLine/2/h
 	res := &OpResult{TrackID: tracks[0].ID, AtUs: cues[0].StartUs}
-	pieces := layoutBilingual(p, cues)
+	var pieces []bilingualPiece
+	if a.Wrap {
+		pieces, err = wrapDialogBilingual(p, cues)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		pieces = layoutBilingual(p, cues)
+	}
 	for _, v := range pieces {
+		yZH, yEN := y, enY
+		if a.Wrap {
+			// Anchor the bottom line. An English line break should never
+			// push the Chinese reading position up and down.
+			zhExtra := float64(strings.Count(v.ZH, "\n")) * zhPx * bilingualLine * v.scale / h
+			enExtra := float64(strings.Count(v.EN, "\n")) * enPx * bilingualLine * v.scale / h
+			yZH -= zhExtra / 2
+			yEN -= zhExtra + enExtra/2
+		}
 		for i, line := range []struct {
 			text  string
 			px, y float64
-		}{{v.EN, enPx, enY}, {v.ZH, zhPx, y}} {
+		}{{v.EN, enPx, yEN}, {v.ZH, zhPx, yZH}} {
 			st := defaultTextStyle()
 			st.Size = line.px * v.scale / h
 			c := &Clip{ID: newID("c"), Kind: "caption", Text: line.text, StartUs: v.StartUs, DurationUs: v.DurationUs, Speed: 1, Volume: 1, Transform: defaultTransform(), Style: st}
@@ -276,4 +294,54 @@ func opSetBilingualCaptions(p *Project, raw json.RawMessage) (*OpResult, error) 
 	sortClips(tracks[1])
 	res.Info = fmt.Sprintf("%d 条中英字幕", len(pieces))
 	return res, nil
+}
+
+// A long English sentence can fit beside a short Chinese translation by
+// wrapping it in place. Splitting both at equal character counts would
+// flash fragments of a Chinese word on separate frames. Retain the exact
+// speech boundaries and give the two languages independent line breaks.
+func wrapDialogBilingual(p *Project, cues []BilingualCue) ([]bilingualPiece, error) {
+	enPx, zhPx := bilingualSizes(p)
+	room := bilingualWide * float64(p.Width)
+	wrap := func(s string, px float64, limit int) (string, float64) {
+		best, scale := s, min(1.0, room/(px*textEm(s)))
+		if scale >= .93 {
+			return best, scale
+		}
+		for n := 2; n <= limit; n++ {
+			for _, pause := range []float64{.45, .15, 0} {
+				parts := splitText(s, n, pause)
+				if len(parts) == 0 {
+					break
+				}
+				widest := 0.
+				for _, l := range parts {
+					widest = max(widest, textEm(l)*px)
+				}
+				k := min(1., room/widest)
+				if k > scale {
+					best, scale = strings.Join(parts, "\n"), k
+				}
+				if scale >= .95 {
+					return best, scale
+				}
+			}
+			if scale >= .80 {
+				break
+			}
+		}
+		return best, scale
+	}
+	pieces := make([]bilingualPiece, 0, len(cues))
+	for _, cue := range cues {
+		en, ke := wrap(cue.EN, enPx, 3)
+		zh, kz := wrap(cue.ZH, zhPx, 2)
+		scale := min(ke, kz)
+		if scale < bilingualMin {
+			return nil, fmt.Errorf("%.2f 秒处的字幕过长，请缩短这句对白再试", sec(cue.StartUs))
+		}
+		cue.EN, cue.ZH = en, zh
+		pieces = append(pieces, bilingualPiece{cue, scale})
+	}
+	return pieces, nil
 }

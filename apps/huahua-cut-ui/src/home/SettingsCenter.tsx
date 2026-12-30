@@ -207,6 +207,10 @@ function AgentPrefs() {
   const [motion, setMotion] = useState(() => localStorage.getItem(FORCE_MOTION) === "1");
   return (
     <>
+      <Row name="对话改片" desc="流式显示改片方案。直接应用会在校验通过后写入时间线，可整组撤销。导出成片需要单独确认。">
+        <Seg aria-label="对话改片应用方式" value={settings.dialogAutoApply ? "direct" : "preview"} onChange={(v) => saveSettings({ dialogAutoApply: v === "direct" })}
+          options={[{ value: "preview", label: "预览后应用" }, { value: "direct", label: "直接应用" }]} />
+      </Row>
       <Row name="并行光标" desc="互不影响的步骤同时做，1 到 16 个">
         <Range label="并行光标" min={1} max={16} step={1} value={settings.cursors} text={String(settings.cursors)} onChange={(v) => saveSettings({ cursors: v })} />
       </Row>

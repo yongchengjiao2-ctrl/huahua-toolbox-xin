@@ -43,6 +43,13 @@ func TestDialogPreviewApplyUndo(t *testing.T) {
 			io.WriteString(w, `{"ready":true,"model":"test-text"}`)
 			return
 		}
+		if r.Header.Get("Accept") != "text/event-stream" {
+			t.Error("dialog must request a stream")
+		}
+		stream := func(raw string) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: {\"type\":\"start\",\"seq\":1}\n\ndata: {\"type\":\"done\",\"seq\":2,\"result\":%s}\n\n", raw)
+		}
 		b, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(b), "/x/") || strings.Contains(string(b), "dialog-fixture") || strings.Contains(string(b), "mp4") {
 			t.Error("media or credentials sent")
@@ -57,7 +64,7 @@ func TestDialogPreviewApplyUndo(t *testing.T) {
 				t.Error("missing initial volume")
 			}
 		case 6:
-			io.WriteString(w, `{"reply":"可以再调整。" }`)
+			stream(`{"reply":"可以再调整。" }`)
 			return
 		case 7:
 			w.WriteHeader(502)
@@ -70,16 +77,16 @@ func TestDialogPreviewApplyUndo(t *testing.T) {
 			if len(turn.Context) == 0 || !strings.Contains(strings.Join(turn.Context, " "), "已应用") || turn.Volumes[clip] != 0.5 {
 				t.Error("no follow-up context")
 			}
-			io.WriteString(w, `{"reply":"可以继续调整音量。"}`)
+			stream(`{"reply":"可以继续调整音量。"}`)
 			return
 		case 3:
-			io.WriteString(w, `{"actions":[{"kind":"volume","clipId":"bad","volume":2.5}]}`)
+			stream(`{"actions":[{"kind":"volume","clipId":"bad","volume":2.5}]}`)
 			return
 		case 4:
 			close(entered)
 			<-leave
 		}
-		fmt.Fprintf(w, `{"actions":[{"kind":"volume","clipId":%q,"volume":0.5}]}`, clip)
+		stream(fmt.Sprintf(`{"actions":[{"kind":"volume","clipId":%q,"volume":0.5}]}`, clip))
 	}))
 	defer up.Close()
 	user := "test"

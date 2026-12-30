@@ -37,11 +37,12 @@ type ChatMsg struct {
 }
 
 type ChatState struct {
-	ProjectID string     `json:"projectId"`
-	Messages  []*ChatMsg `json:"messages"`
-	Busy      bool       `json:"busy"`
-	Stage     string     `json:"stage,omitempty"`
-	Cost      float64    `json:"cost"`
+	ProjectID string      `json:"projectId"`
+	Messages  []*ChatMsg  `json:"messages"`
+	Busy      bool        `json:"busy"`
+	Stage     string      `json:"stage,omitempty"`
+	Live      *DialogLive `json:"live,omitempty"`
+	Cost      float64     `json:"cost"`
 	// 以下由 GetChat 现算，不存盘
 	Service  *AIService `json:"service,omitempty"`
 	LoggedIn bool       `json:"loggedIn"`
@@ -49,6 +50,7 @@ type ChatState struct {
 
 // ChatContext 是用户发消息时界面上的状态：选中的片段、播放头。
 type ChatContext struct {
+	Translate  bool     `json:"translate,omitempty"`
 	Selection  []string `json:"selection"`
 	PlayheadUs int64    `json:"playheadUs"`
 }
@@ -82,7 +84,7 @@ func (e *Engine) chatLocked(pid string) *chatSession {
 	s := &chatSession{st: ChatState{ProjectID: pid, Messages: []*ChatMsg{}}}
 	if b, err := os.ReadFile(e.chatPath(pid)); err == nil {
 		_ = json.Unmarshal(b, &s.st)
-		s.st.ProjectID, s.st.Busy, s.st.Stage = pid, false, ""
+		s.st.ProjectID, s.st.Busy, s.st.Stage, s.st.Live = pid, false, "", nil
 		if s.st.Messages == nil {
 			s.st.Messages = []*ChatMsg{}
 		}
@@ -93,7 +95,7 @@ func (e *Engine) chatLocked(pid string) *chatSession {
 
 func (e *Engine) saveChatLocked(s *chatSession) {
 	cp := s.st
-	cp.Busy, cp.Stage, cp.Service = false, "", nil
+	cp.Busy, cp.Stage, cp.Service, cp.Live = false, "", nil, nil
 	if len(cp.Messages) > 200 {
 		cp.Messages = cp.Messages[len(cp.Messages)-200:]
 	}
@@ -111,6 +113,10 @@ func (e *Engine) chatView(s *chatSession) *ChatState {
 	if e.cloudLocked() {
 		login, err := e.AI.currentDialogLogin()
 		cp.LoggedIn = err == nil
+		if cp.Live != nil && (err != nil || len(cp.Messages) == 0 || cp.Messages[len(cp.Messages)-1].Owner != login.owner()) {
+			cp.Live = nil
+			cp.Stage = ""
+		}
 		own := cp.Messages[:0]
 		for _, m := range cp.Messages {
 			if m != nil && (m.Owner == "" || err == nil && m.Owner == login.owner()) {
@@ -216,8 +222,16 @@ func (e *Engine) startChat(p *Project, text string, cc ChatContext, owner string
 	user := &ChatMsg{Owner: owner, ID: newID("msg"), Role: "user", Text: text, Selection: cc.Selection, At: time.Now()}
 	s.st.Messages = append(s.st.Messages, user)
 	s.st.Busy, s.st.Stage = true, "思考中"
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	timeout := 4 * time.Minute
+	if owner != "" {
+		timeout = 45 * time.Minute
+	} // 本机转写与镜头分析可由用户随时停止
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	s.cancel = cancel
+	if owner != "" {
+		s.st.Live = &DialogLive{}
+		ctx = e.withDialogLive(ctx, s)
+	}
 	e.saveChatLocked(s)
 	chatMu.Unlock()
 	e.publishChat(s)
@@ -248,9 +262,12 @@ func (e *Engine) startChat(p *Project, text string, cc ChatContext, owner string
 			discardOlderPlans()
 		}
 		chatMu.Lock()
+		if reply.PlanID != "" && reply.Text == "" && s.st.Live != nil && reply.Error == "" {
+			reply.Text = strings.TrimSpace(s.st.Live.Text)
+		}
 		s.st.Messages = append(s.st.Messages, reply)
 		s.st.Cost += reply.Cost
-		s.st.Busy, s.st.Stage, s.cancel = false, "", nil
+		s.st.Busy, s.st.Stage, s.cancel, s.st.Live = false, "", nil, nil
 		e.saveChatLocked(s)
 		chatMu.Unlock()
 		e.publishChat(s)

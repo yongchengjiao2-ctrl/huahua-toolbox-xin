@@ -71,6 +71,10 @@ func CheckAgentTurn(in cutjob.Input) error {
 // Parse a single JSON value. Duplicate keys, alternate casing, null fields
 // and extra properties must never change how a preview is interpreted.
 func uniqueAgentJSON(dec *json.Decoder, depth int) bool {
+	return checkAgentKeys(dec, depth, false)
+}
+
+func checkAgentKeys(dec *json.Decoder, depth int, native bool) bool {
 	if depth > 4 {
 		return false
 	}
@@ -89,11 +93,15 @@ func uniqueAgentJSON(dec *json.Decoder, depth int) bool {
 			}
 			switch key {
 			case "reason", "actions", "kind", "clipId", "atUs", "durationUs", "volume", "text", "mediaId", "transition", "toUs":
+			case "rate", "resolution", "strength", "language", "scope":
+				if !native {
+					return false
+				}
 			default:
 				return false
 			}
 			seen[key] = true
-			if !uniqueAgentJSON(dec, depth+1) {
+			if !checkAgentKeys(dec, depth+1, native) {
 				return false
 			}
 		}
@@ -101,7 +109,7 @@ func uniqueAgentJSON(dec *json.Decoder, depth int) bool {
 		return err == nil && end == json.Delim('}')
 	case json.Delim('['):
 		for dec.More() {
-			if !uniqueAgentJSON(dec, depth+1) {
+			if !checkAgentKeys(dec, depth+1, native) {
 				return false
 			}
 		}

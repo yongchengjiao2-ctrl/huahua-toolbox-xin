@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -86,7 +87,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 	}
 	status := func(w http.ResponseWriter, s dialogSwitch, uid string) {
 		runtime, model, message := availability(s, uid)
-		writeJSON(w, 200, map[string]any{"enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0})
+		writeJSON(w, 200, map[string]any{"enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true})
 	}
 	mux.HandleFunc(adminaccess.CutDialog, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -172,7 +173,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			writeErr(w, 400, "请检查当前时间线、选区和改片指令")
 			return
 		}
-		if err := cutgw.CheckAgentTurn(turn.Input()); err != nil {
+		if err := cutgw.CheckDialogTurn(turn); err != nil {
 			writeErr(w, 422, err.Error())
 			return
 		}
@@ -192,6 +193,19 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			return
 		}
 		system, input := cutgw.DialogMessages(turn)
+		if turn.EditVersion == cutjob.DialogV2 {
+			valid := func() bool {
+				mu.Lock()
+				same := state == s
+				mu.Unlock()
+				now, ok := prices.Gateway.DialogRuntime(user.ID)
+				return ok && same && now == stamp
+			}
+			serveDialogStream(ctx, w, turn, valid, func(preview func(string, func(string) bool) error) (string, error) {
+				return channels.StreamCutDialog(ctx, pricingStore, model, system, input, preview)
+			})
+			return
+		}
 		raw, err := channels.CompleteCutDialog(ctx, pricingStore, model, system, input)
 		if err != nil {
 			writeErr(w, 502, err.Error())
@@ -211,4 +225,58 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		}
 		writeJSON(w, http.StatusOK, result)
 	})
+}
+
+// New desktop clients consume an ordered event stream. A disconnected editor
+// cancels the upstream request. No buffered JSON fallback or second charge.
+func serveDialogStream(ctx context.Context, w http.ResponseWriter, turn cutjob.DialogTurn, valid func() bool, stream func(func(string, func(string) bool) error) (string, error)) {
+	ctrl := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	seq := 0
+	send := func(ev cutjob.DialogEvent) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		seq++
+		ev.Seq = seq
+		data, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		if _, err = w.Write(append(append([]byte("data: "), data...), '\n', '\n')); err != nil {
+			return err
+		}
+		return ctrl.Flush()
+	}
+	if send(cutjob.DialogEvent{Type: "start"}) != nil {
+		return
+	}
+	var preview cutgw.DialogPreview
+	changed := errors.New("对话改片权限已变更，请刷新")
+	lastCheck := time.Now()
+	raw, err := stream(func(prefix string, allow func(string) bool) error {
+		if time.Since(lastCheck) >= time.Second {
+			if !valid() {
+				return changed
+			}
+			lastCheck = time.Now()
+		}
+		return preview.Push(prefix, allow, send)
+	})
+	if err != nil {
+		_ = send(cutjob.DialogEvent{Type: "error", Error: err.Error()})
+		return
+	}
+	result, err := cutgw.ParseDialogResult(raw, turn)
+	if err != nil {
+		_ = send(cutjob.DialogEvent{Type: "error", Error: err.Error()})
+		return
+	}
+	if !valid() {
+		_ = send(cutjob.DialogEvent{Type: "error", Error: changed.Error()})
+		return
+	}
+	_ = send(cutjob.DialogEvent{Type: "done", Result: &result})
 }

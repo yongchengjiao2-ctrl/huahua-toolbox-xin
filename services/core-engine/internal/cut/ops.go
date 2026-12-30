@@ -1097,7 +1097,7 @@ func opDeleteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 			kept = append(kept, c)
 		}
 		t.Clips = kept
-		if t.Main {
+		if t.magnetic() {
 			packMain(t, "")
 		} else if a.Ripple {
 			for _, c := range t.Clips { // 一次删几段时都按原来的位置比较，后面的片段前移总长
@@ -1722,6 +1722,7 @@ func normalizeClipLook(c *Clip) {
 	}
 	if g := c.Grade; g != nil {
 		normalizeTone(g)
+		g.Beauty = min(1, max(0, g.Beauty))
 		g.Sharpen = math.Max(0, math.Min(1, g.Sharpen))
 		g.Vignette = math.Max(0, math.Min(1, g.Vignette))
 	}

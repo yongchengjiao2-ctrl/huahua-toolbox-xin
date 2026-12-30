@@ -36,10 +36,10 @@ func (cs *ChannelStore) CutDialogModel(ps *PricingStore) string {
 	return fallback
 }
 
-func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore, model, system, input string) (string, error) {
+func (cs *ChannelStore) cutDialogClient(ps *PricingStore, model string) (*http.Client, string, error) {
 	unavailable := errors.New("没有可用的对话改片模型")
 	if model == "" || cs.CutDialogModel(ps) != model {
-		return "", unavailable
+		return nil, "", unavailable
 	}
 	var channelID string
 	for _, rec := range cs.ListActiveUpstreamChannels() {
@@ -56,11 +56,11 @@ func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore,
 		}
 	}
 	if channelID == "" {
-		return "", unavailable
+		return nil, "", unavailable
 	}
 	rec, creds, err := cs.ResolveForTaskWithModel("", channelID, "a6api-chat", model)
 	if err != nil || !rec.CanvasA6 || rec.BaseURL != CanvasA6BaseURL || creds["apiKey"] == "" {
-		return "", unavailable
+		return nil, "", unavailable
 	}
 	key := creds["apiKey"]
 	cs.mu.RLock()
@@ -69,7 +69,19 @@ func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore,
 	if client == nil {
 		client = http.DefaultClient
 	}
-	raw, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": input}}, "stream": false, "max_tokens": 4096, "response_format": map[string]string{"type": "json_object"}})
+	return client, key, nil
+}
+func cutDialogBody(model, system, input string, stream bool) *bytes.Reader {
+	raw, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": input}}, "stream": stream, "max_tokens": 4096, "response_format": map[string]string{"type": "json_object"}})
+	return bytes.NewReader(raw)
+}
+
+// Keep the original single-response contract for installed pre-v2 clients.
+func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore, model, system, input string) (string, error) {
+	client, key, err := cs.cutDialogClient(ps, model)
+	if err != nil {
+		return "", err
+	}
 	var result struct {
 		Error   json.RawMessage `json:"error"`
 		Choices []struct {
@@ -79,7 +91,7 @@ func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore,
 			FinishReason string `json:"finish_reason"`
 		}
 	}
-	if err := requestCanvasA6(ctx, client, key, http.MethodPost, "/chat/completions", bytes.NewReader(raw), &result); err != nil {
+	if err := requestCanvasA6(ctx, client, key, http.MethodPost, "/chat/completions", cutDialogBody(model, system, input, false), &result); err != nil {
 		if errors.Is(err, errA6CheckIn) {
 			return "", errors.New("模型渠道今天还未打卡，请联系站长后再试")
 		}
@@ -91,7 +103,12 @@ func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore,
 	}
 	c := result.Choices[0]
 	text := strings.TrimSpace(c.Message.Content)
-	if (c.FinishReason != "" && c.FinishReason != "stop") || text == "" || len(text) > 65536 || strings.Contains(text, key) || strings.Contains(text, system) {
+	return checkedDialogContent(text, c.FinishReason, key, system)
+}
+
+func checkedDialogContent(text, finish, key, system string) (string, error) {
+	bad := errors.New("模型没有返回完整的改片方案")
+	if (finish != "" && finish != "stop") || text == "" || len(text) > 65536 || strings.Contains(text, key) || strings.Contains(text, system) {
 		return "", bad
 	}
 	// Check decoded strings too, including escaped characters in captions.

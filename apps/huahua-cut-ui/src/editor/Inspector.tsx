@@ -146,7 +146,7 @@ export function AdjustFields({ clip }: { clip: Clip }) {
       <ColorDials grade={g} onChange={put} level={(k, name) => row([k, name])} />
       {basic.map(row)}
       {color.map(row)}
-      <More label="滤镜、锐化、暗角">
+      <More label="滤镜、柔肤、锐化、暗角">
         <div className="look-grid">
           <button className={`look ${!g.look ? "on" : ""}`} onClick={() => put({ look: "" }, "取消滤镜")}><i /><span>原图</span></button>
           {LOOKS.map((l) => (
@@ -156,6 +156,7 @@ export function AdjustFields({ clip }: { clip: Clip }) {
           ))}
         </div>
         {g.look && <Slider label="强度" value={lookLevel(g)} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v, lookMix: true }, "滤镜强度")} />}
+        <Slider label="柔肤" value={g.beauty || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ beauty: v }, "柔肤")} />
         <Slider label="锐化" value={g.sharpen || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ sharpen: v }, "锐化")} />
         <Slider label="暗角" value={g.vignette || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ vignette: v }, "暗角")} />
         <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调色")}><RotateCcw /> 重置调色</button>

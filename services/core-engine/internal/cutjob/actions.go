@@ -15,6 +15,12 @@ type Action struct {
 	Text       string   `json:"text,omitempty"`
 	MediaID    string   `json:"mediaId,omitempty"`
 	Transition string   `json:"transition,omitempty"`
+	// Only enabled by the versioned, user-confirmed dialog contract.
+	Scope      string   `json:"scope,omitempty"`
+	Rate       *float64 `json:"rate,omitempty"`
+	Strength   *float64 `json:"strength,omitempty"`
+	Resolution string   `json:"resolution,omitempty"`
+	Language   string   `json:"language,omitempty"`
 }
 
 var actionKinds = strings.Fields("trim split move delete subtitle caption volume music sfx transition")

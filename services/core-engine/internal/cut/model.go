@@ -134,9 +134,10 @@ type ClipAnim struct {
 }
 
 type Grade struct {
-	Look        string  `json:"look,omitempty"` // 内置滤镜名或 LUT 名
-	Intensity   float64 `json:"intensity"`      // 0..1，只管滤镜
-	Exposure    float64 `json:"exposure"`       // -1..1
+	Beauty      float64 `json:"beauty,omitempty"` // 0..1 肤色范围内的柔肤
+	Look        string  `json:"look,omitempty"`   // 内置滤镜名或 LUT 名
+	Intensity   float64 `json:"intensity"`        // 0..1，只管滤镜
+	Exposure    float64 `json:"exposure"`         // -1..1
 	Contrast    float64 `json:"contrast"`
 	Saturation  float64 `json:"saturation"`
 	Temperature float64 `json:"temperature"`

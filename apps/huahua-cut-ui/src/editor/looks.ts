@@ -91,4 +91,4 @@ export function gradeCss(g?: Grade, strip = false): string {
 
 export const DEFAULT_GRADE: Grade = { intensity: 1, exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0,
   // 引擎按字段合并，重置时要把这些也写回去
-  midtones: 0, shadowWheel: null, midtoneWheel: null, highlightWheel: null, sharpen: 0, vignette: 0 };
+  midtones: 0, shadowWheel: null, midtoneWheel: null, highlightWheel: null, sharpen: 0, vignette: 0, beauty: 0 };

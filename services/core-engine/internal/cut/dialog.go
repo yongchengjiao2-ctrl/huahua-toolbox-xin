@@ -58,6 +58,9 @@ func (h *AIHub) dialogRequest(ctx context.Context, login soundSession, turn *cut
 		return errSoundLogin
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if turn != nil && turn.EditVersion == cutjob.DialogV2 {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	req.Header.Set("Authorization", "Bearer "+login.Token)
 	client := http.Client{Timeout: 95 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -68,6 +71,13 @@ func (h *AIHub) dialogRequest(ctx context.Context, login soundSession, turn *cut
 		return errors.New("无法连接对话改片服务，请检查网络后重试")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK && turn != nil && turn.EditVersion == cutjob.DialogV2 {
+		result, ok := out.(*cutjob.DialogResult)
+		if !ok {
+			return errDialogCutOff
+		}
+		return h.readDialogEvents(ctx, resp, login, turn, result)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
 	if err != nil || len(data) >= 128<<10 || bytes.Contains(data, []byte(login.Token)) {
 		return errors.New("改片响应异常，请重新发送")
@@ -151,24 +161,40 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	} else if len(p.Script) > 60000 {
 		return nil, errors.New("本次引用的剧本过长，请分段处理")
 	}
-	in, err := e.publishedInput(context.Background(), p, []string{"cut.agent"})
+	in, err := e.roughInput(context.Background(), p, []string{"cut.agent"}, nil)
 	if err != nil {
 		return nil, err
 	}
-	turn := cutjob.DialogTurn{Instruction: strings.TrimSpace(text), PlayheadUs: cc.PlayheadUs, Selected: cc.Selection, Clips: in.Clips}
+	direct := e.GetSettings().DialogAutoApply
+	turn := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Rates: map[string]float64{}, Translate: cc.Translate, Instruction: strings.TrimSpace(text), PlayheadUs: cc.PlayheadUs, Selected: cc.Selection, Clips: in.Clips}
 	turn.Script = in.Script
 	turn.Volumes = make(map[string]float64)
 	for _, track := range p.Tracks {
 		for _, clip := range track.Clips {
 			if clip.Kind == "audio" || clip.Kind == "video" {
 				turn.Volumes[clip.ID] = clip.Volume
+				if clip.Speed > 0 {
+					turn.Rates[clip.ID] = clip.Speed
+				}
+			}
+			if track.Main {
+				turn.Main = append(turn.Main, clip.ID)
 			}
 		}
 	}
 	for _, m := range in.Sources {
+		if len(in.Clips) == 0 && m.Kind == "video" && m.Duration > 0 {
+			turn.Bin = append(turn.Bin, m)
+		}
 		if m.Kind == "audio" && m.Duration > 0 {
 			turn.Sources = append(turn.Sources, m)
 		}
+	}
+	if len(turn.Clips) == 0 && len(turn.Bin) == 0 {
+		return nil, errors.New("请先导入视频或添加时间线片段")
+	}
+	if len(turn.Bin) > 256 {
+		return nil, errors.New("一次最多排 256 份素材，请分批导入")
 	}
 	if !turn.Valid() {
 		return nil, errors.New("请检查所选片段和时间线，单次指令最多 4000 字")
@@ -207,34 +233,56 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			msg.Text = result.Reply
 			return msg
 		}
-		if result.Reply != "" || cutjob.ValidateActions(result.Actions, in) != cutjob.ActionOK {
+		if result.Reply != "" || turn.ValidateActions(result.Actions) != cutjob.ActionOK {
 			msg.Error = "方案和当前时间线不符，请调整指令"
 			return msg
 		}
-		ops, err := dialogOps(p, cutjob.Edit{Actions: result.Actions})
+		steps, notice, err := e.planDialog(ctx, login, p, turn, result.Actions, stage)
 		if err != nil {
-			msg.Error = "动作不适用于这段素材，请重新选择片段"
+			msg.Error = err.Error()
+			if ctx.Err() != nil {
+				msg.Error = "本轮已停止或超时，没有改动草稿"
+			}
 			return msg
 		}
-		steps := make([]*PlanStep, len(ops))
-		for i, op := range ops {
-			steps[i] = &PlanStep{Op: op, Label: dialogStep(p, result.Actions[i])}
-			if i > 0 {
-				steps[i].DependsOn = []int{i - 1}
-			}
+		if len(steps) == 0 {
+			msg.Text = firstNonEmpty(notice, "没有可以应用的新改动")
+			return msg
+		}
+		if current, err := e.AI.currentDialogLogin(); err != nil || current != login {
+			msg.Error = "工具箱账号已切换，请重新发送"
+			return msg
 		}
 		stage("正在预演改片步骤")
 		if ctx.Err() != nil {
 			msg.Error = "已停止，本轮没有改动草稿"
 			return msg
 		}
-		plan, err := e.submitPlanAt(p.ID, "对话改片", "改片方案", dialogSummary(steps), steps, true, &rev)
+		plan, err := e.submitPlanAt(p.ID, "对话改片", "改片方案", dialogSummary(steps), steps, true, &rev, func(plan *EditPlan) {
+			plan.Notice = notice
+			plan.dialogOwner = login.owner()
+			plan.DialogExport = steps[len(steps)-1].Op.Type == opExport
+			plan.DialogDirect = direct && e.Settings.DialogAutoApply && (!plan.DialogExport || len(steps) > 1) && !wantPreview.MatchString(turn.Instruction)
+			if plan.DialogDirect {
+				plan.directContext = ctx
+			}
+			if plan.DialogExport {
+				plan.Title = "确认导出成片"
+				if len(steps) > 1 {
+					plan.Title = "改片方案 · 可选导出"
+				}
+			}
+		})
 		if err != nil {
 			msg.Error = "时间线已变更或片段无法按要求编辑，请核对后重试"
 			return msg
 		}
-		if ctx.Err() != nil {
-			_ = e.DiscardPlan(plan.ID)
+		if ctx.Err() != nil && plan.Status != "done" {
+			if plan.Status == "pending" {
+				_ = e.DiscardPlan(plan.ID)
+			} else if plan.DialogDirect {
+				_ = e.StopPlan(plan.ID)
+			}
 			msg.Error = "已停止，本轮没有改动草稿"
 			return msg
 		}

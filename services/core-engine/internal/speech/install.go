@@ -137,6 +137,7 @@ func ValidMirror(raw string) error {
 func (m *Manager) download(ctx context.Context, p Pack) error {
 	var last error
 	for _, from := range m.sources(p) {
+		high := fileSize(m.partFile(p))
 		for try := 0; try < 4; try++ {
 			if try > 0 {
 				select {
@@ -145,7 +146,6 @@ func (m *Manager) download(ctx context.Context, p Pack) error {
 				case <-time.After(time.Duration(try) * retryUnit):
 				}
 			}
-			before := fileSize(m.partFile(p))
 			err := m.fetch(ctx, p, from)
 			if err == nil {
 				if err = verify(ctx, m.partFile(p), p); err == nil {
@@ -162,7 +162,8 @@ func (m *Manager) download(ctx context.Context, p Pack) error {
 			if errors.Is(err, errMissing) || errors.Is(err, ErrDamaged) {
 				break // 换下一个地址
 			}
-			if fileSize(m.partFile(p)) > before {
+			if have := fileSize(m.partFile(p)); have > high {
+				high = have
 				try = 0 // 还在前进就接着下
 			}
 		}
@@ -470,7 +471,7 @@ func (m *Manager) importZip(ctx context.Context, z *zip.ReadCloser, dir string) 
 		if f.FileInfo().IsDir() || !f.Mode().IsRegular() {
 			continue
 		}
-		known := slices.ContainsFunc(append(slices.Clone(engines), models...), func(p Pack) bool { return int64(f.UncompressedSize64) == p.Size })
+		known := slices.ContainsFunc(importablePacks(), func(p Pack) bool { return int64(f.UncompressedSize64) == p.Size })
 		if !known {
 			continue
 		}

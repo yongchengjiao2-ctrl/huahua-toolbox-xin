@@ -1,3 +1,4 @@
+import { useSpeech, speech, loadSpeech, mb } from "@/lib/speech";
 import "./agent.css";
 import { AudioCandidates, LocalExamples } from "./LocalAudio";
 import { parseLocalEdit } from "@/lib/localEdit";
@@ -5,6 +6,7 @@ import { useLocalRounds, LocalSend } from "./LocalChat";
 import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
+import { DialogStream } from "./DialogStream";
 import { ChatSend } from "./ChatSend";
 import { Composer } from "./Composer";
 import { LookedAt } from "./LookedAt";
@@ -20,7 +22,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, 
 import { Seg } from "@hh/ui";
 import { api, planSoundUrl } from "@/lib/api";
 import { openExport } from "./ExportModal";
-import { native } from "@/lib/native";
+import { isHost, native } from "@/lib/native";
 import { useCut, accountHint } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { when } from "@/lib/util";
@@ -262,6 +264,10 @@ function PlanSounds({ plan }: { plan: EditPlan }) {
 export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; compact?: boolean; audioPreview?: number }) {
   const settings = useCut((s) => s.settings);
   const onTop = useCut((s) => s.history.undoPlanId === plan.id);
+  const job = useCut(s => plan.exportJobId ? s.exports.find(j => j.id === plan.exportJobId) : undefined);
+  const delivery = !plan.dialogExport ? undefined : plan.status === "pending" ? plan.title :
+    plan.status !== "done" ? undefined : plan.exportError ? "导出未启动" : !job ? "已提交导出" :
+    ({ queued: "导出排队中", running: "正在导出", done: "成片已导出", failed: "导出失败", canceled: "已取消导出" } as const)[job.status];
   useSyncExternalStore(onCrew, crewVersion);
   const { planAction, setHoverPlan, select, seek, project } = useCut.getState();
   // 光标数和速度默认取「设置 → Agent 与执行」，这一次想改就在步骤里改
@@ -270,6 +276,18 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   const [approving,setApproving]=useState(false);
   const [approvalError,setApprovalError]=useState("");
   useEffect(()=>{setApproving(false);setApprovalError("")},[plan.id,plan.status]);
+  const approve = async (withExport: boolean) => {
+    if (approving) return;
+    setApproving(true);
+    setApprovalError("");
+    setHoverPlan(undefined);
+    try {
+      await api.approve(plan.id, cursors, pace, withExport);
+    } catch (e) {
+      setApprovalError(plan.taskId || plan.source === "对话改片" ? (e as Error).message : "未确认应用，请先核对草稿进度");
+      setApproving(false);
+    }
+  };
   const total = plan.steps.length;
   const done = plan.steps.filter((s) => s.status === "done").length;
   const state = planState(plan);
@@ -294,11 +312,27 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
   return (
     <div className={`plan ${plan.status}${plan.undone ? " undone" : ""}`} onMouseEnter={() => setHoverPlan(plan.id)} onMouseLeave={() => setHoverPlan(undefined)}>
       <PlanCardView
-        state={state} title={state === "stopped" ? (plan.status === "failed" ? "剪辑未应用" : plan.status === "discarded" ? planStatus(plan) : undefined) : undefined}
+        state={state} title={state === "stopped" ? (plan.status === "failed" ? (plan.dialogExport && total === 1 ? "导出未启动" : "剪辑未应用") : plan.status === "discarded" ? planStatus(plan) : undefined) : delivery}
         total={total} done={done} text={text} steps={plan.steps} workers={workers} paused={plan.status === "paused"} queued={plan.status === "queued"}
         restored={restored} reason={restored ? undefined : plan.error} alert={(state === "confirm" && approvalError) || undefined}
         extra={<>
           <PlanNotes plan={plan} open={state === "confirm"} />
+          {state === "confirm" && !!plan.notice && <p className="dialog-local-note">{plan.notice}</p>}
+          {state === "confirm" && plan.dialogExport && total > 3 &&
+            <p className="dialog-local-note">{plan.steps[total - 1].label}</p>}
+          {plan.dialogExport && state === "done" && <div className="dialog-job" role="status">
+            {job?.status === "running" && <><progress value={job.progress} max={1} />
+              <span>{job.stage} {Math.round(job.progress * 100)}%</span></>}
+            {job?.status === "done" && <>
+              <span>{job.width} × {job.height} · {job.fps} 帧/秒<br/>{job.output}</span>
+              {isHost && <div className="dialog-actions">
+                <button type="button" className="btn go" onClick={() => native.openPath(job.output)}>播放成片</button>
+                <button type="button" className="btn" onClick={() => native.revealPath(job.output)}>打开文件夹</button>
+              </div>}
+            </>}
+            {(plan.exportError || job?.error) && <span className="is-bad">{plan.exportError || job?.error}</span>}
+            {job && <button type="button" className="btn ghost" onClick={() => useCut.getState().setQueueOpen(true)}>查看导出任务</button>}
+          </div>}
           {state === "confirm" && <PlanSounds plan={plan} />}
           {state === "confirm" && stat.length > 0 && (
             <div className="pc__d" aria-label="改动统计"><span>{stat.map(([n, v]) => `${n} ${v} 处`).join(" · ")}</span><button type="button" className="btn ghost" onClick={locate}><Crosshair /> 定位</button></div>
@@ -312,27 +346,27 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
             <Seg size="sm" aria-label="执行速度" value={String(pace)} onChange={(v) => setOwn({ ...own, pace: Number(v) })} options={PACES.map((p) => ({ value: String(p), label: `${p}×` }))} />
           </div>
         )}
-        hint={state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? (plan.offerExport ? "播放看看，满意就导出" : "播放看看，不满意可以整组撤销") : undefined}
+        hint={plan.dialogExport && plan.status === "done" && total > 1 ? "撤销剪辑不会删除已导出的文件" : state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? (plan.offerExport ? "播放看看，满意就导出" : "播放看看，不满意可以整组撤销") : undefined}
         controls={state === "running" && plan.status !== "queued" && <RunControls paused={plan.status === "paused"} pace={plan.pace}
           act={(a, v) => a === "pace" ? void api.planPace(plan.id, v!).catch((e) => useCut.getState().toast(e.message, "info"))
             : a === "finish" ? void api.planFinish(plan.id).catch((e) => useCut.getState().toast(e.message, "info")) : void planAction(plan.id, a)} />}
         actions={
-          state === "confirm" ? <>
+          state === "confirm" ? plan.dialogDirect ? <span className="dialog-hint">正在校验直接应用权限…</span> : <>
             <button type="button" className="btn" disabled={approving} onClick={() => planAction(plan.id, "discard")}>取消</button>
-            <button type="button" className="btn go plan-apply" disabled={approving} onClick={async () => {
-              if (approving) return;
-              setApproving(true);
-              setApprovalError("");
-              setHoverPlan(undefined);
-              try {
-                await api.approve(plan.id, cursors, pace);
-              } catch (e) {
-                setApprovalError(plan.taskId ? (e as Error).message : "未确认应用，请先核对草稿进度");
-                setApproving(false);
-              }
-            }}>{plan.manual && !plan.taskId ? "应用" : "执行"}</button>
+            {plan.dialogExport && total > 1 &&
+              <button type="button" className="btn plan-export" disabled={approving} onClick={() => void approve(true)}>应用并导出</button>}
+            <button type="button" className="btn go plan-apply" disabled={approving} onClick={() => void approve(!!plan.dialogExport && total === 1)}>
+              {plan.dialogExport ? (total === 1 ? "确认导出" : "仅应用") : plan.manual && !plan.taskId ? "应用" : "执行"}
+            </button>
           </> : state === "running" ? plan.status === "queued" && <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>取消排队</button> : <>
             {onTop && !plan.undone && <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button>}
+            {onTop && state === "done" && !plan.undone && plan.exportLater &&
+              <button type="button" className="btn go confirm-later" disabled={approving} onClick={async () => {
+                setApproving(true);
+                try { await api.dialogExport(plan.id); }
+                catch (e) { useCut.getState().toast((e as Error).message, "info"); }
+                finally { setApproving(false); }
+              }}>导出 {plan.exportLater}</button>}
             {state === "done" && plan.offerExport && <button type="button" className="btn go" onClick={openExport}>导出成片</button>}
           </>
         }
@@ -426,7 +460,35 @@ export const AGENT_TAB_LABELS = {
   tasks: <span>任务</span>,
 };
 
-const examples = ["把选中片段的音量调到 50%", "在第 2 秒分割选中片段", "在开头添加 2 秒字幕“你好”"];
+const examples = ["按镜头变化分割主轨", "将主轨对白识别为原声字幕", "把选中的片段调到 1.25 倍速", "全片自动调色，轻度美颜", "导出 1080P 成片"];
+const assemblyExamples = ["按导入顺序自动排片", "智能排片，跳过重复对白的素材", "自动排片并按镜头分割", "按导入顺序排片，按镜头分割，自动调色美颜，听写原声字幕，最后导出 1080P 成片"];
+const needsTranslation = /(中英|双语|翻译|中文字幕|中文翻译|译成中文|译为中文|译成英文|译为英文|bilingual|translate)/i;
+function SpeechInstall({ retry = false }: { retry?: boolean }) {
+  const status = useSpeech(s => s.status);
+  const error = useSpeech(s => s.error);
+  useEffect(() => { void loadSpeech(); }, []);
+  if (!status) return null;
+  const phase = status.state === "ready" ? status.english : status.state;
+  const active = phase === "downloading" || phase === "installing";
+  const basic = status.state === "ready";
+  const enhanced = status.engine === "english" && status.english === "ready";
+  return <div className="dialog-speech">
+    <span role="status">{active ?
+      `${phase === "installing" ? "正在安装" : "正在下载"} ${mb(status.doneBytes)} / ${mb(status.totalBytes)}` :
+      status.state === "unsupported" ? "当前系统不支持本机听写。" :
+      basic ? `${enhanced ? "英文增强" : "标准听写"}已就绪。${retry ? "请重新发送指令。" : "音频留在本机。"}` : "安装后即可在本机听写，音频不会上传。"}</span>
+    {!active && (status.error || error) && <span role="alert">{status.error || error}</span>}
+    <div className="dialog-actions">
+      {active ? <button type="button" className="btn" onClick={() => void speech.cancel()}>暂停</button> :
+        status.state === "unsupported" ? null : !basic ?
+          <button type="button" className="btn" onClick={() => void speech.install()}>{phase === "partial" ? "继续下载" : "安装本机识别"} · {mb(status.needBytes)}</button> :
+          status.english !== "ready" ?
+            <button type="button" className="btn" disabled={status.running} onClick={() => void speech.install(true)}>{phase === "partial" ? "继续下载英文增强" : "下载英文增强"} · {mb(status.needEnglishBytes)}</button> :
+            <button type="button" className="btn" disabled={status.running} onClick={() => void speech.use(enhanced ? "standard" : "english")}>{enhanced ? "切换标准听写" : "启用英文增强"}</button>}
+      <button type="button" className="btn ghost" onClick={() => useCut.getState().openSettings("edit")}>识别设置</button>
+    </div>
+  </div>;
+}
 const sentFields = "发送改片指令、选区、时间线参数和本草稿最近的对话。提及剧本时会附上已保存的剧本，素材文件留在本机。";
 
 function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
@@ -435,6 +497,7 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const plans = useCut(s => s.plans);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [speechOpen, setSpeechOpen] = useState(false);
   const [status, setStatus] = useState<Awaited<ReturnType<typeof api.dialogStatus>>>();
   const [reload, setReload] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
@@ -442,6 +505,9 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const busy = sending || !!chat?.busy;
   const entries = chat?.messages || [];
   const hasClip = !!project?.tracks.some(track => track.clips.length > 0);
+  const direct = useCut(s => !!s.settings.dialogAutoApply);
+  const videoCount = project?.media?.filter(m => m.kind === "video").length || 0;
+  const canStart = hasClip || videoCount > 0;
   useEffect(() => {
     if (!visible) return;
     const c = new AbortController();
@@ -460,15 +526,17 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   }, [pid, visible, reload]);
   useLayoutEffect(() => {
     if (visible && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [entries.length, busy, visible]);
+  }, [entries.length, busy, visible, chat?.live?.text, chat?.stage, chat?.live?.kinds?.length]);
   const reason = busy ? "上一条指令正在处理" : !status ? "正在检查对话服务" : !status.ready ? status.message || "对话服务暂不可用" :
-    !hasClip ? "请先把素材添加到时间线" : !text.trim() ? "请输入改片指令" : "";
+    !canStart ? "请先导入视频或添加时间线片段" : !text.trim() ? "请输入改片指令" : "";
   const send = async () => {
     if (reason || sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
     try {
-      if (await useCut.getState().sendChat(text.trim())) setText("");
+      const translate = needsTranslation.test(text);
+      if (translate && !(await ask({ title: "允许本轮使用模型翻译字幕？", body: "若本轮需要翻译，会把本机识别的对白文字分批发给后台绑定的模型。视频和音频保留在本机。只需本机听写时，请改为「识别原声字幕」。", ok: "允许并发送" }))) return;
+      if (useCut.getState().project?.id === pid && await useCut.getState().sendChat(text.trim(), translate)) setText("");
     } finally {
       setSending(false);
       sendingRef.current = false;
@@ -484,29 +552,37 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
       {!entries.length && <div className="chat-hello">
         <img src="/brand/huahua-face-cut-256.png" alt="" />
         <b>想怎么改这段视频？</b>
-        <span>{hasClip ? "选中片段，告诉我你的想法。先看改片方案，确认后再应用。" : "先把素材拖到时间线，再输入改片要求。可以从下面的例子开始。"}</span>
-        <div className="ex">{examples.map(t => <button type="button" key={t} onClick={() => setText(t)}>{t}</button>)}</div>
+        <span>{hasClip ? (direct ? "校验通过后直接应用到时间线。可整组撤销，导出前需确认。" : "可处理选中片段或整条主轨。预览确认后才会应用。") : videoCount ? `已导入 ${videoCount} 份视频，可以直接用对话排片。` : "先导入视频，再告诉我怎么排片。"}</span>
+        <div className="ex">{(hasClip ? examples : assemblyExamples).map(t => <button type="button" key={t} onClick={() => setText(t)}>{t}</button>)}</div>
       </div>}
       {entries.map((m, i) => {
         const plan = chatPlans.find(p => p.id === m.planId);
         return <Fragment key={m.id}>
           <Bubble m={m} plan={plan} />
           {m.planId && !plan && <small className="dialog-hint">本次方案已结束，当前草稿以时间线为准。</small>}
+          {!speechOpen && m.error && i === entries.length-1 && /本机语音识别|正在安装本机/.test(m.error) && <SpeechInstall retry />}
           {m.error && entries[i-1]?.role === "user" && <button className="btn ghost dialog-retry" disabled={busy} onClick={() => setText(entries[i-1].text)}>重新编辑指令</button>}
         </Fragment>;
       })}
       {chatPlans.filter(p => !entries.some(m => m.planId === p.id) && p.status !== "discarded").map(p => <PlanCard key={p.id} plan={p} compact />)}
-      {busy && <div role="status" className="dialog-hint">{chat?.stage || "正在准备改片方案…"}</div>}
+      {busy && (visible && chat?.busy && chat.live && project ?
+        <DialogStream project={project} chat={chat} /> :
+        <div role="status" className="dialog-hint">{chat?.stage || "正在准备改片方案…"}</div>)}
     </div>
     {status && !status.ready && <div className="dialog-warning" role="status">
       <span>{status.message}</span>
       <button className="btn ghost" onClick={() => { setStatus(undefined); setReload(n => n + 1); }}><RefreshCw size={13} /> 重试</button>
     </div>}
+    <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
+      <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
+    </button>
+    {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"
       skill={<span className="dialog-model" title={status?.model}>{status?.model || "对话改片"}</span>}
       send={busy ? <button type="button" className="btn ic" title="停止生成" aria-label="停止生成" onClick={() => void useCut.getState().stopChat()}><Square /></button>
         : <ChatSend scope={sentFields} reason={reason} price="不扣积分" onSend={() => void send()} />}
-      foot={<><span>{hasClip ? "Enter 发送，Shift + Enter 换行" : "先添加时间线片段"}</span><i />
+      foot={<><span>{canStart ? "Enter 发送，Shift + Enter 换行" : "先导入视频"}</span><i />
+        <button className="btn ghost dialog-hear" type="button" aria-expanded={speechOpen} onClick={() => setSpeechOpen(!speechOpen)}>本机听写</button>
         <button className="btn icon" type="button" title="新对话" aria-label="新对话" disabled={busy || !entries.length} onClick={reset}><MessageSquarePlus /></button></>}
     />
   </div>;

@@ -901,6 +901,9 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			chain = append(chain, "vflip")
 		}
 		chain = append(chain, lookFilters(gradeFilters(c.Grade, spec.WorkDir), c.Grade, spec, caps)...)
+		if c.Grade != nil {
+			chain = skinFilters(g, chain, cw, ch, c.Grade.Beauty)
+		}
 		fx := map[string]bool{}
 		for _, f := range c.Effects {
 			fx[f] = true

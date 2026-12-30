@@ -96,34 +96,46 @@ func a6NeedsCheckIn(status int, raw []byte) bool {
 	return strings.Contains(msg, "打卡") && (strings.Contains(msg, "今天") || strings.Contains(msg, "当天") || strings.Contains(msg, "今日"))
 }
 
-func requestCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, out any) error {
+// openCanvasA6 always binds to the configured A6 host and refuses redirects.
+func openCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, accept string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, CanvasA6BaseURL+path, body)
 	if err != nil {
-		return errors.New("无法创建 A6 请求")
+		return nil, errors.New("无法创建 A6 请求")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := noRedirectClient(client).Do(req)
 	if err != nil {
-		return errors.New("连接 A6 API 失败，请检查服务器网络后重试")
+		return nil, errors.New("连接 A6 API 失败，请检查服务器网络后重试")
 	}
-	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+	}
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
 		if a6NeedsCheckIn(resp.StatusCode, raw) {
-			return errA6CheckIn
+			return nil, errA6CheckIn
 		}
-		return errors.New("A6 拒绝了请求，请核对密钥和模型权限")
+		return nil, errors.New("A6 拒绝了请求，请核对密钥和模型权限")
 	case http.StatusTooManyRequests:
-		return errors.New("A6 请求过于频繁或额度不足，请检查上游配额")
+		return nil, errors.New("A6 请求过于频繁或额度不足，请检查上游配额")
 	default:
-		return fmt.Errorf("A6 API 返回 HTTP %d，请检查渠道状态", resp.StatusCode)
+		return nil, fmt.Errorf("A6 API 返回 HTTP %d，请检查渠道状态", resp.StatusCode)
 	}
+	return resp, nil
+}
+
+func requestCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, out any) error {
+	resp, err := openCanvasA6(ctx, client, key, method, path, body, "application/json")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
 	if err != nil || len(data) > 4<<20 || json.Unmarshal(data, out) != nil {
 		return errors.New("A6 返回格式异常，请检查接口状态")

@@ -146,7 +146,14 @@ func (p Pack) installed() []packFile {
 }
 
 // check 看一个文件包装好了没有：每个文件都在，大小也对。
-func check(root string, p Pack) string {
+func installedPack(root string, p Pack) Pack {
+	if p.ID == packEnglish && p.Path == previousEnglish.Path && checkFiles(root, previousEnglish) == StateReady {
+		return previousEnglish
+	}
+	return p
+}
+func check(root string, p Pack) string { return checkFiles(root, installedPack(root, p)) }
+func checkFiles(root string, p Pack) string {
 	dir := packDir(root, p)
 	if _, err := os.Stat(dir); err != nil {
 		return StateNone
@@ -239,7 +246,7 @@ func (m *Manager) statusLocked() Status {
 	_, out.NeedEN, out.English = m.missingLocked(english)
 	for _, p := range append(basic, english...) {
 		if check(m.root(), p) != StateNone {
-			for _, f := range p.installed() {
+			for _, f := range installedPack(m.root(), p).installed() {
 				if st, err := os.Stat(filepath.Join(m.packDir(p), f.Base)); err == nil {
 					out.Used += st.Size()
 				}
@@ -436,6 +443,7 @@ func (m *Manager) move(ctx context.Context, to string) error {
 	var have []Pack
 	total := int64(0)
 	for _, p := range append(basic, english...) {
+		p = installedPack(from, p)
 		if check(from, p) == StateReady {
 			have = append(have, p)
 			total += p.Unpacked

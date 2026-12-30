@@ -184,7 +184,7 @@ interface State {
   sbStage: string;
   /** 对话改片 */
   chat?: ChatState;
-  sendChat(text: string): Promise<boolean>;
+  sendChat(text: string, translate?: boolean): Promise<boolean>;
   stopChat(): Promise<void>;
   resetChat(): Promise<void>;
   /** 时间线上高亮哪份计划的改动（悬停计划卡时） */
@@ -437,13 +437,13 @@ export const useCut = create<State>((put, get) => {
   sbStage: "",
   setHoverPlan: (id) => set({ hoverPlan: id }),
 
-  async sendChat(text) {
+  async sendChat(text, translate) {
     get().leave(0); // 对话改的是整条时间线
     const st = get();
     const p = st.project;
     if (!p) return false;
     try {
-      const chat = await api.chatSend(p.id, p.rev, text, st.selection, Math.round(st.playheadUs));
+      const chat = await api.chatSend(p.id, p.rev, text, st.selection, Math.round(st.playheadUs), translate);
       // 模型很快时，这一轮的结果事件可能比这个回包先到：不要用旧状态覆盖
       const cur = get().chat;
       if (get().project?.id === p.id && (!cur || cur.messages.length <= chat.messages.length)) set({ chat });

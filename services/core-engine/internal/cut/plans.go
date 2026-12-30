@@ -33,8 +33,18 @@ type EditPlan struct {
 	Source      string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
 	Status      string      `json:"status"` // pending | queued | running | paused | done | failed | stopped | discarded
 	Steps       []*PlanStep `json:"steps"`
-	// Manual：必须用户点「应用」才执行（对话改片的计划），不受「自动执行」设置影响
-	Manual bool `json:"manual,omitempty"`
+	// Manual plans never inherit the MCP auto-start setting. A dialog
+	// turn has its own explicit setting. Exports still need confirmation.
+	Manual        bool   `json:"manual,omitempty"`
+	DialogExport  bool   `json:"dialogExport,omitempty"`
+	ExportJobID   string `json:"exportJobId,omitempty"`
+	ExportError   string `json:"exportError,omitempty"`
+	DialogDirect  bool   `json:"dialogDirect,omitempty"`
+	ExportLater   string `json:"exportLater,omitempty"`
+	deferred      *ExportOptions
+	deferredRev   int64
+	dialogOwner   string
+	directContext context.Context
 	// NeedsApproval distinguishes a real pending decision from auto-start notifications.
 	NeedsApproval bool `json:"needsApproval,omitempty"`
 	// Undone：已整组撤销（撤销 / 重做时更新）
@@ -187,12 +197,22 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 		plan.Marks = dryRunMarks(e.projects[projectID], steps)
 	}
 	e.plans[plan.ID] = plan
-	auto := !e.Settings.RequirePlanApproval && !manual
+	auto := !e.Settings.RequirePlanApproval && !manual || plan.DialogDirect
 	plan.NeedsApproval = !auto
 	unlock()
 	e.publishPlan(plan.ID, projectID)
 	if auto {
-		_ = e.ApprovePlan(plan.ID, 0, 0)
+		if err := e.ApprovePlan(plan.ID, 0, 0); err != nil {
+			e.mu.Lock()
+			if plan.Status == "pending" && plan.DialogDirect {
+				plan.directContext = nil
+				plan.DialogDirect = false
+				plan.NeedsApproval = true
+				plan.Notice = "自动应用前未能确认当前权限，请核对后手动应用。" + plan.Notice
+			}
+			e.mu.Unlock()
+			e.publishPlan(plan.ID, projectID)
+		}
 	}
 	return e.GetPlan(plan.ID)
 }
@@ -295,7 +315,10 @@ func (e *Engine) voidPlanLocked(p *EditPlan) {
 	p.NeedsApproval, p.Status, p.Error, p.DoneAt = false, "discarded", errPlanStale.Error(), &now
 }
 
-func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) error {
+func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool, export ...bool) error {
+	if err := e.dialogMayRun(id); err != nil {
+		return err
+	}
 	if err := e.agentMayRun(id); err != nil {
 		return err
 	}
@@ -329,6 +352,26 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 			e.publishPlan(id, p.ProjectID)
 			return errPlanStale
 		}
+	}
+	if p.directContext != nil {
+		if err := p.directContext.Err(); err != nil {
+			return err
+		}
+		p.directContext = nil
+	}
+	if p.DialogExport && (len(export) == 0 || !export[0]) {
+		if len(p.Steps) == 1 {
+			return errors.New("请单独确认导出成片")
+		}
+		opts := planExports(p)
+		if len(opts) != 1 || p.Steps[len(p.Steps)-1].Op.Type != opExport {
+			return errors.New("导出方案已失效，请重新发送指令")
+		}
+		p.deferred = &opts[0]
+		p.DialogExport = false
+		p.Steps = p.Steps[:len(p.Steps)-1]
+		p.Summary = dialogSummary(p.Steps)
+		p.Title = "改片方案"
 	}
 	if cursors <= 0 {
 		cursors = e.Settings.Cursors
@@ -392,6 +435,24 @@ func (e *Engine) approvePlan(id string, cursors int, pace float64, still bool) e
 		e.holdIfPausedLocked(p)
 		e.planBusy[p.ProjectID] = id
 		before := snapshot(proj)
+		if p.DialogExport && len(p.Steps) == 1 {
+			// An export-only command takes a verified snapshot without adding
+			// an empty edit, changing the revision or displacing the last undo.
+			now := time.Now()
+			p.DoneAt = &now
+			if p.stopped || ctx.Err() != nil {
+				p.Status = "stopped"
+				e.releasePlanLocked(p, finished)
+				e.mu.Unlock()
+				e.publishPlan(id, p.ProjectID)
+				return
+			}
+			p.Steps[0].Status, p.Status = "done", "done"
+			e.releasePlanLocked(p, finished)
+			e.mu.Unlock()
+			e.enqueueDialogExport(p, restore(before))
+			return
+		}
 		if p.audio == nil {
 			e.planHold[p.ProjectID] = true // 从这里到整组完成，磁盘上一直是执行前的草稿
 		}
