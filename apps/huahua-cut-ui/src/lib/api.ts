@@ -200,7 +200,7 @@ export const api = {
   planUndo: (id: string) => req("POST", `/api/cut/plans/${id}/undo`),
   chat: (pid: string) => req<ChatState>("GET", `/api/cut/projects/${pid}/chat`),
   dialogStatus: (signal?: AbortSignal) => req<{ready:boolean;model?:string;message?:string;fees?:import("../../../../packages/dialog-skills").DialogFees}>("GET","/api/cut/dialog",undefined,signal),
-  chatSend: (pid: string, rev: number, text: string, selection: string[], playheadUs: number, translate = false) => req<ChatState>("POST", `/api/cut/projects/${pid}/dialog`, { rev, text, selection, playheadUs, translate }),
+  chatSend: (pid: string, rev: number, text: string, selection: string[], playheadUs: number, translate = false, filmQuote?: import("../../../../packages/dialog-skills").FilmQuote) => req<ChatState>("POST", `/api/cut/projects/${pid}/dialog`, { rev, text, selection, playheadUs, translate, filmQuote }),
   chatStop: (pid: string) => req("POST", `/api/cut/projects/${pid}/chat/stop`),
   chatReset: (pid: string) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat/reset`),
   settings: () => req<Settings>("GET", "/api/cut/settings"),

@@ -7,6 +7,7 @@ import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
 import { AutoEditDialog, needsAutoEdit, type AutoDraft } from "./AutoEditDialog";
+import type { FilmQuote } from "../../../../packages/dialog-skills";
 import { FilmSkillDialog, filmSkillFor } from "./FilmSkillDialog";
 import { DialogGuide } from "./DialogGuide";
 import { DialogStream } from "./DialogStream";
@@ -634,22 +635,32 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   }, [entries.length, busy, visible, chat?.live?.text, chat?.stage, chat?.live?.kinds?.length]);
   const reason = busy ? "上一条指令正在处理" : !status ? "正在检查对话服务" : !status.ready ? status.message || "对话服务暂不可用" :
     !canStart ? "请先导入视频或添加时间线片段" : !text.trim() ? "请输入改片指令" : "";
-  const send = async (override?: string, guided?: AutoDraft) => {
+  const send = async (override?: string, guided?: AutoDraft, quote?: FilmQuote) => {
     const request = (override ?? text).trim();
     if (!request || busy || !canStart || !status?.ready || sendingRef.current || !project) return;
-    const film = filmSkillFor(request);
+    const film = guided?.film ?? filmSkillFor(request);
     if (!guided && (film || needsAutoEdit(request))) {
       const refs = useCut.getState().selection;
+      if (useCut.getState().inside.length) {
+        useCut.getState().toast("请先回到主时间线，再选择要自动剪辑的片段", "info");
+        return;
+      }
       const main = project.tracks.find(track => track.main);
       const selected = main?.clips.filter(c => refs.includes(c.id) && c.kind === "video") ?? [];
       if (refs.length && selected.length !== refs.length) {
         useCut.getState().toast("请只选中主轨视频，或取消选择后自动剪辑主轨", "info");
         return;
       }
-      const sources = selected.length ? selected : main?.clips.length ? main.clips : project.media.filter(m => m.kind === "video");
+      const sources = selected.length ? selected : main?.clips.length ? main.clips : project.media.filter(m => m.kind === "video" && m.durationUs > 0);
+      const imported = !main?.clips.length && film ? sources.length : undefined;
+      if (film && (!sources.length || (imported && hasClip))) {
+        useCut.getState().toast("请先将需要处理的视频放到主轨", "info");
+        return;
+      }
       setAutoDraft({id: pid, rev: project.rev, refs: JSON.stringify(refs), film, fromInput: !override,
+        imported, original: film ? request : undefined,
         durationUs: sources.reduce((sum, v) => sum + (v.durationUs || 0), 0),
-        scope: selected.length ? `已选 ${selected.length} 段主轨视频` : main?.clips.length ? `整条主轨 · ${main.clips.length} 个片段` : `按导入顺序排列 ${videoCount} 个视频`,
+        scope: imported ? "主轨为空，选择素材后显示报价" : selected.length ? `已选 ${selected.length} 段主轨视频` : main?.clips.length ? `整条主轨 · ${main.clips.length} 个片段` : `按导入顺序排列 ${videoCount} 个视频`,
         hasCaptions: project.tracks.some(t => t.kind === "text" && !t.hidden && t.clips.length > 0),
       });
       return;
@@ -660,12 +671,12 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
       const translate = film === "comic" || (!request.startsWith("电商一键成片") && needsTranslation.test(request) && (!existingSubtitles.test(request) || /翻译|译成|生成|听写|转写|识别|补全|补齐|加上|添加|转成|改成/.test(request)));
       if (translate && !(await ask({ title: "允许本轮使用模型翻译字幕？", body: "若本轮需要翻译，会把选区内缺少译文的字幕或本机听写的对白文字分批发给后台绑定的模型。视频和音频保留在本机。只需本机听写时，请改为「识别原声字幕」。", ok: "允许并发送" }))) return;
       const now = useCut.getState();
-      if (guided && (now.project?.id !== guided.id || now.project?.rev !== guided.rev || JSON.stringify(now.selection) !== guided.refs)) {
+      if (guided && (now.inside.length || now.project?.id !== guided.id || now.project?.rev !== guided.rev || JSON.stringify(now.selection) !== guided.refs)) {
         now.toast("草稿或选区已变，请核对后重新选择自动剪辑方案", "info");
         setAutoDraft(undefined);
         return;
       }
-      if (now.project?.id === pid && await now.sendChat(request, translate)) {
+      if (now.project?.id === pid && await now.sendChat(request, translate, quote)) {
         if (!override || guided?.fromInput) setText("");
         if (guided) setAutoDraft(undefined);
       }
@@ -680,8 +691,8 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   };
   return <div className="agent cut-dialog" hidden={!visible}>
     {visible && autoDraft?.id === pid && (autoDraft.film
-      ? <FilmSkillDialog draft={autoDraft} film={autoDraft.film} fees={status?.fees} cancel={() => setAutoDraft(undefined)}
-          submit={command => void send(command, autoDraft)} busy={sending} />
+      ? <FilmSkillDialog draft={autoDraft} film={autoDraft.film} cancel={() => setAutoDraft(undefined)}
+          submit={(command, quote) => send(command, autoDraft, quote)} busy={sending} />
       : <AutoEditDialog draft={autoDraft} cancel={() => setAutoDraft(undefined)}
           submit={command => void send(command, autoDraft)} />)}
     <div className="chat-body" ref={scroll} role="log" aria-label="改片对话记录">
@@ -739,7 +750,7 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
       <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
     </button>
-    <DialogGuide disabled={!canStart || !status?.ready} run={name => void send(name)} insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
+    <DialogGuide fees={status?.fees} disabled={!canStart || !status?.ready} run={name => void send(name)} insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
     </div>
     {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"

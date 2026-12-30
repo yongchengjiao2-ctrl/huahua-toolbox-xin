@@ -52,7 +52,16 @@ type ChatState struct {
 }
 
 // ChatContext 是用户发消息时界面上的状态：选中的片段、播放头。
+// This local receipt only guards the price the user saw. It is never
+// sent to the model or taken as authority for the rate or duration.
+type filmQuote struct {
+	Skill           string  `json:"skill"`
+	DurationUs      int64   `json:"durationUs"`
+	PointsPerMinute float64 `json:"pointsPerMinute"`
+}
+
 type ChatContext struct {
+	FilmQuote  *filmQuote `json:"filmQuote,omitempty"`
 	local      bool
 	Translate  bool     `json:"translate,omitempty"`
 	Selection  []string `json:"selection"`

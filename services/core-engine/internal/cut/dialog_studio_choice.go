@@ -108,7 +108,7 @@ func studioQuestionForSound(pool []studioCandidate, mood string, span int64, sho
 	for _, v := range pool {
 		fmt.Fprintf(&text, " %s（%s，%.1f秒）", v.code, v.tag, float64(v.duration)/float64(Second))
 	}
-	text.WriteString("。只对列出的类别各推荐一个编号，先写编号，再用一句话解释。无需修改时间线，不要返回编辑动作。")
+	text.WriteString("。请按标签和时长推荐，首行只写每类一个编号，用加号连接。下一行简述理由，不重复或对比编号。没有合适的选项请直接回答「没有合适的」。无需修改时间线，不要返回编辑动作。")
 	return cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Instruction: text.String(), Clips: []cutjob.Clip{{Kind: "video", ID: "shot1", MediaID: "media1", Duration: span}}, Main: []string{"shot1"}}
 }
 
@@ -137,7 +137,33 @@ func studioVotes(pool []studioCandidate, reply string) map[string]string {
 	return votes
 }
 
-func (e *Engine) studioRank(ctx context.Context, login soundSession, requests []studioSound, shots int, spans []dialogSpan, p *Project, stage func(string)) (map[string]string, string, error) {
+// A clear, complete first line may be followed by a caveat that the model
+// cannot judge the mood from tags alone. Keep the suggested IDs for audition
+// only. A refusal, missing, competing or unknown ID still invalidates the vote.
+var studioVoteLead = regexp.MustCompile(`(?i)^\s*[*_]*[ms][0-9]+(?:[\s+＋、,，/和与]+[ms][0-9]+)*[*_]*\s*[：:。；;\n]`)
+var studioVoteCaveat = regexp.MustCompile(`(?:无法|不能)(?:准确|完全|直接)?(?:判断|确定|确认|保证|评估)(?:其|它|音乐|配乐|音效|风格|节奏|氛围|效果|实际|具体|与画面|的)?(?:是否|能否|完全|一定|实际|具体)`)
+
+type studioRanking struct {
+	picks  map[string]string
+	notice string
+	review bool
+}
+
+func studioRecommendation(pool []studioCandidate, reply string) (map[string]string, bool) {
+	if votes := studioVotes(pool, reply); votes != nil {
+		return votes, false
+	}
+	lead := studioVoteLead.FindString(reply)
+	if lead == "" || studioVotes(pool, lead) == nil || !studioVoteCaveat.MatchString(reply) {
+		return nil, false
+	}
+	// Check the entire response, including the explanation. Strip just
+	// epistemic caveats: explicit negatives and other IDs are never ignored.
+	votes := studioVotes(pool, studioVoteCaveat.ReplaceAllString(reply, ""))
+	return votes, votes != nil
+}
+
+func (e *Engine) studioRank(ctx context.Context, login soundSession, requests []studioSound, shots int, spans []dialogSpan, p *Project, stage func(string)) (studioRanking, error) {
 	mood := studioMood(p, spans)
 	var span int64
 	for _, r := range spans {
@@ -150,7 +176,7 @@ func (e *Engine) studioRank(ctx context.Context, login soundSession, requests []
 	for _, q := range requests {
 		picks := e.studioPool(bounded, q, mood)
 		if len(picks) == 0 {
-			return nil, "", fmt.Errorf("本机库里没有符合要求的%s，请检查目录、关键词和文件格式", dialogKind(q.kind))
+			return studioRanking{}, fmt.Errorf("本机库里没有符合要求的%s，请检查目录、关键词和文件格式", dialogKind(q.kind))
 		}
 		pool = append(pool, picks...)
 	}
@@ -159,24 +185,24 @@ func (e *Engine) studioRank(ctx context.Context, login soundSession, requests []
 		for _, v := range pool {
 			single[v.kind] = v.id
 		}
-		return single, "每类只有一条可用素材，已在本机匹配，未请求模型。", nil
+		return studioRanking{picks: single, notice: "每类只有一条可用素材，已在本机匹配，未请求模型。"}, nil
 	}
 	turn := studioQuestionForSound(pool, mood, span, shots)
 	if !turn.Valid() {
-		return nil, "", errors.New("选区时长不符合要求，未请求模型")
+		return studioRanking{}, errors.New("选区时长不符合要求，未请求模型")
 	}
 	stage("正在请模型按剪辑节奏和匿名标签选配声音")
 	var response cutjob.DialogResult
 	err := e.AI.dialogRequest(ctx, login, &turn, &response)
 	if err != nil {
-		return nil, "", err
+		return studioRanking{}, err
 	}
 	if len(response.Actions) > 0 || response.Reply == "" {
-		return nil, "", errors.New("未收到模型的候选建议")
+		return studioRanking{}, errors.New("未收到模型的候选建议")
 	}
-	votes := studioVotes(pool, response.Reply)
+	votes, review := studioRecommendation(pool, response.Reply)
 	if len(votes) != len(requests) {
-		return nil, "", errors.New("模型推荐的编号不明确")
+		return studioRanking{}, errors.New("模型推荐的编号不明确")
 	}
 	var picked []string
 	for _, v := range pool {
@@ -184,5 +210,9 @@ func (e *Engine) studioRank(ctx context.Context, login soundSession, requests []
 			picked = append(picked, v.code+" · "+v.tag)
 		}
 	}
-	return votes, "模型建议 " + strings.Join(picked, "、") + "，由本机定位和校验。", nil
+	notice := "模型建议 " + strings.Join(picked, "、") + "，由本机定位和校验。"
+	if review {
+		notice += "模型仅参考标签和时长，未确认听感，请试听后手动确认。"
+	}
+	return studioRanking{picks: votes, notice: notice, review: review}, nil
 }

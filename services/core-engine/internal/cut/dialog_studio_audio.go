@@ -197,8 +197,10 @@ func (e *Engine) studioAudio(ctx context.Context, login soundSession, p *Project
 				}
 			}
 		}
-		var why string
-		preferred, why, err = e.studioRank(ctx, login, s.audio, len(ids), spans, d.p, stage)
+		ranking, err := e.studioRank(ctx, login, s.audio, len(ids), spans, d.p, stage)
+		preferred = ranking.picks
+		why := ranking.notice
+		s.manualOnly = s.manualOnly || ranking.review
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

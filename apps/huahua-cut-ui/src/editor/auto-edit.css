@@ -34,4 +34,4 @@
 .film-skill .film-music { display:flex; align-items:center; gap:6px; cursor:pointer; }
 .film-skill small { color:var(--hh-text-3); font-size:12px; }
 .film-skill p[role="alert"] { color:var(--hh-danger); }
-.film-estimate { border-top:1px solid var(--hh-border); padding-top:12px; font-weight:600; }
+.film-estimate { border-top:1px solid var(--hh-border); padding-top:12px; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }

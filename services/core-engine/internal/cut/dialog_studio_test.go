@@ -202,6 +202,49 @@ func studioUndo(t *testing.T, e *Engine, p *Project, msg *ChatMsg) {
 		t.Error("undo did not restore original timeline")
 	}
 }
+func TestDialogStudioFilmDuration(t *testing.T) {
+	p := &Project{Tracks: []*Track{
+		{Main: true, Clips: []*Clip{
+			{ID: "a", DurationUs: 4_700_000, Speed: 1.5},
+			{ID: "b", StartUs: 20_000_000, DurationUs: 6_300_000},
+			{ID: "c", StartUs: 35_000_000, DurationUs: 4_500_000},
+		}},
+		{Clips: []*Clip{{ID: "bgm", DurationUs: 60_000_000}}},
+	}}
+	for _, tc := range []struct {
+		selected []string
+		want     int64
+	}{
+		{nil, 15_500_000}, {[]string{"c", "a"}, 9_200_000},
+		{[]string{"c", "a", "c"}, 9_200_000}, {[]string{"a"}, 4_700_000},
+		{[]string{"bgm"}, 0}, {[]string{"removed"}, 0},
+	} {
+		if got := filmInputDuration(p, cutjob.DialogTurn{Selected: tc.selected}); got != tc.want {
+			t.Fatalf("%v got %d, want %d", tc.selected, got, tc.want)
+		}
+	}
+}
+
+func TestDialogStudioFilmQuote(t *testing.T) {
+	p := &Project{Tracks: []*Track{{Main: true, Clips: []*Clip{{ID: "a", DurationUs: 5_000_000}, {ID: "b", DurationUs: 7_000_000}}}}}
+	s := parseDialogSkill("电商一键成片")
+	s.fees = &cutjob.DialogFees{Commerce: cutjob.DialogFee{PointsPerMinute: 20}}
+	turn := cutjob.DialogTurn{Selected: []string{"b"}}
+	q := &filmQuote{Skill: "commerce", DurationUs: 7_000_000, PointsPerMinute: 20}
+	if err := s.checkFilmQuote(q, p, turn); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []*filmQuote{nil, {Skill: "comic", DurationUs: q.DurationUs, PointsPerMinute: 20}, {Skill: q.Skill, DurationUs: 5_000_000, PointsPerMinute: 20}, {Skill: q.Skill, DurationUs: q.DurationUs, PointsPerMinute: 21}} {
+		if err := s.checkFilmQuote(bad, p, turn); err == nil {
+			t.Error("stale or missing quote accepted")
+		}
+	}
+	s.fees = nil
+	if err := s.checkFilmQuote(q, p, turn); err == nil {
+		t.Error("cleared rate accepted stale quote")
+	}
+}
+
 func TestDialogStudioSelectedAudioScale(t *testing.T) {
 	e, p := twoDialogClips(t)
 	allow := studioGateway(t, e)
@@ -414,6 +457,18 @@ func TestDialogStudioBoundedVotes(t *testing.T) {
 			t.Errorf("ambiguous %q: %+v", reply, v)
 		}
 	}
+	sample := "M1 + S1：M1 是唯一的背景音乐候选，可截取一段覆盖全片，但仅凭标签无法判断它是否贴合氛围；S1 可用于一处转场。"
+	if v, review := studioRecommendation(pool, sample); !review || v["music"] != "local_123" || v["sfx"] != "local_456" {
+		t.Fatal("clear recommendation should be available for audition", v, review)
+	}
+	if v, review := studioRecommendation(pool, "M1 + S1\n鼓点配合转场。"); review || len(v) != 2 {
+		t.Fatal(v, review)
+	}
+	for _, reply := range []string{sample + " 不推荐M1", sample + " 也可以M2", sample + " 换S5", "M1：仅凭标签无法判断是否合适，S1", "M1 + S1：无法判断选谁", "S1+M1：没有合适的。", "M1+S1：无法确认是否合拍？"} {
+		if v, review := studioRecommendation(pool, reply); v != nil || review {
+			t.Fatalf("unexpected suggestion for %q: %v", reply, v)
+		}
+	}
 	q := studioQuestionForSound(pool, "紧张", 8*Second, 4)
 	wire, _ := json.Marshal(q)
 	if !q.Valid() || len(q.Clips) != 1 || bytes.Contains(wire, []byte("local_")) {
@@ -465,6 +520,24 @@ func TestDialogStudioFailedRecommendationRequiresPreview(t *testing.T) {
 	}
 	if posts.Load() != 3 {
 		t.Fatal(posts.Load())
+	}
+}
+
+func TestDialogStudioRecommendationCaveatRequiresAudition(t *testing.T) {
+	e, p, _, _ := audioFixture03(t, 2)
+	e.UpdateSettings(Settings{DialogAutoApply: true})
+	studioGatewayWith(t, e, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		const reply = "S2：仅凭标签无法判断是否合拍。"
+		fmt.Fprintf(w, "data: {\"seq\":1,\"type\":\"start\"}\n\ndata: {\"seq\":2,\"type\":\"delta\",\"delta\":%q}\n\ndata: {\"seq\":3,\"type\":\"done\",\"result\":{\"reply\":%q}}\n\n", reply, reply)
+	})
+	msg := studioTurn(t, e, p, "让AI从本地音效库选一条音效", p.MainTrack().Clips[0].ID)
+	plan, err := e.GetPlan(msg.PlanID)
+	if err != nil || plan.DialogDirect || !plan.NeedsApproval || plan.Status != "pending" || !strings.Contains(plan.Notice, "模型建议 S2") || !strings.Contains(plan.Notice, "试听后手动确认") {
+		t.Fatalf("audition: %v %+v %+v", err, msg, plan)
+	}
+	if got, _ := e.GetProject(p.ID); got.Rev != p.Rev {
+		t.Fatal("applied without approval")
 	}
 }
 func TestDialogStudioDisjointSpans(t *testing.T) {

@@ -1,61 +1,58 @@
 package cutjob
 
 import (
+	"math"
+	"strings"
 	"testing"
 )
 
 func TestDialogFees(t *testing.T) {
-	r := DialogFees{Base: 10, Comic: DialogFee{Mode: "multiple", Rate: 2.5, Basis: "input"}, Commerce: DialogFee{Mode: "minute", Rate: 20, Basis: "input"}}
-	if err := r.Validate(); err != nil {
+	f := DialogFees{Comic: DialogFee{PointsPerMinute: 30}, Commerce: DialogFee{PointsPerMinute: 20, Description: "保留商品卖点"}}
+	if err := f.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if q, _ := r.Estimate("comic", 90e6, 55e6); q != 25 {
-		t.Fatal(q)
-	}
-	if q, _ := r.Estimate("commerce", 90e6, 55e6); q != 30 {
-		t.Fatal(q)
-	}
-	if q, _ := r.Estimate("commerce", 1e6, 55e6); q != .333333 {
-		t.Fatal(q)
-	}
-	r.Commerce = DialogFee{Mode: "minuteMultiple", Rate: 2.2, Basis: "output"}
-	if q, _ := r.Estimate("commerce", 90e6, 45e6); q != 16.5 {
-		t.Fatal(q)
-	}
-	if q, _ := r.Estimate("commerce", 90e6, 45.5e6); q != 16.683333 {
-		t.Fatal(q)
-	}
-	for _, invalid := range []DialogFee{{Mode: "minute", Rate: 1, Basis: "input"}, {Mode: "multiple", Rate: 1, Basis: "input"}, {Mode: "minuteMultiple", Rate: 2, Basis: "wrong"}, {Mode: "flat", Rate: 3, Basis: "input"}, {Mode: "multiple", Rate: 2, Basis: "output"}} {
-		r.Comic = invalid
-		if r.Validate() == nil {
-			t.Fatal(invalid)
+	for _, tc := range []struct {
+		key  string
+		us   int64
+		want float64
+		show bool
+	}{
+		{"commerce", 90_000_000, 30, true}, {"comic", 90_000_000, 45, true},
+		{"commerce", 59_000_000, 19.666667, true}, {"commerce", 139_400_000, 46.466667, true},
+		{"commerce", 1, 0, true}, {"commerce", 2, 0.000001, true},
+		{"commerce", 0, 0, false}, {"comic", -1, 0, false}, {"basic", 60_000_000, 0, false},
+	} {
+		got, note := f.Estimate(tc.key, tc.us)
+		if got != tc.want || (note != "") != tc.show || tc.show && !strings.Contains(note, "本次不扣积分") {
+			t.Fatalf("%v: %v %s", tc, got, note)
 		}
+	}
+	f.Comic.PointsPerMinute = 0
+	if got, s := f.Estimate("comic", 60_000_000); got != 0 || s != "" {
+		t.Fatal(s)
+	}
+	if got, s := f.Estimate("commerce", 90_000_000); got != 30 || !strings.Contains(s, "90 秒 × 20 积分/分钟 ÷ 60 = 30 积分") {
+		t.Fatal(s)
+	}
+	f.Comic.PointsPerMinute = 0.000001
+	if got, s := f.Estimate("comic", 30_000_000); got != 0.000001 || !strings.Contains(s, "0.000001 积分") {
+		t.Fatal(s)
+	}
+	f.Comic.PointsPerMinute = 100000
+	if got, s := f.Estimate("comic", 86_400_000_000); got != 144_000_000 || !strings.Contains(s, "144000000 积分") {
+		t.Fatal(s)
 	}
 }
-
-func TestDialogFeesMinimum(t *testing.T) {
-	f := DialogFees{Base: 10, Commerce: DialogFee{Mode: "minute", Rate: 20, Minimum: 12, Basis: "output"}}
-	for _, tt := range []struct {
-		sec  int64
-		want float64
-	}{{10, 12}, {36, 12}, {90, 30}} {
-		got, msg := f.Estimate("commerce", 120e6, tt.sec*1e6)
-		if got != tt.want || msg == "" {
-			t.Fatalf("%d seconds: %s, %v", tt.sec, msg, got)
+func TestDialogFeesRejectInvalid(t *testing.T) {
+	for _, price := range []float64{-1, 0.00000001, 12.1234567, 100000.000001, math.Inf(1), math.NaN()} {
+		f := DialogFees{Commerce: DialogFee{PointsPerMinute: price}}
+		if f.Validate() == nil {
+			t.Errorf("invalid %v", price)
 		}
 	}
-	if v, _ := f.Estimate("commerce", 1e6, 0); v != 0 {
-		t.Fatal("no output duration")
-	}
-	for _, fee := range []DialogFee{
-		{Mode: "minute", Rate: 20, Basis: "input", Minimum: 10},
-		{Mode: "multiple", Rate: 2, Basis: "input", Minimum: 15},
-		{Mode: "minuteMultiple", Rate: 3, Basis: "output", Minimum: -1},
-		{Minimum: 12},
-	} {
-		f.Commerce = fee
-		if f.Validate() == nil {
-			t.Fatalf("accepted invalid minimum: %v", fee)
+	for _, desc := range []string{strings.Repeat("字", 121), "bad\ntext"} {
+		if (DialogFees{Comic: DialogFee{Description: desc}}).Validate() == nil {
+			t.Error("bad description")
 		}
 	}
 }

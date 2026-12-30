@@ -13,29 +13,22 @@ export const basicSkills = [
 ] as const;
 export const dialogSkills = [...filmSkills, ...basicSkills];
 
-export type FeeMode = "" | "minute" | "multiple" | "minuteMultiple";
 export interface FilmFee {
-  mode: FeeMode;
-  basis: "" | "input" | "output";
-  rate: number;
-  minimum?: number;
+  /** Zero is unpriced. Prices are independent of the normal dialog model. */
+  pointsPerMinute: number;
   description: string;
 }
-export interface DialogFees { base: number; comic: FilmFee; commerce: FilmFee }
-export function estimateFilmFee(fees: DialogFees | null | undefined, id: FilmId, seconds: number) {
-  const rule = fees?.[id];
-  if (!fees?.base || !rule?.mode || !rule.rate || seconds <= 0) return;
-  const byTime = rule.mode !== "multiple";
-  const unit = rule.mode === "minute" ? rule.rate : fees.base * rule.rate;
-  const value = byTime ? unit * seconds / 60 : unit;
-  const price = rule.mode === "minute" ? String(rule.rate) : `${fees.base} × ${rule.rate}`;
-  const subtotal = Math.round(value * 1e6) / 1e6;
-  const minimum = byTime ? rule.minimum || 0 : 0;
-  return {
-    estimate: Math.max(subtotal, minimum),
-    subtotal,
-    minimum,
-    expression: byTime ? `${price} × ${seconds} 秒 ÷ 60` : price,
-    basis: rule.basis,
-  };
+export type DialogFees = Record<FilmId, FilmFee>;
+export type FilmQuote = { skill: FilmId; durationUs: number; pointsPerMinute: number };
+
+export function estimateFilmFee(fees: DialogFees | null | undefined, id: FilmId, durationUs: number) {
+  const rate = fees?.[id]?.pointsPerMinute;
+  if (!rate || !Number.isFinite(rate) || rate <= 0 || rate > 100000 ||
+      !Number.isSafeInteger(durationUs) || durationUs <= 0) return;
+  // Match cutjob.DialogFees.Estimate, including half-micropoints. Sum clips
+  // before rounding, and never bill the gaps or the length of the result.
+  const micros = (BigInt(Math.round(rate * 1e6)) * BigInt(durationUs) + 30_000_000n) / 60_000_000n;
+  const fraction = String(micros % 1_000_000n).padStart(6, "0").replace(/0+$/, "");
+  const total = String(micros / 1_000_000n) + (fraction ? "." + fraction : "");
+  return { total, expression: `${durationUs / 1e6} 秒 × ${rate} 积分/分钟 ÷ 60` };
 }

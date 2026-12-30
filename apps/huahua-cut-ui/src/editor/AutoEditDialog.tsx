@@ -55,7 +55,7 @@ const questions = [
 // First two defaults are shot detection and pace. Editing choices always
 // override genre defaults, including when going back to change a genre.
 const defaults = [[0, 1], [0, 0], [1, 2], [0, 0], [0, 2], [0, 1]];
-export interface AutoDraft { id: string; rev: number; refs: string; scope: string; hasCaptions: boolean; film?: "comic" | "commerce"; durationUs: number; fromInput: boolean }
+export interface AutoDraft { id: string; rev: number; refs: string; scope: string; hasCaptions: boolean; film?: "comic" | "commerce"; durationUs: number; fromInput: boolean; imported?: number; original?: string }
 export function AutoEditDialog({draft, cancel, submit}: {draft: AutoDraft; cancel: () => void; submit: (command: string) => void}) {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState([0, 0, 1, 0, 0, 0, 0]);

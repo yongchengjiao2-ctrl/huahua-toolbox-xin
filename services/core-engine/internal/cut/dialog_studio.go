@@ -396,6 +396,66 @@ func (s *studioCommand) targets(d *dialogDraft, turn cutjob.DialogTurn, target s
 	return ids, nil
 }
 
+// Work on the original project, before cuts, joins, splits or speed changes.
+// Summing individual clips excludes gaps and counts each selected ID once.
+func filmInputDuration(p *Project, turn cutjob.DialogTurn) int64 {
+	var duration int64
+	selected := make(map[string]bool, len(turn.Selected))
+	for _, id := range turn.Selected {
+		selected[id] = true
+	}
+	if tr := p.MainTrack(); tr != nil && len(tr.Clips) > 0 {
+		for _, c := range tr.Clips {
+			if len(selected) == 0 || selected[c.ID] {
+				duration += c.DurationUs
+			}
+		}
+	} else if len(selected) == 0 && len(turn.Clips) == 0 {
+		// Empty timeline: the picker requires explicitly selecting imported videos.
+		for _, v := range turn.Bin {
+			duration += v.Duration
+		}
+	}
+	return duration
+}
+
+func (s *studioCommand) filmKey() string {
+	if !s.filmPreset {
+		return ""
+	}
+	if s.genre == "产品展示" {
+		return "commerce"
+	}
+	return "comic"
+}
+
+func (s *studioCommand) checkFilmQuote(q *filmQuote, p *Project, turn cutjob.DialogTurn) error {
+	key := s.filmKey()
+	if key == "" {
+		if q != nil {
+			return errors.New("未识别成片方案，请从指令示例中重新选择 Skill")
+		}
+		return nil
+	}
+	var price float64
+	if s.fees != nil {
+		if err := s.fees.Validate(); err != nil {
+			return errors.New("无法读取成片价格，请联系站长核对单价")
+		}
+		price = s.fees.Comic.PointsPerMinute
+		if key == "commerce" {
+			price = s.fees.Commerce.PointsPerMinute
+		}
+	}
+	if q == nil && price == 0 {
+		return nil
+	}
+	if q == nil || q.Skill != key || q.PointsPerMinute != price || q.DurationUs <= 0 || q.DurationUs != filmInputDuration(p, turn) {
+		return errors.New("成片价格或处理范围已变，请从「指令示例 → Skill」确认报价后再提交")
+	}
+	return nil
+}
+
 func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project, turn cutjob.DialogTurn, s *studioCommand, history []*ChatMsg, msg *ChatMsg, stage func(string)) ([]*PlanStep, string, *dialogAudioPlan, error) {
 	if s.problem != "" {
 		return nil, s.problem, nil, nil
@@ -587,32 +647,8 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 		}
 	}
 	if s.filmPreset && s.fees != nil && len(d.steps) > 0 {
-		var before, after int64
-		if tr := p.MainTrack(); tr != nil {
-			for _, v := range tr.Clips {
-				if len(turn.Selected) == 0 || slices.Contains(turn.Selected, v.ID) {
-					before += v.DurationUs
-				}
-			}
-		}
-		if before == 0 {
-			for _, v := range turn.Bin {
-				before += v.Duration
-			}
-		}
-		selected := d.withSplits(turn.Selected)
-		if tr := d.p.MainTrack(); tr != nil {
-			for _, v := range tr.Clips {
-				if len(turn.Selected) == 0 || slices.Contains(selected, v.ID) {
-					after += v.DurationUs
-				}
-			}
-		}
-		key := "comic"
-		if s.genre == "产品展示" {
-			key = "commerce"
-		}
-		if _, hint := s.fees.Estimate(key, before, after); hint != "" {
+		before := filmInputDuration(p, turn)
+		if _, hint := s.fees.Estimate(s.filmKey(), before); hint != "" {
 			d.notes = append([]string{hint}, d.notes...)
 		}
 	}

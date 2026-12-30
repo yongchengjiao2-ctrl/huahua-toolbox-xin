@@ -173,6 +173,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	direct := e.GetSettings().DialogAutoApply
 	turn := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Rates: map[string]float64{}, Translate: cc.Translate, Instruction: strings.TrimSpace(text), PlayheadUs: cc.PlayheadUs, Selected: cc.Selection, Clips: in.Clips}
 	cmd := p.studioSelection(&turn)
+	if cc.FilmQuote != nil && (cmd == nil || !cmd.filmPreset) {
+		return nil, errors.New("请检查成片信息，从指令示例中重新选择 Skill")
+	}
 	turn.Script = in.Script
 	turn.Volumes = make(map[string]float64)
 	for _, track := range p.Tracks {
@@ -238,7 +241,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			var access dialogAvailability
 			if access, err = e.readDialogAccess(ctx, login); err == nil {
 				cmd.fees = access.Fees
-				steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
+				if err = cmd.checkFilmQuote(cc.FilmQuote, p, turn); err == nil {
+					steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
+				}
 			}
 		} else {
 			var result cutjob.DialogResult

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { filmSkills, basicSkills } from "../../../../packages/dialog-skills";
+import { filmSkills, basicSkills, type DialogFees } from "../../../../packages/dialog-skills";
 import { ListFilter, ArrowUpLeft, X, Sparkles, ChevronRight } from "lucide-react";
 import { Popover } from "@hh/ui";
 
@@ -15,7 +15,7 @@ const groups = [
   ["画布", "画布比例9:16，帧率30", "画布比例16:9", "画布短边1080", "添加标记", "创建复合片段", "解散复合片段", "导出成片", "硬件加速导出成片"],
 ] as const;
 
-export function DialogGuide({ insert, run, disabled }: { insert: (value: string) => void; run: (name: string) => void; disabled: boolean }) {
+export function DialogGuide({ insert, run, disabled, fees }: { fees?: DialogFees; insert: (value: string) => void; run: (name: string) => void; disabled: boolean }) {
   const [open, show] = useState(false);
   const [tab, select] = useState(0);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -34,7 +34,8 @@ export function DialogGuide({ insert, run, disabled }: { insert: (value: string)
           {[...filmSkills, ...basicSkills].map(skill =>
             <button type="button" key={skill.name} aria-label={skill.name} disabled={disabled}
                 onClick={() => { show(false); run(skill.name); }}>
-              <span><strong>{skill.name}</strong><small>{skill.detail}</small></span><ChevronRight size={15} />
+              <span><strong>{skill.name}</strong>
+                {"id" in skill && !!fees?.[skill.id]?.pointsPerMinute && <small>{fees[skill.id].pointsPerMinute} 积分/分钟 · 本次免扣</small>}<small>{skill.detail}</small></span><ChevronRight size={15} />
             </button>)}
         </div> : <div className="guide-items" ref={list}>{groups[tab].slice(1).map(value =>
           <button key={value} type="button" onClick={() => {
