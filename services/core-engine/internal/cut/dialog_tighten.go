@@ -31,6 +31,13 @@ func (e *Engine) dialogTighten(ctx context.Context, d *dialogDraft, t cutjob.Dia
 	if !t.Tighten || main == nil || main.Locked || !main.FreeOnly || !cutjob.WantsTighten(t.Instruction) {
 		return errors.New("请先解锁主轨，并选中需要精简的视频")
 	}
+	return e.tightenRange(ctx, d, t, stage)
+}
+func (e *Engine) tightenRange(ctx context.Context, d *dialogDraft, t cutjob.DialogTurn, stage func(string)) error {
+	main := d.p.MainTrack()
+	if main == nil || main.Locked || main.magnetic() {
+		return errors.New("请先解锁主轨并关闭联动")
+	}
 	if !e.FFmpeg.Available {
 		return errors.New("本机 FFmpeg 不可用，无法检查镜头与原声")
 	}
@@ -225,7 +232,7 @@ func (d *dialogDraft) tightenShots(main *Track, shots []paceShot) error {
 		d.notes = append(d.notes, fmt.Sprintf("已跳过 %d 段无法完整分析的素材。", unread))
 	}
 	if saved == 0 {
-		d.notes = append(d.notes, fmt.Sprintf("已检查 %d 段镜头，没有找到能安全剪掉的空白、重复或静音停顿。时间线保持不变。", len(shots)))
+		d.notes = append(d.notes, fmt.Sprintf("已检查 %d 段镜头，没有找到能安全剪掉的空白、重复或静音停顿。", len(shots)))
 		return nil
 	}
 	// Map each cue using its original boundary, never by a matching filename.

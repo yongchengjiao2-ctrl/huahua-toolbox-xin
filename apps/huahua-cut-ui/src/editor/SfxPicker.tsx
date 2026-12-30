@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronDown, FolderOpen, FolderX, ListMusic, Pause, Play, RefreshCw, Search, Tags, Wand, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover } from "@hh/ui";
-import { api, musicUrl } from "@/lib/api";
+import { api, musicUrl, type SoundFolder } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import { MenuKeys } from "./ContextMenu";
@@ -13,6 +13,7 @@ import { SfxPickerEdit, initialRange, type Entry } from "./SfxPickerEdit";
 import { analyse, SECOND, type RangeUs, type Sound } from "./SfxPickerWave";
 import { readWindow } from "./SfxPickerWindow";
 import { SfxStudio } from "./SfxStudio";
+import { ToolboxSounds } from "./ToolboxSounds";
 import "./SfxPicker.css";
 
 type Loaded = { item: Entry; sound: Sound };
@@ -35,8 +36,8 @@ const Row = memo(function Row({ item, on, busy, playing, top, onPick, onDrag }: 
 /** 本机音效库：搜索、类别、试听、框选、放到时间线 */
 export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
   const [query, setQuery] = useState(""), [chip, setChip] = useState<Kind | "">("");
-  const [folder, setFolder] = useState<{ path: string; count: number; kept?: number }>(), [scanning, setScanning] = useState(false), [revision, refresh] = useState(0);
-  const [page, setPage] = useState<"" | "plan" | "tags" | "woosh">("");
+  const [folder, setFolder] = useState<SoundFolder>(), [scanning, setScanning] = useState(false), [revision, refresh] = useState(0);
+  const [page, setPage] = useState<"" | "plan" | "tags" | "woosh" | "collections">("");
   const list = useListing(query, revision);
   const [selected, setSelected] = useState<Loaded>(), [stream, setStream] = useState<Entry>();
   const [reading, setReading] = useState(""), [error, setError] = useState(""), [playing, setPlaying] = useState(false), [windowStart, setWindowStart] = useState(0);
@@ -51,13 +52,20 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     window.addEventListener("cut-library-changed", reload);
     return () => { live = false; window.removeEventListener("cut-library-changed", reload); };
   }, []);
-  async function bind(path?: string) {
+  async function bind(path?: string, role?: "sfx" | "rescan") {
     setScanning(true);
     setError("");
     try {
-      const next = path ?? await native.pickFolder(folder?.path || "", "选择音乐音效库（支持共享盘）");
-      if (path === undefined && !next) return;
-      setFolder(await api.soundFolder(next));
+      const fx = role === "sfx";
+      const next = role === "rescan" ? "" : path ?? await native.pickFolder(
+        (fx ? folder?.sfxPath : folder?.path) || "", fx ? "选择专用音效目录（所有音频都按音效识别）" : "选择音乐音效库（支持共享盘）");
+      if (role !== "rescan" && path === undefined && !next) return;
+      const info = role === "rescan" ? await api.rescanSounds() : await api.soundFolder(next, false, role);
+      cancel();
+      cache.current.clear();
+      setFolder(info);
+      setChip("");
+      setQuery("");
       forgetLists();
       setSelected(undefined);
       refresh(n => n + 1);
@@ -170,7 +178,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
   }
 
   // 只画看得见的几行，几千条也不卡
-  const shown = chip ? list.items.filter(i => kindOf(i) === chip) : list.items;
+  const shown = chip ? list.items.filter(i => i.kind !== "待识别" && kindOf(i) === chip) : list.items;
   const box = useRef<HTMLDivElement>(null), [view, setView] = useState({ top: 0, h: 300 });
   useLayoutEffect(() => {
     const el = box.current;
@@ -178,7 +186,7 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     const ro = new ResizeObserver(() => setView(v => ({ ...v, h: el.clientHeight })));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [page, !!folder?.path, !!folder?.kept]);
+  }, [page, !!folder?.path, !!folder?.sfxPath, !!folder?.collections?.length, !!folder?.kept]);
   useEffect(() => { if (box.current) box.current.scrollTop = 0; }, [query, chip, revision]);
   useEffect(() => { // 选取卡片出来以后列表变矮，选中的那一行还要看得见
     const el = box.current, n = selected ? shown.findIndex(i => i.id === selected.item.id) : -1;
@@ -199,8 +207,13 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     requestAnimationFrame(() => el.querySelector<HTMLElement>(`[data-sound="${CSS.escape(shown[n].id)}"]`)?.focus({ preventScroll: true }));
   };
 
-  const [menu, setMenu] = useState<"" | "folder" | "tools">(""), folderRef = useRef<HTMLButtonElement>(null), toolsRef = useRef<HTMLButtonElement>(null), bound = !!folder?.path;
+  const [menu, setMenu] = useState<"" | "folder" | "tools">(""), folderRef = useRef<HTMLButtonElement>(null), toolsRef = useRef<HTMLButtonElement>(null), bound = !!(folder?.path || folder?.sfxPath || folder?.collections?.length);
   const go = (p: typeof page) => { cancel(); setPage(p); };
+  if (page === "collections") return <ToolboxSounds folder={folder} back={() => go("")} onChange={info => {
+    cache.current.clear();
+    setFolder(info); setChip(""); setQuery(""); setSelected(undefined);
+    window.dispatchEvent(new Event("cut-library-changed"));
+  }} />;
   if (page) return (
     <div className="snd-body sfx-sub">
       <button type="button" className="sfx-back" onClick={() => go("")}><ArrowLeft />本机库</button>
@@ -216,10 +229,14 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
         <button type="button" ref={toolsRef} className="sfx-tool" title="分段配乐、听音打标、本机 Woosh" aria-haspopup="menu" aria-expanded={menu === "tools"} onClick={() => setMenu(menu === "tools" ? "" : "tools")}><Wand />工具<ChevronDown /></button>
         <Popover open={menu === "folder"} onClose={() => setMenu("")} anchor={folderRef} placement="bottom-end" className="menu sfx-menu">
           <MenuKeys label="音效库文件夹" onPick={() => setMenu("")}>
-            {bound && <div className="where" title={folder!.path}><b>{folder!.count} 个文件</b><span>{folder!.path}</span></div>}
-            <button role="menuitem" disabled={scanning} onClick={() => void bind()}><FolderOpen /> {bound ? "更换文件夹" : "绑定文件夹"}</button>
-            <button role="menuitem" disabled={scanning || !bound} onClick={() => void bind(folder!.path)}><RefreshCw /> 重新扫描</button>
-            <button role="menuitem" disabled={scanning || !bound} onClick={() => void bind("")}><FolderX /> 解绑</button>
+          {folder?.path && <div className="where" title={folder.path}><b>音乐与混合素材</b><span>{folder.path}</span></div>}
+          <button role="menuitem" disabled={scanning} onClick={() => void bind()}><FolderOpen /> {folder?.path ? "更换主文件夹" : "绑定主文件夹"}</button>
+          {folder?.path && <button role="menuitem" disabled={scanning} onClick={() => void bind("")}><FolderX /> 解绑主文件夹</button>}
+          {folder?.sfxPath && <div className="where" title={folder.sfxPath}><b>专用音效</b><span>{folder.sfxPath}</span></div>}
+          <button role="menuitem" disabled={scanning} onClick={() => void bind(undefined, "sfx")}><FolderOpen /> {folder?.sfxPath ? "更换音效文件夹" : "绑定专用音效目录"}</button>
+          {folder?.sfxPath && <button role="menuitem" disabled={scanning} onClick={() => void bind("", "sfx")}><FolderX /> 解绑专用音效目录</button>}
+          <button role="menuitem" disabled={scanning} onClick={() => go("collections")}><ListMusic /> 工具箱音乐与音效</button>
+          <button role="menuitem" disabled={scanning || !bound} onClick={() => void bind(undefined, "rescan")}><RefreshCw /> 重新扫描</button>
           </MenuKeys>
         </Popover>
         <Popover open={menu === "tools"} onClose={() => setMenu("")} anchor={toolsRef} placement="bottom-end" className="menu sfx-menu">
@@ -230,9 +247,18 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
           </MenuKeys>
         </Popover>
       </div>
+      {folder && bound && <div className="sfx-inventory" role="status">
+        <span>{scanning ? "正在扫描目录…" : `音乐 ${folder.music ?? 0} · 音效 ${folder.sfx ?? 0}${folder.unknown ? " · 待识别 " + folder.unknown : ""}`}</span>
+        <button type="button" disabled={scanning} onClick={() => go("collections")}>{folder.collections?.length ? "管理工具箱库" : "接入工具箱库"}</button>
+        <button type="button" disabled={scanning} onClick={() => void bind(undefined, "sfx")}>{folder.sfxPath ? "更换音效目录" : "添加音效目录"}</button>
+      </div>}
+      {folder?.indexWarning && <p className="snd-warn" role="alert">{folder.indexWarning}</p>}
+      {folder?.warning && <p className="snd-warn" role="alert">{folder.warning}</p>}
       {folder && !bound && !folder.kept ? (
         <div className="snd-end"><FolderOpen /><b>绑定自己的音效库</b><span>选一个存着音效、音乐的文件夹，含子文件夹，也支持共享盘。只在本机读取，免费。</span>
-          <button type="button" className="snd-go" disabled={scanning} onClick={() => void bind()}>{scanning ? "正在扫描…" : "选择文件夹"}</button></div>
+          <button type="button" className="snd-go" disabled={scanning} onClick={() => void bind()}>{scanning ? "正在扫描…" : "选择文件夹"}</button>
+          <button type="button" className="snd-b" disabled={scanning} onClick={() => void bind(undefined, "sfx")}>绑定专用音效目录</button>
+          <button type="button" className="snd-b" disabled={scanning} onClick={() => go("collections")}>接入工具箱库</button></div>
       ) : <>
         <div className="sfx-chips" role="group" aria-label="类别">
           {(["", ...KINDS] as const).map(k => (k !== "voice" || list.items.some(i => kindOf(i) === "voice")) && <button key={k} type="button" aria-pressed={chip === k} onClick={() => setChip(k)}>{k ? KIND_NAMES[k] : "全部"}</button>)}

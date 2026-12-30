@@ -40,7 +40,7 @@ var OpTypes = []string{
 	"add_track", "set_track", "move_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions", "shift_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "fix_echoes", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
-	"mix_audio", "close_gaps", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
+	"mix_audio", "close_gaps", "retime_main", "complete_subtitles", "note_media", "set_bilingual_captions", "add_overlay", "place_music",
 	"place_sfx", "paste_clips", "add_effect", "attach_effect", "detach_effect", "create_compound", "dissolve_compound", "create_folder", "rename_folder", "delete_folder", "move_media", "delete_media",
 }
 
@@ -130,6 +130,10 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opAddTrack(p, op.Args)
 	case "delete_track":
 		return opDeleteTrack(p, op.Args)
+	case "complete_subtitles":
+		return opCompleteSubtitles(p, op.Args)
+	case "retime_main":
+		return opRetimeMain(p, op.Args)
 	case "set_track":
 		return opSetTrack(p, op.Args)
 	case "move_track":
@@ -305,6 +309,7 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 		AudioRole *string  `json:"audioRole"`
 		Locked    *bool    `json:"locked"`
 		Hidden    *bool    `json:"hidden"`
+		Linkage   *bool    `json:"linkage"`
 		Free      *bool    `json:"free"` // 主轨：关掉磁吸
 		Solo      *bool    `json:"solo"`
 		VolumeDB  *float64 `json:"volumeDb"`
@@ -345,6 +350,26 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	if a.Hidden != nil {
 		t.Hidden = *a.Hidden
+	}
+	if a.Linkage != nil {
+		if !t.Main || t.Locked || a.Free != nil {
+			return nil, errors.New("请先选择未锁定的主轨再切换联动")
+		}
+		if *a.Linkage && !t.AutoJoin && len(t.Clips) > 0 {
+			var ids []string
+			for _, c := range t.Clips {
+				ids = append(ids, c.ID)
+			}
+			if _, err := opRetimeMain(p, mustOp("retime_main", mainTiming{ClipIDs: ids, Close: true, FromZero: true}).Args); err != nil {
+				return nil, err
+			}
+		}
+		t.AutoJoin = *a.Linkage
+		t.Free, t.FreeOnly = !*a.Linkage, !*a.Linkage
+	}
+	if a.Free != nil && *a.Free && t.Main && t.AutoJoin {
+		t.AutoJoin = false
+		t.FreeOnly = true
 	}
 	if a.Free != nil && t.Main && t.FreeOnly && !*a.Free {
 		return nil, errors.New("当前主轨联动已关闭，请直接指定片段位置")
@@ -1100,6 +1125,9 @@ func opDeleteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 			kept = append(kept, c)
 		}
 		t.Clips = kept
+		if len(removedSpans) == 0 {
+			continue
+		}
 		if t.magnetic() {
 			packMain(t, "")
 		} else if a.Ripple && !t.FreeOnly {
@@ -1386,6 +1414,13 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	oldDur := c.DurationUs
 	_, hasRamp := probe["ramp"]
 	_, hasSpeed := probe["speed"]
+	// An explicit linkage opt-in applies to inspector edits as well.
+	// retime_main suspends magnetic packing while constructing the layout,
+	// then synchronizes all matching companions in a single pass.
+	var linked []clipTime
+	if (hasSpeed || hasRamp) && t.AutoJoin && t.magnetic() {
+		linked = captureMain(t)
+	}
 	if hasRamp {
 		c.Ramp = nil // 整体替换，不与旧曲线合并
 	}
@@ -1475,6 +1510,16 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		}
 	}
 	info := ""
+	if len(linked) > 0 {
+		if _, _, err := syncMainTiming(p, linked); err != nil {
+			return nil, err
+		}
+		for _, row := range linked {
+			if row.after.Transition != nil {
+				limitTransition(t, row.after)
+			}
+		}
+	}
 	if c.Reversed != was.Reversed {
 		info = turnDetached(p, &was, c)
 	}

@@ -27,3 +27,14 @@
   .snd-body.sfx-picker { gap: 7px; } .snd-body.sfx-picker > .sfx-list { flex-basis: 60px; min-height: 60px; } .sfx-edit { padding: 8px 10px; } .sfx-edit .snd-hd { margin-bottom: 4px; } .sfx-wave { height: 48px; margin-bottom: 6px; } .sfx-wave i[data-mode="left"]::after, .sfx-wave i[data-mode="right"]::after { top: 16px; bottom: 16px; } .sfx-edit .snd-row > .end { display: none; } .sfx-edit .snd-b { height: 26px; }
   .sfx-edit .long { display: none; } .sfx-edit .brief { display: inline; }
   .sfx-more { margin-top: -22px; pointer-events: none; } .sfx-more > * { pointer-events: auto; } .sfx-more summary { display: flex; width: max-content; margin-left: auto; height: 18px; } }
+
+.sfx-inventory { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:3px 10px; font-size:12px; color:var(--hh-text-2); font-variant-numeric:tabular-nums; }
+.sfx-inventory button { color:var(--hh-text); background:var(--hh-surface-3); padding:4px 8px; font-size:12px; border-radius:6px; }
+.sfx-inventory button:hover { background:var(--hh-surface-hover); }
+
+.sfx-collections { overflow: auto; padding: 6px 10px 14px; line-height: 1.6; color: var(--hh-text); }
+.sfx-collections p { margin: 6px 0 10px; font-size: 12px; color: var(--hh-text-2); overflow-wrap: anywhere; }
+.sfx-collections section { border-top: 1px solid var(--hh-border, #8884); padding: 11px 0 12px; }
+.sfx-collections section > span { display: inline-block; margin-left: 9px; color: var(--hh-text-2); font-size: 12px; }
+.sfx-collections section > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.sfx-collections section button { height: 28px; padding: 0 9px; gap: 5px; font-size: 12px; }

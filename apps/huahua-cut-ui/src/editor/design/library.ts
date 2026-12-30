@@ -12,14 +12,14 @@ const HAS: [Kind, RegExp][] = [
 const DIRECT: [Kind, RegExp][] = [["fx", /特殊音效|特效|转场|撞击|whoosh|impact|riser/i], ["foley", /拟音|foley/i], ["ambience", /环境|氛围|ambien/i], ["voice", /人声|voice|vocal/i]];
 /** 是哪一类：先看文件夹怎么分的，再看名字和标签，都看不出来的算特殊音效 */
 export function kindOf(it: Pick<MusicItem, "kind" | "category" | "name" | "tags">): Kind {
-  for (const [k, re] of DIRECT) if (re.test(it.category || "")) return k;
   if (it.kind === "音乐") return "music";
+  for (const [k, re] of DIRECT) if (re.test(it.category || "")) return k;
   const text = `${it.name} ${(it.tags || []).join(" ")}`;
   return HAS.find(([, re]) => re.test(text))?.[0] ?? "fx";
 }
 
 export interface Listing { items: MusicItem[]; total: number; loading: boolean; error: string }
-const PAGE = 40, lists = new Map<string, MusicItem[]>();
+const PAGE = 1200, lists = new Map<string, MusicItem[]>();
 window.addEventListener("cut-library-changed", () => lists.clear());
 export const forgetLists = () => lists.clear();
 /** 第一页马上显示，其余在后面接着取。搜索词交给引擎（认同义词、「/」排除），类别在本机分 */
@@ -32,14 +32,14 @@ export function useListing(query: string, revision: number): Listing & { patch: 
     set((o) => ({ ...o, loading: true, error: "" }));
     const timer = window.setTimeout(async () => {
       try {
-        const first = await api.music(q, "local", 1), pages = Math.ceil(first.total / PAGE), all: MusicItem[][] = [first.items || []];
+        const first = await api.localSounds(q, 1), pages = Math.ceil(first.total / PAGE), all: MusicItem[][] = [first.items || []];
         if (!live) return;
         const problem = String(first.meta?.error || "");
         set({ items: all[0], total: first.total, loading: pages > 1, error: problem });
         let next = 2, shown = performance.now();
         await Promise.all([1, 2, 3].map(async () => {
           while (live && next <= pages) {
-            const n = next++, r = await api.music(q, "local", n);
+            const n = next++, r = await api.localSounds(q, n);
             if (!live) return;
             all[n - 1] = r.items || [];
             if (performance.now() - shown > 200) { shown = performance.now(); set({ items: all.flatMap((x) => x || []), total: first.total, loading: true, error: "" }); }

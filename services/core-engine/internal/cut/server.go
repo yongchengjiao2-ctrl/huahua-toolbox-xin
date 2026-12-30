@@ -218,6 +218,10 @@ func (s *Server) Handler() http.Handler {
 		n, err := s.E.ClearCache()
 		reply(w, map[string]int64{"freed": n}, err)
 	})
+	api("POST /api/cut/projects/{id}/copy", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.E.CopyProject(r.PathValue("id"))
+		reply(w, p, err)
+	})
 	api("GET /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))
 		if err != nil {

@@ -118,3 +118,72 @@ func TestDialogRuntimePersistence(t *testing.T) {
 		t.Fatal("access resurrected", s)
 	}
 }
+
+func TestDialogRuntimeMultipleTesters(t *testing.T) {
+	dir := t.TempDir()
+	disabled := ""
+	open := func() *Gateway {
+		g := &Gateway{dialogOnly: true, opt: RouteOptions{Locked: true, Billing: MembershipBilling{}}}
+		if err := g.initRuntime(dir, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		g.BindRuntime(func(id string) bool { return id != "" && id != disabled }, nil)
+		return g
+	}
+	g := open()
+	// Seed precisely the original single-member schema, without any row
+	// in the new auxiliary table.
+	if _, err := g.runtime.db.Exec("DROP TABLE runtime_extra_testers"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.runtime.db.Exec("INSERT INTO runtime_audit VALUES(1,'test','one','owner',0)"); err != nil {
+		t.Fatal(err)
+	}
+	g.Close()
+	g = open()
+	if s, ok := g.DialogRuntime("one"); !ok || s.Rev != 1 {
+		t.Fatal("legacy tester not preserved")
+	}
+	users := []string{"one", "two", "three"}
+	if err := g.runtime.saveTesters("test", users, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	users[1] = "uninvited"
+	g.Close()
+	g = open()
+	defer g.Close()
+	for _, id := range []string{"one", "two", "three"} {
+		if s, ok := g.DialogRuntime(id); !ok || s.Rev != 2 {
+			t.Fatal("lost tester", id)
+		}
+		if _, ok := g.RuntimeFor(id); ok {
+			t.Fatal("legacy paid task enabled")
+		}
+	}
+	if _, ok := g.DialogRuntime("uninvited"); ok {
+		t.Fatal("uninvited tester authorized")
+	}
+	disabled = "two"
+	if _, ok := g.DialogRuntime("two"); ok {
+		t.Fatal("eligibility not rechecked")
+	}
+	if _, err := g.runtime.db.Exec("CREATE TRIGGER reject_append BEFORE INSERT ON runtime_extra_testers BEGIN SELECT RAISE(ABORT, 'fixture'); END;"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.runtime.saveTesters("test", []string{"one", "uninvited"}, "owner"); err == nil {
+		t.Fatal("storage failure accepted")
+	}
+	var rev int64
+	if err := g.runtime.db.QueryRow("SELECT MAX(rev) FROM runtime_audit").Scan(&rev); err != nil || rev != 2 || g.runtime.state.Rev != 2 {
+		t.Fatal("partial save")
+	}
+	if s, ok := g.DialogRuntime("three"); !ok || s.Rev != 2 {
+		t.Fatal("lost active tester after failed update")
+	}
+	if err := g.runtime.save("test", "one", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := g.DialogRuntime("three"); ok || s.Rev != 3 {
+		t.Fatal("removed tester authorized")
+	}
+}

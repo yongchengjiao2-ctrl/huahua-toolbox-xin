@@ -123,7 +123,16 @@ export function Editor() {
       "compound.dissolve": () => void openUp(),
       "compound.enter": () => { const id = st().selection.find((x) => isCompound(findClip(st().project, x)?.clip)); if (!id) return false; enterCompound(id); },
       "compound.leave": () => { if (!st().inside.length) return false; st().leave(); },
-      "select.all": () => st().select(clipsAt(st().project!).map((c) => c.id)),
+      "select.all": () => {
+        const ids = st().selection;
+        if (ids.length && ids.every(id => id.startsWith("tr:"))) {
+          const clips = st().project!.tracks.filter(t => !t.locked && t.clips.some(c => ids.includes(`tr:${c.id}`)))
+            .flatMap(t => t.clips.filter(c => c.transitionIn).map(c => `tr:${c.id}`));
+          st().select(clips);
+          return;
+        }
+        st().select(clipsAt(st().project!).map((c) => c.id));
+      },
       "select.none": () => escapeStep(),
       "select.left": () => selectSide("left"),
       "select.right": () => selectSide("right"),

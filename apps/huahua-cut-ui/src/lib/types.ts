@@ -91,6 +91,7 @@ export interface OpResult { clipIds?: string[]; trackId?: string; atUs: number; 
 export interface Actor { kind: "ui" | "mcp" | "agent"; name?: string; cursor?: number; color?: string }
 
 export interface PlanStep {
+  previewSound?: string;
   /** 工种与动作：role 配合 crew/RoleDot 取色 */
   role?: string; roleName?: string; verb?: string;
   label: string; group?: string; ref?: string; op: Op; dependsOn?: number[];
@@ -138,6 +139,7 @@ export interface AgentRun {
 
 /** 对话改片 */
 export interface ChatMsg {
+  local?: boolean; choices?: string[]; choiceRev?: number;
   /** 这一轮看过的画面，按看的先后排（AE-04 提供；没有时不显示缩略图行） */
   frames?: LookedFrame[];
   id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;

@@ -48,7 +48,7 @@ func (m *MusicLib) keptEntries() []personalEntry {
 		if n := fi.Size() - 44; n > 0 && strings.EqualFold(filepath.Ext(file), ".wav") {
 			item.DurationSec = float64(n) / (soundRate * 4)
 		}
-		list = append(list, found{personalEntry{item, file, strings.ToLower(folder + " " + rel + " " + strings.Join(tags, " "))}, fi.ModTime()})
+		list = append(list, found{personalEntry{item, file, strings.ToLower(folder + " " + rel + " " + strings.Join(tags, " ")), root}, fi.ModTime()})
 		return nil
 	})
 	sort.SliceStable(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })

@@ -1,6 +1,6 @@
 import "./CompactHome.css";
 import { ask } from "@/fx/confirm";
-import { MoreHorizontal, Pencil, Plug, Plus, Search, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Plug, Plus, Search, Trash2 } from "lucide-react";
 import { Button, CatFace, Dialog, Field, Input } from "@hh/ui";
 import { useEffect, useState } from "react";
 import { ContextMenu } from "@/editor/ContextMenu";
@@ -89,6 +89,19 @@ export function Home() {
         <ContextMenu key={menu.id} x={menu.x} y={menu.y} label="项目操作" onClose={() => setMenu(null)}>
           <button role="menuitem" onClick={() => { const p = projects.find((x) => x.id === menu.id); setRenaming({ id: menu.id, name: p?.name || "" }); setMenu(null); }}>
             <Pencil /> 重命名
+          </button>
+          <button role="menuitem" onClick={async () => {
+            setMenu(null);
+            try {
+              const copy = await api.copyDraft(menu.id);
+              await refreshProjects();
+              await openProject(copy.id);
+              useCut.getState().toast("已打开独立副本，沿用原素材路径", "ok");
+            } catch (e) {
+              useCut.getState().toast(e instanceof Error ? e.message : "草稿复制失败", "err");
+            }
+          }}>
+            <Copy /> 复制并打开副本
           </button>
           <button role="menuitem" className="danger" onClick={async () => {
             const id = menu.id;

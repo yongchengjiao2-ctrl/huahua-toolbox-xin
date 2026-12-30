@@ -88,7 +88,9 @@ type Track struct {
 	Main      bool      `json:"main,omitempty"`
 	// Free：主轨关掉磁吸。片段之间可以留空，不再自动首尾相接（只对主轨有意义）
 	Free bool `json:"free,omitempty"`
-	// FreeOnly keeps a desktop session fixed even when replaying an old plan.
+	// Existing drafts default to fixed positions. Only an explicit opt-in
+	// can enable main track packing; imported legacy flags do not override it.
+	AutoJoin bool `json:"autoJoin,omitempty"`
 	FreeOnly bool `json:"freeOnly,omitempty"`
 	Muted    bool `json:"muted,omitempty"`
 	Locked   bool `json:"locked,omitempty"`

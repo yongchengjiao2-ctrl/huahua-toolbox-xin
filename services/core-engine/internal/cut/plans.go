@@ -85,11 +85,12 @@ type PlanMark struct {
 }
 
 type PlanStep struct {
-	Label     string `json:"label"`
-	Group     string `json:"group,omitempty"` // 镜头 / 字幕 / 音频 / 调色 / 导出…，用于计划卡分组与光标配色
-	Ref       string `json:"ref,omitempty"`   // 给后续步骤引用：args 里写 "$ref" 取首个片段 ID，"$ref#1" 取第二个，"$ref.track" 取轨道 ID
-	Op        Op     `json:"op"`
-	DependsOn []int  `json:"dependsOn,omitempty"`
+	PreviewSound string `json:"previewSound,omitempty"` // local display name, never a file path or authority
+	Label        string `json:"label"`
+	Group        string `json:"group,omitempty"` // 镜头 / 字幕 / 音频 / 调色 / 导出…，用于计划卡分组与光标配色
+	Ref          string `json:"ref,omitempty"`   // 给后续步骤引用：args 里写 "$ref" 取首个片段 ID，"$ref#1" 取第二个，"$ref.track" 取轨道 ID
+	Op           Op     `json:"op"`
+	DependsOn    []int  `json:"dependsOn,omitempty"`
 	// 工种与动作由引擎填，计划卡和时间线光标用同一个 role 取色
 	Role     string    `json:"role,omitempty"`
 	RoleName string    `json:"roleName,omitempty"`
@@ -185,12 +186,20 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 			unlock()
 			return nil, &RevisionConflict{Rev: rev}
 		}
-		work := restore(snapshot(current))
-		if _, err := dryRun(work, steps); err != nil {
-			unlock()
-			return nil, err
+		// Local audio can only be produced by the engine, on a detached
+		// project, with the exact files resolved and hashed during preview.
+		// Its generated track/media IDs cannot be replayed as plain ops.
+		if plan.audio != nil && plan.audio.preview != nil {
+			plan.Marks = diffMarks(current, plan.audio.preview)
+			plan.audio.preview = nil
+		} else {
+			work := restore(snapshot(current))
+			if _, err := dryRun(work, steps); err != nil {
+				unlock()
+				return nil, err
+			}
+			plan.Marks = diffMarks(current, work)
 		}
-		plan.Marks = diffMarks(current, work)
 		rev := *expected
 		plan.expectedRev = &rev
 	} else if manual {

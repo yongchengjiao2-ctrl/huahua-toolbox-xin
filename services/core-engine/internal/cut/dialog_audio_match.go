@@ -35,6 +35,19 @@ type dialogSpan struct{ start, end int64 }
 
 const dialogMinSpan = 100000
 
+func mergeDialogSpans(ranges []dialogSpan) []dialogSpan {
+	sort.Slice(ranges, func(i, j int) bool { return ranges[i].start < ranges[j].start })
+	merged := ranges[:0]
+	for _, r := range ranges {
+		if n := len(merged); n > 0 && merged[n-1].end >= r.start {
+			merged[n-1].end = max(merged[n-1].end, r.end)
+		} else {
+			merged = append(merged, r)
+		}
+	}
+	return merged
+}
+
 // Split the union of the selected ranges, never their bounding box.
 func dialogSlots(p *Project, count int, at, d int64, ids []string) ([]dialogSpan, error) {
 	end := p.DurationUs()
@@ -63,17 +76,21 @@ func dialogSlots(p *Project, count int, at, d int64, ids []string) ([]dialogSpan
 			ranges = append(ranges, dialogSpan{a, b})
 		}
 	}
-	sort.Slice(ranges, func(i, j int) bool { return ranges[i].start < ranges[j].start })
-	merged := ranges[:0]
-	for _, r := range ranges {
-		if n := len(merged); n > 0 && merged[n-1].end >= r.start {
-			merged[n-1].end = max(merged[n-1].end, r.end)
-		} else {
-			merged = append(merged, r)
+	merged := mergeDialogSpans(ranges)
+	n := make([]int, len(merged))
+	// Cover each selected island before subdividing a long one. Never
+	// silently skip the short end of a discontinuous music selection.
+	placed := 0
+	if count >= len(merged) {
+		for i, r := range merged {
+			if r.end-r.start < dialogMinSpan {
+				return nil, errDialogAudioInvalid
+			}
+			n[i] = 1
+			placed++
 		}
 	}
-	n := make([]int, len(merged))
-	for i := 0; i < count; i++ {
+	for i := placed; i < count; i++ {
 		best := -1
 		var longest int64
 		for j, r := range merged {
@@ -154,12 +171,16 @@ func (e *Engine) dialogLibrary(ctx context.Context, disks dialogDisks, kind, que
 	}
 	match := sfxMatch(query, nil)
 	seen := map[string]bool{}
-	add := func(c dialogSource) {
+	checked := map[string]bool{}
+	add := func(c dialogSource, root string) {
 		if len(out) >= limit || ctx.Err() != nil || want != "" && c.id != want || c.name == "" || strings.ContainsAny(c.name, "/\\\r\n") || !match(nil, strings.ToLower(c.name+" "+c.terms)) {
 			return
 		}
 		key := strings.ToLower(filepath.Clean(c.path))
 		if seen[key] || !audioExts[strings.ToLower(filepath.Ext(c.path))] || (!strings.HasPrefix(c.id, "local_") && !disks.local(c.path)) {
+			return
+		}
+		if root != "" && !checkPersonalParent(root, c.path, checked) {
 			return
 		}
 		fi, err := os.Lstat(c.path)
@@ -175,7 +196,7 @@ func (e *Engine) dialogLibrary(ctx context.Context, disks dialogDisks, kind, que
 	l := &lib.personal
 	notes, _ := lib.sfxNotes()
 	l.mu.RLock()
-	bound := l.binding.Path != ""
+	bound := l.binding.Path != "" || l.binding.SFXPath != "" || len(l.binding.Collections) > 0
 	for _, f := range l.files {
 		if len(out) >= limit || ctx.Err() != nil {
 			break
@@ -184,7 +205,7 @@ func (e *Engine) dialogLibrary(ctx context.Context, disks dialogDisks, kind, que
 			continue
 		}
 		note := notes[f.item.ID]
-		add(dialogSource{f.item.ID, f.item.Name, f.path, f.blob + " " + strings.Join(note.Tags, " ") + " " + note.Description, 0})
+		add(dialogSource{f.item.ID, f.item.Name, f.path, f.blob + " " + strings.Join(note.Tags, " ") + " " + note.Description, int64(f.item.DurationSec * 1e6)}, f.root)
 	}
 	l.mu.RUnlock()
 	if strict && bound {
@@ -248,7 +269,7 @@ func (e *Engine) dialogLibrary(ctx context.Context, disks dialogDisks, kind, que
 			if name == "" {
 				name = filepath.Base(it.FullPath)
 			}
-			add(dialogSource{id, name, it.FullPath, it.Folder + " " + it.SearchText, int64(it.DurationSeconds * 1e6)})
+			add(dialogSource{id, name, it.FullPath, it.Folder + " " + it.SearchText, int64(it.DurationSeconds * 1e6)}, root)
 			break
 		}
 	}
@@ -368,6 +389,17 @@ func (e *Engine) dialogDecodable(ctx context.Context, path string) bool {
 }
 
 func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, count int, query string, at, d int64, ids []string, only ...bool) ([]dialogAudioItem, string, error) {
+	return e.matchStudioAudio(ctx, p, kind, count, query, at, d, ids, len(only) > 0 && only[0], studioMatchOptions{})
+}
+
+type studioMatchOptions struct {
+	preferred  string
+	fillMusic  bool // studio probes the actual file and loops it to cover the slot
+	reuseMusic bool // no explicit count was requested for a disjoint selection
+}
+
+func (e *Engine) matchStudioAudio(ctx context.Context, p *Project, kind string, count int, query string, at, d int64, ids []string, strict bool, opts studioMatchOptions) ([]dialogAudioItem, string, error) {
+	preferred := opts.preferred
 	query = strings.TrimSpace(query)
 	if p == nil || kind != "music" && kind != "sfx" || utf8.RuneCountInString(query) > 64 || strings.ContainsAny(query, "/\\:\x00\n\r") || strings.Contains(query, "..") {
 		return nil, "", errDialogAudioInvalid
@@ -380,8 +412,20 @@ func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, 
 		return nil, "", err
 	}
 	disks := dialogFixedDisks()
-	strict := len(only) > 0 && only[0]
 	candidates := e.dialogLibrary(ctx, disks, kind, query, "", 64, strict)
+	if preferred != "" {
+		found := e.dialogLibrary(ctx, disks, kind, query, preferred, 1, true)
+		if len(found) != 1 {
+			return nil, "", errAudioUnavailable
+		}
+		filtered := found
+		for _, v := range candidates {
+			if v.id != preferred {
+				filtered = append(filtered, v)
+			}
+		}
+		candidates = filtered
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
@@ -408,6 +452,7 @@ func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, 
 	ranks := map[int]bool{}
 	var out []dialogAudioItem
 	builtin := 0
+	reused := 0
 	for i, slot := range slots {
 		cue := dialogCue{at: slot.start}
 		if kind == "sfx" {
@@ -424,10 +469,14 @@ func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, 
 			length = min(length, 1200000)
 		}
 		item := dialogAudioItem{AtUs: cue.at, DurationUs: length}
-		for len(candidates) > 0 && probeCtx.Err() == nil {
+		reuse := kind == "music" && opts.reuseMusic && i > 0 && out[0].LibraryID != ""
+		for len(candidates) > 0 && probeCtx.Err() == nil && !(reuse && preferred != "") {
 			best, score := 0, math.Inf(-1)
 			for j, c := range candidates {
 				v := -float64(used[strings.ToLower(c.name)]) * 10
+				if preferred != "" && c.id == preferred {
+					v += 100
+				}
 				if cue.hint != "" && sfxMatch(cue.hint, nil)(nil, strings.ToLower(c.terms+" "+c.name)) {
 					v += 3
 				}
@@ -443,17 +492,24 @@ func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, 
 
 			candidates = append(candidates[:best], candidates[best+1:]...)
 			if !e.dialogDecodable(probeCtx, source.path) {
+				if preferred != "" && source.id == preferred {
+					return nil, "", errAudioUnavailable
+				}
 				continue
 			}
 			used[strings.ToLower(source.name)]++
 			item.Name, item.LibraryID = source.name, source.id
-			if source.duration >= dialogMinSpan {
+			if !(opts.fillMusic && kind == "music") && source.duration >= dialogMinSpan {
 				item.DurationUs = min(source.duration, length)
 			}
 			break
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, "", err
+		}
+		if item.LibraryID == "" && reuse {
+			item.LibraryID, item.Name = out[0].LibraryID, out[0].Name
+			reused++
 		}
 		if item.LibraryID == "" {
 			if strict || len(presets) == 0 {
@@ -483,7 +539,10 @@ func (e *Engine) matchDialogAudio(ctx context.Context, p *Project, kind string, 
 		}
 		out = append(out, item)
 	}
-	msg := fmt.Sprintf("本地%s库 %d 条", label, count-builtin)
+	msg := fmt.Sprintf("本地%s库 %d 条", label, count-builtin-reused)
+	if reused > 0 {
+		msg += fmt.Sprintf("，跨 %d 个不相连选区复用，不覆盖中间画面", reused+1)
+	}
 	if builtin > 0 {
 		msg += fmt.Sprintf("，库内匹配不足，另用内置本机合成 %d 条", builtin)
 	}

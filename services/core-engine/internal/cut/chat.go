@@ -24,6 +24,9 @@ import (
 // 每一轮都可以整组撤销。
 
 type ChatMsg struct {
+	Local     bool      `json:"local,omitempty"`
+	Choices   []string  `json:"choices,omitempty"`
+	ChoiceRev int64     `json:"choiceRev,omitempty"`
 	ID        string    `json:"id"`
 	Owner     string    `json:"owner,omitempty"` // 本地隔离不同工具箱账号的对话，不发给模型。
 	Role      string    `json:"role"`            // user | assistant
@@ -50,6 +53,7 @@ type ChatState struct {
 
 // ChatContext 是用户发消息时界面上的状态：选中的片段、播放头。
 type ChatContext struct {
+	local      bool
 	Translate  bool     `json:"translate,omitempty"`
 	Selection  []string `json:"selection"`
 	PlayheadUs int64    `json:"playheadUs"`
@@ -219,7 +223,7 @@ func (e *Engine) startChat(p *Project, text string, cc ChatContext, owner string
 			history = append(history, m)
 		}
 	}
-	user := &ChatMsg{Owner: owner, ID: newID("msg"), Role: "user", Text: text, Selection: cc.Selection, At: time.Now()}
+	user := &ChatMsg{Owner: owner, Local: cc.local, ChoiceRev: p.Rev, ID: newID("msg"), Role: "user", Text: text, Selection: cc.Selection, At: time.Now()}
 	s.st.Messages = append(s.st.Messages, user)
 	s.st.Busy, s.st.Stage = true, "思考中"
 	timeout := 4 * time.Minute

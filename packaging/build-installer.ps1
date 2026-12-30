@@ -1,5 +1,7 @@
 param(
-    [string]$AppVersion = "6.9.33",
+    [string]$AppVersion = "6.9.34",
+    # Optional offline ffprobe kit. Pair with the existing packaged ffmpeg, without shipping another copy.
+    [string]$CutProbeDir,
     [string]$YtDlpPath,
     [string]$YtDlpSha256,
     [string]$PreviousSetup,
@@ -20,7 +22,7 @@ if ($DeltaBaseSetup -or $DeltaBaseVersion) {
 }
 $root = Split-Path -Parent $PSScriptRoot
 
-# Reproduce the 6.9.33 offline tools from the verified prior installer on a clean checkout:
+# Reproduce the 6.9.34 offline tools from the verified prior installer on a clean checkout:
 # ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
 if ($PSBoundParameters.ContainsKey('PreviousSetup')) {
@@ -418,6 +420,24 @@ if ($YingceEngineExe) { $stageCanvasArgs.EngineExe = $YingceEngineExe }
 & (Join-Path $PSScriptRoot 'stage-huahua-canvas.ps1') @stageCanvasArgs
 
 & (Join-Path $root 'scripts\build-downloader.ps1') -Destination (Join-Path $stageToolsDir 'tiktok-drama-downloader')
+
+if ($CutProbeDir) {
+    # FFprobe 7.1.1 essentials. Pin all imported files and ship the matching licence and build information.
+    $probeRoot = (Resolve-Path -LiteralPath $CutProbeDir).Path
+    $probeDest = Join-Path $stageToolsDir 'tiktok-drama-downloader\runtime\ffmpeg'
+    $probeFiles = @{
+        'ffprobe.exe' = '05E8FA639450F8191635192871AE37A3EC3E4638FA12F3B7D49C6522BA16A8ED'
+        'LICENSE.txt' = '3972DC9744F6499F0F9B2DBF76696F2AE7AD8AF9B23DDE66D6AF86C9DFB36986'
+        'SOURCE-OFFER.txt' = 'A0D6F9EBFC2133C0C20B6BD37A30E35225CC844D67B62112A22495A2E823825C'
+    }
+    foreach ($leaf in $probeFiles.Keys) {
+        $probePath = Join-Path $probeRoot $leaf
+        $destination = Join-Path $probeDest $leaf
+        if ((Get-FileHash -LiteralPath $probePath -Algorithm SHA256).Hash -ne $probeFiles[$leaf]) { throw "Unexpected FFprobe kit file: $leaf" }
+        Copy-Item -LiteralPath $probePath -Destination $destination -Force
+        if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $probeFiles[$leaf]) { throw "FFprobe verification failed: $leaf" }
+    }
+}
 
 # Hard guard: strictly forbid multi-GB external runtime directories from leaking into the installer
 foreach ($forbiddenHeavy in @("drama-roughcut", "tts", "tts2-runtime", "yingce", "lx-music", "vsr-host", "arcade", "piik", "libvlc")) {

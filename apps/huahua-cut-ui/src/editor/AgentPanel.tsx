@@ -6,6 +6,7 @@ import { useLocalRounds, LocalSend } from "./LocalChat";
 import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
+import { DialogGuide } from "./DialogGuide";
 import { DialogStream } from "./DialogStream";
 import { ChatSend } from "./ChatSend";
 import { Composer } from "./Composer";
@@ -250,7 +251,7 @@ function PlanNotes({ plan, open }: { plan: EditPlan; open: boolean }) {
 
 /** 确认之前先听：新作的曲子、生成的音效、曲库里的音乐 */
 function PlanSounds({ plan }: { plan: EditPlan }) {
-  const sounds = plan.steps.flatMap((s, i) => s.op?.type === "add_media" ? [{ i, name: ((s.op.args as { media?: { name?: string } })?.media?.name || "声音").replace(/\.[a-z0-9]{2,4}$/i, "") }] : []);
+  const sounds = plan.steps.flatMap((s, i) => s.previewSound ? [{ i, name: s.previewSound }] : s.op?.type === "add_media" ? [{ i, name: ((s.op.args as { media?: { name?: string } })?.media?.name || "声音").replace(/\.[a-z0-9]{2,4}$/i, "") }] : []);
   if (!sounds.length) return null;
   return (
     <details className="pc__note">
@@ -317,7 +318,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
         restored={restored} reason={restored ? undefined : plan.error} alert={(state === "confirm" && approvalError) || undefined}
         extra={<>
           <PlanNotes plan={plan} open={state === "confirm"} />
-          {state === "confirm" && !!plan.notice && <p className="dialog-local-note">{plan.notice}</p>}
+          {(state === "confirm" || plan.status === "done") && !!plan.notice && <p className="dialog-local-note">{plan.notice}</p>}
           {state === "confirm" && plan.dialogExport && total > 3 &&
             <p className="dialog-local-note">{plan.steps[total - 1].label}</p>}
           {plan.dialogExport && state === "done" && <div className="dialog-job" role="status">
@@ -460,10 +461,11 @@ export const AGENT_TAB_LABELS = {
   tasks: <span>任务</span>,
 };
 
-const examples = ["按镜头变化分割主轨", "将主轨对白识别为原声字幕", "把选中的片段调到 1.25 倍速", "全片自动调色，轻度美颜", "导出 1080P 成片"];
+const examples = ["智能分割镜头，分离音频", "分离音频，画面缩放106%", "字幕去标点", "添加背景音乐和音效", "自动调色，轻度美颜"];
 const assemblyExamples = ["按导入顺序自动排片", "智能排片，跳过重复对白的素材", "自动排片并按镜头分割", "按导入顺序排片，按镜头分割，自动调色美颜，听写原声字幕，最后导出 1080P 成片"];
 const needsTranslation = /(中英|双语|翻译|中文字幕|中文翻译|译成中文|译为中文|译成英文|译为英文|bilingual|translate)/i;
-function SpeechInstall({ retry = false }: { retry?: boolean }) {
+const existingSubtitles = /(?:去[掉除]?|清[除理]|没有|不要|删除|移除).{0,5}(?:标点|变电)|(?:保留|只留|仅留|切换到)(?:纯中文|纯英文|双语|中英双语)|(?:纯中文|纯英文)(?:版|版本)?[，,。 ]*$/;
+function SpeechInstall({ retry }: { retry?: () => void }) {
   const status = useSpeech(s => s.status);
   const error = useSpeech(s => s.error);
   useEffect(() => { void loadSpeech(); }, []);
@@ -476,10 +478,11 @@ function SpeechInstall({ retry = false }: { retry?: boolean }) {
     <span role="status">{active ?
       `${phase === "installing" ? "正在安装" : "正在下载"} ${mb(status.doneBytes)} / ${mb(status.totalBytes)}` :
       status.state === "unsupported" ? "当前系统不支持本机听写。" :
-      basic ? `${enhanced ? "英文增强" : "标准听写"}已就绪。${retry ? "请重新发送指令。" : "音频留在本机。"}` : "安装后即可在本机听写，音频不会上传。"}</span>
+      basic ? `${enhanced ? "英文增强" : "标准听写"}已就绪。${retry ? "可继续刚才的指令。" : "音频留在本机。"}` : "安装后即可在本机听写，音频不会上传。"}</span>
     {!active && (status.error || error) && <span role="alert">{status.error || error}</span>}
     <div className="dialog-actions">
-      {active ? <button type="button" className="btn" onClick={() => void speech.cancel()}>暂停</button> :
+      {basic && retry && !active && <button type="button" className="btn go" disabled={status.running} onClick={retry}>继续原指令</button>}
+      {active ? <button type="button" className="btn" onClick={() => void speech.cancel()}>暂停下载</button> :
         status.state === "unsupported" ? null : !basic ?
           <button type="button" className="btn" onClick={() => void speech.install()}>{phase === "partial" ? "继续下载" : "安装本机识别"} · {mb(status.needBytes)}</button> :
           status.english !== "ready" ?
@@ -489,7 +492,7 @@ function SpeechInstall({ retry = false }: { retry?: boolean }) {
     </div>
   </div>;
 }
-const sentFields = "发送改片指令、选区、时间线参数和本草稿最近的对话。提及剧本时会附上已保存的剧本，素材文件留在本机。";
+const sentFields = "本机处理明确的编辑指令和音乐匹配。让 AI 选曲时只发送匿名选项、时长和节奏。其他需要模型时发送指令、选区、时间线参数和最近的模型对话。提及剧本时附上剧本，翻译前会单独询问。";
 
 // Keep the controls pinned to the composer edge, even when the plan scrolls out of view.
 // A generation can only be stopped. Only the local plan runner supports pause/resume.
@@ -559,6 +562,12 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const generating = sending || !!chat?.busy;
   const busy = generating || !!running;
   const entries = chat?.messages || [];
+  const lastReply = entries.at(-1);
+  useEffect(() => {
+    if (lastReply?.role === "assistant" && lastReply.text?.startsWith("已刷新本机库")) {
+      window.dispatchEvent(new Event("cut-library-changed"));
+    }
+  }, [lastReply?.id, lastReply?.text]);
   const hasClip = !!project?.tracks.some(track => track.clips.length > 0);
   const direct = useCut(s => !!s.settings.dialogAutoApply);
   const videoCount = project?.media?.filter(m => m.kind === "video").length || 0;
@@ -584,14 +593,17 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   }, [entries.length, busy, visible, chat?.live?.text, chat?.stage, chat?.live?.kinds?.length]);
   const reason = busy ? "上一条指令正在处理" : !status ? "正在检查对话服务" : !status.ready ? status.message || "对话服务暂不可用" :
     !canStart ? "请先导入视频或添加时间线片段" : !text.trim() ? "请输入改片指令" : "";
-  const send = async () => {
-    if (reason || sendingRef.current) return;
+  const send = async (override?: string) => {
+    const request = (override ?? text).trim();
+    if (!request || busy || !canStart || !status?.ready || sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
     try {
-      const translate = needsTranslation.test(text);
-      if (translate && !(await ask({ title: "允许本轮使用模型翻译字幕？", body: "若本轮需要翻译，会把本机识别的对白文字分批发给后台绑定的模型。视频和音频保留在本机。只需本机听写时，请改为「识别原声字幕」。", ok: "允许并发送" }))) return;
-      if (useCut.getState().project?.id === pid && await useCut.getState().sendChat(text.trim(), translate)) setText("");
+      const translate = needsTranslation.test(request) && (!existingSubtitles.test(request) || /翻译|译成|生成|听写|转写|识别|补全|补齐|加上|添加|转成|改成/.test(request));
+      if (translate && !(await ask({ title: "允许本轮使用模型翻译字幕？", body: "若本轮需要翻译，会把选区内缺少译文的字幕或本机听写的对白文字分批发给后台绑定的模型。视频和音频保留在本机。只需本机听写时，请改为「识别原声字幕」。", ok: "允许并发送" }))) return;
+      if (useCut.getState().project?.id === pid && await useCut.getState().sendChat(request, translate)) {
+        if (!override) setText("");
+      }
     } finally {
       setSending(false);
       sendingRef.current = false;
@@ -614,7 +626,20 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
         return <Fragment key={m.id}>
           <Bubble m={m} plan={plan} />
           {m.planId && !plan && <small className="dialog-hint">本次方案已结束，当前草稿以时间线为准。</small>}
-          {!speechOpen && m.error && i === entries.length-1 && /本机语音识别|正在安装本机/.test(m.error) && <SpeechInstall retry />}
+          {m.choices?.length && i === entries.length - 1 ? <div className="dialog-choices" role="group" aria-label="选择字幕语言">
+          {m.choices.map(choice => <button key={choice} type="button" className="btn" disabled={busy || !status?.ready}
+            onClick={() => void send(choice)}>{choice.split("，")[0]}</button>)}
+        </div> : null}
+        {!speechOpen && m.error && i === entries.length - 1 && /本机语音识别|正在安装本机/.test(m.error) && <SpeechInstall retry={() => {
+          const prev = entries[i - 1], now = useCut.getState();
+          if (!prev || prev.role !== "user" || now.project?.id !== pid) return;
+          if (prev.choiceRev !== now.project.rev || (prev.selection ?? []).join(",") !== now.selection.join(",")) {
+            setText(prev.text);
+            now.toast("草稿或选区已变，已填回原指令，请核对后再发送", "info");
+            return;
+          }
+          void send(prev.text);
+        }} />}
           {m.error && entries[i-1]?.role === "user" && <button className="btn ghost dialog-retry" disabled={busy} onClick={() => setText(entries[i-1].text)}>重新编辑指令</button>}
         </Fragment>;
       })}
@@ -629,9 +654,12 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     </div>}
     {busy ? <DialogActivity key={running?.id || "generating"} plan={running} stage={chat?.stage}
       starting={!running && !chat?.busy} /> : <>
+    <div className="dialog-tools">
     <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
       <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
     </button>
+    <DialogGuide insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
+    </div>
     {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"
       skill={<span className="dialog-model" title={status?.model}>{status?.model || "对话改片"}</span>}

@@ -44,7 +44,7 @@ func TestDesktopJoinSpeedUsesPositions(t *testing.T) {
 		p, _ := e.GetProject(base.ID)
 		prev := timelineHash(p)
 		steps, _, err := e.planDialog(context.Background(), soundSession{}, p, cutjob.DialogTurn{Instruction: "主轨变速，首尾相接，不留空隙"}, []cutjob.Action{{Kind: "speed", Scope: "main", Rate: &rate}}, dialogPass)
-		if err != nil || len(steps) != 3 {
+		if err != nil || len(steps) != 1 || steps[0].Op.Type != "retime_main" {
 			t.Fatal(err, len(steps))
 		}
 		if prev != timelineHash(p) {

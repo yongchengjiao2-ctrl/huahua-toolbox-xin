@@ -15,11 +15,12 @@ import (
 // Compile the plan on a detached working copy. Newly inserted and split clips
 // get different IDs when replayed, so refer to the operation that made them.
 type dialogDraft struct {
-	p      *Project
-	steps  []*PlanStep
-	refs   map[string]string
-	splits map[string][]string
-	notes  []string
+	cleanSpeech bool
+	p           *Project
+	steps       []*PlanStep
+	refs        map[string]string
+	splits      map[string][]string
+	notes       []string
 }
 
 func (d *dialogDraft) add(op Op, label string) error {
@@ -30,10 +31,18 @@ func (d *dialogDraft) add(op Op, label string) error {
 	if err != nil {
 		return err
 	}
+	if result != nil && op.Type == "retime_main" && result.Info != "" {
+		d.notes = append(d.notes, result.Info)
+	}
 	idx := len(d.steps)
 	for id, ref := range d.refs {
 		if !bytes.Contains(op.Args, []byte(id)) {
 			continue
+		}
+		// Batch operations (detach, delete, compound) also target the right
+		// halves of shots created earlier in this proposal.
+		if bytes.Contains(op.Args, []byte(`"clipIds":`)) {
+			op.Args = bytes.ReplaceAll(op.Args, []byte(`"`+id+`"`), []byte(`"`+ref+`"`))
 		}
 		for _, field := range []string{"clipId", "linkedTo"} {
 			old := []byte(`"` + field + `":"` + id + `"`)
@@ -161,6 +170,10 @@ func (d *dialogDraft) classic(a cutjob.Action, command string) error {
 
 func (e *Engine) planDialog(ctx context.Context, login soundSession, p *Project, t cutjob.DialogTurn, actions []cutjob.Action, stage func(string)) ([]*PlanStep, string, error) {
 	d := &dialogDraft{p: cloneProject(p), refs: map[string]string{}}
+	return e.extendDialog(ctx, login, d, t, actions, stage)
+}
+
+func (e *Engine) extendDialog(ctx context.Context, login soundSession, d *dialogDraft, t cutjob.DialogTurn, actions []cutjob.Action, stage func(string)) ([]*PlanStep, string, error) {
 	// Transcription maps words onto the final timing, regardless of which order
 	// the model listed the effects in. Export is always last.
 	ordered := slices.Clone(actions)
@@ -227,11 +240,15 @@ func (e *Engine) planDialog(ctx context.Context, login soundSession, p *Project,
 					return nil, "", errors.New("目标片段所在轨道已锁定，请解锁后再处理")
 				}
 			}
-			// Never re-enable magnetic packing. Where the instruction actually
-			// asks to join shots, plan every new position explicitly.
-			if main := d.p.MainTrack(); a.Kind == "speed" && main != nil && main.FreeOnly && len(ids) > 1 &&
-				(joinGaps.MatchString(t.Instruction) || len(t.Bin) > 0 && !keepPositions.MatchString(t.Instruction)) {
-				err = d.joinSpeed(main, ids, *a.Rate)
+			// Apply the same atomic timing rules to model-generated speeds as
+			// to local commands. Never turn on persistent linkage implicitly.
+			if main := d.p.MainTrack(); a.Kind == "speed" && main != nil && (main.FreeOnly || main.AutoJoin) {
+				if a.Rate == nil {
+					return nil, "", errors.New("缺少播放倍率")
+				}
+				timing := studioCommand{closeGaps: joinGaps.MatchString(t.Instruction)}
+				timing.keepGaps = !timing.closeGaps && keepPositions.MatchString(t.Instruction)
+				err = timing.applyControl(ctx, d, t, studioEdit{kind: "speed", target: "speed", label: fmt.Sprintf("改为 %g 倍速", *a.Rate), args: map[string]any{"speed": *a.Rate}}, ids)
 				break
 			}
 			switch a.Kind {

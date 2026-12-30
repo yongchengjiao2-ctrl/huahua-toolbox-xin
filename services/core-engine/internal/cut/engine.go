@@ -291,8 +291,8 @@ func (e *Engine) GetSettings() Settings {
 	return e.Settings
 }
 
-// DisableLinkage is the desktop timeline policy. Apply it to loaded drafts,
-// imports, undo and compound timelines without moving any existing clips.
+// DisableLinkage defaults desktop drafts to free placement, preserving a
+// per-track explicit opt-in across saves, undo, and compound timelines.
 func (e *Engine) DisableLinkage() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -304,7 +304,7 @@ func (e *Engine) DisableLinkage() {
 func fixTrackPositions(tracks []*Track) {
 	for _, t := range tracks {
 		if t.Main {
-			t.Free, t.FreeOnly = true, true
+			t.Free, t.FreeOnly = !t.AutoJoin, !t.AutoJoin
 		}
 		for _, c := range t.Clips {
 			if c.Compound != nil {
@@ -401,6 +401,31 @@ func (e *Engine) CreateProjectWith(o ProjectOptions) (*Project, error) {
 	if err := e.saveLocked(p); err != nil {
 		return nil, err
 	}
+	e.Hub.Publish(Event{Type: "projects.changed"})
+	return cloneProject(p), nil
+}
+
+// CopyProject snapshots a complete timeline. Media remain references to the
+// same source files; histories, tasks and chat belong to the new ID.
+func (e *Engine) CopyProject(id string) (*Project, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	source := e.projects[id]
+	if source == nil {
+		return nil, errors.New("草稿不存在")
+	}
+	if err := e.planBusyLocked(id); err != nil {
+		return nil, err
+	}
+	p := cloneProject(source)
+	p.Name = source.Name + " · 副本"
+	p.ID, p.Rev, p.AppliedTasks = newID("p"), 0, nil
+	p.CreatedAt = time.Now()
+	p.UpdatedAt = p.CreatedAt
+	if err := e.saveLocked(p); err != nil {
+		return nil, err
+	}
+	e.projects[p.ID] = p
 	e.Hub.Publish(Event{Type: "projects.changed"})
 	return cloneProject(p), nil
 }

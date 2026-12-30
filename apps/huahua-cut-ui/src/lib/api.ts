@@ -106,6 +106,9 @@ export const editing: { project: string; compound: string } = { project: "", com
 const scoped = (id: string, ops: Op[]): Op[] =>
   editing.compound && editing.project === id ? ops.map((o) => ({ ...o, args: { compoundId: editing.compound, ...o.args } })) : ops;
 
+export type SoundCollection = { source: string; path?: string; suggested?: string; indexed: number; count: number; missing?: number };
+export type SoundFolder = { path: string; collections?: SoundCollection[]; unknown?: number; indexWarning?: string; sfxPath?: string; count: number; music: number; sfx: number; kept?: number; warning?: string };
+
 export const api = {
   taskProgress: (projectId: string, after: number) =>
     req<{ events: CutProgress[]; cursor: number; more: boolean }>("GET", "/api/cut/task-progress?" + new URLSearchParams({projectId, after: String(after)})),
@@ -132,6 +135,7 @@ export const api = {
   skillUpdate: (name:string,content:string) => req<SkillInfo>("PUT", `/api/cut/skills/${encodeURIComponent(name)}`,{content}),
   skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),
   skillRemove: (name: string) => req<{ ok: boolean }>("DELETE", `/api/cut/skills/${encodeURIComponent(name)}`),
+  copyDraft: (id: string) => req<Project>("POST", `/api/cut/projects/${encodeURIComponent(id)}/copy`, {}),
   projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
   presets: () => req<{ presets: import("./presets").Preset[] }>("GET", "/api/cut/presets"),
   savePresets: (presets: import("./presets").Preset[]) => req<{ presets: import("./presets").Preset[] }>("PUT", "/api/cut/presets", { presets }),
@@ -223,7 +227,12 @@ export const api = {
   sfxPlan: (projectId: string) => req<{events:{eventId:string,targetUs:number,query:string,reason:string}[]}>("GET", `/api/cut/sfx/plan?projectId=${encodeURIComponent(projectId)}`),
   music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
   musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
-  soundFolder: (path?:string, preview=false) => req<{path:string;count:number;kept?:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
+  soundFolder: (path?: string, preview = false, role?: "sfx") =>
+    req<SoundFolder>(path === undefined ? "GET" : "POST", "/api/cut/music/bind", path === undefined ? undefined : { path, preview, role }),
+  soundCollections: () => req<{ collections: SoundCollection[] }>("GET", "/api/cut/music/collections"),
+  setSoundCollection: (source: string, path: string) => req<SoundFolder>("POST", "/api/cut/music/collections", { source, path }),
+  localSounds: (q: string, page = 1) => req<MusicPage>("GET", `/api/cut/music/local-list?q=${encodeURIComponent(q)}&page=${page}`),
+  rescanSounds: () => req<SoundFolder>("POST", "/api/cut/music/rescan", {}),
   setLXFolder: (path:string) => req<{ok:boolean}>("POST","/api/cut/music/lx-folder",{path}),
   openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),

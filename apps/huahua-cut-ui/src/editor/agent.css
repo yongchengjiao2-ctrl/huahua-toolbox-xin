@@ -340,3 +340,22 @@ details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX
 .cp .chat-ref-summary:hover { color: var(--hh-text); background: var(--hh-surface-hover); }
 .cp .chat-refs:has(.chat-ref-summary[aria-expanded="true"]) .chat-ref-summary { position: sticky; top: 0; width: 100%; }
 .cp .chat-token > button { flex: none; }
+
+.cut-dialog .dialog-tools, .cut-dialog .dialog-choices { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.cut-dialog .dialog-tools { flex:none; padding:0 12px 6px; justify-content:space-between; }
+.cut-dialog .dialog-tools .dialog-mode { margin:0; padding:4px; }
+.cut-dialog .guide-toggle { display:inline-flex; flex:none; gap:5px; align-items:center; background:transparent; color:var(--hh-text-2); font-size:12px; padding:4px 6px; border-radius:6px; }
+.cut-dialog .guide-toggle:hover, .cut-dialog .guide-toggle[aria-expanded=true] { color:var(--hh-text); background:var(--hh-surface-3); }
+.cut-dialog .dialog-choices { margin-top:-8px; gap:6px; }
+.cut-dialog .dialog-choices .btn { padding:0 10px; font-size:12px; }
+.hh-pop.dialog-guide { width:min(348px,90vw); padding:12px; box-sizing:border-box; color:var(--hh-text); }
+.dialog-guide section { display:flex; flex-direction:column; min-height:0; max-height:min(430px,70vh); gap:8px; }
+.dialog-guide header { display:flex; align-items:center; justify-content:space-between; font-size:14px; }
+.dialog-guide button { border:0; border-radius:6px; color:var(--hh-text-2); font-size:13px; background:transparent; display:flex; align-items:center; justify-content:center; padding:6px; cursor:pointer; }
+.dialog-guide button:hover, .dialog-guide button:focus-visible { background:var(--hh-surface-hover); color:var(--hh-text); }
+.dialog-guide button[aria-pressed=true] { color:var(--hh-text); background:var(--hh-surface-hover); font-weight:600; }
+.dialog-guide .guide-categories { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; padding-block-end:8px; border-bottom:1px solid var(--hh-line); }
+.dialog-guide .guide-items { overflow:auto; min-height:0; scrollbar-width:thin; }
+.dialog-guide .guide-items button { justify-content:space-between; width:100%; padding:9px 8px; gap:10px; line-height:1.55; text-align:left; }
+.dialog-guide .guide-items svg { flex:none; color:var(--hh-text-3); }
+.dialog-guide small { color:var(--hh-text-3); font-size:12px; line-height:1.6; padding:0 5px; }

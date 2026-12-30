@@ -530,7 +530,11 @@ func builtFromScratch(before, after *Project, steps []*PlanStep) bool {
 // planSound 确认之前试听计划里要新加的声音：作的曲子、生成的音效、曲库里的音乐。
 func (s *Server) planSound(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(r.PathValue("n"))
-	p, missing := s.E.GetPlan(r.PathValue("id"))
+	id := r.PathValue("id")
+	if err == nil && n >= 0 && s.serveStudioSound(w, r, id, n) {
+		return
+	}
+	p, missing := s.E.GetPlan(id)
 	if err != nil || missing != nil || n < 0 || n >= len(p.Steps) || p.Steps[n].Op.Type != opAddMedia {
 		fail(w, 404, errors.New("没有这段声音"))
 		return

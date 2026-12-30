@@ -121,7 +121,37 @@ func TestCutDialogBoundSite(t *testing.T) {
 		t.Fatal("wrong initial testing audience")
 	}
 	call(alice, "POST", dialog, input, 403)
-	call(root, "PUT", mode, `{"mode":"test","testerId":"`+uid+`","rev":1}`, 200)
+	bob, bid := seedSiteMember(t, app, "dialog_bob", "Member#2026!", "Bob")
+	outside, oid := seedSiteMember(t, app, "dialog_outside", "Member#2026!", "Outside")
+	call(bob, "GET", mode, "", 403)
+	call(root, "PUT", mode, `{"mode":"test","testerIds":[],"rev":1}`, 400)
+	call(root, "PUT", mode, `{"mode":"test","testerIds":["`+uid+`","missing"],"rev":1}`, 400)
+	call(root, "PUT", mode, `{"mode":"test","testerId":"`+uid+`","testerIds":["`+bid+`"],"rev":1}`, 400)
+	call(root, "PUT", mode, `{"mode":"live","testerIds":["`+bid+`"],"confirmLive":true,"rev":1}`, 400)
+	call(root, "PUT", mode, `{"mode":"test","testerIds":["`+uid+`","`+bid+`","`+uid+`"],"rev":1}`, 200)
+	got := call(root, "GET", mode, "", 200)
+	if !strings.Contains(got, `"testerIds":["`+uid+`","`+bid+`"]`) || !strings.Contains(got, "dialog_bob") || strings.Contains(got, oid) {
+		t.Fatal("saved list or membership details invalid")
+	}
+	call(root, "PUT", mode, `{"mode":"test","testerId":"`+uid+`","rev":2}`, 409)
+	call(root, "PUT", mode, `{"mode":"test","testerIds":["`+uid+`"],"rev":1}`, 409)
+	if !strings.Contains(call(bob, "GET", dialog, "", 200), `"ready":true`) {
+		t.Fatal("second tester denied")
+	}
+	for _, tok := range []string{alice, bob, outside} {
+		for _, endpoint := range []string{dialog, catalog} {
+			raw := call(tok, "GET", endpoint, "", 200)
+			if strings.Contains(raw, uid) || strings.Contains(raw, bid) || strings.Contains(raw, "dialog_bob") || strings.Contains(raw, "testerIds") {
+				t.Fatal("private testing audience in public response")
+			}
+		}
+	}
+	call(outside, "POST", dialog, input, 403)
+	call(root, "PUT", mode, `{"mode":"test","testerIds":["`+uid+`"],"rev":2}`, 200)
+	call(bob, "POST", dialog, input, 403)
+	if !strings.Contains(call(bob, "GET", dialog, "", 200), "仅限站长") {
+		t.Fatal("revoked tester still authorized")
+	}
 	if !strings.Contains(call(root, "GET", dialog, "", 200), `"ready":true`) || !strings.Contains(call(alice, "GET", dialog, "", 200), `"ready":true`) {
 		t.Fatal("tester or administrator missing")
 	}
@@ -129,9 +159,9 @@ func TestCutDialogBoundSite(t *testing.T) {
 	if !strings.Contains(c, `"testAccess":true`) || strings.Contains(c, uid) || strings.Contains(c, rid) || !strings.Contains(c, `"billingLocked":true`) {
 		t.Fatal("invalid public catalog")
 	}
-	call(root, "PUT", mode, `{"mode":"live","rev":2}`, 400)
+	call(root, "PUT", mode, `{"mode":"live","rev":3}`, 400)
 	call(root, "PUT", mode, `{"mode":"live","confirmLive":true,"rev":1}`, 409)
-	call(root, "PUT", mode, `{"mode":"live","confirmLive":true,"rev":2}`, 200)
+	call(root, "PUT", mode, `{"mode":"live","confirmLive":true,"rev":3}`, 200)
 	if app.CutGateway.TaskBillingEnabled() {
 		t.Fatal("old paid task path enabled")
 	}
@@ -161,7 +191,7 @@ func TestCutDialogBoundSite(t *testing.T) {
 	if !strings.Contains(call(alice, "POST", dialog, input, 502), "打卡") {
 		t.Fatal("missing check-in guidance")
 	}
-	revoke = func() { call(root, "PUT", mode, `{"mode":"off","rev":3}`, 200) }
+	revoke = func() { call(root, "PUT", mode, `{"mode":"off","rev":4}`, 200) }
 	call(alice, "POST", dialog, input, 409)
 	call(alice, "POST", dialog, input, 503)
 	call(root, "PUT", admin, `{"rev":1,"enabled":false}`, 200)

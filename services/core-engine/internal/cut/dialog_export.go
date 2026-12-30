@@ -26,6 +26,12 @@ func (e *Engine) dialogMayRun(id string) error {
 	if err != nil || login.owner() != owner {
 		return errors.New("工具箱账号已切换，请重新发送指令")
 	}
+	return e.checkDialogAccess(base, login)
+}
+
+// Local instructions don't call an inference model. They still use exactly
+// the same tester/entitlement check as applying a server-generated plan.
+func (e *Engine) checkDialogAccess(base context.Context, login soundSession) error {
 	ctx, cancel := context.WithTimeout(base, 9*time.Second)
 	defer cancel()
 	var status dialogAvailability

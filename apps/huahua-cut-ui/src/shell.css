@@ -828,3 +828,6 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .ag-tabs .hh-tabs__extra { flex:none; position:static; }
 .ag-tabs .ag-status i { flex:none; }
 .retry-thumb { color:var(--hh-text-2); font-size:12px; padding:6px; background:var(--hh-field); border-radius:6px; }
+
+.tl-head button.tl-all-transitions { width:auto; flex:0 0 auto; min-width:38px; height:20px; margin-left:auto; padding:0 5px; font-size:10px; line-height:1; color:var(--hh-text-2); white-space:nowrap; }
+.tl-head button.tl-all-transitions:hover { color:var(--hh-text); background:var(--hh-surface-hover); }

@@ -155,6 +155,10 @@ func crewAction(p *Project, op Op) CrewStep {
 		return do("edit", "解除复合片段")
 	case "freeze_frame":
 		return do("edit", "定格画面")
+	case "complete_subtitles":
+		return do("edit", "补译已有字幕")
+	case "retime_main":
+		return do("edit", "调整主轨节奏")
 	case "close_gaps":
 		return do("edit", "补上空位")
 	case "split_voice":
@@ -624,7 +628,7 @@ func stepFootprint(p *Project, op Op) func(*Project, *OpResult) footprint {
 		for k := range props {
 			switch k {
 			case "trackId", "solo", "volumeDb":
-			case "free":
+			case "free", "linkage":
 				f.barrier = true // 重新打开磁吸会合拢空隙
 			default:
 				f.add(accessWrite, resProps)

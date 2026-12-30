@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -176,16 +177,43 @@ func (e *Engine) dialogCaptions(ctx context.Context, d *dialogDraft, login sound
 			q.LinkedTo = ""
 		}
 	}
+	if language != "bilingual" {
+		before := len(cues)
+		cues = uncoveredDialogCues(p, cues)
+		if len(cues) < before {
+			d.notes = append(d.notes, fmt.Sprintf("%d 处已有字幕，保留原文、样式和时间码，未叠加。需要补译可说「生成中英双语字幕」，清理原文可说「字幕去标点」。", before-len(cues)))
+		}
+		if len(cues) == 0 {
+			return nil
+		}
+	}
 	if language == "zh" || language == "bilingual" {
 		lines, err := e.translateDialog(ctx, login, cues, stage)
 		if err != nil {
 			return err
 		}
 		if language == "bilingual" {
+			if d.cleanSpeech {
+				for i := range lines {
+					lines[i].ZH, lines[i].EN = cleanStudioText(lines[i].ZH), cleanStudioText(lines[i].EN)
+					if lines[i].ZH == "" || lines[i].EN == "" {
+						return errors.New("部分中英字幕去掉标点后为空，未写入草稿，请改用保留标点的双语字幕")
+					}
+				}
+			}
 			return d.add(mustOp("set_bilingual_captions", map[string]any{"cues": lines, "exact": true, "wrap": true}), fmt.Sprintf("本机听写，添加 %d 组中英双语字幕", len(lines)))
 		}
 		for i := range cues {
 			cues[i].Text = lines[i].ZH
+		}
+	}
+	if d.cleanSpeech {
+		for i := range cues {
+			cues[i].Text = cleanStudioText(cues[i].Text)
+		}
+		cues = slices.DeleteFunc(cues, func(c CaptionCue) bool { return c.Text == "" })
+		if len(cues) == 0 {
+			return errors.New("听写结果去标点后没有可用文字，未改动草稿")
 		}
 	}
 	// Use a short-side-relative font. Keep whole words together and pre-wrap
@@ -223,10 +251,19 @@ func (e *Engine) dialogCaptions(ctx context.Context, d *dialogDraft, login sound
 
 func (e *Engine) translateDialog(ctx context.Context, login soundSession, cues []CaptionCue, stage func(string)) ([]BilingualCue, error) {
 	var out []BilingualCue
+	// A response is atomic per batch. Retry a truncated stream in smaller
+	// batches, never replay already completed rows or retry quota/auth errors.
+	batch, retryEnd := 12, 0
 	for start := 0; start < len(cues); {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if start >= retryEnd {
+			batch = 12
+		}
 		var text []string
 		n := 0
-		for i := start; i < len(cues) && len(text) < 24; i++ {
+		for i := start; i < len(cues) && len(text) < batch && (start >= retryEnd || i < retryEnd); i++ {
 			line := cues[i].Text
 			if n+len(line) > 7800 {
 				break
@@ -234,29 +271,130 @@ func (e *Engine) translateDialog(ctx context.Context, login soundSession, cues [
 			n += len(line)
 			text = append(text, line)
 		}
-		req := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Translate: true, Lines: text}
-		if !req.Valid() {
-			return nil, errors.New("字幕段落过长，请缩短选区后重试")
-		}
 		stage(fmt.Sprintf("正在翻译第 %d 至 %d 条字幕，共 %d 条", start+1, start+len(text), len(cues)))
-		if active, err := e.AI.currentDialogLogin(); err != nil || active != login {
-			return nil, errSoundExpired
-		}
-		var res cutjob.DialogResult
-		if err := e.AI.dialogRequest(ctx, login, &req, &res); err != nil {
+		lines, err := e.requestCaptionRows(ctx, login, text)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			interrupted := errors.Is(err, errDialogCutOff) || strings.Contains(err.Error(), "流式响应不完整") || strings.Contains(err.Error(), "流式输出已中断")
+			if interrupted && start >= retryEnd {
+				retryEnd = start + len(text)
+				batch = max(1, len(text)/2)
+				stage("翻译流中断，保留已完成的部分，正在分小批重试")
+				continue
+			}
+			if interrupted {
+				return nil, fmt.Errorf("第 %d 至 %d 条字幕翻译仍未完整返回，本轮原字幕与时间线都已保留，请稍后重试", start+1, start+len(text))
+			}
 			return nil, err
 		}
-		if len(res.Lines) != len(text) || res.Reply != "" || len(res.Actions) > 0 {
-			return nil, errors.New("字幕翻译不完整，未写入时间线")
-		}
-		for j, l := range res.Lines {
-			if !l.Valid(j) {
-				return nil, errors.New("字幕顺序异常，未写入时间线")
+		// A complete stream can still echo Chinese into the English field.
+		// Retry only those rows once, preserving all good translations and
+		// original timecodes. No partial timeline writes on a second failure.
+		var retry []string
+		var positions []int
+		for j, l := range lines {
+			if !validTranslatedRow(text[j], l) {
+				retry = append(retry, text[j])
+				positions = append(positions, j)
 			}
+		}
+		if len(retry) > 0 {
+			stage(fmt.Sprintf("正在重新补译 %d 条语言不符的字幕", len(retry)))
+			fixed, err := e.requestCaptionRows(ctx, login, retry)
+			if err != nil {
+				return nil, err
+			}
+			for i, l := range fixed {
+				j := positions[i]
+				if !validTranslatedRow(text[j], l) {
+					return nil, fmt.Errorf("第 %d 条没有收到有效的中英译文，原字幕与时间线已保留，请重试", start+j+1)
+				}
+				l.Index = j
+				lines[j] = l
+			}
+		}
+		for j, l := range lines {
 			cue := cues[start+j]
 			out = append(out, BilingualCue{StartUs: cue.StartUs, DurationUs: cue.DurationUs, EN: l.EN, ZH: l.ZH})
 		}
 		start += len(text)
 	}
 	return out, nil
+}
+
+func validTranslatedRow(original string, line cutjob.DialogLine) bool {
+	if subtitleScript(original) == "" {
+		return true
+	} // dates, numbers, and punctuation
+	return translatedLanguage(line.EN, "en") && translatedLanguage(line.ZH, "zh")
+}
+
+func (e *Engine) requestCaptionRows(ctx context.Context, login soundSession, text []string) ([]cutjob.DialogLine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	req := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Translate: true, Lines: text}
+	if !req.Valid() {
+		return nil, errors.New("字幕段落过长，请缩短选区后重试")
+	}
+	if active, err := e.AI.currentDialogLogin(); err != nil || active != login {
+		return nil, errSoundExpired
+	}
+	var res cutjob.DialogResult
+	if err := e.AI.dialogRequest(ctx, login, &req, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Lines) != len(text) || res.Reply != "" || len(res.Actions) > 0 {
+		return nil, errDialogCutOff
+	}
+	for j, l := range res.Lines {
+		if !l.Valid(j) {
+			return nil, errors.New("字幕顺序异常，未写入时间线")
+		}
+	}
+	return res.Lines, nil
+}
+
+// Repeating "add captions" must not create a second copy over existing
+// speech. Timed subtitles count, unrelated title cards do not. A neighboring
+// caption may only touch the short reading pause added above.
+func uncoveredDialogCues(p *Project, cues []CaptionCue) []CaptionCue {
+	var occupied []dialogSpan
+	for _, tr := range p.Tracks {
+		if tr.Kind != TrackText || tr.Hidden {
+			continue
+		}
+		for _, c := range tr.Clips {
+			if timedLabel(tr, c) && dialogueText(c) != "" && c.DurationUs > 0 {
+				occupied = append(occupied, dialogSpan{c.StartUs, c.EndUs()})
+			}
+		}
+	}
+	occupied = mergeDialogSpans(occupied)
+	if len(occupied) == 0 {
+		return cues
+	}
+	out := cues[:0]
+	for _, v := range cues {
+		start, end := v.StartUs, v.StartUs+v.DurationUs
+		allowance := min(int64(180000), v.DurationUs/5)
+		i := sort.Search(len(occupied), func(i int) bool { return occupied[i].end > start })
+		if i < len(occupied) && occupied[i].start <= start && occupied[i].end-start <= allowance {
+			start = occupied[i].end
+			i++
+		}
+		if i < len(occupied) && occupied[i].start < end {
+			if end-occupied[i].start > allowance {
+				continue
+			}
+			end = occupied[i].start
+		}
+		if start < end {
+			v.StartUs, v.DurationUs = start, end-start
+			out = append(out, v)
+		}
+	}
+	return out
 }

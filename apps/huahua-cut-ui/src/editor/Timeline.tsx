@@ -245,11 +245,11 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 
 type Drag =
   /** drop：不拖直接松开时，顺便取消选定区域 */
-  | { kind: "scrub"; x:number; x0: number; moved?: boolean; drop: boolean; snapAt?: number }
+  | { kind: "scrub"; x:number; x0: number; pickOnClick?: string; moved?: boolean; drop: boolean; snapAt?: number }
   /** 选定区域：按住 Shift 在标尺上拖出一段，或拖它的两头。fixed 是不动的那一头；只有一个点时没有，side 是它的哪一种 */
   | { kind: "region"; fixed?: number; side?: "inUs" | "outUs"; before: Region; snapAt?: number }
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
-  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; before: string[]; moved: boolean }
+  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; transitions: boolean; base: string[]; before: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
   | { kind: "move"; group?: GroupMove; /** 单独一段字幕、贴纸、声音换轨道时也用几段一起拖的规则 */ solo?: GroupMove; /** 指着哪里、松手后的落点 */ to?: LaneTarget; plan?: GroupPlan; /** 鼠标现在的位置，自动滚动后按它重算 */ x?: number; y?: number; /** 吸附点，开始拖时算一次 */ pts?: number[]; clip: Clip; track: Track; grabUs: number; /** 全选工具按在已选中的片段上：没拖就松开时，再按这一点重新选 */ repick?: string[]; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number }; /** 特效拖到了这个片段上，松手就加给它 */ onto?: Clip }
   /** 声音片段上的把手。横线上先往左右拖，就改成 move */
@@ -885,7 +885,13 @@ export function Timeline() {
       return;
     }
     if (y < RULER || scrubHit(x,e)) {
-      dragRef.current = { kind: "scrub", x, x0: x, drop: e.button === 0 && !e.altKey && (y < RULER || !hit(x, y).clip) };
+      // The playhead crosses the entire timeline. A drag still scrubs,
+      // but a plain click on it should select the underlying clip.
+      const under = y >= RULER && e.button === 0 && !e.altKey ? hit(x, y) : undefined;
+      const pickOnClick = tool === "select" && under?.row && !under.row.track.locked
+        ? (under.piece ?? under.clip)?.id : undefined;
+      dragRef.current = { kind: "scrub", x, x0: x, pickOnClick,
+        drop: e.button === 0 && !e.altKey && !under?.clip && !under?.piece };
       st().setPlaying(false);
       if (magnet && !st().settings.snapOff) {
         const at = usOf(x);
@@ -900,6 +906,19 @@ export function Timeline() {
     if (tool === "left" || tool === "right") return pickSide(e, x, y, h);
     if (h.piece && h.row) { // 转场、附在片段上的特效
       const s = st(), c = h.piece, trans = c.kind === "transition";
+      if (trans && h.row.track.locked) return s.toast("转场所在轨道已锁定", "info");
+      if (trans && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+        // Transition IDs are virtual. Never mix them with source video IDs.
+        const keep = s.selection.filter(id => id.startsWith("tr:"));
+        const lane = h.row.track.clips.map(item => item.id);
+        const a = lane.indexOf(keep[keep.length - 1]), b = lane.indexOf(c.id);
+        if (e.shiftKey && a >= 0 && b >= 0) {
+          s.select([...new Set([...keep, ...lane.slice(Math.min(a, b), Math.max(a, b) + 1)])]);
+        } else s.select(keep.includes(c.id) ? keep.filter(id => id !== c.id) : [...keep, c.id]);
+        s.setPlaying(false);
+        s.setLeftTab("transition");
+        return;
+      }
       s.select([c.id]);
       if (trans) {
         s.setPlaying(false);
@@ -918,7 +937,8 @@ export function Timeline() {
       else if (!trans) dragRef.current = { kind: "move", clip: c, track: h.row.track, grabUs: usOf(x) - c.startUs, startX: x, startY: y, moved: false, ghostUs: c.startUs, ghostTrack: h.row.track };
       return;
     }
-    if (isTrans(h.row?.track)) { h.row = undefined; h.clip = undefined; }
+    const transBox = isTrans(h.row?.track);
+    if (transBox) { h.row = undefined; h.clip = undefined; }
     if (h.clip && h.row) {
       if (h.row.track.locked) return;
       const s = st();
@@ -931,18 +951,22 @@ export function Timeline() {
       }
       const part = tool === "select" && !e.ctrlKey && !e.shiftKey && !e.metaKey ? soundPart(h, x, y) : undefined;
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
-        s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
+        const regular = s.selection.filter(id => !id.startsWith("tr:"));
+        s.select(regular.includes(h.clip.id) ? regular.filter((i) => i !== h.clip!.id) : [...regular, h.clip.id]);
       } else s.select(s.selection.includes(h.clip.id) ? [...s.selection] : [h.clip.id]); // 重点一下也算刚选的，Esc 先取消它
       const ids = new Set(st().selection);
       if (!ids.has(h.clip.id)) return;
       const group = ids.size > 1 ? groupMove(s.project!, ids, h.clip.id) : undefined;
+      // Keep the group intact while dragging. A plain click on a selected
+      // clip narrows the next inspector or dialog edit to that clip.
+      const repick = ids.size > 1 && !e.ctrlKey && !e.shiftKey && !e.metaKey ? [h.clip.id] : undefined;
       if (!group && h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
-      else dragRef.current = { kind: "move", group, clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
+      else dragRef.current = { kind: "move", group, repick, clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
       if (part) dragRef.current = { kind: "sound", x, y, move: dragRef.current, d: { part, clip: h.clip, all: soundsOf(s.project!, st().selection), room: { up: y + view.st - h.row.y, down: h.row.y + h.row.h - y - view.st }, x0: x, y0: y, on: false, patches: {}, say: "" } };
     } else {
       // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
       const add = e.ctrlKey || e.shiftKey || e.metaKey;
-      dragRef.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, base: add ? st().selection : [], before: st().selection, moved: false };
+      dragRef.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, transitions: transBox, base: add ? st().selection.filter(id => id.startsWith("tr:") === transBox) : [], before: st().selection, moved: false };
     }
   };
 
@@ -996,15 +1020,17 @@ export function Timeline() {
     if (canvasRef.current) canvasRef.current.style.cursor = tool === "left" ? "w-resize" : tool === "right" ? "e-resize" : "default";
   }, [tool]);
 
-  /** 框里碰到的片段（不含锁定轨和转场行） */
-  const inBox = (d: { x0: number; y0: number; x1: number; y1: number }) => {
+  /** 从转场行开始框选时只选转场，避免连同视频一起删除。 */
+  const inBox = (d: { x0: number; y0: number; x1: number; y1: number; transitions: boolean }) => {
     const xa = Math.min(d.x0, d.x1), xb = Math.max(d.x0, d.x1);
     const ya = Math.min(d.y0, d.y1) + view.st, yb = Math.max(d.y0, d.y1) + view.st;
     const ids: string[] = [];
     for (const r of rows) {
-      if (r.track.locked || isTrans(r.track) || r.y > yb || r.y + r.h < ya) continue;
+      if (r.track.locked || isTrans(r.track) !== d.transitions || r.y > yb || r.y + r.h < ya) continue;
       for (const c of r.track.clips) {
-        if (xOf(c.startUs + c.durationUs) >= xa && xOf(c.startUs) <= xb) ids.push(c.id);
+        const left = xOf(c.startUs);
+        const right = Math.max(left + (d.transitions ? TRANS_MIN : 0), xOf(c.startUs + c.durationUs));
+        if (right >= xa && left <= xb) ids.push(c.id);
       }
     }
     return ids;
@@ -1184,10 +1210,14 @@ export function Timeline() {
     if (d.kind === "sound") {
       const ops = d.d.on ? dragOps(d.d) : [];
       if (ops.length) void commitLive(ops, dragLabel(d.d));
-      else setLive();
+      else {
+        setLive();
+        if (!d.d.on && d.move.kind === "move" && d.move.repick) st().select(d.move.repick);
+      }
       return;
     }
     if (d.kind === "scrub") {
+      if (!d.moved && d.pickOnClick) st().select([d.pickOnClick]);
       if (d.drop && !d.moved && zone && !soundZone(project)) clearRegion(); // 单击标尺：播放头照常过去，成形的区域取消；只有一个点时留着，好去设另一个点
       return;
     }
@@ -1470,7 +1500,8 @@ export function Timeline() {
 
   const selClips = sel.length ? displayed.tracks.flatMap((t) => t.clips).filter((c) => sel.includes(c.id)) : [];
   const lonePiece = !selClips.length && sel.length === 1 ? findClip(displayed, sel[0])?.clip : undefined;
-  const selInfo = lonePiece ? `选中${lonePiece.kind === "transition" ? "转场" : "特效"} · ${(lonePiece.durationUs / US).toFixed(1)} 秒` : selClips.length ? `选中 ${selClips.length} 个片段 · ${(selClips.reduce((n, c) => n + c.durationUs, 0) / US).toFixed(1)} 秒` : "";
+  const transBatch = sel.length > 1 && sel.every(id => id.startsWith("tr:"));
+  const selInfo = transBatch ? `已选 ${sel.length} 个转场` : lonePiece ? `选中${lonePiece.kind === "transition" ? "转场" : "特效"} · ${(lonePiece.durationUs / US).toFixed(1)} 秒` : selClips.length ? `选中 ${selClips.length} 个片段 · ${(selClips.reduce((n, c) => n + c.durationUs, 0) / US).toFixed(1)} 秒` : "";
 
   const now = TOOLS.find((t) => t.id === tool)!;
   const lone = marks?.inUs !== undefined && marks.outUs !== undefined ? "区域已落空" : marks?.inUs !== undefined ? `入点 ${stamp(marks.inUs)}` : `出点 ${stamp(marks?.outUs ?? 0)}`;
@@ -1543,7 +1574,16 @@ export function Timeline() {
         {selInfo && <span className="tl-selinfo" role="status">{selInfo}</span>}
         <button type="button" className={magnet ? "tl-t on" : "tl-t"} aria-pressed={magnet} title={`吸附：${magnet ? "开" : "关"}。拖动时对齐片段边缘、镜头切点和播放头`} onClick={() => setMagnet(!magnet)}>吸附</button>
         {mainTrack && (
-          <button type="button" disabled className="tl-t" aria-pressed={false} title="主轨联动已关闭，其他片段会保留原有位置">联动已关</button>
+          <button type="button" className={mainTrack.free ? "tl-t" : "tl-t on"} aria-pressed={!mainTrack.free}
+            disabled={mainTrack.locked || !!working}
+            title={mainTrack.locked ? "请先解锁主轨" : mainTrack.free ? "打开主轨联动，自动合拢片段间隙" : "关闭联动，保留当前位置"}
+            onClick={async () => {
+              const on = !!mainTrack.free, clips = mainTrack.clips;
+              const gaps = clips.filter((c, i) => c.startUs > (i ? clips[i-1].startUs + clips[i-1].durationUs : 0)).length;
+              if (on && gaps && !(await ask({ title: "打开主轨联动？", body: `将合拢 ${gaps} 处空隙，对应的原声和字幕会跟随画面。独立配乐保持原位。可以整步撤销。`, ok: "打开并合拢" }))) return;
+              if (st().project?.id !== project.id || st().project?.rev !== project.rev || livePlan(st())) return;
+              await st().apply([{ type: "set_track", args: { trackId: mainTrack.id, linkage: on } }], on ? "打开主轨联动" : "关闭主轨联动");
+            }}>{mainTrack.free ? "联动已关" : "联动已开"}</button>
         )}
         <button type="button" className={follow ? "tl-t on" : "tl-t"} aria-pressed={follow} title={`跟随执行：${follow ? "开" : "关"}。执行计划时时间线跟着正在改的位置滚动`} onClick={() => void st().saveSettings({ followOff: follow })}>跟随执行</button>
         <ShortcutsButton />
@@ -1600,7 +1640,7 @@ export function Timeline() {
               }
               const h = hit(x, y);
               if ("piece" in h && h.piece) {
-                st().select([h.piece.id]);
+                if (h.piece.kind !== "transition" || !st().selection.includes(h.piece.id)) st().select([h.piece.id]);
                 setHeadMenu(null);
                 setMenu({ x: e.clientX, y: e.clientY, clip: h.piece });
               } else if ("clip" in h && h.clip) {
@@ -1653,7 +1693,7 @@ export function Timeline() {
             <button role="menuitem" onClick={() => void st().apply([{ type: "detach_effect", args: { clipId: menu.clip.id } }], "拆回特效轨", (r) => r[0]?.clipIds && st().select(r[0].clipIds))}><SquareSplitVertical /> 拆回特效轨</button>
             <button role="menuitem" onClick={() => st().copyClips([menu.clip.id])}><Copy /> 复制<Key id="copy" /></button>
           </>}
-          <button role="menuitem" className="danger" onClick={() => { void st().apply([{ type: "delete_clips", args: { clipIds: [menu.clip.id] } }], menu.clip.kind === "transition" ? "删除转场" : "删除特效"); st().select([]); }}><Trash2 /> 删除<Key id="delete" /></button>
+          <button role="menuitem" className="danger" onClick={() => { void st().apply([{ type: "delete_clips", args: { clipIds: transBatch && menu.clip.kind === "transition" ? sel : [menu.clip.id] } }], menu.clip.kind === "transition" ? "删除转场" : "删除特效"); st().select([]); }}><Trash2 /> {transBatch && menu.clip.kind === "transition" ? `删除 ${sel.length} 个转场` : "删除"}<Key id="delete" /></button>
         </ContextMenu>
       )}
       {menu && !menu.clip.host && (
@@ -1737,7 +1777,12 @@ function TrackHead({ row, hush: by, media, sounding, top, label, lifted, onLift,
   const t = row.track;
   const set = (k: string, v: boolean | number, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
   if (isTrans(t)) {
-    return <div className="tl-head lane" data-lane="transition" style={{ top, height: row.h, "--lane": "var(--hh-lane-transition)" } as React.CSSProperties}><b><LaneIcon lane="transition" />转场</b></div>;
+    return <div className="tl-head lane" data-lane="transition" style={{ top, height: row.h, "--lane": "var(--hh-lane-transition)" } as React.CSSProperties}><b><LaneIcon lane="transition" />转场</b>
+      <button type="button" className="tl-all-transitions" title="全选这一行的转场。也可以框选、Ctrl 多选或 Shift 连选" disabled={t.locked}
+        aria-label={`全选本行 ${t.clips.length} 个转场`} onClick={() => {
+          const s = useCut.getState();
+          s.setPlaying(false); s.select(t.clips.map(c => c.id)); s.setLeftTab("transition");
+        }}>全选 {t.clips.length}</button></div>;
   }
   const lane = laneOfTrack(t, media);
   const audio = t.kind === "audio", hush = (audio || sounding) && !t.muted ? by : ""; // 没有声音的画面轨、自己静音的不用说

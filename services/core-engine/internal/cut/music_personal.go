@@ -1,7 +1,9 @@
 package cut
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -13,29 +15,47 @@ import (
 )
 
 type personalBinding struct {
-	Path  string `json:"path"`
-	Count int    `json:"count"`
-	Kept  int    `json:"kept"` // 「生成的声音」里有几个，没绑定文件夹时也列得出来
+	Collections  []toolboxCollection `json:"collections,omitempty"`
+	Unknown      int                 `json:"unknown,omitempty"`
+	IndexWarning string              `json:"indexWarning,omitempty"`
+	SFXPath      string              `json:"sfxPath,omitempty"`
+	Music        int                 `json:"music"`
+	SFX          int                 `json:"sfx"`
+	Warning      string              `json:"warning,omitempty"`
+	Path         string              `json:"path"`
+	Count        int                 `json:"count"`
+	Kept         int                 `json:"kept"` // 「生成的声音」里有几个，没绑定文件夹时也列得出来
 }
 type personalEntry struct {
-	item       MusicItem
-	path, blob string
+	item             MusicItem
+	path, blob, root string
 }
 type personalLibrary struct {
-	scan    sync.Mutex
-	loaded  bool
-	retry   time.Time
-	mu      sync.RWMutex
-	binding personalBinding
-	files   []personalEntry
-	ids     map[string]int
-	err     error
+	scan                      sync.Mutex
+	loaded                    bool
+	retry                     time.Time
+	mu                        sync.RWMutex
+	binding                   personalBinding
+	primary, effects, indexed []personalEntry
+	files                     []personalEntry
+	ids                       map[string]int
+	err                       error
 }
 
 func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
+	s.registerMusicCollections(api)
 	api("GET /api/cut/music/bind", func(w http.ResponseWriter, r *http.Request) {
 		m := s.E.Music
 		m.loadPersonal()
+		m.personal.mu.RLock()
+		info := m.personal.binding
+		m.personal.mu.RUnlock()
+		info.Kept = len(m.keptEntries())
+		reply(w, info, nil)
+	})
+	api("POST /api/cut/music/rescan", func(w http.ResponseWriter, r *http.Request) {
+		m := s.E.Music
+		_, _ = m.refreshStudioLibrary(r.Context())
 		m.personal.mu.RLock()
 		info := m.personal.binding
 		m.personal.mu.RUnlock()
@@ -46,6 +66,7 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 		var a struct {
 			Path    *string
 			Preview bool
+			Role    string
 		}
 		if !readJSON(w, r, &a) {
 			return
@@ -55,14 +76,18 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 			return
 		}
 		m := s.E.Music
-		m.loadPersonal()
+		if a.Role != "" && a.Role != "sfx" {
+			reply(w, nil, errors.New("请选择音乐目录或专用音效目录"))
+			return
+		}
 		if a.Preview {
 			// 探测新文件夹不改变当前 MCP 正在使用的索引。
-			info, err := newMusicLib(s.E).bindPersonal(*a.Path, false)
+			info, err := newMusicLib(s.E).bindFolder(*a.Path, false, a.Role == "sfx")
 			reply(w, info, err)
 			return
 		}
-		info, err := m.bindPersonal(*a.Path, true)
+		m.loadPersonal()
+		info, err := m.bindFolder(*a.Path, true, a.Role == "sfx")
 		info.Kept = len(m.keptEntries())
 		reply(w, info, err)
 	})
@@ -71,6 +96,7 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 func (m *MusicLib) personalConfig() string {
 	return filepath.Join(m.e.DataDir, "personal-music-path.txt")
 }
+func (m *MusicLib) effectsConfig() string { return filepath.Join(m.e.DataDir, "personal-sfx-path.txt") }
 func (m *MusicLib) loadPersonal() {
 	l := &m.personal
 	l.scan.Lock()
@@ -78,47 +104,119 @@ func (m *MusicLib) loadPersonal() {
 	if l.loaded && (l.retry.IsZero() || time.Now().Before(l.retry)) {
 		return
 	}
+	m.reloadPersonal(context.Background(), false)
+}
+
+// Load both roots independently. An offline NAS must not disable a working
+// local effects folder. Never discover shares or silently unbind the user.
+func (m *MusicLib) reloadPersonal(ctx context.Context, verify bool) {
+	l := &m.personal
 	l.loaded = true
-	b, err := os.ReadFile(m.personalConfig())
-	if os.IsNotExist(err) {
-		return
+	l.retry = time.Time{}
+	var problems []string
+	load := func(file, label string, fx bool) (string, []personalEntry) {
+		raw, err := os.ReadFile(file)
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		path := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
+		var files []personalEntry
+		if err == nil {
+			files, err = scanPersonalRoot(path, fx)
+		}
+		if err != nil {
+			problems = append(problems, label+"目录暂时无法读取，请检查共享盘连接和文件夹权限")
+			l.retry = time.Now().Add(10 * time.Second)
+		}
+		return path, files
 	}
-	path := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
-	if err == nil {
-		_, err = m.scanPersonal(path, false)
-	}
-	if err == nil {
-		l.retry = time.Time{}
-		return
-	}
-	// A share may still be reconnecting immediately after login. Keep the
-	// binding and allow the next library request to refresh it.
-	l.retry = time.Now().Add(10 * time.Second)
+	path, primary := load(m.personalConfig(), "本机库", false)
+	fxPath, extra := load(m.effectsConfig(), "专用音效", true)
+	roots, indexed, indexWarning := m.loadCollections(ctx, verify)
 	l.mu.Lock()
-	l.binding.Path = path
-	l.err = err
-	l.mu.Unlock()
+	defer l.mu.Unlock()
+	l.primary, l.effects, l.indexed = primary, extra, indexed
+	l.binding = personalBinding{Collections: roots, IndexWarning: indexWarning, Path: path, SFXPath: fxPath, Warning: strings.Join(problems, "。")}
+	l.reindex()
+}
+func (l *personalLibrary) reindex() {
+	l.files = nil
+	l.ids = map[string]int{}
+	l.binding.Music, l.binding.SFX, l.binding.Unknown = 0, 0, 0
+	// The specifically classified folder wins on nested/overlapping roots.
+	for _, entries := range [][]personalEntry{l.effects, l.primary, l.indexed} {
+		for _, f := range entries {
+			if _, ok := l.ids[f.item.ID]; ok {
+				continue
+			}
+			l.ids[f.item.ID] = len(l.files)
+			l.files = append(l.files, f)
+			switch f.item.Kind {
+			case "音乐":
+				l.binding.Music++
+			case "音效":
+				l.binding.SFX++
+			default:
+				l.binding.Unknown++
+			}
+		}
+	}
+	l.binding.Count = len(l.files)
+	l.err = nil
+	if l.binding.Count == 0 && l.binding.Warning != "" {
+		l.err = errors.New(l.binding.Warning)
+	}
+}
+func (m *MusicLib) refreshStudioLibrary(ctx context.Context) (string, error) {
+	l := &m.personal
+	l.scan.Lock()
+	defer l.scan.Unlock()
+	m.reloadPersonal(ctx, true)
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	b := l.binding
+	if l.err != nil {
+		return "", l.err
+	}
+	if b.Path == "" && b.SFXPath == "" && len(b.Collections) == 0 {
+		return "请到「音频 → 本机库」绑定音乐或专用音效文件夹。", nil
+	}
+	return fmt.Sprintf("已刷新本机库，识别到 %d 条音乐、%d 条音效。%s", b.Music, b.SFX, b.Warning+b.IndexWarning), nil
 }
 
 // Only the folder explicitly picked by the user may be indexed, including
 // accessible UNC shares and mapped drives. Never discover shares automatically.
 func verifyLocal(path string) error {
-	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//./") {
+	if !validMusicRoot(path) {
 		return errors.New("请从文件夹选择器指定完整路径")
 	}
 	_, err := os.Stat(path)
 	return err
 }
 
-func personalKind(name string, tags []string, size int64) string {
+// Prefer a specific cue or subfolder over a broad category farther up.
+// A mixed source folder ("音乐音效") on its own is not evidence of either role.
+func namedSoundKind(name string) string {
 	parts := strings.Split(strings.ToLower(filepath.ToSlash(name)), "/")
 	for i := len(parts) - 1; i >= 0; i-- {
-		if containsSound(parts[i], []string{"音效", "拟音", "环境声", "sfx", "foley", "sound effect"}) {
+		fx := containsSound(parts[i], []string{"音效", "拟音", "环境声", "sfx", "foley", "sound effect"})
+		bgm := containsSound(parts[i], []string{"音乐", "配乐", "bgm", "music", "score", "伴奏", "歌曲"})
+		if fx && bgm {
+			return ""
+		}
+		if fx {
 			return "音效"
 		}
-		if containsSound(parts[i], []string{"音乐", "配乐", "bgm", "music", "score", "伴奏", "歌曲"}) {
+		if bgm {
 			return "音乐"
 		}
+	}
+	return ""
+}
+
+func personalKind(name string, tags []string, size int64) string {
+	if kind := namedSoundKind(name); kind != "" {
+		return kind
 	}
 	if len(tags) > 0 || size < 1500000 {
 		return "音效"
@@ -126,33 +224,21 @@ func personalKind(name string, tags []string, size int64) string {
 	return "音乐"
 }
 
-func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error) {
-	l := &m.personal
-	l.scan.Lock()
-	defer l.scan.Unlock()
-	info, err := m.scanPersonal(path, save)
-	if save && err == nil {
-		l.loaded = true
-		l.retry = time.Time{}
-	}
-	return info, err
-}
-func (m *MusicLib) scanPersonal(path string, save bool) (personalBinding, error) {
+func scanPersonalRoot(path string, effects bool) ([]personalEntry, error) {
 	path = strings.TrimSpace(path)
 	var files []personalEntry
-	ids := map[string]int{}
 	if path != "" {
 		if err := verifyLocal(path); err != nil {
-			return personalBinding{}, err
+			return nil, err
 		}
 		path = filepath.Clean(path)
 		root := path
 		if info, err := os.Lstat(root); err != nil {
-			return personalBinding{}, err
+			return nil, err
 		} else if musicLink(info) {
 			root, err = filepath.EvalSymlinks(path)
 			if err != nil {
-				return personalBinding{}, err
+				return nil, err
 			}
 		}
 		err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
@@ -192,20 +278,42 @@ func (m *MusicLib) scanPersonal(path string, save bool) (personalBinding, error)
 			}
 			tags := autoSFXTags(rel)
 			item := MusicItem{ID: "local_" + cacheKey(file), Name: strings.TrimSuffix(d.Name(), ext), Category: folder, Kind: personalKind(filepath.Join(filepath.Base(path), rel), tags, fi.Size()), Tags: tags, Source: "library"}
-			ids[item.ID] = len(files)
-			files = append(files, personalEntry{item, file, strings.ToLower(rel + " " + strings.Join(tags, " "))})
+			if effects {
+				item.Kind = "音效"
+			}
+			files = append(files, personalEntry{item, file, strings.ToLower(rel + " " + strings.Join(tags, " ")), root})
 			return nil
 		})
 		if err != nil {
-			return personalBinding{}, err
+			return nil, err
 		}
+	}
+	return files, nil
+}
+func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error) {
+	return m.bindFolder(path, save, false)
+}
+func (m *MusicLib) bindFolder(path string, save, effects bool) (personalBinding, error) {
+	l := &m.personal
+	l.scan.Lock()
+	defer l.scan.Unlock()
+	path = strings.TrimSpace(path)
+	if path != "" {
+		path = filepath.Clean(path)
+	}
+	files, err := scanPersonalRoot(path, effects)
+	if err != nil {
+		return personalBinding{}, err
 	}
 	if save && path != "" && len(files) == 0 {
 		return personalBinding{}, errors.New("该目录及子目录没有可用音频，请重新选择")
 	}
-	l := &m.personal
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	dst := m.personalConfig()
+	if effects {
+		dst = m.effectsConfig()
+	}
 	if save {
 		tmp, err := os.CreateTemp(m.e.DataDir, ".music-bind-*")
 		if err != nil {
@@ -220,12 +328,24 @@ func (m *MusicLib) scanPersonal(path string, save bool) (personalBinding, error)
 		if closeErr != nil {
 			return personalBinding{}, closeErr
 		}
-		if err = os.Rename(tmp.Name(), m.personalConfig()); err != nil {
+		if err = os.Rename(tmp.Name(), dst); err != nil {
 			return personalBinding{}, err
 		}
 	}
-	l.binding = personalBinding{Path: path, Count: len(files)}
-	l.files, l.ids, l.err = files, ids, nil
+	if effects {
+		l.binding.SFXPath, l.effects = path, files
+	} else {
+		l.binding.Path, l.primary = path, files
+	}
+	if save {
+		l.loaded = true
+	}
+	if !l.retry.IsZero() {
+		l.loaded = false
+		l.retry = time.Time{}
+	}
+	l.binding.Warning = ""
+	l.reindex()
 	return l.binding, nil
 }
 
@@ -235,7 +355,7 @@ func (m *MusicLib) searchPersonal(query, kind string, page, size int) (MusicPage
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	kept := m.keptFor(query, kind)
-	if l.binding.Path == "" && kind != "local" && len(kept) == 0 {
+	if l.binding.Path == "" && l.binding.SFXPath == "" && len(l.binding.Collections) == 0 && kind != "local" && len(kept) == 0 {
 		return MusicPage{}, false
 	}
 	pg := MusicPage{Items: []MusicItem{}, Meta: map[string]any{}, Page: page}
@@ -247,20 +367,22 @@ func (m *MusicLib) searchPersonal(query, kind string, page, size int) (MusicPage
 	}
 	notes, _ := m.sfxNotes()
 	match := sfxMatch(query, nil)
-	for _, f := range slices.Concat(kept, l.files) {
-		blob := f.blob
-		if note, ok := notes[f.item.ID]; ok {
-			f.item.Tags = note.Tags
-			f.item.SyncUs = note.SyncUs
-			blob += " " + strings.ToLower(strings.Join(note.Tags, " ")+" "+note.Description)
+	for _, part := range [][]personalEntry{kept, l.files} {
+		for _, f := range part {
+			blob := f.blob
+			if note, ok := notes[f.item.ID]; ok {
+				f.item.Tags = note.Tags
+				f.item.SyncUs = note.SyncUs
+				blob += " " + strings.ToLower(strings.Join(note.Tags, " ")+" "+note.Description)
+			}
+			if (kind == "音乐" || kind == "音效") && f.item.Kind != kind || !match(nil, blob) {
+				continue
+			}
+			if pg.Total >= (page-1)*size && len(pg.Items) < size {
+				pg.Items = append(pg.Items, f.item)
+			}
+			pg.Total++
 		}
-		if (kind == "音乐" || kind == "音效") && f.item.Kind != kind || !match(nil, blob) {
-			continue
-		}
-		if pg.Total >= (page-1)*size && len(pg.Items) < size {
-			pg.Items = append(pg.Items, f.item)
-		}
-		pg.Total++
 	}
 	return pg, true
 }
@@ -279,8 +401,12 @@ func (m *MusicLib) localPath(id, name, kind string) (string, error) {
 	if name != "" && f.item.Name != name || kind != "" && kind != "local" && f.item.Kind != kind {
 		return "", errors.New("音频信息已变化，请重新规划")
 	}
-	if err := verifyLocal(f.path); err != nil {
-		return "", err
+	if !checkPersonalParent(f.root, f.path, map[string]bool{}) {
+		return "", errors.New("音频目录已变化，请重新扫描")
+	}
+	fi, err := os.Lstat(f.path)
+	if err != nil || !fi.Mode().IsRegular() || musicLink(fi) || fi.Size() == 0 {
+		return "", errors.New("音频当前不可用，请检查目录或共享盘后重新扫描")
 	}
 	return f.path, nil
 }

@@ -42,6 +42,8 @@ type dialogAvailability struct {
 	Message string `json:"message,omitempty"`
 }
 
+var errDialogQuota = errors.New("模型渠道请求过于频繁或额度不足，请稍后重试或联系站长检查渠道")
+
 func (h *AIHub) dialogRequest(ctx context.Context, login soundSession, turn *cutjob.DialogTurn, out any) error {
 	var body io.Reader
 	method := http.MethodGet
@@ -93,6 +95,8 @@ func (h *AIHub) dialogRequest(ctx context.Context, login soundSession, turn *cut
 			return errors.New("当前账号没有花花剪辑权限")
 		case 404:
 			return errors.New("服务器还未升级到支持对话改片的版本")
+		case 429:
+			return errDialogQuota
 		case 409, 422, 502, 503:
 			var msg struct {
 				Error string `json:"error"`
@@ -167,6 +171,7 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	}
 	direct := e.GetSettings().DialogAutoApply
 	turn := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Rates: map[string]float64{}, Translate: cc.Translate, Instruction: strings.TrimSpace(text), PlayheadUs: cc.PlayheadUs, Selected: cc.Selection, Clips: in.Clips}
+	cmd := p.studioSelection(&turn)
 	turn.Script = in.Script
 	turn.Volumes = make(map[string]float64)
 	for _, track := range p.Tracks {
@@ -200,11 +205,14 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	if !turn.Valid() {
 		return nil, errors.New("请检查所选片段和时间线，单次指令最多 4000 字")
 	}
+	cc.local = cmd != nil
 	return e.startChat(p, turn.Instruction, cc, login.owner(), func(ctx context.Context, history []*ChatMsg, user *ChatMsg, stage func(string)) *ChatMsg {
 		msg := &ChatMsg{ID: newID("msg"), Role: "assistant", At: time.Now()}
 		for i := max(0, len(history)-4); i < len(history); i++ {
 			m := history[i]
-			if m.Error != "" {
+			// Never send library filenames, subtitle edits, or other local
+			// instructions in a subsequent model turn.
+			if m.Local || m.Error != "" {
 				continue
 			}
 			content := m.Text
@@ -219,26 +227,38 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			prev := []rune(m.Role + " " + content)
 			turn.Context = append(turn.Context, string(prev[:min(len(prev), 500)]))
 		}
-		var result cutjob.DialogResult
-		stage("正在分析时间线")
-		err := e.AI.dialogRequest(ctx, login, &turn, &result)
-		if ctx.Err() != nil {
-			msg.Error = "已停止，本轮没有改动草稿"
-			return msg
+		var steps []*PlanStep
+		var notice string
+		var audio *dialogAudioPlan
+		var err error
+		if cmd != nil {
+			msg.Local = true
+			stage("正在核对对话改片权限")
+			if err = e.checkDialogAccess(ctx, login); err == nil {
+				steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
+			}
+		} else {
+			var result cutjob.DialogResult
+			stage("正在分析时间线")
+			err := e.AI.dialogRequest(ctx, login, &turn, &result)
+			if ctx.Err() != nil {
+				msg.Error = "已停止，本轮没有改动草稿"
+				return msg
+			}
+			if err != nil {
+				msg.Error = err.Error()
+				return msg
+			}
+			if result.Reply != "" && len(result.Actions) == 0 {
+				msg.Text = result.Reply
+				return msg
+			}
+			if result.Reply != "" || turn.ValidateActions(result.Actions) != cutjob.ActionOK {
+				msg.Error = "方案和当前时间线不符，请调整指令"
+				return msg
+			}
+			steps, notice, err = e.planDialog(ctx, login, p, turn, result.Actions, stage)
 		}
-		if err != nil {
-			msg.Error = err.Error()
-			return msg
-		}
-		if result.Reply != "" && len(result.Actions) == 0 {
-			msg.Text = result.Reply
-			return msg
-		}
-		if result.Reply != "" || turn.ValidateActions(result.Actions) != cutjob.ActionOK {
-			msg.Error = "方案和当前时间线不符，请调整指令"
-			return msg
-		}
-		steps, notice, err := e.planDialog(ctx, login, p, turn, result.Actions, stage)
 		if err != nil {
 			msg.Error = err.Error()
 			if ctx.Err() != nil {
@@ -261,9 +281,10 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 		}
 		plan, err := e.submitPlanAt(p.ID, "对话改片", "改片方案", dialogSummary(steps), steps, true, &rev, func(plan *EditPlan) {
 			plan.Notice = notice
+			plan.audio = audio
 			plan.dialogOwner = login.owner()
 			plan.DialogExport = steps[len(steps)-1].Op.Type == opExport
-			plan.DialogDirect = direct && e.Settings.DialogAutoApply && (!plan.DialogExport || len(steps) > 1) && !wantPreview.MatchString(turn.Instruction)
+			plan.DialogDirect = direct && (cmd == nil || !cmd.manualOnly) && e.Settings.DialogAutoApply && (!plan.DialogExport || len(steps) > 1) && !wantPreview.MatchString(turn.Instruction)
 			if plan.DialogDirect {
 				plan.directContext = ctx
 			}

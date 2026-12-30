@@ -1,7 +1,7 @@
 /* AI 运行模式按站长保存的范围生效。
- * 读取 GET cut/admin/runtime-mode；切换 PUT {mode, testerId, rev}（正式运营加 confirmLive:true）；测试会员 GET runtime-users?q= */
+ * 读取 GET cut/admin/runtime-mode；切换 PUT {mode, testerIds, rev}（正式运营加 confirmLive:true）；测试会员 GET runtime-users?q= */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, FlaskConical, Lock, Power, RefreshCw, Rocket, Search, UserCheck } from "lucide-react";
+import { Bot, FlaskConical, Lock, Power, RefreshCw, Rocket, Search, UserCheck, X } from "lucide-react";
 import { Button, Card, Chip, EmptyState, SearchInput } from "@hh/ui";
 import { ApiError, request } from "@/api/client";
 import { CutLockBanner, useCutLock } from "@/components/CutLock";
@@ -15,6 +15,8 @@ interface RuntimeState {
   mode: Mode;
   rev: number;
   testerId: string;
+  testerIds?: string[];
+  testers?: Member[];
   managed: boolean;
   hardLocked: boolean;
   dialogOnly?: boolean;
@@ -23,6 +25,7 @@ interface Member {
   id: string;
   username?: string;
   displayName?: string;
+  inactive?: boolean;
 }
 const PATH = "/api/v1/cut/admin/runtime-mode";
 const LABELS: Record<Mode, string> = { off: "关闭", test: "管理员测试", live: "正式运营" };
@@ -35,7 +38,7 @@ const WARNINGS: Record<Mode, string> = {
 const DIALOG_SHORT: Record<Mode, string> = { off: "暂停对话改片", test: "站长和指定测试账号", live: "所有有剪辑权限的用户" };
 const DIALOG_WARNINGS: Record<Mode, string> = {
   off: "暂停对话改片，保留模型配置。本机 MCP 可继续使用。",
-  test: "站长和指定账号可以测试改片。使用 上游渠道额度，不扣用户积分。",
+  test: "站长和指定账号可以测试改片。使用上游渠道额度，不扣用户积分。",
   live: "对话改片开启后，所有有剪辑权限的登录用户均可调用已绑定的模型。调用消耗渠道额度，不扣用户积分。",
 };
 const ICONS: Record<Mode, typeof Power> = { off: Power, test: FlaskConical, live: Rocket };
@@ -70,9 +73,8 @@ function Runtime() {
   const [dialogRevision, setDialogRevision] = useState(0);
   const [active, setActive] = useState<RuntimeState | null>(null);
   const [draft, setDraft] = useState<Mode | null>(null);
-  const [member, setMember] = useState<Member | null>(null);
-  /** 已保存的测试会员（反查到的名字），与正在选择的 member 分开 */
-  const [tester, setTester] = useState<Member | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [saved, setSaved] = useState<Member[]>([]);
   const [waiting, setWaiting] = useState(true);
   const [note, setNote] = useState("");
   const [query, setQuery] = useState("");
@@ -94,20 +96,23 @@ function Runtime() {
       if (!Object.hasOwn(LABELS, data.mode) || !Number.isSafeInteger(data.rev) || data.rev < 0 || (data.mode === "test" && !data.testerId)) throw new Error("运行模式数据无效");
       setActive(data);
       setDraft(data.mode);
-      const saved = data.mode === "test" ? { id: data.testerId } : null;
-      setMember(saved);
-      setTester(saved);
-      // 只有 ID 时反查补全名字，不阻塞切换
-      if (saved)
-        runtimeUsers(data.testerId)
-          .then((rows) => {
-            if (ticket !== seq.current) return;
-            const found = rows.find((u) => u.id === saved.id);
-            if (!found) return;
-            setTester(found);
-            setMember((m) => (m?.id === saved.id ? found : m));
-          })
-          .catch(() => undefined);
+      const ids = data.testerIds ?? (data.mode === "test" ? [data.testerId] : []);
+      if (!Array.isArray(ids) || ids.some(id => !id || typeof id !== "string") ||
+          new Set(ids).size !== ids.length || (data.mode === "test" ? ids[0] !== data.testerId : !!ids.length))
+        throw new Error("测试名单数据无效");
+      const selected = ids.map(id => data.testers?.find(u => u.id === id) ?? { id });
+      setSaved(selected);
+      setMembers(selected);
+      if (!data.testerIds && data.testerId) {
+        // Older gateways can only save one account. Keep that limitation
+        // visible until both sides of the deployment have been upgraded.
+        runtimeUsers(data.testerId).then(rows => {
+          const found = rows.find(u => u.id === data.testerId);
+          if (ticket !== seq.current || !found) return;
+          setSaved([found]);
+          setMembers(ms => ms.map(m => m.id === found.id ? found : m));
+        }).catch(() => undefined);
+      }
       setNote(msg);
     } catch (e) {
       if (ticket !== seq.current) return;
@@ -125,8 +130,12 @@ function Runtime() {
   const locked = !!active && (!active.managed || active.hardLocked);
   const warnings = active?.dialogOnly ? DIALOG_WARNINGS : WARNINGS;
   const editable = !!active && !locked && !waiting;
-  const changed = !!active && !!draft && (active.mode !== draft || (draft === "test" && member?.id !== active.testerId));
-  const canApply = editable && changed && !(draft === "test" && !member);
+  const multi = Array.isArray(active?.testerIds);
+  const editingList = draft === "test" && active?.mode === "test";
+  const added = members.filter(m => !saved.some(x => x.id === m.id));
+  const removed = saved.filter(m => !members.some(x => x.id === m.id));
+  const changed = !!active && !!draft && (active.mode !== draft || (editingList && !!(added.length || removed.length)));
+  const canApply = editable && changed && !(draft === "test" && (!members.length || members.some(m => m.inactive)));
 
   // 测试会员搜索：250 ms 防抖
   useEffect(() => {
@@ -152,22 +161,26 @@ function Runtime() {
     if (!editable || draft === m || !active) return;
     setQuery("");
     setDraft(m);
-    setMember(m !== "test" ? null : active.mode === "test" ? tester || { id: active.testerId } : active.dialogOnly ? me : null);
+    if (m === "test" && !members.length) setMembers(saved.length ? saved : active.dialogOnly && me ? [me] : []);
   };
 
   const apply = async () => {
     if (!canApply || !active || !draft) return;
     const mode = draft;
-    const testerId = mode === "test" ? member!.id : "";
+    const testerIds = mode === "test" ? members.map(m => m.id) : [];
     const ok = await ask({
-      title: `切换到「${LABELS[mode]}」？`,
+      title: editingList ? "保存测试名单？" : `切换到「${LABELS[mode]}」？`,
       body: (
         <>
-          {testerId && <p>指定会员：{memberLabel(member!)}。</p>}
+          {mode === "test" && <div className="u6-audience-confirm">
+            {added.length > 0 && <p>新增 {added.length} 人<br />{added.map(memberLabel).join("、")}</p>}
+            {removed.length > 0 && <p>移除 {removed.length} 人<br />{removed.map(memberLabel).join("、")}</p>}
+            <p>保存后名单共 {members.length} 人。{active.dialogOnly && "站长始终可用，名单外的普通账号无法调用对话改片。"}</p>
+          </div>}
           <p>{warnings[mode]}</p>
         </>
       ),
-      confirm: mode === "live" ? "确认正式运营" : "确认切换",
+      confirm: mode === "live" ? "确认正式运营" : editingList ? "确认保存" : "确认切换",
       tone: mode === "live" ? "danger" : "primary",
       consent: mode === "live" ? (active.dialogOnly ? "我确认向有剪辑权限的用户开放真实模型调用" : "我确认开启真实调用和积分扣费") : undefined,
     });
@@ -175,19 +188,26 @@ function Runtime() {
     setWaiting(true);
     setNote("正在保存…");
     try {
-      const json: Record<string, unknown> = { mode, testerId, rev: active.rev };
+      const json: Record<string, unknown> = { mode, rev: active.rev };
+      if (multi) json.testerIds = testerIds;
+      else json.testerId = testerIds[0] || "";
       if (mode === "live") json.confirmLive = true;
       await request(PATH, { method: "PUT", json });
-      await read(`已切换到「${LABELS[mode]}」。`);
+      await read(editingList ? `已保存 ${members.length} 名测试会员。` : `已切换到「${LABELS[mode]}」。`);
       setDialogRevision(v => v + 1);
       loadBadges();
     } catch (e) {
       const err = e as ApiError;
+      if (err.status === 400) {
+        setWaiting(false);
+        setNote("名单未生效。" + err.message);
+        return;
+      }
       await read(err.status === 409 ? "配置已变化，已重新读取，请再次确认。" : "切换未确认。" + err.message);
     }
   };
 
-  const current = active ? `当前 · ${LABELS[active.mode]}${active.mode === "test" ? " · " + (tester?.id === active.testerId ? memberLabel(tester) : active.testerId) : ""}` : waiting ? "正在读取…" : "状态未知";
+  const current = active ? `当前 · ${LABELS[active.mode]}${active.mode === "test" ? ` · 已保存 ${saved.length} 人` : ""}` : waiting ? "正在读取…" : "状态未知";
 
   return (
     <div className="adm-page">
@@ -244,34 +264,38 @@ function Runtime() {
               </p>
             )}
             {draft === "test" && !locked && (
-              <div className="u6-picker">
-                <label className="u6-field">
-                  <span>指定测试会员</span>
-                  <SearchInput value={query} onChange={setQuery} placeholder="搜索账号、昵称或会员 ID" disabled={!editable} aria-label="指定测试会员" />
-                </label>
-                <p className="u6-picker__sel">
-                  <UserCheck /> {member ? "已选 " + ([...new Set([member.displayName, member.username].filter(Boolean))].join(" · ") || member.id) : "请选择一名会员"}
-                  {me && active?.dialogOnly && <button type="button" className="adm-linkbtn" disabled={!editable || member?.id === me.id}
-                    onClick={() => { setMember(me); setQuery(""); }}>使用我的账号</button>}
+              <div className="u6-picker u6-audience">
+                <div className="u6-picker__sel">
+                  <UserCheck /><b>指定测试会员</b><span>已选 {members.length} 人</span>
+                  {me && active?.dialogOnly && <button type="button" className="adm-linkbtn" disabled={!editable || (members.length === 1 && members[0].id === me.id)}
+                    onClick={() => { setMembers([me]); setQuery(""); }}>仅站长</button>}
+                  {editingList && changed && <button type="button" className="adm-linkbtn" disabled={!editable} onClick={() => { setMembers(saved); setQuery(""); }}>还原名单</button>}
+                </div>
+                <p className="hh-muted">
+                  {multi ? "搜索后点击账号即可追加，点击已选账号旁的 × 可移除。保存后生效。" : "当前服务器仅支持一名测试会员，更新服务器后可添加多人。"}
+                  {active?.dialogOnly && "站长无需添加。"}
                 </p>
+                {!!members.length && <ul className="u6-selected" aria-label="已选测试会员">
+                  {members.map(u => <li key={u.id}>
+                    <span title={memberLabel(u)}>{memberLabel(u)}{u.inactive && "（已停用）"}</span>
+                    <button type="button" aria-label={`移除 ${memberLabel(u)}`} disabled={!editable}
+                      onClick={() => setMembers(ms => ms.filter(x => x.id !== u.id))}><X /></button>
+                  </li>)}
+                </ul>}
+                {members.some(m => m.inactive) && <p role="alert">请移除已停用的账号，再保存名单。</p>}
+                {!members.length && <p className="hh-muted">请选择测试会员{active?.dialogOnly ? "，或点击「仅站长」" : ""}。</p>}
+                <SearchInput value={query} onChange={setQuery} placeholder="搜索账号、昵称或会员 ID" disabled={!editable} aria-label="指定测试会员" />
                 <div aria-live="polite" className="u6-picker__list">
-                  {typeof results === "string" ? (
-                    <p className="hh-muted">{results}</p>
-                  ) : (
-                    results?.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        className="u6-member"
-                        onClick={() => {
-                          setMember(u);
-                          setQuery("");
-                        }}
-                      >
-                        <Search /> {memberLabel(u)}
-                      </button>
-                    ))
-                  )}
+                  {typeof results === "string" ? <p className="hh-muted">{results}</p> : results?.map(u => {
+                    const chosen = members.some(m => m.id === u.id);
+                    return <button key={u.id} type="button" className="u6-member" disabled={!editable || chosen}
+                      onClick={() => {
+                        setMembers(ms => !multi ? [u] : ms.some(m => m.id === u.id) ? ms : [...ms, u]);
+                        setNote("");
+                      }}>
+                      {chosen ? <UserCheck /> : <Search />}<span>{memberLabel(u)}</span><b>{chosen ? "已添加" : multi ? "添加" : "选用"}</b>
+                    </button>;
+                  })}
                 </div>
               </div>
             )}
@@ -280,7 +304,7 @@ function Runtime() {
                 {[note, draft ? warnings[draft] : ""].filter(Boolean).join(" ")}
               </span>
               <Button variant="primary" disabled={!canApply} onClick={apply}>
-                应用模式
+                {editingList ? "保存测试名单" : "应用模式"}
               </Button>
             </div>
           </>

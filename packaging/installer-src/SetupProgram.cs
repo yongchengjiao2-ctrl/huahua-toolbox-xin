@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.33.0")]
-[assembly: AssemblyFileVersion("6.9.33.0")]
+[assembly: AssemblyVersion("6.9.34.0")]
+[assembly: AssemblyFileVersion("6.9.34.0")]
 
 namespace HuahuaSetup
 {
@@ -921,7 +921,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.33", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.34", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -4235,7 +4235,7 @@ namespace HuahuaSetup
                 {
                     string queue = SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
                     string pending = queue + ".pending";
-                    File.WriteAllText(pending, "6.9.33");
+                    File.WriteAllText(pending, "6.9.34");
                     Action<string,int> progress = (msg,pct) => {
                         if (IsHandleCreated && !IsDisposed)
                             BeginInvoke((Action)(() => {
@@ -4284,7 +4284,7 @@ namespace HuahuaSetup
                         }
                     }
                     else File.Delete(queue);
-                    File.WriteAllText(queue + ".6912.done", "6.9.33");
+                    File.WriteAllText(queue + ".6912.done", "6.9.34");
                     File.Delete(pending);
                     return res;
                 });

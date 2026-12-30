@@ -208,7 +208,7 @@ func captionOps(p *Project, cues []CaptionCue) []Op {
 		}
 	}
 	var ops []Op
-	if current != nil && (current.Locked || slices.ContainsFunc(cues, func(c CaptionCue) bool { return overlaps(current, c.StartUs, c.DurationUs, "") })) {
+	if current != nil && (current.Locked || current.Hidden || slices.ContainsFunc(cues, func(c CaptionCue) bool { return overlaps(current, c.StartUs, c.DurationUs, "") })) {
 		ops = append(ops, mustOp("add_track", map[string]any{"kind": TrackText, "name": "字幕"}))
 	}
 	return append(ops, mustOp("set_captions", map[string]any{"cues": cues}))

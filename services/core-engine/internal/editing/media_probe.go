@@ -85,6 +85,9 @@ func DiscoverFFmpeg(workspaceConfigDir string) FFmpegToolchain {
 		candidateDirs = append(candidateDirs,
 			filepath.Join(exeDir, "tools", "ffmpeg", "bin"),
 			filepath.Join(exeDir, "runtime", "ffmpeg"),
+			// The Windows installer already includes ffmpeg for the
+			// downloader. Its adjacent ffprobe enables offline editing.
+			filepath.Join(exeDir, "tools", "tiktok-drama-downloader", "runtime", "ffmpeg"),
 		)
 	}
 	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
