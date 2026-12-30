@@ -32,16 +32,20 @@ func (e *Engine) dialogMayRun(id string) error {
 // Local instructions don't call an inference model. They still use exactly
 // the same tester/entitlement check as applying a server-generated plan.
 func (e *Engine) checkDialogAccess(base context.Context, login soundSession) error {
+	_, err := e.readDialogAccess(base, login)
+	return err
+}
+func (e *Engine) readDialogAccess(base context.Context, login soundSession) (dialogAvailability, error) {
 	ctx, cancel := context.WithTimeout(base, 9*time.Second)
 	defer cancel()
 	var status dialogAvailability
 	if err := e.AI.dialogRequest(ctx, login, nil, &status); err != nil {
-		return err
+		return status, err
 	}
 	if !status.Ready {
-		return errors.New("该账号的对话改片权限已变更，请刷新后重试")
+		return status, errors.New("该账号的对话改片权限已变更，请刷新后重试")
 	}
-	return nil
+	return status, nil
 }
 
 func (e *Engine) enqueueDialogExport(plan *EditPlan, project *Project, deferred ...ExportOptions) {

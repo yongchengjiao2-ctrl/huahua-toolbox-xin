@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -47,6 +48,7 @@ type FlatNodeRates struct {
 
 // ModelPricingRule defines Yingce-style multi-dimensional credit billing rules for a model or wildcard category.
 type ModelPricingRule struct {
+	PriceUnit        string             `json:"priceUnit,omitempty"`
 	ModelID          string             `json:"modelId"`
 	Label            string             `json:"label"`
 	Capability       Capability         `json:"capability"` // text | image | video | audio
@@ -128,6 +130,7 @@ type CanvasNodesMatrix struct {
 }
 
 type QuoteInput struct {
+	canvasChannel         bool    // set by the server only for shared Huahua models
 	NodeKind              string  `json:"nodeKind"`
 	SelectedModel         string  `json:"selectedModel"`
 	GenMode               string  `json:"genMode,omitempty"`     // t2v | i2v_first | flf_control | multi_ref | storyboard_split | character_sheet | ref2img | voice_clone
@@ -151,6 +154,8 @@ type QuoteLineItem struct {
 }
 
 type PriceQuote struct {
+	PriceUnit        string          `json:"priceUnit,omitempty"`
+	NeedsDuration    bool            `json:"needsDuration,omitempty"`
 	ModelID          string          `json:"modelId"`
 	Capability       Capability      `json:"capability"`
 	BillingMode      BillingMode     `json:"billingMode"`
@@ -566,6 +571,16 @@ func (ps *PricingStore) UpdateConfig(in UpdatePricingInput, actor string) (Prici
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	before := clonePricingConfig(ps.config)
+	// Validate the whole batch before mutating the in-memory configuration.
+	for _, r := range append(slices.Clone(in.ModelRules), in.CategoryFallbacks...) {
+		if r.PriceUnit == "" {
+			continue
+		}
+		cap := sanitizePricingRule(r).Capability
+		if err := validateCanvasUnit(string(cap), r.PriceUnit); err != nil {
+			return PricingConfig{}, err
+		}
+	}
 
 	if strings.TrimSpace(actor) == "" {
 		actor = "admin"
@@ -678,6 +693,11 @@ func sanitizePricingRule(r ModelPricingRule) ModelPricingRule {
 	if r.Capability == CapabilityVideo && r.BaseDurationSec <= 0 {
 		r.BaseDurationSec = 5
 	}
+	if r.PriceUnit == CanvasPerMinute {
+		r.UnitLabel = "分钟"
+	} else if r.PriceUnit == CanvasPerCall {
+		r.UnitLabel = "次"
+	}
 	if r.UnitLabel == "" {
 		switch r.Capability {
 		case CapabilityVideo:
@@ -759,6 +779,20 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 		capKind = inferModelCapability(in.SelectedModel)
 	}
 	rule := ps.findRuleLocked(in.SelectedModel, capKind)
+	if in.canvasChannel {
+		// A newly bound channel starts at the same price shown in the catalog.
+		// Category fallback prices belong to the legacy estimator.
+		rule.BasePoints = 3
+		for _, configured := range cfg.ModelRules {
+			if strings.EqualFold(configured.ModelID, rule.ModelID) && configured.BasePoints > 0 {
+				rule = configured
+				break
+			}
+		}
+		if rule.PriceUnit == "" {
+			rule.PriceUnit = CanvasPerCall
+		}
+	}
 	ps.mu.RUnlock()
 
 	execMode := strings.ToLower(strings.TrimSpace(in.ExecutionMode))
@@ -770,7 +804,10 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 	var items []QuoteLineItem
 	points := float64(0)
 
+	unit := rule.PriceUnit
+	needsDuration := false
 	if cfg.BillingMode == BillingModeFlatPerNode {
+		unit = CanvasPerCall
 		switch capKind {
 		case CapabilityText:
 			points = float64(cfg.FlatRates.TextPoints)
@@ -785,6 +822,20 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 			Label:  "按节点一口价模式",
 			Detail: fmt.Sprintf("%s 节点固定 %s %s", capKind, fmtPtsFloat(points), cfg.CurrencyUnitName),
 		})
+	} else if unit != "" {
+		points = rule.BasePoints
+		if unit == CanvasPerMinute && supportsCanvasMinutes(string(capKind)) {
+			if in.DurationSec <= 0 || rule.BasePoints*float64(in.DurationSec)/60 > float64(math.MaxInt64/10000)/float64(membership.MicrocreditScale) {
+				needsDuration = true
+				points = 0
+			} else {
+				points = rule.BasePoints * float64(in.DurationSec) / 60
+				items = append(items, QuoteLineItem{Label: "按分钟计价，按秒折算", Detail: fmt.Sprintf("%s %s/分钟 × %d 秒 ÷ 60", fmtPtsFloat(rule.BasePoints), cfg.CurrencyUnitName, in.DurationSec)})
+			}
+		} else {
+			unit = CanvasPerCall
+			items = append(items, QuoteLineItem{Label: "按次计价", Detail: fmt.Sprintf("1 次 × %s %s", fmtPtsFloat(rule.BasePoints), cfg.CurrencyUnitName)})
+		}
 	} else {
 		points = rule.BasePoints
 		items = append(items, QuoteLineItem{
@@ -921,7 +972,7 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 	if capMax <= 0 {
 		capMax = 500
 	}
-	if points > capMax {
+	if unit == "" && points > capMax {
 		points = capMax
 	}
 	if points < 0 {
@@ -929,6 +980,9 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 	}
 
 	formalMicros := int64(math.Round(points * float64(membership.MicrocreditScale)))
+	if points > 0 && formalMicros == 0 {
+		formalMicros = 1
+	}
 	formalPoints := float64(formalMicros) / float64(membership.MicrocreditScale)
 
 	discBps := in.DiscountBps
@@ -977,7 +1031,11 @@ func (ps *PricingStore) EstimateQuote(in QuoteInput) PriceQuote {
 		summary = fmt.Sprintf("本次免扣 0 %s（正式接入价 %s %s）", cfg.CurrencyUnitName, fmtPtsFloat(discountedPoints), cfg.CurrencyUnitName)
 	}
 
+	if needsDuration {
+		summary = "按分钟计价需要有效的时长（秒）"
+	}
 	return PriceQuote{
+		PriceUnit: unit, NeedsDuration: needsDuration,
 		ModelID:          rule.ModelID,
 		Capability:       capKind,
 		BillingMode:      cfg.BillingMode,
@@ -1382,14 +1440,7 @@ func humanizeGenMode(mode string) string {
 }
 
 func fmtPtsFloat(v float64) string {
-	rounded := math.Round(v*100) / 100
-	if math.Abs(rounded-math.Round(rounded)) < 1e-6 {
-		return fmt.Sprintf("%.0f", math.Round(rounded))
-	}
-	s := fmt.Sprintf("%.2f", rounded)
-	s = strings.TrimRight(s, "0")
-	s = strings.TrimRight(s, ".")
-	return s
+	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.6f", v), "0"), ".")
 }
 
 func clonePricingConfig(in PricingConfig) PricingConfig {

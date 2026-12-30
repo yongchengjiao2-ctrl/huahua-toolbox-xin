@@ -99,6 +99,10 @@ func TestHC07CanvasAdminModelsAndSync(t *testing.T) {
 	call(root, "POST", base+"/canvas-models/listing", `{"modelKey":"nope","listed":false}`, 404)
 	call(root, "POST", base+"/canvas-models/default", `{"capability":"image","modelKey":"gpt-4.1"}`, 400)
 	call(root, "POST", base+"/canvas-models/price", `{"modelKey":"gpt-4.1","basePoints":0}`, 400)
+	call(member, "POST", base+"/canvas-models/price", `{"modelKey":"gpt-4.1","basePoints":20}`, 403)
+	call(root, "POST", base+"/canvas-models/price", `{"modelKey":"gpt-4.1","basePoints":20,"priceUnit":"per_minute"}`, 400)
+	call(root, "POST", base+"/canvas-models/price", `{"modelKey":"gpt-image-1","basePoints":20,"priceUnit":"per_minute"}`, 400)
+	call(root, "POST", base+"/canvas-models/price", `{"modelKey":"gpt-4o-mini-tts","basePoints":20,"priceUnit":"per_minute"}`, 200)
 	call(root, "GET", base+"/canvas-models/listing", "", 405)
 
 	// 下架、设默认、改价

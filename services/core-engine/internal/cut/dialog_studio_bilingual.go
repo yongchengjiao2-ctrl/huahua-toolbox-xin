@@ -157,7 +157,7 @@ func (e *Engine) upgradeSubtitles(ctx context.Context, login soundSession, d *di
 			return true, errors.New("本轮需要补译已有对白。请允许翻译文字后重试，未上传音视频")
 		}
 		stage(fmt.Sprintf("沿用已有时间码，补译 %d 条字幕", len(cues)))
-		lines, err := e.translateDialog(ctx, login, cues, stage)
+		lines, err := e.translateDialog(ctx, login, d.p, cues, stage)
 		if err != nil {
 			return true, err
 		}

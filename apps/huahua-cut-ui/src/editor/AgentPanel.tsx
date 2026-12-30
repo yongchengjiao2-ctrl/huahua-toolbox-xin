@@ -6,6 +6,8 @@ import { useLocalRounds, LocalSend } from "./LocalChat";
 import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
+import { AutoEditDialog, needsAutoEdit, type AutoDraft } from "./AutoEditDialog";
+import { FilmSkillDialog, filmSkillFor } from "./FilmSkillDialog";
 import { DialogGuide } from "./DialogGuide";
 import { DialogStream } from "./DialogStream";
 import { ChatSend } from "./ChatSend";
@@ -18,13 +20,14 @@ import { skillName, useAgentSkill } from "@/lib/agentSkill";
 import { testPlan } from "./releasePrice";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, RefreshCw, Square, Trash2, LoaderCircle, Pause, Play, Clock3 } from "lucide-react";
+import { Check, Copy, Crosshair, FolderPlus, LogIn, MessageSquarePlus, RefreshCw, Square, Trash2, LoaderCircle, Pause, Play, Clock3 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@hh/ui";
 import { api, planSoundUrl } from "@/lib/api";
 import { openExport } from "./ExportModal";
 import { isHost, native } from "@/lib/native";
 import { useCut, accountHint } from "@/lib/store";
+import { pickTab as pickSoundTab } from "./design/state";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { when } from "@/lib/util";
 import { crew, snapshot as crewVersion, subscribe as onCrew } from "./crew/state";
@@ -196,7 +199,7 @@ export function SkillsCard() {
   return (
     <div className="skillcard">
       <div className="srow">
-        <div className="sl"><b>我的 Skill</b><span>只给外接工具用。内置 Agent 的 Skill 由后台发布</span></div>
+        <div className="sl"><b>我的 Skill</b><span>只给外接工具用。内置技能在「指令示例 → Skill」中调用</span></div>
         <div className="sr">
           <button className="btn" title="选一个含 SKILL.md 的文件夹" onClick={importFolder}>导入</button>
           <button className="btn" onClick={() => {setOriginal("");setDraft(SKILL_TEMPLATE)}}>新建</button>
@@ -388,12 +391,47 @@ const SKILL_EXAMPLES: Record<string, string[]> = {
 const LOCAL_EXAMPLES = ["为我增加一个背景音乐", "为我增加 5 条音效 从本地音效库中", "为我智能分割镜头", "为我增加一个花花工具箱字幕"];
 export type ChatMode = "local" | "cloud";
 
+function CopyMessage({text}: {text: string}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // The desktop webview may have clipboard.writeText disabled.
+      const before = document.activeElement as HTMLElement | null;
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.readOnly = true;
+      field.style.cssText = "position:fixed;top:0;left:-9999px;opacity:0";
+      document.body.appendChild(field);
+      let ok = false;
+      try { field.select(); ok = document.execCommand("copy"); } catch { /* handled below */ }
+      finally { field.remove(); before?.focus({preventScroll: true}); }
+      if (!ok) {
+        useCut.getState().toast("复制失败，请选中文字后按 Ctrl+C", "info");
+        return;
+      }
+    }
+    setCopied(true);
+  }
+  if (!text) return null;
+  return <button className="message-copy" type="button" title="复制文本" onClick={copy}>
+    {copied ? <Check size={13} /> : <Copy size={13} />}<span aria-live="polite">{copied ? "已复制" : "复制文本"}</span>
+  </button>;
+}
+
 function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
   if (m.role === "user") {
     return (
       <div className="cm user">
         {!!m.selection?.length && <div className="chat-refs">{m.selection.length > 4 ? <span className="chat-token" title={m.selection.map(id=>clipLabel(id)).join("、")}>已选 {m.selection.length} 个片段</span> : m.selection.map((id) => <span key={id} className="chat-token">{clipLabel(id)}</span>)}</div>}
         <div className="bb">{m.text}</div>
+        <CopyMessage text={m.text} />
       </div>
     );
   }
@@ -404,6 +442,7 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
       {m.text && <div className="bb">{m.text}</div>}
       {m.error && <div className="bb err">{m.error}</div>}
       {plan && <PlanCard plan={plan} compact />}
+      <CopyMessage text={[m.text, m.error, plan?.summary || plan?.title, plan?.notice, plan?.error, plan?.exportError].filter((x, i, all) => x && all.indexOf(x) === i).join("\n")} />
       {!!m.cost && <small className="cost">云端 · {fmtPts(m.cost)} 积分</small>}
     </div>
   );
@@ -553,6 +592,8 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [speechOpen, setSpeechOpen] = useState(false);
+  const [autoDraft, setAutoDraft] = useState<AutoDraft>();
+  useEffect(() => {setAutoDraft(undefined);}, [pid, visible]);
   const [status, setStatus] = useState<Awaited<ReturnType<typeof api.dialogStatus>>>();
   const [reload, setReload] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
@@ -593,16 +634,40 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   }, [entries.length, busy, visible, chat?.live?.text, chat?.stage, chat?.live?.kinds?.length]);
   const reason = busy ? "上一条指令正在处理" : !status ? "正在检查对话服务" : !status.ready ? status.message || "对话服务暂不可用" :
     !canStart ? "请先导入视频或添加时间线片段" : !text.trim() ? "请输入改片指令" : "";
-  const send = async (override?: string) => {
+  const send = async (override?: string, guided?: AutoDraft) => {
     const request = (override ?? text).trim();
-    if (!request || busy || !canStart || !status?.ready || sendingRef.current) return;
+    if (!request || busy || !canStart || !status?.ready || sendingRef.current || !project) return;
+    const film = filmSkillFor(request);
+    if (!guided && (film || needsAutoEdit(request))) {
+      const refs = useCut.getState().selection;
+      const main = project.tracks.find(track => track.main);
+      const selected = main?.clips.filter(c => refs.includes(c.id) && c.kind === "video") ?? [];
+      if (refs.length && selected.length !== refs.length) {
+        useCut.getState().toast("请只选中主轨视频，或取消选择后自动剪辑主轨", "info");
+        return;
+      }
+      const sources = selected.length ? selected : main?.clips.length ? main.clips : project.media.filter(m => m.kind === "video");
+      setAutoDraft({id: pid, rev: project.rev, refs: JSON.stringify(refs), film, fromInput: !override,
+        durationUs: sources.reduce((sum, v) => sum + (v.durationUs || 0), 0),
+        scope: selected.length ? `已选 ${selected.length} 段主轨视频` : main?.clips.length ? `整条主轨 · ${main.clips.length} 个片段` : `按导入顺序排列 ${videoCount} 个视频`,
+        hasCaptions: project.tracks.some(t => t.kind === "text" && !t.hidden && t.clips.length > 0),
+      });
+      return;
+    }
     sendingRef.current = true;
     setSending(true);
     try {
-      const translate = needsTranslation.test(request) && (!existingSubtitles.test(request) || /翻译|译成|生成|听写|转写|识别|补全|补齐|加上|添加|转成|改成/.test(request));
+      const translate = film === "comic" || (!request.startsWith("电商一键成片") && needsTranslation.test(request) && (!existingSubtitles.test(request) || /翻译|译成|生成|听写|转写|识别|补全|补齐|加上|添加|转成|改成/.test(request)));
       if (translate && !(await ask({ title: "允许本轮使用模型翻译字幕？", body: "若本轮需要翻译，会把选区内缺少译文的字幕或本机听写的对白文字分批发给后台绑定的模型。视频和音频保留在本机。只需本机听写时，请改为「识别原声字幕」。", ok: "允许并发送" }))) return;
-      if (useCut.getState().project?.id === pid && await useCut.getState().sendChat(request, translate)) {
-        if (!override) setText("");
+      const now = useCut.getState();
+      if (guided && (now.project?.id !== guided.id || now.project?.rev !== guided.rev || JSON.stringify(now.selection) !== guided.refs)) {
+        now.toast("草稿或选区已变，请核对后重新选择自动剪辑方案", "info");
+        setAutoDraft(undefined);
+        return;
+      }
+      if (now.project?.id === pid && await now.sendChat(request, translate)) {
+        if (!override || guided?.fromInput) setText("");
+        if (guided) setAutoDraft(undefined);
       }
     } finally {
       setSending(false);
@@ -614,6 +679,11 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     if (useCut.getState().project?.id === pid) await useCut.getState().resetChat();
   };
   return <div className="agent cut-dialog" hidden={!visible}>
+    {visible && autoDraft?.id === pid && (autoDraft.film
+      ? <FilmSkillDialog draft={autoDraft} film={autoDraft.film} fees={status?.fees} cancel={() => setAutoDraft(undefined)}
+          submit={command => void send(command, autoDraft)} busy={sending} />
+      : <AutoEditDialog draft={autoDraft} cancel={() => setAutoDraft(undefined)}
+          submit={command => void send(command, autoDraft)} />)}
     <div className="chat-body" ref={scroll} role="log" aria-label="改片对话记录">
       {!entries.length && <div className="chat-hello">
         <img src="/brand/huahua-face-cut-256.png" alt="" />
@@ -625,6 +695,17 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
         const plan = chatPlans.find(p => p.id === m.planId);
         return <Fragment key={m.id}>
           <Bubble m={m} plan={plan} />
+          {i === entries.length - 1 && m.role === "assistant" &&
+            /本机库|本地库|本地音乐库|本地音效库|专用音效目录|工具箱音乐索引|工具箱索引中|检查音频库/.test([m.error, m.text, plan?.notice].join(" ")) &&
+            <div className="dialog-choices" role="group" aria-label="音乐音效库操作">
+              <button className="btn" type="button" onClick={() => {
+                pickSoundTab("local");
+                useCut.getState().setLeftTab("music");
+                window.dispatchEvent(new Event("cut-library-home"));
+              }}><FolderPlus />打开本机库</button>
+              <button className="btn" type="button" disabled={busy || !status?.ready || !canStart}
+                onClick={() => void send("检查本地音效库")}><RefreshCw />重新扫描</button>
+            </div>}
           {m.planId && !plan && <small className="dialog-hint">本次方案已结束，当前草稿以时间线为准。</small>}
           {m.choices?.length && i === entries.length - 1 ? <div className="dialog-choices" role="group" aria-label="选择字幕语言">
           {m.choices.map(choice => <button key={choice} type="button" className="btn" disabled={busy || !status?.ready}
@@ -658,7 +739,7 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
       <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
     </button>
-    <DialogGuide insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
+    <DialogGuide disabled={!canStart || !status?.ready} run={name => void send(name)} insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
     </div>
     {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"

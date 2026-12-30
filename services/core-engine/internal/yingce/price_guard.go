@@ -181,7 +181,7 @@ func pricesRaised(before, after any) bool {
 	case map[string]any:
 		prev, _ := before.(map[string]any)
 		for k, v := range next {
-			if pricesRaised(prev[k], v) {
+			if k == "priceUnit" && prev[k] != v || pricesRaised(prev[k], v) {
 				return true
 			}
 		}

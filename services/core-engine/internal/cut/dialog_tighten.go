@@ -199,6 +199,12 @@ func (d *dialogDraft) tightenShots(main *Track, shots []paceShot) error {
 			// Leave at least 0.85 s, trim at most 28% or 0.7 s of an ordinary
 			// take. Preserve meaningful pauses and keep both ends on frames.
 			budget := min(int64(700000), span*28/100, span-850000)
+            switch d.pacing {
+            case "节奏舒缓":
+                budget = min(int64(350000),span*14/100,span-1200000)
+            case "节奏紧凑":
+                budget = min(int64(1100000),span*38/100,span-700000)
+            }
 			if budget < 100000 {
 				continueWithoutCut(s)
 				continue

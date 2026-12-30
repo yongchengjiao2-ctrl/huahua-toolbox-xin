@@ -22,7 +22,8 @@ func TestDialogBilingualBatchRecovery(t *testing.T) {
 		{"truncatedSecond", [][2]int{{0, 12}, {12, 12}, {12, 6}, {18, 6}}, ""},
 		{"quota", [][2]int{{0, 12}}, "额度"},
 		{"badLanguage", [][2]int{{0, 12}, {3, 1}}, "第 4 条"},
-		{"cutOffTwice", [][2]int{{0, 12}, {0, 6}}, "第 1 至 6 条"},
+		{"cutOffTwice", [][2]int{{0, 12}, {0, 6}, {0, 3}, {3, 3}, {6, 3}, {9, 3}, {12, 12}}, ""},
+		{"alwaysTruncated", [][2]int{{0, 12}, {0, 6}, {0, 3}, {0, 1}}, "第 1 至 1 条"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, _ := twoDialogClips(t)
@@ -56,7 +57,7 @@ func TestDialogBilingualBatchRecovery(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				fmt.Fprint(w, "data: {\"seq\":1,\"type\":\"start\"}\n\n")
-				if tc.name == "truncatedSecond" && k == 1 || tc.name == "cutOffTwice" {
+				if tc.name == "truncatedSecond" && k == 1 || tc.name == "cutOffTwice" && k < 2 || tc.name == "alwaysTruncated" {
 					fmt.Fprint(w, "data: {\"seq\":2,\"type\":\"translation\",\"translated\":1}\n\n")
 					return
 				}
@@ -79,7 +80,7 @@ func TestDialogBilingualBatchRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := e.translateDialog(context.Background(), login, cues, dialogPass)
+			got, err := e.translateDialog(context.Background(), login, nil, cues, dialogPass)
 			if n := int(requests.Load()); n != len(tc.want) {
 				t.Fatalf("%d calls expected %d: %v", n, len(tc.want), err)
 			}

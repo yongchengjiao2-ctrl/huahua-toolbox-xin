@@ -408,6 +408,10 @@ func registerHuahuaCanvasRoutes(
 				Prompt: quotePromptPlaceholder(req.Prompt, req.PromptChars),
 				Images: make([]yingce.MediaInput, req.RefImageCount),
 			})
+			if err == yingce.ErrCanvasDuration {
+				writeErr(w, 400, err.Error())
+				return
+			}
 			if err == nil && plan.Quote != nil {
 				payload := map[string]any{"ok": true, "quote": plan.Quote}
 				if memberEngine != nil {
@@ -468,6 +472,10 @@ func registerHuahuaCanvasRoutes(
 		}
 
 		quote := yingcePricing.EstimateQuote(req.QuoteInput)
+		if quote.NeedsDuration {
+			writeErr(w, 400, yingce.ErrCanvasDuration.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    true,
 			"quote": quote,
@@ -879,13 +887,14 @@ func registerCanvasAdminRoutes(
 		var req struct {
 			ModelKey   string  `json:"modelKey"`
 			BasePoints float64 `json:"basePoints"`
+			PriceUnit  string  `json:"priceUnit"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil || strings.TrimSpace(req.ModelKey) == "" {
 			writeErr(w, http.StatusBadRequest, "需要 modelKey 和 basePoints")
 			return
 		}
 		catalog := yingce.BuildCanvasModelCatalog(yingcePricing, yingceChannels, yingceReg)
-		if err := yingcePricing.SetCanvasModelPrice(catalog, req.ModelKey, req.BasePoints, actor); err != nil {
+		if err := yingcePricing.SetCanvasModelRate(catalog, req.ModelKey, req.BasePoints, req.PriceUnit, actor); err != nil {
 			writeCatalogErr(w, err)
 			return
 		}

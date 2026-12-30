@@ -21,6 +21,7 @@ var (
 	studioMusic        = regexp.MustCompile(`背景音乐|背景乐|bgm|配乐|音乐|伴奏|歌曲`)
 	studioFX           = regexp.MustCompile(`特效音|音效|效果音|sfx`)
 	studioSoundTag     = regexp.MustCompile(`悬疑|紧张|温馨|悲伤|伤感|轻松|欢快|轻快|搞笑|古风|战斗|恐怖|浪漫|热血|科幻|史诗|欢快|舒缓|氛围|激昂|开心|治愈|钢琴|危险|神秘|卡点|惊讶|转场|鼓点|提示|爆炸|惊吓|笑声|敲门|开门|关门|脚步|刀剑|打斗|心跳|雨声|风声|铃声|雷声|掌声|撞击|呼吸|鸟鸣|闪现|玻璃破碎|水声|汽车|键盘|金属|碎裂|布料|木门`)
+	studioHere         = regexp.MustCompile(`(?:从|在|到)?(?:这个位置|当前位置|播放头(?:这里|处|所在位置)?|光标位置|此处|这里)(?:开始|是|起)?`)
 	studioLibraryCheck = regexp.MustCompile(`^(?:检查|识别|查看|刷新|重新扫描|扫描|检测|看看|列出|看一下)(?:一下|我的|个人|本地|本机|已绑定的?)*(?:音乐|音效|音频|音乐音效|配乐)库(?:里有多少|数量|状态|素材)?$`)
 )
 
@@ -36,6 +37,10 @@ func (s *studioCommand) sound(part string) bool {
 		return false
 	}
 	request := studioLibrary.ReplaceAllString(part, "")
+	if studioHere.MatchString(request) {
+		request = studioHere.ReplaceAllString(request, "")
+		s.fromPlayhead = true
+	}
 	music, fx := studioMusic.MatchString(request), studioFX.MatchString(request)
 	if !music && !fx && studioLibrary.MatchString(part) {
 		music, fx = studioMusic.MatchString(part), studioFX.MatchString(part)
@@ -149,6 +154,25 @@ func (e *Engine) studioAudio(ctx context.Context, login soundSession, p *Project
 		return nil, err
 	}
 	spans := studioAudioSpans(d.p, ids)
+	var at int64
+	if s.fromPlayhead {
+		at = t.PlayheadUs
+		if at < 0 || at >= d.p.DurationUs() {
+			return nil, errors.New("请将播放头移到要配乐的画面内再添加声音")
+		}
+		kept := spans[:0]
+		for _, r := range spans {
+			r.start = max(at, r.start)
+			if r.end > r.start {
+				kept = append(kept, r)
+			}
+		}
+		spans = kept
+		if len(spans) == 0 {
+			return nil, errors.New("播放头已超过所选画面，请先移到选区内再添加声音")
+		}
+		d.notes = append(d.notes, fmt.Sprintf("从播放头 %s 起，只在所选画面范围内安排声音。", secs(at)))
+	}
 	if len(spans) == 0 {
 		return nil, errDialogAudioInvalid
 	}
@@ -158,7 +182,7 @@ func (e *Engine) studioAudio(ctx context.Context, login soundSession, p *Project
 	a := &dialogAudioPlan{prefix: len(d.steps)}
 	e.Music.loadPersonal()
 	var preferred map[string]string
-	if studioWantsAI.MatchString(t.Instruction) {
+	if !s.filmPreset && studioWantsAI.MatchString(t.Instruction) {
 		for _, q := range s.audio {
 			for _, tr := range d.p.Tracks {
 				if tr.Locked && tr.AudioRole == q.kind {
@@ -223,9 +247,9 @@ func (e *Engine) studioAudio(ctx context.Context, login soundSession, p *Project
 		query := firstNonEmpty(q.query, auto)
 		stage(fmt.Sprintf("正在本机从素材库匹配%s%s，并检查可播放性", query, dialogKind(q.kind)))
 		opts := studioMatchOptions{preferred: preferred[q.kind], fillMusic: true, reuseMusic: q.count == 0}
-		items, why, err := e.matchStudioAudio(ctx, d.p, q.kind, count, query, 0, 0, ids, true, opts)
+		items, why, err := e.matchStudioAudio(ctx, d.p, q.kind, count, query, at, 0, ids, true, opts)
 		if err != nil && ctx.Err() == nil && auto != "" {
-			items, why, err = e.matchStudioAudio(ctx, d.p, q.kind, count, "", 0, 0, ids, true, opts)
+			items, why, err = e.matchStudioAudio(ctx, d.p, q.kind, count, "", at, 0, ids, true, opts)
 			if err == nil {
 				why += "（库中无对应情绪标签，按可用素材选择）"
 			}
@@ -233,6 +257,11 @@ func (e *Engine) studioAudio(ctx context.Context, login soundSession, p *Project
 			why += " · " + query
 		}
 		if err != nil {
+			if ctx.Err() == nil {
+				if hint := e.Music.studioLocationHint(); hint != "" {
+					return nil, errors.New(hint)
+				}
+			}
 			return nil, err
 		}
 		d.notes = append(d.notes, why+"。")

@@ -37,9 +37,10 @@ func (h *AIHub) currentDialogLogin() (soundSession, error) {
 }
 
 type dialogAvailability struct {
-	Ready   bool   `json:"ready"`
-	Model   string `json:"model,omitempty"`
-	Message string `json:"message,omitempty"`
+	Fees    *cutjob.DialogFees `json:"fees,omitempty"`
+	Ready   bool               `json:"ready"`
+	Model   string             `json:"model,omitempty"`
+	Message string             `json:"message,omitempty"`
 }
 
 var errDialogQuota = errors.New("模型渠道请求过于频繁或额度不足，请稍后重试或联系站长检查渠道")
@@ -234,7 +235,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 		if cmd != nil {
 			msg.Local = true
 			stage("正在核对对话改片权限")
-			if err = e.checkDialogAccess(ctx, login); err == nil {
+			var access dialogAvailability
+			if access, err = e.readDialogAccess(ctx, login); err == nil {
+				cmd.fees = access.Fees
 				steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
 			}
 		} else {

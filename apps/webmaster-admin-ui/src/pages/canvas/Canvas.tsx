@@ -14,10 +14,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Copy, Cpu, Pencil, Plus, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
 import { Button, Card, Chip, Dialog, EmptyState, Input, Seg, Switch, Table, useToast, type Column } from "@hh/ui";
 import { request, buildUrl } from "@/api/client";
-import { PageHeader } from "@/components/PageHeader";
-import { NoAccess, useConfirm } from "@/components/kit";
+import { useConfirm } from "@/components/kit";
 import { fmtTime } from "@/lib/format";
-import { useAuth } from "@/store/auth";
 
 const BASE = "/api/v1/portal/admin/yingce";
 
@@ -31,6 +29,7 @@ export interface CanvasModel {
   displayName: string;
   capability: Cap;
   billingMode: string;
+  priceUnit?: "per_call" | "per_minute";
   unitPriceMicrocredits: number;
   inputTokenPriceMicrocredits: number;
   outputTokenPriceMicrocredits: number;
@@ -89,17 +88,7 @@ interface ProbeResult {
   diagnostic?: { stage?: string; actionableHint?: string; upstreamMessage?: string };
 }
 
-export function CanvasPage() {
-  const role = useAuth((s) => s.role);
-  return (
-    <div className="adm-page hc7">
-      <PageHeader title="模型与同步" subtitle="渠道和文本模型与花花剪辑共用，在这里也能查看画布同步状态" />
-      {role !== "super" ? <NoAccess page="canvas" label="模型与同步" /> : <SharedModels showSync />}
-    </div>
-  );
-}
-
-export function SharedModels({ showSync = false }: { showSync?: boolean }) {
+export function SharedModels() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [err, setErr] = useState("");
   const load = useCallback(async () => {
@@ -117,7 +106,7 @@ export function SharedModels({ showSync = false }: { showSync?: boolean }) {
     <>
       <ChannelsSection onChanged={load} />
       <ModelsSection catalog={catalog} err={err} onChange={setCatalog} reload={load} />
-      {showSync && <SyncSection initial={catalog?.sync} />}
+      <SyncSection initial={catalog?.sync} />
     </>
   );
 }
@@ -193,7 +182,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
           <span className="hc7-price__num">
             {m.basePoints} {unit}
           </span>
-          <span className="hh-muted"> / {m.billingMode === "token" ? "次（输出 ×2）" : m.unitLabel}</span>
+          <span className="hh-muted"> / {m.priceUnit === "per_minute" ? "分钟（按秒折算）" : "次"}</span>
           <button type="button" className="hc7-iconbtn" aria-label={`修改 ${m.displayName} 的积分单价`} onClick={() => setEditing(m)}>
             <Pencil size={14} />
           </button>
@@ -299,16 +288,21 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
         />
       </div>
       <Table aria-label="画布模型" columns={columns} rows={rows} rowKey={(m) => m.modelKey} loading={!catalog} minWidth={880} dense />
-      <PriceDialog model={editing} unit={unit} onClose={() => setEditing(null)} onSave={(m, pts) => post("/canvas-models/price", { modelKey: m.modelKey, basePoints: pts }, "p:" + m.modelKey, `${m.displayName} 单价改为 ${pts} ${unit}`)} />
+      <PriceDialog model={editing} unit={unit} onClose={() => setEditing(null)} onSave={(m, pts, priceUnit) => post("/canvas-models/price", { modelKey: m.modelKey, basePoints: pts, priceUnit }, "p:" + m.modelKey, `${m.displayName} 单价改为 ${pts} ${unit}/${priceUnit === "per_minute" ? "分钟" : "次"}`)} />
     </Card>
   );
 }
 
-function PriceDialog({ model, unit, onClose, onSave }: { model: CanvasModel | null; unit: string; onClose: () => void; onSave: (m: CanvasModel, pts: number) => Promise<boolean> }) {
+function PriceDialog({ model, unit, onClose, onSave }: { model: CanvasModel | null; unit: string; onClose: () => void; onSave: (m: CanvasModel, pts: number, mode: NonNullable<CanvasModel["priceUnit"]>) => Promise<boolean> }) {
   const [val, setVal] = useState("");
-  useEffect(() => setVal(model ? String(model.basePoints) : ""), [model]);
+  const [mode, setMode] = useState<NonNullable<CanvasModel["priceUnit"]>>("per_call");
+  const timed = model?.capability === "video" || model?.capability === "audio";
+  useEffect(() => {
+    setVal(model ? String(model.basePoints) : "");
+    setMode(timed && model?.priceUnit === "per_minute" ? "per_minute" : "per_call");
+  }, [model, timed]);
   const n = Number(val);
-  const valid = val.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 100000;
+  const valid = val.trim() !== "" && Number.isFinite(n) && n >= 0.000001 && n <= 100000 && Math.abs(Math.round(n * 1e6) / 1e6 - n) < 1e-10;
   return (
     <Dialog
       open={!!model}
@@ -320,19 +314,23 @@ function PriceDialog({ model, unit, onClose, onSave }: { model: CanvasModel | nu
           <Button variant="ghost" onClick={onClose}>
             取消
           </Button>
-          <Button variant="primary" disabled={!valid} onClick={async () => model && (await onSave(model, n)) && onClose()}>
+          <Button variant="primary" disabled={!valid} onClick={async () => model && (await onSave(model, n, timed ? mode : "per_call")) && onClose()}>
             保存
           </Button>
         </>
       }
     >
+      {timed && <Seg aria-label="模型计价方式" value={mode} onChange={v => setMode(v === "per_minute" ? v : "per_call")}
+        options={[{value: "per_call", label: "按次"}, {value: "per_minute", label: "按分钟"}]} />}
       <label className="u6-field">
-        <span>
-          每{model?.billingMode === "token" ? "次（文本按 token 计价，输出价为输入价的 2 倍）" : ` ${model?.unitLabel || "次"}`}的{unit}
-        </span>
+        <span>每{timed && mode === "per_minute" ? "分钟" : "次"}的{unit}</span>
         <Input type="number" min={0} step="0.1" value={val} invalid={!valid} onChange={(e) => setVal(e.target.value)} autoFocus />
       </label>
-      <p className="hh-muted hc7-dialog-hint">保存后写入价格规则，与「价格中心」用的是同一份规则；引擎在运行时会立即同步给画布。</p>
+      <p className="hh-muted hc7-dialog-hint">{valid ? timed && mode === "per_minute"
+        ? `按实际秒数折算。90 秒按 ${n} × 90 ÷ 60 计算，共 ${Number((n * 1.5).toFixed(6))} ${unit}。`
+        : `一次请求计 ${n} ${unit}。${timed ? "" : "文本与图片仅可按次。"}` : "单价需大于 0，最多六位小数，上限 100000。"}</p>
+      {timed && mode === "per_minute" && <p className="hh-muted hc7-dialog-hint">仅适用于提交时有明确时长的任务。无法预知秒数的语音合成等任务请按次计价，否则无法提交。</p>}
+      <p className="hh-muted hc7-dialog-hint">与价格中心共用规则。保存后同步给画布，免扣设置保持不变。</p>
     </Dialog>
   );
 }

@@ -118,7 +118,15 @@ func treeDigest(t *testing.T, root string) string {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		// Windows may cache a subdirectory's creation-time metadata in its
+		// parent listing. Stat the opened entry so the two comparisons see
+		// current timestamps, while still checking every path and byte.
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		info, err := file.Stat()
+		file.Close()
 		if err != nil {
 			return err
 		}

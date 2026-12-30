@@ -49,8 +49,10 @@ export function SfxPicker({ foot }: { foot: HTMLElement | null }) {
     let live = true;
     api.soundFolder().then(f => live && setFolder(f), e => live && setError(e.message));
     const reload = () => { forgetLists(); refresh(n => n + 1); void api.soundFolder().then(f => live && setFolder(f), () => undefined); };
+    const home = () => { setPage(""); setChip(""); setQuery(""); reload(); };
+    window.addEventListener("cut-library-home", home);
     window.addEventListener("cut-library-changed", reload);
-    return () => { live = false; window.removeEventListener("cut-library-changed", reload); };
+    return () => { live = false; window.removeEventListener("cut-library-home", home); window.removeEventListener("cut-library-changed", reload); };
   }, []);
   async function bind(path?: string, role?: "sfx" | "rescan") {
     setScanning(true);

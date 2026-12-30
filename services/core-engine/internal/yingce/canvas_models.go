@@ -28,6 +28,7 @@ type CanvasCatalogModel struct {
 	DisplayName                  string  `json:"displayName"`
 	Capability                   string  `json:"capability"` // image | video | audio | text
 	BillingMode                  string  `json:"billingMode"`
+	PriceUnit                    string  `json:"priceUnit"` // per_call 或 per_minute，画布下游只接收按次或折算后的每秒单价
 	UnitPriceMicrocredits        int64   `json:"unitPriceMicrocredits"`
 	InputTokenPriceMicrocredits  int64   `json:"inputTokenPriceMicrocredits"`
 	OutputTokenPriceMicrocredits int64   `json:"outputTokenPriceMicrocredits"`
@@ -128,7 +129,7 @@ func BuildCanvasModelCatalog(ps *PricingStore, channels *ChannelStore, reg *Regi
 		seen[lk] = true
 		capClean := normalizeCanvasCapability(key, capName)
 		priceSource := "source_default"
-		unitLabel := ""
+		priceUnit := CanvasPerCall
 		if rule, ok := rules[lk]; ok {
 			if rule.BasePoints > 0 {
 				points = rule.BasePoints
@@ -137,7 +138,9 @@ func BuildCanvasModelCatalog(ps *PricingStore, channels *ChannelStore, reg *Regi
 			if strings.TrimSpace(rule.Label) != "" && source != "channel" {
 				label = rule.Label
 			}
-			unitLabel = rule.UnitLabel
+			if rule.PriceUnit == CanvasPerMinute && supportsCanvasMinutes(capClean) {
+				priceUnit = CanvasPerMinute
+			}
 		}
 		if strings.TrimSpace(label) == "" {
 			label = key
@@ -151,35 +154,23 @@ func BuildCanvasModelCatalog(ps *PricingStore, channels *ChannelStore, reg *Regi
 			DisplayName: label,
 			Capability:  capClean,
 			BasePoints:  points,
-			UnitLabel:   unitLabel,
+			PriceUnit:   priceUnit,
 			Source:      source,
 			PriceSource: priceSource,
 			Listed:      !delisted[lk],
 		}
-		switch capClean {
-		case "text":
+		if capClean == "text" {
 			m.ImageInput, m.ImageInputPinned = canvasImageInput(cfg.CanvasImageInput, key)
-			m.BillingMode = "token"
-			m.InputTokenPriceMicrocredits = micros
-			m.OutputTokenPriceMicrocredits = micros * 2
-		case "video":
-			m.BillingMode = "per_second"
-			m.UnitPriceMicrocredits = micros
-		default:
-			m.BillingMode = "fixed_request"
-			m.UnitPriceMicrocredits = micros
 		}
-		if m.UnitLabel == "" {
-			switch capClean {
-			case "text":
-				m.UnitLabel = "次"
-			case "video":
-				m.UnitLabel = "5秒 / 720P"
-			case "image":
-				m.UnitLabel = "张 / 1K"
-			default:
-				m.UnitLabel = "120字基准"
-			}
+		m.BillingMode = "fixed_request"
+		m.UnitLabel = "次"
+		m.UnitPriceMicrocredits = micros
+		if priceUnit == CanvasPerMinute {
+			m.UnitLabel = "分钟"
+			m.BillingMode = "per_second"
+			// The downstream model catalogue only accepts integer micros per
+			// second. The ledger always multiplies before rounding the total.
+			m.UnitPriceMicrocredits = max(int64(1), (micros+30)/60)
 		}
 		out = append(out, m)
 	}
@@ -345,22 +336,61 @@ func (ps *PricingStore) touchLocked(actor string) error {
 	return ps.saveLocked()
 }
 
-// SetCanvasModelPrice 改一个模型的积分单价：有价格规则就改规则的 BasePoints，没有就按目录里的能力新建一条规则。
+const (
+	CanvasPerCall   = "per_call"
+	CanvasPerMinute = "per_minute"
+)
+
+var ErrCanvasDuration = errors.New("该模型按分钟计价，请提供有效的音视频秒数")
+
+func supportsCanvasMinutes(cap string) bool { return cap == "audio" || cap == "video" }
+func validateCanvasUnit(cap, unit string) error {
+	if unit == CanvasPerCall || unit == CanvasPerMinute && supportsCanvasMinutes(cap) {
+		return nil
+	}
+	return errors.New("文本和图片只能按次，音频和视频可选按次或按分钟")
+}
+
+// Retain the selected unit when a client that predates priceUnit edits a rate.
 func (ps *PricingStore) SetCanvasModelPrice(catalog []CanvasCatalogModel, modelKey string, basePoints float64, actor string) error {
+	return ps.SetCanvasModelRate(catalog, modelKey, basePoints, "", actor)
+}
+
+func (ps *PricingStore) SetCanvasModelRate(catalog []CanvasCatalogModel, modelKey string, basePoints float64, unit, actor string) error {
 	m, ok := findCatalogModel(catalog, modelKey)
 	if !ok {
 		return ErrCanvasModelNotFound
 	}
-	if basePoints <= 0 || math.IsNaN(basePoints) || math.IsInf(basePoints, 0) || basePoints > 100000 {
-		return errors.New("积分单价必须大于 0 且不超过 100000")
+	if basePoints < 0.000001 || math.IsNaN(basePoints) || math.IsInf(basePoints, 0) || basePoints > 100000 {
+		return errors.New("积分单价须在 0.000001 到 100000 之间")
 	}
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
+	if unit == "" {
+		unit = CanvasPerCall
+		for _, rule := range ps.config.ModelRules {
+			if strings.EqualFold(rule.ModelID, m.ModelKey) && rule.PriceUnit != "" {
+				unit = rule.PriceUnit
+				break
+			}
+		}
+	}
+	if err := validateCanvasUnit(m.Capability, unit); err != nil {
+		return err
+	}
+	label := "次"
+	if unit == CanvasPerMinute {
+		label = "分钟"
+	}
+	basePoints = math.Round(basePoints*float64(membership.MicrocreditScale)) / float64(membership.MicrocreditScale)
 	before := clonePricingConfig(ps.config)
 	found := false
 	for i := range ps.config.ModelRules {
 		if strings.EqualFold(ps.config.ModelRules[i].ModelID, m.ModelKey) {
 			ps.config.ModelRules[i].BasePoints = basePoints
+			ps.config.ModelRules[i].Capability = Capability(m.Capability)
+			ps.config.ModelRules[i].UnitLabel = label
+			ps.config.ModelRules[i].PriceUnit = unit
 			found = true
 			break
 		}
@@ -372,9 +402,12 @@ func (ps *PricingStore) SetCanvasModelPrice(catalog []CanvasCatalogModel, modelK
 			Capability: Capability(m.Capability),
 			Enabled:    true,
 			BasePoints: basePoints,
+			PriceUnit:  unit,
+			UnitLabel:  label,
 		}))
 	}
 	if err := ps.touchLocked(actor); err != nil {
+		ps.config = before
 		return err
 	}
 	ps.notifyRaiseLocked(before)

@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.34",
+    [string]$AppVersion = "6.9.35",
     # Optional offline ffprobe kit. Pair with the existing packaged ffmpeg, without shipping another copy.
     [string]$CutProbeDir,
     [string]$YtDlpPath,
@@ -22,7 +22,7 @@ if ($DeltaBaseSetup -or $DeltaBaseVersion) {
 }
 $root = Split-Path -Parent $PSScriptRoot
 
-# Reproduce the 6.9.34 offline tools from the verified prior installer on a clean checkout:
+# Reproduce the 6.9.35 offline tools from the verified prior installer on a clean checkout:
 # ./packaging/build-installer.ps1 -PreviousSetup C:\releases\HuahuaToolbox-Setup-6.9.21-x64.exe
 $includeYtDlp = $PSBoundParameters.ContainsKey('YtDlpPath') -or $PSBoundParameters.ContainsKey('YtDlpSha256')
 if ($PSBoundParameters.ContainsKey('PreviousSetup')) {

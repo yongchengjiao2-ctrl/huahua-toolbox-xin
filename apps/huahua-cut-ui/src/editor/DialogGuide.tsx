@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { ListFilter, ArrowUpLeft, X } from "lucide-react";
+import { filmSkills, basicSkills } from "../../../../packages/dialog-skills";
+import { ListFilter, ArrowUpLeft, X, Sparkles, ChevronRight } from "lucide-react";
 import { Popover } from "@hh/ui";
 
 const groups = [
@@ -11,10 +12,10 @@ const groups = [
   ["特效", "添加马赛克特效30%", "添加光晕特效", "添加抖动特效", "添加圆形蒙版，羽化25", "矩形蒙版，蒙版圆角15", "取消蒙版", "添加叠化转场0.4秒", "删除选中的转场", "清除特效"],
   ["速度", "整体变速1.5倍，补齐空隙", "变速1.25倍，保留位置", "补齐主轨空隙", "开启主轨联动", "关闭主轨联动", "曲线变速英雄时刻", "曲线变速蒙太奇", "倒放", "取消倒放", "在播放头定格2秒", "恢复原速"],
   ["动画", "入场动画渐显0.3秒，出场动画渐隐0.2秒", "组合动画缓慢放大", "开头缩放关键帧100，结尾缩放关键帧125缓出", "播放头音量关键帧50", "清除画面关键帧", "清除动画"],
-  ["画布", "画布比例9:16，帧率30", "画布比例16:9", "画布短边1080", "添加标记", "创建复合片段", "解散复合片段", "导出成片"],
+  ["画布", "画布比例9:16，帧率30", "画布比例16:9", "画布短边1080", "添加标记", "创建复合片段", "解散复合片段", "导出成片", "硬件加速导出成片"],
 ] as const;
 
-export function DialogGuide({ insert }: { insert: (value: string) => void }) {
+export function DialogGuide({ insert, run, disabled }: { insert: (value: string) => void; run: (name: string) => void; disabled: boolean }) {
   const [open, show] = useState(false);
   const [tab, select] = useState(0);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -25,15 +26,23 @@ export function DialogGuide({ insert }: { insert: (value: string) => void }) {
     <Popover open={open} placement="top" anchor={anchor} onClose={() => show(false)} className="dialog-guide">
       <section role="dialog" aria-label="改片指令示例" onKeyDown={e => e.stopPropagation()}>
         <header><b>改片指令</b><button type="button" aria-label="关闭指令示例" onClick={() => show(false)}><X size={15} /></button></header>
-        <div className="guide-categories" role="group" aria-label="改片类别">{groups.map(([name], i) =>
+        <div className="guide-categories" role="group" aria-label="改片类别">
+          <button type="button" aria-pressed={tab === -1} className="guide-skill-tab" onClick={() => { select(-1); list.current?.scrollTo(0, 0); }}><Sparkles size={12} />Skill</button>
+          {groups.map(([name], i) =>
           <button type="button" key={name} aria-pressed={i === tab} onClick={() => { select(i); list.current?.scrollTo(0, 0); }}>{name}</button>)}</div>
-        <div className="guide-items" ref={list}>{groups[tab].slice(1).map(value =>
+        {tab === -1 ? <div className="guide-items dialog-skill-list" ref={list}>
+          {[...filmSkills, ...basicSkills].map(skill =>
+            <button type="button" key={skill.name} aria-label={skill.name} disabled={disabled}
+                onClick={() => { show(false); run(skill.name); }}>
+              <span><strong>{skill.name}</strong><small>{skill.detail}</small></span><ChevronRight size={15} />
+            </button>)}
+        </div> : <div className="guide-items" ref={list}>{groups[tab].slice(1).map(value =>
           <button key={value} type="button" onClick={() => {
             const root = anchor.current?.closest(".cut-dialog");
             insert(value); show(false);
             requestAnimationFrame(() => root?.querySelector<HTMLTextAreaElement>("textarea")?.focus());
-          }}>{value}<ArrowUpLeft size={14} /></button>)}</div>
-        <small>点击填入，发送前可改数值。多项操作用逗号分开。</small>
+          }}>{value}<ArrowUpLeft size={14} /></button>)}</div>}
+        <small>{tab === -1 ? disabled ? "需导入视频并获得对话改片权限。" : "点击调用。一键成片先预览，导出需单独确认。" : "点击填入，发送前可改数值。多项操作用逗号分开。"}</small>
       </section>
     </Popover>
   </>;

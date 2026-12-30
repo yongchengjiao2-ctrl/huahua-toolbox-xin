@@ -73,10 +73,11 @@ func (p *DialogPreview) Push(raw string, allow func(string) bool, send func(cutj
 	}
 	for i := 1; d.More() && i <= 64; i++ {
 		var row struct {
-			Kind  string `json:"kind"`
-			Index int    `json:"index"`
-			ZH    string `json:"zh"`
-			EN    string `json:"en"`
+			Kind        string `json:"kind"`
+			Index       int    `json:"index"`
+			Translation string `json:"translation"`
+			ZH          string `json:"zh"`
+			EN          string `json:"en"`
 		}
 		if d.Decode(&row) != nil {
 			break
@@ -91,7 +92,7 @@ func (p *DialogPreview) Push(raw string, allow func(string) bool, send func(cutj
 			}
 			ev = cutjob.DialogEvent{Type: "step", Kind: row.Kind}
 		} else {
-			if i > 24 || row.Index != i-1 || row.ZH == "" || row.EN == "" {
+			if i > 24 || row.Index != i-1 || row.Translation == "" && (row.ZH == "" || row.EN == "") {
 				return nil
 			}
 			ev = cutjob.DialogEvent{Type: "translation", Translated: i}

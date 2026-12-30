@@ -28,7 +28,6 @@ import {
   Users,
   Wallet,
   Wand2,
-  Waypoints,
 } from "lucide-react";
 
 export type PageKey =
@@ -46,7 +45,6 @@ export type PageKey =
   | "agents"
   | "sound"
   | "channels"
-  | "canvas"
   | OpsPageKey
   | "website"
   | "system";
@@ -142,7 +140,7 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
       {
         key: "agents",
         label: "Agent Skill",
-        subtitle: "剪辑 Agent 的 Skill、可用工具、价格与发布",
+        subtitle: "对话改片内置技能与任务记录",
         icon: Sparkles,
         owner: "AE-02",
         legacy: [{ hash: "models", label: "功能管理 · 对话改片" }],
@@ -152,30 +150,21 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
       {
         key: "channels",
         label: "渠道、模型与成本",
-        subtitle: "供应商渠道、模型目录与调用记录",
+        subtitle: "共享渠道、模型定价、画布同步与调用记录",
         icon: Cpu,
         owner: "UI-06",
         legacy: [
           { hash: "channels", label: "渠道与模型" },
           { hash: "cutProgress", label: "调用记录" },
         ],
-        keywords: ["qdmxycb"],
+        keywords: ["qdmxycb", "hhhb", "huabu", "canvas", "yingce", "花花画布", "模型与同步", "同步"],
       },
     ],
   },
-  // HC-18：画布的模型同步（HC-07）与从画布「画布运维」迁来的页面，只对站长
+  // 模型与同步已并入共享渠道。画布运维仍只对站长开放。
   {
     title: "花花画布",
     pages: [
-      {
-        key: "canvas",
-        label: "模型与同步",
-        subtitle: "画布模型上下架、默认模型、渠道与同步",
-        icon: Waypoints,
-        owner: "HC-07",
-        legacy: [{ hash: "channels", label: "渠道与模型" }],
-        keywords: ["hhhb", "huabu", "canvas", "yingce", "花花画布"],
-      },
       ...OPS_KEYS.map((key): NavPage => ({
         key,
         label: OPS_PAGES[key].label,

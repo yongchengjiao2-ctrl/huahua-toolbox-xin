@@ -45,12 +45,12 @@ func TestHC07CanvasCatalogListingDefaultsAndPrice(t *testing.T) {
 	}
 	// 售价取价格规则：Seedance 2.0 规则是 15 分，内置兜底是 5 分
 	sd := catalogByKey(t, cat, "doubao-seedance-2.0")
-	if sd.BasePoints != 15 || sd.PriceSource != "pricing_rule" || sd.BillingMode != "per_second" || sd.UnitPriceMicrocredits != 15*membership.MicrocreditScale {
+	if sd.BasePoints != 15 || sd.PriceSource != "pricing_rule" || sd.BillingMode != "fixed_request" || sd.PriceUnit != CanvasPerCall || sd.UnitPriceMicrocredits != 15*membership.MicrocreditScale {
 		t.Fatalf("seedance price not from pricing rule: %+v", sd)
 	}
-	// 文本按 token 计价：输出价是输入价的 2 倍
+	// 文本始终按次计价，不再以输出 token 翻倍。
 	gpt := catalogByKey(t, cat, "gpt-4.1")
-	if gpt.BillingMode != "token" || gpt.OutputTokenPriceMicrocredits != 2*gpt.InputTokenPriceMicrocredits || gpt.UnitPriceMicrocredits != 0 {
+	if gpt.BillingMode != "fixed_request" || gpt.PriceUnit != CanvasPerCall || gpt.OutputTokenPriceMicrocredits != 0 || gpt.InputTokenPriceMicrocredits != 0 || gpt.UnitPriceMicrocredits != int64(gpt.BasePoints*float64(membership.MicrocreditScale)) {
 		t.Fatalf("text billing wrong: %+v", gpt)
 	}
 	// 内置兜底里没有价格规则的模型沿用来源价

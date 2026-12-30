@@ -1,6 +1,6 @@
 import { previewSkin } from "./skin";
 import { useKeys } from "./Shortcuts";
-import { ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward } from "lucide-react";
+import { Check, ChevronDown, Maximize2, Minimize2, Pause, Play, StepBack, StepForward } from "lucide-react";
 import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { landIn, shownProject, timelineEnd, useCut } from "@/lib/store";
@@ -9,7 +9,7 @@ import { insideOf, isCompound, tracksEnd } from "@/lib/compound";
 import type { Clip, Compound, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { Popover } from "@hh/ui";
-import { MenuKeys } from "./ContextMenu";
+import { ContextMenu, MenuKeys } from "./ContextMenu";
 import { PaneGrip } from "./Panes";
 import { STAGE_PAD } from "@/lib/layout";
 import { animClamped, hasKeys, speedAt, srcAt } from "./anim";
@@ -302,7 +302,19 @@ export function stillPainter() {
   };
 }
 
+const surrounds = [
+  ["night", "深灰", "#141414"], ["black", "纯黑", "#000000"], ["slate", "深蓝灰", "#151b26"],
+  ["pine", "墨绿", "#121f1b"], ["plum", "暗紫", "#211927"], ["gray", "经典灰", "#292929"],
+] as const;
+
 export function Player() {
+  const surroundId = useCut(s => s.settings.previewSurround);
+  const surround = surrounds.find(([key]) => key === surroundId) ?? surrounds[0];
+  const [colorsAt, setColorsAt] = useState<{ x: number; y: number }>();
+  const setSurround = (id: string) => {
+    if (id === surround[0]) return;
+    void useCut.getState().saveSettings({ previewSurround: id }).catch(() => useCut.getState().toast("预览底色保存失败，请重试", "err"));
+  };
   const project = useCut(shownProject)!; // 批量执行时跟着临时时间线看画面
   const playheadUs = useCut((s) => s.playheadUs);
   const playing = useCut((s) => s.playing);
@@ -471,7 +483,25 @@ export function Player() {
   const frame = US / (project.fps || 30);
   return (
     <div className={`panel player${big ? " big" : ""}`}>
-      <div className="stagebox" ref={boxRef}>
+      <div className="stagebox" ref={boxRef} style={{ backgroundColor: surround[2] }}
+        onContextMenu={e => {
+          const bounds = canvasRef.current?.getBoundingClientRect();
+          if (e.defaultPrevented || !bounds || (e.clientX >= bounds.left && e.clientX < bounds.right && e.clientY >= bounds.top && e.clientY < bounds.bottom)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setColorsAt({x: e.clientX, y: e.clientY});
+        }}>
+        {colorsAt && <ContextMenu {...colorsAt} label="预览区底色" onClose={() => setColorsAt(undefined)}>
+          <div className="surround-palette">
+            <div>预览区底色</div>
+            {surrounds.map(([id, label, color]) => <button type="button" key={id} role="menuitemradio" aria-checked={surround[0] === id}
+              onClick={() => setSurround(id)}>
+              <span aria-hidden="true" style={{backgroundColor: color}} />{label}{id === "night" ? "（默认）" : ""}
+              {id === surround[0] && <Check size={14} aria-hidden="true" />}
+            </button>)}
+            <small>不影响导出画面</small>
+          </div>
+        </ContextMenu>}
         <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} />
         <StageLayer w={size.w} h={size.h} onBig={toggleBig}><MaskOverlay w={size.w} h={size.h} /></StageLayer>
         <PlaySay project={project} also={reversing} />

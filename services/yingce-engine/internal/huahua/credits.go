@@ -159,6 +159,7 @@ type LedgerQuote struct {
 	Sufficient      bool  `json:"sufficient"`
 	PriceAcked      *bool `json:"priceAcked"` // 旧版账本没有这个字段
 	Quote           struct {
+		PriceUnit    string `json:"priceUnit"`
 		Waived       bool   `json:"waived"`
 		WaivedReason string `json:"waivedReason"`
 		RuleSummary  string `json:"ruleSummary"`
@@ -334,8 +335,10 @@ func intentQuoteRequest(capability, modelKey string, options map[string]any, inp
 		return int(math.Round(f))
 	}
 	switch capability {
+	case "audio":
+		q.Duration = num("audioSeconds", "audioDuration", "duration", "durationSec", "seconds")
 	case "video":
-		q.Duration = num("videoSeconds", "duration", "seconds")
+		q.Duration = num("videoSeconds", "duration", "durationSec", "seconds")
 		q.Resolution = str("vquality", "videoResolution", "resolution")
 		q.AspectRatio = str("size", "aspectRatio")
 		q.GenerateAudio = str("videoGenerateAudio", "generateAudio") == "true"
@@ -369,13 +372,20 @@ func (b *Bridge) quoteResponse(c *gin.Context, ident Identity, logicalID, billin
 		c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{"code": http.StatusBadGateway, "data": nil, "msg": "花花积分报价失败：" + err.Error(), "reason": ReasonLedgerUnavailable})
 		return
 	}
+	quantity := 1
+	if q.Quote.PriceUnit == "per_minute" && req.Duration > 0 {
+		billingMode = "per_second"
+		quantity = req.Duration
+	} else if q.Quote.PriceUnit == "per_call" {
+		billingMode = "fixed_request"
+	}
 	ok(c, gin.H{"quote": gin.H{
 		"logicalModelId":     logicalID,
 		"billingMode":        billingMode,
-		"quantity":           1,
+		"quantity":           quantity,
 		"amountMicrocredits": q.PayableMicros,
-		// 文本按字数折算，实际以生成时为准
-		"estimated": req.Kind == "text",
+		// Older gateways may still quote by character count.
+		"estimated": req.Kind == "text" && q.Quote.PriceUnit == "",
 		// 花花扩展字段
 		"huahuaAvailableMicrocredits": q.AvailableMicros,
 		"huahuaSufficient":            q.Sufficient,

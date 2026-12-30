@@ -167,19 +167,48 @@ func (l *personalLibrary) reindex() {
 		l.err = errors.New(l.binding.Warning)
 	}
 }
+
+// Only inspect the saved binding and the toolbox index here. Reading an
+// index never grants access to the folders listed in it.
+func (m *MusicLib) studioLocationHint() string {
+	l := &m.personal
+	l.mu.RLock()
+	b := l.binding
+	l.mu.RUnlock()
+	if b.Count > 0 {
+		return ""
+	}
+	if b.Warning != "" || b.IndexWarning != "" {
+		return "本机库暂不可用，" + b.Warning + b.IndexWarning + "。恢复连接后请重新扫描。"
+	}
+	if len(b.Collections) > 0 {
+		return "工具箱索引中没有可用文件。请检查共享盘连接，若已换盘，请在本机库重新指定目录。"
+	}
+	if b.Path != "" || b.SFXPath != "" {
+		return "本机库已绑定，目录里暂未找到音频。请检查目录后重新扫描。"
+	}
+	if idx, err := readToolboxAudio(toolboxAudioCache()); err == nil && len(idx.Items) > 0 {
+		return "检测到工具箱音乐索引，剪辑还未接入。打开「音频 → 本机库 → 接入工具箱库」，确认这台电脑上的目录。"
+	}
+	return "请到「音频 → 本机库」绑定音乐或专用音效文件夹。"
+}
+
 func (m *MusicLib) refreshStudioLibrary(ctx context.Context) (string, error) {
 	l := &m.personal
 	l.scan.Lock()
 	defer l.scan.Unlock()
 	m.reloadPersonal(ctx, true)
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-	b := l.binding
-	if l.err != nil {
-		return "", l.err
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
-	if b.Path == "" && b.SFXPath == "" && len(b.Collections) == 0 {
-		return "请到「音频 → 本机库」绑定音乐或专用音效文件夹。", nil
+	l.mu.RLock()
+	b, err := l.binding, l.err
+	l.mu.RUnlock()
+	if err != nil {
+		return "", err
+	}
+	if hint := m.studioLocationHint(); hint != "" {
+		return hint, nil
 	}
 	return fmt.Sprintf("已刷新本机库，识别到 %d 条音乐、%d 条音效。%s", b.Music, b.SFX, b.Warning+b.IndexWarning), nil
 }

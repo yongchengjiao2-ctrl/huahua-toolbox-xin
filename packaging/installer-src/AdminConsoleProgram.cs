@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花后台")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.34.0")]
-[assembly: AssemblyFileVersion("6.9.34.0")]
+[assembly: AssemblyVersion("6.9.35.0")]
+[assembly: AssemblyFileVersion("6.9.35.0")]
 
 namespace HuahuaAdminDesktop
 {

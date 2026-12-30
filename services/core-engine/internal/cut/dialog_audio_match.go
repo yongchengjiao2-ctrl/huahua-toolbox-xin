@@ -517,7 +517,7 @@ func (e *Engine) matchStudioAudio(ctx context.Context, p *Project, kind string, 
 				if limited || probeCtx.Err() != nil {
 					qualifier = "本次限时检查已确认的可用"
 				}
-				return nil, "", fmt.Errorf("本地%s库中%s%s只有 %d 条，需要 %d 条。请到音乐音效 → 本地库绑定或补充素材，或更换关键词后重试", label, qualifier, label, i, count)
+				return nil, "", fmt.Errorf("本地%s库中%s%s只有 %d 条，需要 %d 条。请到「音频 → 本机库」绑定或补充素材，或更换关键词后重试", label, qualifier, label, i, count)
 			}
 			best, score := "", -10000
 			for _, name := range presets {

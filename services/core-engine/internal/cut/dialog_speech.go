@@ -188,7 +188,7 @@ func (e *Engine) dialogCaptions(ctx context.Context, d *dialogDraft, login sound
 		}
 	}
 	if language == "zh" || language == "bilingual" {
-		lines, err := e.translateDialog(ctx, login, cues, stage)
+		lines, err := e.translateDialog(ctx, login, p, cues, stage)
 		if err != nil {
 			return err
 		}
@@ -247,81 +247,6 @@ func (e *Engine) dialogCaptions(ctx context.Context, d *dialogDraft, login sound
 		label = "本机听写，添加 %d 条中文字幕"
 	}
 	return d.add(mustOp("set_captions", map[string]any{"cues": cues, "style": style, "exact": true, "y": -0.57}), fmt.Sprintf(label, len(cues)))
-}
-
-func (e *Engine) translateDialog(ctx context.Context, login soundSession, cues []CaptionCue, stage func(string)) ([]BilingualCue, error) {
-	var out []BilingualCue
-	// A response is atomic per batch. Retry a truncated stream in smaller
-	// batches, never replay already completed rows or retry quota/auth errors.
-	batch, retryEnd := 12, 0
-	for start := 0; start < len(cues); {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if start >= retryEnd {
-			batch = 12
-		}
-		var text []string
-		n := 0
-		for i := start; i < len(cues) && len(text) < batch && (start >= retryEnd || i < retryEnd); i++ {
-			line := cues[i].Text
-			if n+len(line) > 7800 {
-				break
-			}
-			n += len(line)
-			text = append(text, line)
-		}
-		stage(fmt.Sprintf("正在翻译第 %d 至 %d 条字幕，共 %d 条", start+1, start+len(text), len(cues)))
-		lines, err := e.requestCaptionRows(ctx, login, text)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			interrupted := errors.Is(err, errDialogCutOff) || strings.Contains(err.Error(), "流式响应不完整") || strings.Contains(err.Error(), "流式输出已中断")
-			if interrupted && start >= retryEnd {
-				retryEnd = start + len(text)
-				batch = max(1, len(text)/2)
-				stage("翻译流中断，保留已完成的部分，正在分小批重试")
-				continue
-			}
-			if interrupted {
-				return nil, fmt.Errorf("第 %d 至 %d 条字幕翻译仍未完整返回，本轮原字幕与时间线都已保留，请稍后重试", start+1, start+len(text))
-			}
-			return nil, err
-		}
-		// A complete stream can still echo Chinese into the English field.
-		// Retry only those rows once, preserving all good translations and
-		// original timecodes. No partial timeline writes on a second failure.
-		var retry []string
-		var positions []int
-		for j, l := range lines {
-			if !validTranslatedRow(text[j], l) {
-				retry = append(retry, text[j])
-				positions = append(positions, j)
-			}
-		}
-		if len(retry) > 0 {
-			stage(fmt.Sprintf("正在重新补译 %d 条语言不符的字幕", len(retry)))
-			fixed, err := e.requestCaptionRows(ctx, login, retry)
-			if err != nil {
-				return nil, err
-			}
-			for i, l := range fixed {
-				j := positions[i]
-				if !validTranslatedRow(text[j], l) {
-					return nil, fmt.Errorf("第 %d 条没有收到有效的中英译文，原字幕与时间线已保留，请重试", start+j+1)
-				}
-				l.Index = j
-				lines[j] = l
-			}
-		}
-		for j, l := range lines {
-			cue := cues[start+j]
-			out = append(out, BilingualCue{StartUs: cue.StartUs, DurationUs: cue.DurationUs, EN: l.EN, ZH: l.ZH})
-		}
-		start += len(text)
-	}
-	return out, nil
 }
 
 func validTranslatedRow(original string, line cutjob.DialogLine) bool {

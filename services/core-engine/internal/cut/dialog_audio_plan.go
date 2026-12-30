@@ -61,7 +61,7 @@ func (s *Server) previewDialogAudio(w http.ResponseWriter, r *http.Request, p *P
 	if in.LibraryOnly {
 		for _, it := range items {
 			if it.LibraryID == "" {
-				reject("audio_unavailable", "本地库素材不足，请到音乐音效 → 本地库绑定或补充素材后重试")
+				reject("audio_unavailable", "本地库素材不足，请到「音频 → 本机库」绑定或补充素材后重试")
 				return
 			}
 		}

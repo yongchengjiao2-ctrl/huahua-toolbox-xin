@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.34',
+  version: '6.9.35',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.34 正式版',
+  ver: 'v6.9.35 正式版',
   date: '2026-12-30',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
@@ -184,9 +184,9 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.34', size: '内置', mock: 'timeline',
-    tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
-    desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。获得对话改片权限后，可查看实时方案并选择预览后应用或直接写入时间线。',
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.35', size: '内置', mock: 'timeline',
+    tagline: '导入视频，按镜头和节奏剪出可修改的多轨草稿。',
+    desc: '剪辑、字幕、音效和导出都在 Windows 客户端完成。对话改片由站长和指定账号试用，可逐步选择剪辑方案，也可用漫剧、电商 Skill 生成预览。',
     feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '本机语音字幕与成片导出'] },
   { id: 'tts-studio', g: 'aiedit', name: 'TTS 配音 1/2 (Index-TTS2 & VoxCPM2)', short: 'TTS 配音 1/2', icon: '🎙', badge: '一屏全览·双模型', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '内置', mock: 'wave',
     tagline: '精简顶栏 + 自适应缩放视口，Index-TTS2 与 VoxCPM2 全界面一屏看全。',
@@ -312,6 +312,14 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.35', date: '2026-12-30', title: '花花工具箱 6.9.35 · 一键成片与对话改片', items: [
+    '在「对话改片 → 指令示例 → Skill」试用漫剧一键成片和电商一键成片。先生成预览，确认后写入时间线，导出另行确认。',
+    '自动剪辑逐项询问片型、分镜和节奏。可以直接调用自动切点、字幕制作、音频整理和成片质检。',
+    '选中视频后可处理相应时段的字幕。补译中英双语时保留原文和时间码，支持中断续译。对话可复制，支持从对话打开并重新扫描音乐音效库。',
+    '优化导出并增加硬件加速导出指令。修正同时缩放和平移时画面露边的问题。右键预览区外侧可换背景色。',
+    '剪辑和画布的模型与同步设置合并。站长可分别设置成片 Skill 试算价格，画布音视频模型可选按分钟定价、按秒折算。',
+    '所有用户都可更新。对话改片与成片 Skill 仅对站长和指定测试账号开放，测试不扣用户积分。'
+  ] },
   { ver: '6.9.34', date: '2026-12-30', title: '花花工具箱 6.9.34 · 对话改片与多人测试', items: [
     '对话改片可组合智能分割、分离原声、调音量、缩放、调色和特效。打开「指令示例」可按类别挑选。默认预览后应用，支持整组撤销。',
     '已有字幕可补齐中英双语，可去标点、选择保留的语言。听写在本机进行，翻译前确认发送对白文字。',

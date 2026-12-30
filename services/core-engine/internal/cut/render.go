@@ -36,13 +36,19 @@ type ffCaps struct {
 	Major      int             // 0 = 未知（按新版处理）
 	Filters    map[string]bool // xfade / rgbashift / zoompan …
 	Encoders   map[string]bool
-	HWEncoders []string // 实测可用的硬件编码器
-	hwProbed   bool
+	HWEncoders []string        // 实测可用的硬件编码器
+	hwResults  map[string]bool // 在 capsMu 下缓存逐个编码器的实测结果
 }
 
 var ffVersionRe = regexp.MustCompile(`ffmpeg version n?(\d+)\.`)
 
 func (e *Engine) caps(ctx context.Context, withHW bool) *ffCaps {
+	return e.renderCaps(ctx, withHW, "")
+}
+
+// The export dialog may ask for all encoders. A running job only needs the
+// first working one for its codec. Never cache a canceled hardware probe.
+func (e *Engine) renderCaps(ctx context.Context, withHW bool, codec string) *ffCaps {
 	e.capsMu.Lock()
 	defer e.capsMu.Unlock()
 	if e.ffcaps == nil {
@@ -68,22 +74,38 @@ func (e *Engine) caps(ctx context.Context, withHW bool) *ffCaps {
 				}
 			}
 		}
+		if ctx.Err() != nil {
+			return c
+		}
 		e.ffcaps = c
 	}
-	c := e.ffcaps
-	if withHW && !c.hwProbed {
-		c.hwProbed = true
+	c := *e.ffcaps
+	if withHW {
+		if e.ffcaps.hwResults == nil {
+			e.ffcaps.hwResults = make(map[string]bool)
+		}
+		cache := e.ffcaps.hwResults
 		for _, enc := range []string{"h264_nvenc", "hevc_nvenc", "h264_qsv", "hevc_qsv", "h264_amf", "hevc_amf"} {
-			if !c.Encoders[enc] {
+			if !c.Encoders[enc] || codec != "" && !strings.HasPrefix(enc, codec+"_") {
 				continue
 			}
-			if _, err := ffOut(ctx, e, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=30:d=0.2",
-				"-frames:v", "2", "-c:v", enc, "-f", "null", "-"); err == nil {
+			if _, known := cache[enc]; !known {
+				_, err := ffOut(ctx, e, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=30:d=0.2",
+					"-frames:v", "2", "-c:v", enc, "-f", "null", "-")
+				if ctx.Err() != nil {
+					break
+				}
+				cache[enc] = err == nil
+			}
+			if cache[enc] {
 				c.HWEncoders = append(c.HWEncoders, enc)
+				if codec != "" {
+					break
+				}
 			}
 		}
 	}
-	return c
+	return &c
 }
 
 func ffOut(ctx context.Context, e *Engine, args ...string) (string, error) {

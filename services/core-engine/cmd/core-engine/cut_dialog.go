@@ -24,8 +24,9 @@ import (
 // Independent of the retired, paid editor gateway. No historical routing
 // configuration, wallet reservation or charge is involved.
 type dialogSwitch struct {
-	Enabled bool  `json:"enabled"`
-	Rev     int64 `json:"rev"`
+	Fees    *cutjob.DialogFees `json:"fees,omitempty"`
+	Enabled bool               `json:"enabled"`
+	Rev     int64              `json:"rev"`
 }
 
 func persistDialogSwitch(path string, state dialogSwitch) error {
@@ -76,7 +77,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		case !s.Enabled:
 			return runtime, model, "站长尚未开启对话改片"
 		case model == "":
-			return runtime, model, "尚未绑定可用的 A6 文本模型"
+			return runtime, model, "尚未设置可用的共享文本模型"
 		case runtime.Mode == "off":
 			return runtime, model, "AI 运行模式已关闭"
 		case runtime.Mode == "test" && !allowed:
@@ -86,9 +87,13 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		}
 		return runtime, model, ""
 	}
-	status := func(w http.ResponseWriter, s dialogSwitch, uid string) {
+	status := func(w http.ResponseWriter, s dialogSwitch, uid string, adminView bool) {
 		runtime, model, message := availability(s, uid)
-		writeJSON(w, 200, map[string]any{"enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true})
+		if !adminView && message != "" {
+			// Draft rates and model names are for authorized testers only.
+			model, s.Fees = "", nil
+		}
+		writeJSON(w, 200, map[string]any{"fees": s.Fees, "enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true})
 	}
 	mux.HandleFunc(adminaccess.ArchivedChannel, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -133,36 +138,49 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			mu.Lock()
 			s := state
 			mu.Unlock()
-			status(w, s, currentPrincipal(r).ID)
+			status(w, s, currentPrincipal(r).ID, true)
 		case http.MethodPut:
 			var req struct {
-				Enabled *bool  `json:"enabled"`
-				Rev     *int64 `json:"rev"`
+				Enabled *bool              `json:"enabled"`
+				Fees    *cutjob.DialogFees `json:"fees"`
+				Rev     *int64             `json:"rev"`
 			}
-			if !decode(w, r, 4096, &req) || req.Enabled == nil || req.Rev == nil {
-				writeErr(w, 400, "请确认对话改片开关和版本")
+			if !decode(w, r, 4096, &req) || (req.Enabled == nil) == (req.Fees == nil) || req.Rev == nil {
+				writeErr(w, 400, "请分别保存开关和定价，并确认配置版本")
 				return
 			}
-			if *req.Enabled && channels.CutDialogModel(pricingStore) == "" {
-				writeErr(w, 409, "请先在画布后台绑定并上架 A6 文本模型")
+			if req.Fees != nil {
+				if err := req.Fees.Validate(); err != nil {
+					writeErr(w, 400, err.Error())
+					return
+				}
+			}
+			if req.Enabled != nil && *req.Enabled && channels.CutDialogModel(pricingStore) == "" {
+				writeErr(w, 409, "请先在「渠道、模型与成本」绑定并上架共享文本模型")
 				return
 			}
 			mu.Lock()
 			if *req.Rev != state.Rev {
 				mu.Unlock()
-				writeErr(w, 409, "开关已变更，请刷新后再试")
+				writeErr(w, 409, "对话改片设置已变更，请刷新后再试")
 				return
 			}
-			next := dialogSwitch{Enabled: *req.Enabled, Rev: state.Rev + 1}
+			next := state
+			next.Rev++
+			if req.Enabled != nil {
+				next.Enabled = *req.Enabled
+			} else {
+				next.Fees = req.Fees
+			}
 			if persistDialogSwitch(path, next) != nil {
 				mu.Unlock()
-				writeErr(w, 503, "保存对话改片开关失败")
+				writeErr(w, 503, "保存对话改片设置失败")
 				return
 			}
 			state = next
 			mu.Unlock()
 			adminaccess.RevisionDiff(r, *req.Rev, next.Rev)
-			status(w, next, currentPrincipal(r).ID)
+			status(w, next, currentPrincipal(r).ID, true)
 		default:
 			writeErr(w, 405, "仅支持 GET、PUT")
 		}
@@ -182,7 +200,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		s := state
 		mu.Unlock()
 		if r.Method == http.MethodGet {
-			status(w, s, user.ID)
+			status(w, s, user.ID, false)
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -301,6 +319,9 @@ func serveDialogStream(ctx context.Context, w http.ResponseWriter, turn cutjob.D
 	}
 	result, err := cutgw.ParseDialogResult(raw, turn)
 	if err != nil {
+		if turn.Lines != nil && errors.Is(err, cutgw.ErrAgentFormat) {
+			err = errors.New("字幕翻译行数或格式不符，未写入时间线")
+		}
 		_ = send(cutjob.DialogEvent{Type: "error", Error: err.Error()})
 		return
 	}

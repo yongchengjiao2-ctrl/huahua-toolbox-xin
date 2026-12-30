@@ -103,6 +103,7 @@ const LEGACY: Record<string, Route> = {
   applications: { page: "features", sub: "apps" },
   prompts: { page: "features", sub: "prompts" },
   skills: { page: "features", sub: "prompts" },
+  canvas: { page: "channels", sub: "channels" },
   channels: { page: "channels", sub: "channels" },
   apiLibrary: { page: "channels", sub: "channels" },
   modelConnections: { page: "channels", sub: "channels" },
@@ -112,7 +113,7 @@ const LEGACY: Record<string, Route> = {
 };
 
 /** 已在新版实现的页面（UI-05 的财务页合入前仍回旧版） */
-export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "agents", "sound", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch", "canvas", ...OPS_KEYS]);
+export const MIGRATED = new Set<PageKey>(["overview", "users", "report", "support", "runtime", "features", "agents", "sound", "channels", "website", "system", "orders", "ledger", "pricing", "payments", "launch", ...OPS_KEYS]);
 
 /** 旧版 tab 名（可带 ?featureId=&routeId=）→ 新版路由；不认识的返回 null */
 export function mapLegacy(tab: string, params?: URLSearchParams): Route | null {
@@ -128,6 +129,11 @@ export function routeFromLocation(isPage: (k: string) => boolean): Route | null 
   const raw = location.hash.replace(/^#/, "");
   if (raw.startsWith("/")) {
     const [, page, sub, ...args] = raw.split("/");
+    if (page === "canvas") {
+      const route = { page: "channels", sub: "channels" } as const;
+      history.replaceState(history.state, "", location.pathname + location.search + hashOf(route));
+      return route;
+    }
     if (!isPage(page)) return null;
     return { page: page as PageKey, sub: sub ? decodeURIComponent(sub) : undefined, args: args.map(decodeURIComponent) };
   }

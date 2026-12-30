@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -16,6 +17,15 @@ import (
 func (s *studioCommand) coalesce() []studioEdit {
 	var out []studioEdit
 	for _, a := range s.edits {
+		// In “画面缩放106%，位置X 10，位置Y -5”, the following coordinates
+		// belong to the picture, not to simultaneously selected titles.
+		if n := len(out); n > 0 && a.kind == "patch" && a.target == "visual" && out[n-1].kind == "patch" && out[n-1].target == "picture" {
+			if m, ok := a.args["transform"].(map[string]any); ok && (m["x"] != nil || m["y"] != nil) {
+				if prev, _ := out[n-1].args["transform"].(map[string]any); prev["scale"] != nil {
+					a.target = "picture"
+				}
+			}
+		}
 		if n := len(out); n > 0 && a.kind == "patch" && out[n-1].kind == "patch" && out[n-1].target == a.target {
 			prev := &out[n-1]
 			for key, value := range a.args {
@@ -77,7 +87,7 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 		}
 		return d.add(mustOp(a.kind, map[string]any{"clipIds": ids}), a.label)
 	}
-	if a.kind == "setText" && (len(ids) != 1 || len(turn.Selected) != 1) {
+	if a.kind == "setText" && (len(ids) != 1 || len(turn.Selected) != 1 || turn.Selected[0] != ids[0]) {
 		return errors.New("请只选中一条字幕，批量替换请说「把“原词”替换为“新词”」")
 	}
 	if a.kind == "removeFX" {
@@ -154,6 +164,7 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 	if a.kind == "dissolve_compound" && len(turn.Selected) == 0 {
 		return errors.New("请先选中要解散的复合片段")
 	}
+	bounded := 0
 	first := map[string]Transform{}
 	start := len(d.steps)
 	for _, id := range ids {
@@ -169,8 +180,16 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 			args = map[string]any{}
 		}
 		kind := "set_clip"
+		label := a.label
 		switch a.kind {
 		case "patch", "speed", "ramp":
+			if !s.allowBorders && a.kind == "patch" && tr.Main {
+				if fixed, caption := boundedPictureTransform(d.p, c, args); fixed != nil {
+					args["transform"] = fixed
+					label = caption
+					bounded++
+				}
+			}
 			for _, key := range []string{"fadeInUs", "fadeOutUs"} {
 				if dur, ok := args[key].(int64); ok && dur > c.DurationUs/2 {
 					return fmt.Errorf("%s 的淡入淡出不能超过片段时长一半", secs(c.StartUs))
@@ -259,7 +278,7 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 			args = map[string]any{"patch": args}
 		}
 		args["clipId"] = id
-		if err := d.add(mustOp(kind, args), secs(c.StartUs)+" "+a.label); err != nil {
+		if err := d.add(mustOp(kind, args), secs(c.StartUs)+" "+label); err != nil {
 			return err
 		}
 		if (a.kind == "speed" || a.kind == "ramp") && overlaps(tr, c.StartUs, c.DurationUs, c.ID) {
@@ -268,6 +287,9 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 		if a.kind == "transition" && c.Transition == nil {
 			return errors.New("相邻片段过短，无法添加转场")
 		}
+	}
+	if bounded > 0 {
+		d.notes = append(d.notes, fmt.Sprintf("%d 段画面按缩放余量限制了位置，避免移动后露边。实际位置见步骤。需要精确移出画面可补充「允许露边」。", bounded))
 	}
 	if len(d.steps) == start {
 		if a.kind == "transition" {
@@ -282,4 +304,64 @@ func (s *studioCommand) applyControl(ctx context.Context, d *dialogDraft, turn c
 		d.notes = append(d.notes, "这部分没有需要修改的内容。")
 	}
 	return nil
+}
+
+// Explicit scale+position requests normally intend a full-frame pan. Keep
+// the given zoom and cap only the coordinates supplied in the same command.
+// Never change overlay placement, existing keyframes or position-only edits.
+func boundedPictureTransform(p *Project, c *Clip, args map[string]any) (map[string]any, string) {
+	tf, _ := args["transform"].(map[string]any)
+	scale, ok := tf["scale"].(float64)
+	if !ok || scale < 1 || (tf["x"] == nil && tf["y"] == nil) || (c.Kind != "video" && c.Kind != "image") || p.Width < 1 || p.Height < 1 {
+		return nil, ""
+	}
+	angle := c.Transform.Rotation
+	if v, ok := tf["rotation"].(float64); ok {
+		angle = v
+	}
+	if math.Mod(angle, 360) != 0 {
+		return nil, ""
+	}
+	m := p.FindMedia(c.MediaID)
+	if m == nil || m.Width <= 0 || m.Height <= 0 {
+		return nil, ""
+	}
+	var crop Crop
+	if c.Crop != nil {
+		crop = *c.Crop
+	}
+	if v, ok := args["crop"].(map[string]any); ok {
+		for key, to := range map[string]*float64{"l": &crop.L, "r": &crop.R, "t": &crop.T, "b": &crop.B} {
+			if n, ok := v[key].(float64); ok {
+				*to = n
+			}
+		}
+	}
+	sw, sh := float64(m.Width)*(1-crop.L-crop.R), float64(m.Height)*(1-crop.T-crop.B)
+	if sw <= 0 || sh <= 0 {
+		return nil, ""
+	}
+	w, h := float64(p.Width), float64(p.Height)
+	fit := math.Min(w/sw, h/sh)
+	var out map[string]any
+	for axis, bound := range map[string]float64{"x": sw*fit*scale/w - 1, "y": sh*fit*scale/h - 1} {
+		value, ok := tf[axis].(float64)
+		if !ok || bound < -1e-8 || math.Abs(value) <= bound+1e-8 {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(tf)
+		}
+		out[axis] = math.Copysign(math.Floor((bound+1e-8)*100)/100, value)
+	}
+	if out == nil {
+		return nil, ""
+	}
+	label := fmt.Sprintf("缩放 %g%%", math.Round(scale*10000)/100)
+	for _, axis := range []string{"x", "y"} {
+		if v, ok := out[axis].(float64); ok {
+			label += fmt.Sprintf("、位置 %s %g", strings.ToUpper(axis), math.Round(v*10000)/100)
+		}
+	}
+	return out, label
 }

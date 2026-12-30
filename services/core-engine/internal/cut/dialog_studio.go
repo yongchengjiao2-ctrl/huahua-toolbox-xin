@@ -15,17 +15,22 @@ import (
 // operation whitelist. Only whole, unambiguous instructions take this path.
 // Open-ended editing and translation still use the streaming gateway.
 type studioCommand struct {
-	fxIDs                []string
-	dedupe               bool
-	manualOnly           bool
-	briefLanguage        bool
-	levelNote            string
-	closeGaps, keepGaps  bool
-	edits                []studioEdit
-	audio                []studioSound
-	language             string
-	clean, all, selected bool
-	problem              string
+	fees                     *cutjob.DialogFees
+	fxIDs                    []string
+	allowBorders             bool
+	filmPreset               bool
+	genre, pacing, sceneMode string
+	dedupe                   bool
+	manualOnly               bool
+	fromPlayhead             bool
+	briefLanguage            bool
+	levelNote                string
+	closeGaps, keepGaps      bool
+	edits                    []studioEdit
+	audio                    []studioSound
+	language                 string
+	clean, all, selected     bool
+	problem                  string
 }
 type studioEdit struct {
 	kind, target, label string
@@ -67,7 +72,8 @@ var (
 var studioNext = regexp.MustCompile(`(?:和|跟|以及|还有|后再|再把|再|[ \t]+)(分离(?:音频|声音|原声)|智能分割|提取原声|自动调色|画面缩放|画面位置|视频缩放|[水平垂直]{2}翻转|设置缩放|缩放|去除标点|去掉标点|去标点|字幕去|加上字幕|听写|加上背景音乐|添加背景音乐|添加音效|添加特效|添加转场|添加滤镜|调整速度|变速|音量|曝光|对比度|饱和度|亮度|降噪|[人原]声增强|柔肤|美颜|导出成片)`)
 var studioAdjacent = regexp.MustCompile(`(分离音频|提取原声|智能分割镜头|智能分割|自动调色|智能调色|生成字幕|自动字幕|加上字幕)(分离音频|智能分割|画面缩放|视频缩放|缩放|自动调色|美颜|去除标点|去掉标点|不要标点|字幕去|去标点)`)
 var studioNegative = regexp.MustCompile(`(?:不要|不用|别|勿|禁止|不能|不允许|不想|不需|先不|暂不|不)(?:要|再|给我|帮我|为我|直接|自动|继续|把|修改|调整|给|动|视频|原声|画面|音频|字幕|的)*(?:分离|提取|分割|切分|智能分割|加|添加|做|选用|改|调|缩放|变速|删除|删掉|生成|移动|应用|执行|写入|选|替换|裁剪|导出|动|去掉|去除|清除|清空|移除|配乐)`)
-var studioNoExport = regexp.MustCompile(`^(?:无需|先不|别|不需要|不用|不要|不|暂不)(?:再|自动|直接)?导出(?:成片|视频|文件)?$`)
+var studioNoExport = regexp.MustCompile(`^(?:无需|先不|别|不需要|不用|不要|不|暂不)(?:再|自动|直接)?(?:硬件加速|显卡加速|gpu加速|快速)?导出(?:成片|视频|文件)?$`)
+var studioHardwareExport = regexp.MustCompile(`^(?:用|使用|开启)?(?:硬件加速|显卡加速|gpu加速|快速)导出(?:成片|视频|mp4)?$`)
 
 // Retain spaces inside one command ("字幕 去标点", "请 帮我 分离音频")
 // and split sequences such as "分离音频 画面缩放106".
@@ -94,13 +100,16 @@ func studioClauses(text string) string {
 	return out.String()
 }
 
-var studioUpgrade = regexp.MustCompile(`^(?:在|给|视频|画面|当前|已有|原有|现有|现在|只|中文|英文|字幕|的|上|基础上|转成|翻译成|改为|变成|改成|转为|换成|升级为|补全|补齐|变为|添加|加上|生成|加|补上|增加|做成|转换成|翻译为|转|做|加个|一份|成)*(?:中英双语字幕|中英文双语字幕|中英文字幕|双语字幕|中英字幕)$`)
+var studioUpgrade = regexp.MustCompile(`^(?:在|给|视频|画面|当前|已有|原有|现有|现在|只|中文|英文|英语|汉语|中英|字幕|的|上|基础上|本机|听写|原文|原声|已听写|识别|（中文）|（英文）|手上|转成|翻译成|改为|变成|改成|转为|换成|升级为|补全|补齐|变为|添加|加上|生成|加|补上|增加|做成|转换成|翻译为|转|做|加个|一份|成)*(?:中英双语字幕|中英文双语字幕|中英文字幕|双语字幕|中英字幕)$`)
 var studioGaps = regexp.MustCompile(`^(?:视频|片段|主轨|镜头|变速|加速|切换|剪完|之后|以后|后|中间|之间|空白处|自动|都|全部|有的|所有的|的|帮我|把|上|相邻|不要有|不要留|不要|不需要有|不留|不留有|无|去掉|去除|移除|删除|清除|消除|补齐|补上|填补|合拢|合并|关闭|衔接)*(空隙|间隙|缝隙|空档|空当|空白|空位|空格|间隔|黑场|空段)(?:都|全部|给我|自动|不要|去掉|删除|补齐|补上|去除|合拢|消除)*$`)
 var studioGapVerb = regexp.MustCompile(`补|合|去|移除|删除|清除|消除|关闭|不要|不需|不留|无`)
 var studioKeep = regexp.MustCompile(`^(?:要|保持|保留|维持|不改变)(?:各段|各个|原来|的|原有|片段|视频|主轨|原)*(?:空隙|位置|间隔|起点|空白|空档|原位)(?:不变)?$`)
 
 func parseStudio(raw string) *studioCommand {
 	text := strings.TrimSpace(raw)
+	if preset := parseDialogSkill(text); preset != nil {
+		return preset
+	}
 	if strings.ContainsAny(text, "“「\"") {
 		if cmd := studioQuoted(text); cmd != nil {
 			return cmd
@@ -138,8 +147,16 @@ func parseStudio(raw string) *studioCommand {
 		switch {
 		case (part == "" || part == "不要直接应用" || part == "不要写入" || part == "不要应用" || part == "不应用") && wantPreview.MatchString(rawPart):
 			s.manualOnly = true
+		case part == "允许露边" || part == "允许黑边" || part == "不限制位置":
+			s.allowBorders = true
 		case studioNoExport.MatchString(part):
 			skipExport = true
+		case studioFilmType.MatchString(part):
+			s.genre = strings.TrimPrefix(part, "片型")
+		case part == "节奏舒缓" || part == "节奏自然" || part == "节奏紧凑" || part == "保留原节奏":
+			s.pacing = part
+		case part == "保留原分镜" || part == "识别镜头分镜":
+			s.sceneMode = part
 		case studioAuto.MatchString(part):
 			s.edit("auto", "", "自动剪辑主轨", nil)
 		case studioAssemble.MatchString(part):
@@ -178,12 +195,25 @@ func parseStudio(raw string) *studioCommand {
 				lang = "zh"
 			}
 			s.edit("transcribe", "speech", "识别对白并生成字幕", map[string]any{"language": lang})
+		case studioHardwareExport.MatchString(part):
+			withExport = true
+			s.edit("export", "", "硬件加速导出成片", map[string]any{"hw": true})
 		case part == "导出成片" || part == "导出视频" || part == "导出" || part == "导出mp4":
 			withExport = true
 			s.edit("export", "", "导出成片", nil)
 		default:
 			unknown = true
 		}
+	}
+	if s.genre != "" || s.sceneMode != "" || s.pacing != "" {
+		automatic := slices.ContainsFunc(s.edits, func(a studioEdit) bool { return a.kind == "auto" })
+		if !automatic && s.genre == "" && s.sceneMode == "" {
+			return nil
+		}
+		if unknown || !automatic || withExport {
+			return &studioCommand{problem: "请重新选择自动剪辑选项，或将其他操作分开发送。自动剪辑只生成预览，不同时导出。"}
+		}
+		s.manualOnly = true
 	}
 	if s.closeGaps && s.keepGaps {
 		return &studioCommand{problem: "请确定主轨变速后是自动合拢，还是保留原位置。"}
@@ -282,6 +312,26 @@ func (s *studioCommand) targets(d *dialogDraft, turn cutjob.DialogTurn, target s
 	for _, id := range d.withSplits(sel) {
 		keep[id] = true
 	}
+	// A video selection is a set of time intervals for subtitle edits.
+	// Explicitly selected text takes priority. Never use the whole timeline
+	// as the fallback for gaps, a missing clip or a non-dialogue selection.
+	var windows []dialogSpan
+	if target == "text" && len(sel) > 0 {
+		for id := range keep {
+			tr, _, c := d.p.FindClip(id)
+			if c == nil {
+				continue
+			}
+			if tr.Kind == TrackText {
+				windows = nil
+				break
+			}
+			if c.Kind == "video" || c.Kind == "audio" || c.Kind == "compound" || c.Kind == "image" || c.Kind == "freeze" {
+				windows = append(windows, dialogSpan{c.StartUs, c.EndUs()})
+			}
+		}
+		windows = mergeDialogSpans(windows)
+	}
 	var ids []string
 	seen := map[string]bool{}
 	for _, tr := range d.p.Tracks {
@@ -292,11 +342,14 @@ func (s *studioCommand) targets(d *dialogDraft, turn cutjob.DialogTurn, target s
 		if len(sel) == 0 && !s.all && !tr.Main && target != "text" && target != "fx" && !role {
 			continue
 		}
-		if tr.Hidden && len(sel) == 0 && !(target == "text" && s.language != "") {
+		if tr.Hidden && (len(sel) == 0 || len(windows) > 0) && !(target == "text" && s.language != "") {
 			continue
 		}
 		for _, c := range tr.Clips {
-			if len(sel) > 0 && !keep[c.ID] || !studioMatches(tr, c, target) {
+			if len(windows) > 0 && (!timedLabel(tr, c) || !slices.ContainsFunc(windows, func(w dialogSpan) bool { return w.start < c.EndUs() && w.end > c.StartUs })) {
+				continue
+			}
+			if len(windows) == 0 && len(sel) > 0 && !keep[c.ID] || !studioMatches(tr, c, target) {
 				continue
 			}
 			if tr.Locked {
@@ -328,8 +381,17 @@ func (s *studioCommand) targets(d *dialogDraft, turn cutjob.DialogTurn, target s
 		}
 	}
 	if len(ids) == 0 {
+		if len(windows) > 0 {
+			return nil, errors.New("所选视频或音频时段内没有可编辑的字幕。可先说「识别原声字幕」，或选中已有字幕再试。")
+		}
 		name := map[string]string{"text": "已有字幕或文字", "video": "视频", "picture": "画面", "visual": "画面或文字", "audio": "音频或有声视频", "speech": "有声片段", "speed": "可变速的片段", "music": "背景音乐", "sfx": "音效", "dialogue": "原声", "fx": "特效", "compound": "复合片段"}[target]
 		return nil, fmt.Errorf("没有找到适用的%s，请检查选区后再试", name)
+	}
+	if len(windows) > 0 {
+		note := fmt.Sprintf("按选中片段的时段匹配 %d 条字幕，不含其他时段和标题。", len(ids))
+		if !slices.Contains(d.notes, note) {
+			d.notes = append(d.notes, note)
+		}
 	}
 	return ids, nil
 }
@@ -340,6 +402,9 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 	}
 	if prompt := s.languageChoice(&turn, history, msg, p.Rev); prompt != "" {
 		return nil, prompt, nil, nil
+	}
+	if s.filmPreset && s.genre == "短剧" && !turn.Translate {
+		return nil, "", nil, errors.New("请先允许本轮翻译对白，媒体文件保留在本机")
 	}
 	if s.selected && len(turn.Selected) == 0 {
 		return nil, "", nil, errors.New("请先选中要处理的片段")
@@ -384,8 +449,28 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 			continue
 		}
 		if a.kind == "export" {
+			d.hardwareExport = a.args["hw"] == true
 			export = true
 			continue
+		}
+		switch a.kind {
+		case "quality":
+			return nil, e.dialogQuality(ctx, p, stage), nil, ctx.Err()
+		case "polish":
+			if err := e.dialogPolish(ctx, d, turn, stage); err != nil {
+				return nil, "", nil, err
+			}
+			continue
+		case "productTitles":
+			if err := s.productTitles(d, turn, a); err != nil {
+				return nil, "", nil, err
+			}
+			continue
+		case "captions":
+			if count := dialogueCaptionCount(p, turn.Selected); count > 0 {
+				return nil, fmt.Sprintf("选区已有 %d 条字幕，时间码已保留。可以继续发送「生成中英双语字幕」或「字幕去标点」。", count), nil, nil
+			}
+			a.kind = "transcribe"
 		}
 		if a.kind == "library" {
 			if e.Music == nil {
@@ -481,8 +566,15 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 	if len(s.audio) > 0 {
 		stage("正在本机匹配音乐与音效")
 		var err error
+		n, notes := len(d.steps), len(d.notes)
 		audio, err = e.studioAudio(ctx, login, p, d, turn, s, stage)
-		if err != nil {
+		if err != nil && s.filmPreset && ctx.Err() == nil {
+			// Optional score. Do not replay a partial audio plan or discard
+			// validated subtitles merely because a library is offline.
+			audio = nil
+			d.steps, d.notes = d.steps[:n], d.notes[:notes]
+			d.notes = append(d.notes, "未新增配乐与音效。"+err.Error()+"。可在音频面板检查本地库后单独添加。")
+		} else if err != nil {
 			return nil, "", nil, err
 		}
 	}
@@ -492,6 +584,36 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 		}
 		if _, _, err := e.extendDialog(ctx, login, d, turn, []cutjob.Action{{Kind: "export"}}, stage); err != nil {
 			return nil, "", nil, err
+		}
+	}
+	if s.filmPreset && s.fees != nil && len(d.steps) > 0 {
+		var before, after int64
+		if tr := p.MainTrack(); tr != nil {
+			for _, v := range tr.Clips {
+				if len(turn.Selected) == 0 || slices.Contains(turn.Selected, v.ID) {
+					before += v.DurationUs
+				}
+			}
+		}
+		if before == 0 {
+			for _, v := range turn.Bin {
+				before += v.Duration
+			}
+		}
+		selected := d.withSplits(turn.Selected)
+		if tr := d.p.MainTrack(); tr != nil {
+			for _, v := range tr.Clips {
+				if len(turn.Selected) == 0 || slices.Contains(selected, v.ID) {
+					after += v.DurationUs
+				}
+			}
+		}
+		key := "comic"
+		if s.genre == "产品展示" {
+			key = "commerce"
+		}
+		if _, hint := s.fees.Estimate(key, before, after); hint != "" {
+			d.notes = append([]string{hint}, d.notes...)
 		}
 	}
 	if len(d.steps) > 0 {

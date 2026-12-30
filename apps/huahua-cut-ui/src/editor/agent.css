@@ -354,8 +354,27 @@ details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX
 .dialog-guide button { border:0; border-radius:6px; color:var(--hh-text-2); font-size:13px; background:transparent; display:flex; align-items:center; justify-content:center; padding:6px; cursor:pointer; }
 .dialog-guide button:hover, .dialog-guide button:focus-visible { background:var(--hh-surface-hover); color:var(--hh-text); }
 .dialog-guide button[aria-pressed=true] { color:var(--hh-text); background:var(--hh-surface-hover); font-weight:600; }
-.dialog-guide .guide-categories { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; padding-block-end:8px; border-bottom:1px solid var(--hh-line); }
+.dialog-guide .guide-categories { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; padding-block-end:8px; border-bottom:1px solid var(--hh-border); }
 .dialog-guide .guide-items { overflow:auto; min-height:0; scrollbar-width:thin; }
 .dialog-guide .guide-items button { justify-content:space-between; width:100%; padding:9px 8px; gap:10px; line-height:1.55; text-align:left; }
 .dialog-guide .guide-items svg { flex:none; color:var(--hh-text-3); }
 .dialog-guide small { color:var(--hh-text-3); font-size:12px; line-height:1.6; padding:0 5px; }
+
+.cut-dialog .cm .bb { user-select: text; cursor: text; }
+.cut-dialog .cm .message-copy {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: 5px;
+  border-radius: 6px; font: inherit; font-size: 11px; border: 0; margin: -6px 0 -3px;
+  background: transparent; color: var(--hh-text-2); padding: 5px 6px; cursor: pointer;
+}
+.cut-dialog .cm.user .message-copy { align-self: flex-end; }
+.cut-dialog .cm .message-copy:hover, .cut-dialog .cm .message-copy:focus-visible {
+  color: var(--hh-text); background: var(--hh-surface-3);
+}
+
+.dialog-guide .dialog-skill-list button { padding:7px 8px; align-items:center; }
+.dialog-guide .dialog-skill-list strong { color:var(--hh-text); font-weight:600; }
+.dialog-guide .dialog-skill-list small { display:block; text-align:left; padding:1px 0 0; }
+.dialog-guide .dialog-skill-list button:disabled { opacity:.55; }
+.dialog-guide .guide-categories .guide-skill-tab { gap:3px; color:var(--hh-text); font-weight:600; }
+.dialog-guide .dialog-skill-list button:nth-child(2) { margin-bottom:5px; border-bottom:1px solid var(--hh-border); }
+.cut-dialog .dialog-tools .guide-toggle { padding:4px 5px; }

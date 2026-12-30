@@ -163,6 +163,7 @@ export interface Settings {
   transitionDurUs?: number;
   snapOff?: boolean;
   /** 预览文件：不写 = 读不动的素材才做，all 全部视频，off 不做 */
+  previewSurround?: string;
   previewFiles?: "" | "all" | "off";
   /** 预览文件最多占多少 GB */
   previewLimitGB?: number;

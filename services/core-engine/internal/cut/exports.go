@@ -531,7 +531,7 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		return x.renderJianying(ctx, j, p)
 	}
 	audioOnly := o.Format == "mp3" || o.Format == "wav"
-	caps := e.caps(ctx, o.HW && !audioOnly)
+	caps := e.renderCaps(ctx, o.HW && !audioOnly, o.Codec)
 	work := filepath.Join(x.jobDir(j.ID), "work")
 	_ = os.RemoveAll(work)
 	if err := os.MkdirAll(work, 0o755); err != nil {
@@ -628,6 +628,15 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		return finalize(tmp, j)
 	}
 
+	// 音轨独立于字幕和画面。先算好音频图，交给另一个进程混音并编码。
+	// 短片、低核数和超大混音工程继续串行处理，避免额外进程占用资源。
+	var mix *earlyMix
+	if !j.silent && total >= 10*Second && runtime.GOMAXPROCS(0) >= 6 && len(prep.auds) <= 96 {
+		graph := audioRange(prep.auds, float64(fromUs)/1e6, float64(toUs)/1e6)
+		mix = e.startEarlyMix(ctx, caps, work, graph, totalSec)
+		defer mix.stop()
+	}
+
 	// 文字与贴纸：请界面按预览同一套代码画成 PNG
 	keys, groups := textGroupsIn(p, fromUs, toUs)
 	if len(keys) > 0 {
@@ -717,7 +726,19 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 		segFiles = append(segFiles, out)
 	}
 
-	if !j.silent {
+	audioReady := false
+	if mix != nil {
+		x.update(j, true, func(j *ExportJob) { j.Stage, j.Progress = "核对混音", vBase+wVideo })
+		mix.wait()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if mix.err == nil {
+			audioReady = true
+			audioPath = mix.path
+		}
+	}
+	if !j.silent && !audioReady {
 		if err := renderAudio(vBase+wVideo, wAudio); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -740,7 +761,12 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	if j.silent {
 		args = append(args, "-map", "0:v:0", "-c:v", "copy", "-an")
 	} else {
-		args = append(args, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k")
+		args = append(args, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy")
+		if audioReady {
+			args = append(args, "-c:a", "copy")
+		} else {
+			args = append(args, "-c:a", "aac", "-b:a", "192k")
+		}
 	}
 	args = append(args, "-t", ff(totalSec))
 	if strings.HasPrefix(enc, "hevc") || enc == "libx265" {

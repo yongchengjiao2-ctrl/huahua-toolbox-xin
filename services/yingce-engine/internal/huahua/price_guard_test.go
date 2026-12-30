@@ -186,6 +186,7 @@ func TestPriceGuardKeysMatch(t *testing.T) {
 		{"image", "gpt-image-1", map[string]any{"size": "1024x1024", "quality": "high", "count": 1}, map[string]any{"size": "1024x1024", "quality": "high", "count": "1"}},
 		{"image", "gpt-image-1", map[string]any{"size": "1024x1024", "count": 1}, map[string]any{"size": "1024x1024"}},
 		{"video", "doubao-seedance-2.0", map[string]any{"vquality": "1080P", "videoSeconds": "10"}, map[string]any{"vquality": "1080p", "videoSeconds": "10", "size": "16:9"}},
+		{"audio", "tts-timed", map[string]any{"durationSec": "90s"}, map[string]any{"videoSeconds": "6", "audioSeconds": 90}},
 	} {
 		key, amount := e.quote(c.kind, c.model, c.quoted)
 		body := mediaTaskBody(e.channel, c.kind, c.model, "猫")

@@ -3,7 +3,8 @@ import "./agents.css";
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, Eye, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Table, useToast, type Column } from "@hh/ui";
-import { CutLockBanner, useCutLock } from "@/components/CutLock";
+import { useCutLock } from "@/components/CutLock";
+import { DialogCatalog } from "@/components/DialogCatalog";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
 import { AgentSetup } from "./AgentSetup";
@@ -23,7 +24,9 @@ const TABS = [
 ];
 
 export function AgentsPage() {
-  const t = useSubTab("agents", TABS);
+  const dialog = !!useCutLock();
+  const t = useSubTab("agents", dialog ? TABS.filter(v => v.value !== "publish") : TABS);
+  const catalog = dialog && t.current === "skills";
   const role = useAuth((s) => s.role);
   const [data, setData] = useState<AgentPage | null>(null);
   const [error, setError] = useState("");
@@ -36,16 +39,17 @@ export function AgentsPage() {
     }
   }, []);
   useEffect(() => {
-    load();
-  }, [load]);
+    if (t.allowed && !catalog) void load();
+  }, [load, t.allowed, catalog]);
 
   const label = TABS.find((x) => x.value === t.current)!.label;
   return (
     <div className="adm-page">
-      <PageHeader title="Agent Skill" subtitle="花花剪辑 Agent 的 Skill、可用工具、价格与发布" actions={<SubTabs label="Agent Skill 分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
-      {t.allowed && <CutLockBanner />}
+      <PageHeader title="Agent Skill" subtitle={dialog ? "花花剪辑 · 对话改片内置技能" : "花花剪辑 Agent 的 Skill、可用工具、价格与发布"} actions={<SubTabs label="Agent Skill 分栏" tabs={t.visible} value={t.current} onChange={(v) => t.set(v)} />} />
       {!t.allowed ? (
         <NoAccess page="agents" sub={t.current} label={label} />
+      ) : catalog ? (
+        <DialogCatalog skills />
       ) : !data ? (
         <Card padding="md">
           {error ? (
@@ -67,7 +71,7 @@ export function AgentsPage() {
       ) : t.current === "publish" ? (
         <AgentPublish items={data.items} reload={load} edit={(id) => t.set("skills", [id])} />
       ) : t.current === "tasks" ? (
-        <AgentTasks data={data} reload={load} canStop={role === "super" || role === "ai"} />
+        <AgentTasks data={data} reload={load} canStop={!dialog && (role === "super" || role === "ai")} />
       ) : (
         <SkillList data={data} reload={load} openId={t.args[0]} open={(id) => t.replaceArgs(id ? [id] : [])} publish={() => t.set("publish")} />
       )}

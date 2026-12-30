@@ -12,11 +12,11 @@ import (
 // 两边都调用 QuoteForTask：同一套模型规则、同一渠道倍率、同一会员/小组折扣，报价里的 PayableMicros
 // 就是 membership 实际冻结的积分（membership 用 baseMicros × 折扣 计算冻结额，QuoteForTask 用同一个折扣）。
 
-// VideoBaseDurationSec 视频单价（unitPriceMicrocredits / 规则 BasePoints）的基准时长：5 秒。
+// VideoBaseDurationSec 仅供尚未切换为按次或按分钟的旧版视频规则使用。
 const VideoBaseDurationSec = 5
 
 // VideoResolutionCoefficients 视频分辨率系数（相对 720P 基准）。
-// 视频单价语义 = 「5 秒 / 720P 基准价」；一次视频生成的积分 = 基准价 × 时长/5 × 分辨率系数（再叠加模式、音画同出等加项）。
+// 旧版基准价叠加分辨率系数。显式按次或按分钟定价的模型不再叠加。
 // 网关扣费与 /pricing/estimate 报价都只用这张表，站长在模型规则里配置的 resMultipliers 对视频不再生效。
 var VideoResolutionCoefficients = map[string]float64{
 	"480p":  0.6,
@@ -132,6 +132,7 @@ func (tm *TaskManager) QuoteForTask(in SubmitTaskInput) (TaskQuotePlan, error) {
 		}
 	}
 	q := ps.EstimateQuote(QuoteInput{
+		canvasChannel:         chRec.CanvasA6,
 		NodeKind:              defaultStr(in.NodeKind, string(capKind)),
 		SelectedModel:         selectedModel,
 		GenMode:               genMode,
@@ -148,6 +149,9 @@ func (tm *TaskManager) QuoteForTask(in SubmitTaskInput) (TaskQuotePlan, error) {
 		DiscountBps:           discBps,
 		AccountScope:          acctScope,
 	})
+	if q.NeedsDuration {
+		return TaskQuotePlan{}, ErrCanvasDuration
+	}
 	if noPoints && !q.Waived {
 		// core-engine 未开启积分计费（站长后台「积分收费」关闭，首月全开放）：membership 冻结 0 积分，报价同样显示免扣。
 		waiveQuote(&q, defaultStr(ps.GetConfig().CurrencyUnitName, "积分"))

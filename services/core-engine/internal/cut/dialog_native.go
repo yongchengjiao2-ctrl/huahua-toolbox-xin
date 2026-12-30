@@ -15,12 +15,14 @@ import (
 // Compile the plan on a detached working copy. Newly inserted and split clips
 // get different IDs when replayed, so refer to the operation that made them.
 type dialogDraft struct {
-	cleanSpeech bool
-	p           *Project
-	steps       []*PlanStep
-	refs        map[string]string
-	splits      map[string][]string
-	notes       []string
+	hardwareExport bool
+	cleanSpeech    bool
+	pacing         string
+	p              *Project
+	steps          []*PlanStep
+	refs           map[string]string
+	splits         map[string][]string
+	notes          []string
 }
 
 func (d *dialogDraft) add(op Op, label string) error {
@@ -208,9 +210,13 @@ func (e *Engine) extendDialog(ctx context.Context, login soundSession, d *dialog
 			if d.p.DurationUs() <= 0 || !cutjob.AllowsExport(t.Instruction) {
 				return nil, "", errors.New("请确认时间线不为空，并明确说明要导出成片")
 			}
-			o := ExportOptions{Resolution: firstNonEmpty(a.Resolution, "source"), Format: "mp4", Quality: "high", Codec: "h264"}
+			o := ExportOptions{Resolution: firstNonEmpty(a.Resolution, "source"), Format: "mp4", Quality: "high", Codec: "h264", HW: d.hardwareExport}
 			size := dialogResolution(o.Resolution)
 			label := "导出 " + size + " MP4 到本机导出目录"
+			if o.HW {
+				label = "硬件加速" + label
+				d.notes = append(d.notes, "优先用显卡编码，硬件不支持时自动改用软件。分辨率和帧率跟随工程。")
+			}
 			if len(d.steps) == 0 {
 				d.notes = append(d.notes, "确认后加入导出队列，不会覆盖同名文件。")
 			} else {

@@ -55,6 +55,7 @@ func TestDialogStudioGrammar(t *testing.T) {
 		"帮我加上字幕，不要标点符号":                       "clean,transcribe",
 		"字幕没有变电符号":                            "clean",
 		"字幕去除所有标点符号":                          "clean",
+		"字幕没有标点符号 纯中文或者英文版本":                  "clean,ask",
 		"字幕需要没有标点符号 纯中文或者英文版本":                "clean,ask",
 		"字幕不要有标点，纯中文":                         "clean,zh",
 		"字幕去标点，保留纯英文":                         "clean,en",

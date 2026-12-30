@@ -194,7 +194,24 @@ func TestCutDialogBoundSite(t *testing.T) {
 	revoke = func() { call(root, "PUT", mode, `{"mode":"off","rev":4}`, 200) }
 	call(alice, "POST", dialog, input, 409)
 	call(alice, "POST", dialog, input, 503)
-	call(root, "PUT", admin, `{"rev":1,"enabled":false}`, 200)
+	const ratesBody = `{"rev":1,"fees":{"base":10,"comic":{"mode":"multiple","rate":2,"basis":"input"},"commerce":{"mode":"minute","rate":20,"basis":"input"}}}`
+	call(alice, "PUT", admin, ratesBody, 403)
+	call(root, "PUT", admin, strings.Replace(ratesBody, `"rate":2`, `"rate":1`, 1), 400)
+	call(root, "PUT", admin, strings.Replace(ratesBody, `"rev":1`, `"rev":1,"enabled":false`, 1), 400)
+	if res := call(root, "PUT", admin, ratesBody, 200); !strings.Contains(res, `"enabled":true`) || !strings.Contains(res, `"rate":20`) {
+		t.Fatal("fees changed switch")
+	}
+	call(root, "PUT", admin, ratesBody, 409)
+	if res := call(alice, "GET", dialog, "", 200); strings.Contains(res, `"rate":20`) || strings.Contains(res, "gpt-6.2-sol") {
+		t.Fatal("disabled account saw private dialog configuration")
+	}
+	if res := call(root, "PUT", admin, `{"rev":2,"enabled":false}`, 200); !strings.Contains(res, `"base":10`) {
+		t.Fatal("switch discarded prices")
+	}
+	stored, err := os.ReadFile(filepath.Join(data, "cut-gateway", "dialog.json"))
+	if err != nil || !strings.Contains(string(stored), `"rate":20`) {
+		t.Fatal("rates not durable")
+	}
 	call(alice, "POST", dialog, input, 503)
 	state, _, _, _ = app.Membership.GetState(uid)
 	if calls.Load() != 7 || balance != state.TotalAvailableMicros() || !app.CutGateway.MCPOnly() {

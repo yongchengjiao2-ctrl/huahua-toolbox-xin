@@ -72,7 +72,7 @@ func TestDialogAudioPersonal(t *testing.T) {
 	if _, err = e.stageDialogAudio(ctx, scratch, bgm[0], "music"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = e.matchDialogAudio(ctx, p, "sfx", 6, "转场", 0, 0, nil, true); err == nil || !strings.Contains(err.Error(), "5 条") || !strings.Contains(err.Error(), "本地库") || strings.Contains(err.Error(), dir) {
+	if _, _, err = e.matchDialogAudio(ctx, p, "sfx", 6, "转场", 0, 0, nil, true); err == nil || !strings.Contains(err.Error(), "5 条") || !strings.Contains(err.Error(), "音频 → 本机库") || strings.Contains(err.Error(), dir) {
 		t.Fatal(err)
 	}
 	if _, _, err = e.matchDialogAudio(ctx, p, "sfx", 1, "不存在", 0, 0, nil, true); err == nil {
@@ -247,7 +247,7 @@ func TestDialogAudioDamagedAndPinned(t *testing.T) {
 	if _, err := e.stageDialogAudio(ctx, &Project{ID: "stage"}, out[0], "sfx"); err == nil {
 		t.Fatal("must not substitute after preview")
 	}
-	if _, _, err = e.matchDialogAudio(ctx, p, "sfx", 5, "", 0, 0, nil, true); err == nil || !strings.Contains(err.Error(), "4 条") || !strings.Contains(err.Error(), "5 条") || !strings.Contains(err.Error(), "本地库") {
+	if _, _, err = e.matchDialogAudio(ctx, p, "sfx", 5, "", 0, 0, nil, true); err == nil || !strings.Contains(err.Error(), "4 条") || !strings.Contains(err.Error(), "5 条") || !strings.Contains(err.Error(), "音频 → 本机库") {
 		t.Fatal(err)
 	}
 	mixed, msg, err := e.matchDialogAudio(ctx, p, "sfx", 5, "", 0, 0, nil, false)
