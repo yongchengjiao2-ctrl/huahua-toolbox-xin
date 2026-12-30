@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.32',
+  version: '6.9.33',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.32 正式版',
+  ver: 'v6.9.33 正式版',
   date: '2026-12-30',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
@@ -184,7 +184,7 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.32', size: '内置', mock: 'timeline',
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.33', size: '内置', mock: 'timeline',
     tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
     desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。获得对话改片权限后，可查看实时方案并选择预览后应用或直接写入时间线。',
     feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '本机语音字幕与成片导出'] },
@@ -312,6 +312,14 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.33', date: '2026-12-30', title: '花花工具箱 6.9.33 · 对话精剪与共享模型', items: [
+    '对话改片可以精简连续镜头，先在本机检查静音停顿、黑场与重复画面，保护已有对白和字幕，默认预览后应用。',
+    '在对话右下方查看运行状态、步骤进度和用时。生成阶段可停止，写入时间线时可暂停、继续或停止。',
+    '关闭主轨联动。片段属性横向排列，修复标签遮挡，选中多个片段时可展开查看引用。',
+    '修复媒体搬家后素材缩略图和配乐失联，使用工程中的已知目录和已绑定的音乐库核对文件。',
+    '画布与对话改片共用渠道和文本模型。站长可添加、复制、停用或删除渠道，在同一接口配置多个模型并测试流式输出。',
+    '所有用户均可升级。对话改片仍由站长按管理员测试范围开放。'
+  ]},
   { ver: '6.9.32', date: '2026-12-30', title: '花花工具箱 6.9.32 · 从对话排片到导出', items: [
     '花花剪辑可从素材库直接排片，在对话中按镜头分割、用本机语音识别生成字幕、调整倍速、自动调色和柔肤。',
     '对话改片实时显示方案和多个光标的操作进度。默认预览后应用，可在执行设置里改为直接应用。',

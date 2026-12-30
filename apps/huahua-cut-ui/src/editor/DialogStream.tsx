@@ -4,7 +4,7 @@ import type { ChatState, Project } from "@/lib/types";
 import { clearCrew, previewDialogCrew, reducedMotion, type CrewTarget } from "./crew/state";
 
 const work: Record<string, [string, string]> = {
-  assemble: ["media", "排片"], scenes: ["edit", "分镜"], speed: ["edit", "变速"],
+  tighten: ["edit", "精简镜头"], assemble: ["media", "排片"], scenes: ["edit", "分镜"], speed: ["edit", "变速"],
   transcribe: ["caption", "听写"], translate: ["caption", "翻译"], grade: ["color", "调色"],
   beauty: ["color", "柔肤"], export: ["deliver", "导出"], move: ["edit", "移动"],
   delete: ["edit", "删除"], trim: ["edit", "修剪"], split: ["edit", "分割"],

@@ -309,3 +309,34 @@ details[open] > summary.pc__bi > b::before { transform: rotate(90deg) translateX
 .cut-dialog .cp-foot { gap: 8px; height: 32px; padding: 0 14px 4px; }
 .cut-dialog .cp-foot .btn.dialog-hear { flex: none; background: transparent; height: 24px; border: none; color: var(--hh-text-2); }
 .cut-dialog .cp-foot .btn.dialog-hear:hover, .cut-dialog .btn.dialog-hear[aria-expanded=true] { background: var(--hh-surface-3); }
+
+/* Active dialogs keep progress and controls in view below the scrolling plan. */
+.cut-dialog .dialog-activity {
+  flex: none; margin: 6px 12px 12px; padding: 12px; border-radius: 14px;
+  background: var(--hh-surface-3); border: 1px solid color-mix(in srgb, #44c998 34%, transparent);
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; --activity: #5cdbb0;
+}
+.cut-dialog .dialog-activity.is-paused { --activity: #ffc167; border-color: color-mix(in srgb, var(--activity) 36%, transparent); }
+.dialog-activity-title, .dialog-activity-controls { display: flex; align-items: center; gap: 7px; }
+.dialog-activity-title { color: var(--activity); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dialog-activity-title span, .dialog-activity-title time { color: var(--hh-text-2); font-size: 12px; }
+.dialog-activity-title time { margin-left: auto; }
+.dialog-activity-detail { color: var(--hh-text-2); font-size: 12px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.dialog-activity progress { width: 100%; height: 4px; border: none; border-radius: 4px; overflow: hidden; appearance: none; }
+.dialog-activity progress::-webkit-progress-bar { background: var(--hh-surface-hover); }
+.dialog-activity progress::-webkit-progress-value { background: var(--activity); transition: width .18s linear; }
+.dialog-activity-controls { justify-content: flex-end; flex-wrap: wrap; }
+.cut-dialog .dialog-activity-controls .btn { border: 0; font-size: 13px; font-weight: 600; border-radius: 18px; height: 34px; padding: 0 13px; gap: 6px; }
+.cut-dialog .dialog-activity-controls .btn svg { width: 14px; height: 14px; }
+.cut-dialog .dialog-activity-controls .activity-stop { background: #46292b; color: #ffb6ae; }
+.cut-dialog .dialog-activity-controls .activity-pause { background: var(--hh-text); color: var(--hh-surface-3); }
+.cut-dialog .dialog-activity-controls .btn:hover:not(:disabled) { filter: brightness(1.24); }
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-activity-title .is-running { animation: dialog-activity-spin 1s linear infinite; }
+}
+@keyframes dialog-activity-spin { to { transform: rotate(360deg); } }
+
+.cp .chat-ref-summary { cursor: pointer; border: 0; flex: none; }
+.cp .chat-ref-summary:hover { color: var(--hh-text); background: var(--hh-surface-hover); }
+.cp .chat-refs:has(.chat-ref-summary[aria-expanded="true"]) .chat-ref-summary { position: sticky; top: 0; width: 100%; }
+.cp .chat-token > button { flex: none; }

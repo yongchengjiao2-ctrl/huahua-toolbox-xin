@@ -28,16 +28,16 @@ export function groupPlans(plans: EditPlan[]): EditPlan[][] {
 }
 
 /** 执行中的按钮：暂停 / 继续、调速度、立即完成、停止。计划卡和剪辑卡共用 */
-export function RunControls({ paused, pace, act }: { paused: boolean; pace: number; act: (a: "pause" | "resume" | "stop" | "finish" | "pace", pace?: number) => void }) {
+export function RunControls({ paused, pace, act, pinned }: { pinned?: boolean; paused: boolean; pace: number; act: (a: "pause" | "resume" | "stop" | "finish" | "pace", pace?: number) => void }) {
   return (
     <>
     <div className="pc__run"><span>速度</span><Seg size="sm" aria-label="执行速度" value={String(pace)} onChange={(v) => act("pace", Number(v))} options={PACES.map((p) => ({ value: String(p), label: `${p}×` }))} /></div>
     <div className="pc__run">
       <i />
-      {paused ? <button type="button" className="btn" onClick={() => act("resume")}><Play /> 继续</button>
-        : <button type="button" className="btn ghost" onClick={() => act("pause")}><Pause /> 暂停</button>}
+      {!pinned && (paused ? <button type="button" className="btn" onClick={() => act("resume")}><Play /> 继续</button>
+        : <button type="button" className="btn ghost" onClick={() => act("pause")}><Pause /> 暂停</button>)}
       <button type="button" className="btn ghost" title="不再演示，剩下的步骤直接写完" onClick={() => act("finish")}><FastForward /> 立即完成</button>
-      <button type="button" className="btn" onClick={() => act("stop")}>停止执行</button>
+      {!pinned && <button type="button" className="btn" onClick={() => act("stop")}>停止执行</button>}
     </div>
     </>
   );

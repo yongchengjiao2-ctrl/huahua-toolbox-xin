@@ -31,6 +31,7 @@ var (
 )
 
 type ChannelRecord struct {
+	Additional         bool         `json:"additional,omitempty"` // independent of the legacy fixed A6 slot
 	CanvasA6           bool         `json:"canvasA6,omitempty"`
 	ID                 string       `json:"id"`
 	Scope              ChannelScope `json:"scope"`
@@ -90,6 +91,9 @@ type SaveChannelInput struct {
 
 	canvasA6        bool
 	expectedVersion int64
+	additional      bool
+	copySourceID    string
+	copyVersion     int64
 	fromJSON        bool
 	enabledSet      bool
 	modelsSet       bool
@@ -295,19 +299,25 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	}
 
 	if in.canvasA6 {
-		if in.BaseURL != CanvasA6BaseURL || providerID != "*" {
+		if base, err := sharedChannelBase(in.BaseURL); err != nil || base != in.BaseURL || providerID != "*" || in.AllowLocalEndpoint == nil || *in.AllowLocalEndpoint {
 			return nil, ErrChannelForbidden
 		}
 		for _, ch := range cs.channels {
-			if ch.CanvasA6 && ch != existing {
+			if !in.additional && ch.CanvasA6 && !ch.Additional && ch != existing {
 				return nil, errors.New("A6 渠道已更改，请刷新后重试")
 			}
 		}
-		if (existing == nil && in.expectedVersion != 0) || (existing != nil && (!existing.CanvasA6 || existing.Version != in.expectedVersion)) {
+		if in.copySourceID != "" {
+			src := cs.channels[in.copySourceID]
+			if src == nil || !src.CanvasA6 || src.Scope != ScopeSystem || src.BaseURL != in.BaseURL || src.Version != in.copyVersion {
+				return nil, errSharedChanged
+			}
+		}
+		if (existing == nil && (in.expectedVersion != 0 || requestedID != "")) || (existing != nil && (!existing.CanvasA6 || existing.Version != in.expectedVersion)) {
 			return nil, errors.New("A6 渠道已更改，请刷新后重试")
 		}
 	} else if existing != nil && existing.CanvasA6 {
-		return nil, errors.New("请在花花画布的 A6 绑定窗口管理此渠道")
+		return nil, errors.New("请在渠道与模型页面管理此共享渠道")
 	}
 	var chID string
 	if existing != nil {
@@ -493,6 +503,7 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	rec := &ChannelRecord{
 		ID:                 chID,
 		CanvasA6:           in.canvasA6,
+		Additional:         in.additional,
 		Scope:              scope,
 		Name:               name,
 		ProviderID:         providerID,
@@ -561,6 +572,10 @@ func (cs *ChannelStore) ListActiveUpstreamChannels() []*ChannelRecord {
 }
 
 func (cs *ChannelStore) DeleteChannel(actorUserID string, isAdmin bool, channelID string) error {
+	return cs.DeleteChannelVersion(actorUserID, isAdmin, channelID, 0)
+}
+
+func (cs *ChannelStore) DeleteChannelVersion(actorUserID string, isAdmin bool, channelID string, version int64) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	if !isAdmin {
@@ -574,6 +589,9 @@ func (cs *ChannelStore) DeleteChannel(actorUserID string, isAdmin bool, channelI
 		return ErrChannelNotFound
 	}
 	previous := cs.channels[id]
+	if version != 0 && previous.Version != version {
+		return errSharedChanged
+	}
 	delete(cs.channels, id)
 	if err := cs.saveLocked(); err != nil {
 		cs.channels[id] = previous
@@ -777,11 +795,11 @@ func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, is
 	}
 
 	if stored != nil && stored.CanvasA6 {
-		result, err := cs.ConfigureCanvasA6(ctx, actorUserID, isAdmin, CanvasA6Request{Action: "check", UseStored: true})
+		result, err := cs.ConfigureSharedChannel(ctx, actorUserID, isAdmin, SharedChannelRequest{ID: stored.ID, BaseURL: stored.BaseURL, Version: stored.Version, CanvasA6Request: CanvasA6Request{Action: "check", UseStored: true}})
 		if err != nil {
-			return failedProbeResult(started, CanvasA6BaseURL, "", ConnectionDiagnostic{Stage: "models_list", ActionableHint: err.Error()})
+			return failedProbeResult(started, stored.BaseURL, "", ConnectionDiagnostic{Stage: "models_list", ActionableHint: err.Error()})
 		}
-		return ProbeChannelResult{Connected: true, LatencyMs: result.LatencyMs, HTTPStatus: 200, ResolvedURL: CanvasA6BaseURL + "/models", ProbeMethod: "models_list"}
+		return ProbeChannelResult{Connected: true, LatencyMs: result.LatencyMs, HTTPStatus: 200, ResolvedURL: stored.BaseURL + "/models", ProbeMethod: "models_list"}
 	}
 	if stored != nil {
 		if stored.Scope != ScopeSystem {

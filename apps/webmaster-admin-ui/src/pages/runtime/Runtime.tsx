@@ -35,8 +35,8 @@ const WARNINGS: Record<Mode, string> = {
 const DIALOG_SHORT: Record<Mode, string> = { off: "暂停对话改片", test: "站长和指定测试账号", live: "所有有剪辑权限的用户" };
 const DIALOG_WARNINGS: Record<Mode, string> = {
   off: "暂停对话改片，保留模型配置。本机 MCP 可继续使用。",
-  test: "站长和指定账号可以测试改片。使用 A6 渠道额度，不扣用户积分。",
-  live: "对话改片开启后，所有有剪辑权限的登录用户均可调用 A6。调用消耗渠道额度，不扣用户积分。",
+  test: "站长和指定账号可以测试改片。使用 上游渠道额度，不扣用户积分。",
+  live: "对话改片开启后，所有有剪辑权限的登录用户均可调用已绑定的模型。调用消耗渠道额度，不扣用户积分。",
 };
 const ICONS: Record<Mode, typeof Power> = { off: Power, test: FlaskConical, live: Rocket };
 const TONE: Record<Mode, "neutral" | "warning" | "success"> = { off: "neutral", test: "warning", live: "success" };
@@ -337,7 +337,7 @@ function DialogControl({ refresh }: { refresh: number }) {
     const enabled = !current.enabled;
     if (!(await ask({
       title: enabled ? "开启对话改片？" : "关闭对话改片？",
-      body: enabled ? "开放范围由上方的 AI 运行模式决定。调用消耗 A6 渠道额度，不扣用户积分。" : "关闭后停止接受新的改片指令，已保存的草稿不受影响。",
+      body: enabled ? "开放范围由上方的 AI 运行模式决定。调用消耗 上游渠道额度，不扣用户积分。" : "关闭后停止接受新的改片指令，已保存的草稿不受影响。",
       confirm: enabled ? "确认开启" : "确认关闭",
       tone: enabled ? "primary" : "danger",
     }))) return;
@@ -380,7 +380,7 @@ function DialogControl({ refresh }: { refresh: number }) {
     actions={<Chip tone={current?.ready ? "success" : current?.enabled ? "warning" : "neutral"} dot>
       {!current ? busy ? "读取中" : "状态未知" : !current.enabled ? "已关闭" : current.ready ? "已开启" : current.model ? "已暂停" : "缺少模型"}
     </Chip>}>
-    <p>使用画布后台绑定的 A6 文本模型 <b>{current?.model || "尚未绑定"}</b>。此服务不扣用户积分，真实调用可能产生上游费用。</p>
+    <p>使用共享文本模型 <b>{current?.model || "尚未绑定"}</b>。此服务不扣用户积分，真实调用可能产生上游费用。</p>
     {current?.enabled && !current.ready && <p role="status">{current.message || "请检查 AI 运行模式和模型绑定。"}</p>}
     <p>测试会提交两个示例片段的参数，检查模型能否只把选中片段的音量调到 50%。不会读取用户草稿。</p>
     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>

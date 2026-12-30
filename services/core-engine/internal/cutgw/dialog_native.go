@@ -29,7 +29,7 @@ func CheckDialogTurn(t cutjob.DialogTurn) error {
 	if !t.Valid() {
 		return ErrAgentTarget
 	}
-	if t.Lines != nil {
+	if t.Lines != nil || t.Tighten {
 		return nil
 	}
 	return checkAgentTarget(readTurn(in), in)
@@ -73,6 +73,9 @@ func nativeDialogResult(raw string, t cutjob.DialogTurn) (cutjob.DialogResult, b
 		return empty, true, ErrAgentConflict
 	}
 	if hearRequest.MatchString(t.Instruction) && set["caption"] && !set["transcribe"] {
+		return empty, true, ErrAgentConflict
+	}
+	if t.Tighten && !set["tighten"] {
 		return empty, true, ErrAgentConflict
 	}
 	if !extended {

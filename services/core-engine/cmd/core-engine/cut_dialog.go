@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 )
 
 // Independent of the retired, paid editor gateway. No historical routing
-// configuration, automatic fallback, wallet reservation or charge is involved.
+// configuration, wallet reservation or charge is involved.
 type dialogSwitch struct {
 	Enabled bool  `json:"enabled"`
 	Rev     int64 `json:"rev"`
@@ -89,6 +90,35 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		runtime, model, message := availability(s, uid)
 		writeJSON(w, 200, map[string]any{"enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true})
 	}
+	mux.HandleFunc(adminaccess.ArchivedChannel, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !requireAdmin(w, r) {
+			return
+		}
+		if who := currentPrincipal(r); who.Role != auth.RoleAdmin || adminaccess.Granted(r, who.ID) {
+			writeErr(w, 403, "仅站长可清理历史渠道")
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, 405, "请使用 POST")
+			return
+		}
+		var req struct {
+			ID  string `json:"channelId"`
+			Rev int64  `json:"rev"`
+		}
+		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") || !decode(w, r, 2048, &req) {
+			writeErr(w, 400, "请核对历史渠道信息")
+			return
+		}
+		code, result := prices.Gateway.DeleteArchivedChannel(req.ID, req.Rev)
+		if code != 200 {
+			msg, _ := result.(string)
+			writeErr(w, code, msg)
+			return
+		}
+		writeJSON(w, 200, result)
+	})
 	mux.HandleFunc(adminaccess.CutDialog, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !requireAdmin(w, r) {
@@ -202,7 +232,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 				return ok && same && now == stamp
 			}
 			serveDialogStream(ctx, w, turn, valid, func(preview func(string, func(string) bool) error) (string, error) {
-				return channels.StreamCutDialog(ctx, pricingStore, model, system, input, preview)
+				return channels.StreamCutDialogChecked(ctx, pricingStore, model, system, input, preview, valid)
 			})
 			return
 		}
@@ -228,7 +258,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 }
 
 // New desktop clients consume an ordered event stream. A disconnected editor
-// cancels the upstream request. No buffered JSON fallback or second charge.
+// cancels the upstream request. Only complete SSE responses can produce an edit.
 func serveDialogStream(ctx context.Context, w http.ResponseWriter, turn cutjob.DialogTurn, valid func() bool, stream func(func(string, func(string) bool) error) (string, error)) {
 	ctrl := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")

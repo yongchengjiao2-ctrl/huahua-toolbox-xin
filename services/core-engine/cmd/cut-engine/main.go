@@ -32,7 +32,7 @@ import (
 	"huahua-toolbox/core-engine/internal/cut"
 )
 
-var version = "6.9.32"
+var version = "6.9.33"
 
 func defaultDataDir() string {
 	if v := os.Getenv("HUAHUA_CUT_DATA"); v != "" {
@@ -73,6 +73,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("引擎初始化失败: %v", err)
 	}
+	eng.DisableLinkage()
 	eng.RegisterLocalServices()
 	eng.AutoAnalyze = true
 	if *uiDir != "" {

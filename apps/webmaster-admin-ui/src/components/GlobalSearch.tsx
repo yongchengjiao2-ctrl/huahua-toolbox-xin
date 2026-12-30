@@ -103,7 +103,7 @@ export function GlobalSearch() {
       }
     }
     for (const p of pages.slice(0, s ? 5 : PAGES.length))
-      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: MIGRATED.has(p.key) ? p.subtitle : "迁移中 · 暂用旧版", onSelect: () => go(p.key) });
+      out.push({ key: "p:" + p.key, group: "页面", icon: <p.icon />, label: p.label, hint: MIGRATED.has(p.key) ? p.subtitle : "已整合到站长后台", onSelect: () => go(p.key) });
     if (!s && !userHits.length) out.unshift({ key: "u:all", group: "用户", icon: <User />, label: "查看全部用户", hint: `${users?.length ?? "…"} 人`, onSelect: () => go("users") });
     return out;
   }, [term, users, orders, owners, go]);
@@ -124,7 +124,7 @@ export function GlobalSearch() {
         busy ? (
           "正在查找订单和任务…"
         ) : owners?.unlinked ? (
-          `编号「${term}」有记录，但没有关联到有效用户。可以到旧版「积分流水」按编号核对。`
+          `编号「${term}」有记录，但没有关联到有效用户。可以到「积分账本」按编号核对。`
         ) : (
           <>
             没有找到「{term}」。用户可按用户名、昵称、ID（usr_ 开头）或邮箱搜；订单请输入完整的商户单号（HHM 开头）或订单 ID（ord_ 开头），至少 4 个字符。

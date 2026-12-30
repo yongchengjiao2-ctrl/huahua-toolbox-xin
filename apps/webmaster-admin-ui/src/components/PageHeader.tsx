@@ -51,7 +51,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
                     </div>
                     {m.targetTab && (
                       <Button size="sm" variant="ghost" onClick={() => location.assign(legacyUrl(m.targetTab))}>
-                        {m.actionLabel || "去处理"}（旧版）
+                        {m.actionLabel || "去处理"}
                       </Button>
                     )}
                   </li>

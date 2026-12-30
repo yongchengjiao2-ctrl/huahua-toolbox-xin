@@ -88,6 +88,7 @@ type Engine struct {
 	peakLocks        sync.Map                 // 波形缓存文件 → *sync.Mutex，同一份素材只生成一次
 	planHold         map[string]bool          // 草稿正在分步执行：不落盘，磁盘保留执行前的版本
 	active           string
+	fixedTimeline    bool
 	Settings         Settings
 	mcpFlow          // 外接工具连续剪辑的状态，见 mcp_stream.go
 	methodPromptSent bool
@@ -290,7 +291,32 @@ func (e *Engine) GetSettings() Settings {
 	return e.Settings
 }
 
+// DisableLinkage is the desktop timeline policy. Apply it to loaded drafts,
+// imports, undo and compound timelines without moving any existing clips.
+func (e *Engine) DisableLinkage() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.fixedTimeline = true
+	for _, p := range e.projects {
+		fixTrackPositions(p.Tracks)
+	}
+}
+func fixTrackPositions(tracks []*Track) {
+	for _, t := range tracks {
+		if t.Main {
+			t.Free, t.FreeOnly = true, true
+		}
+		for _, c := range t.Clips {
+			if c.Compound != nil {
+				fixTrackPositions(c.Compound.Tracks)
+			}
+		}
+	}
+}
 func (e *Engine) saveLocked(p *Project) error {
+	if e.fixedTimeline {
+		fixTrackPositions(p.Tracks)
+	}
 	if e.planHold[p.ID] {
 		return nil // 计划执行到一半：崩溃或断电后重新打开，看到的仍是执行前的草稿
 	}

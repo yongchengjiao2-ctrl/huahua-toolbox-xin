@@ -154,6 +154,8 @@ const MediaCard = memo(function MediaCard({ m, on, flash, acts }: { m: Media; on
   const onPick = (e: React.MouseEvent | React.KeyboardEvent) => acts.current.pick(m.id, e), onMenu = (e: React.MouseEvent) => acts.current.menu(e, m.id);
   const pid = useCut((s) => s.project!.id);
   const [hover, setHover] = useState(false);
+  const [unavailable,setUnavailable] = useState("");
+  const mediaVersion = m.id + ":" + (m.edition || 0);
   const read = useOrder((s) => s.times[m.id]), made = madeOf(m, read ? { [m.id]: read } : {}), list = useOrder((s) => s.view === "list");
   const when = [made && (made.byMod ? `修改时间 ${day(made.at)}（取不到创建时间，按它排）` : `创建时间 ${day(made.at)}`), m.addedAt && `导入时间 ${day(m.addedAt)}`].filter(Boolean).join("\n");
   return (
@@ -182,7 +184,8 @@ const MediaCard = memo(function MediaCard({ m, on, flash, acts }: { m: Media; on
       <div className="as__pic">
         {m.kind === "audio"
           ? <AudioLines className="as__wave" />
-          : <img src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 200)} alt="" loading="lazy" draggable={false} />}
+          : unavailable === mediaVersion ? <button type="button" className="retry-thumb" title="重新读取素材缩略图" onClick={ev=>{ev.stopPropagation();setUnavailable("");}}>重试缩略图</button>
+            : <img key={mediaVersion} src={thumbUrl(pid, m.id, hover && m.kind === "video" ? Math.min(m.durationUs / 2, 3 * US) : 0, 200)} onError={()=>setUnavailable(mediaVersion)} alt="" loading="lazy" draggable={false} />}
         {m.kind !== "image" && <em>{shortDur(m.durationUs)}</em>}
         <AddButton className="as__add" label={`把 ${m.name} 放进时间线`} title="放到播放头处" onAdd={() => addMediaHere([m])} />
         <button type="button" className="as__del" aria-label={`删除 ${m.name}`} title="从草稿删除（不动原文件）"

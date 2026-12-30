@@ -679,7 +679,7 @@ function PriceEditor({ item, onClose, onSaved }: { item: Priced & { c: PriceConf
             ))}
           {r.promotion && (
             <p className="adm-confirm__note">
-              活动价 {points(r.promotion.micros)} 积分（与会员价取低）保持不变；要改活动价请到旧版功能管理。
+              活动价 {points(r.promotion.micros)} 积分（与会员价取低）保持不变；要改活动价请到「功能与剪辑方案」。
             </p>
           )}
           {err && (

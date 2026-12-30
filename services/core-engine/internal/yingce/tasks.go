@@ -1040,7 +1040,7 @@ func (tm *TaskManager) executeRealUpstream(ctx context.Context, task *Generation
 	reqStarted := time.Now()
 	client := tm.httpClient
 	if chRec.CanvasA6 {
-		client = noRedirectClient(client)
+		client = sharedHTTPClient(client, chRec.BaseURL)
 	}
 	resp, err := client.Do(httpReq)
 	reqLatency := time.Since(reqStarted).Milliseconds()

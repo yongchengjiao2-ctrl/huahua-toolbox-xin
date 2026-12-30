@@ -121,14 +121,11 @@ export function Overview() {
             icon={<AlertTriangle />}
             tone="danger"
             title="总览数据读取失败"
-            reason={`${error}。可能是网络中断或登录已过期，重试一次；仍失败时请到旧版总览核对。`}
+            reason={`${error}。请检查网络和登录状态后重试。`}
             actions={
               <>
                 <Button variant="secondary" icon={<RefreshCw />} onClick={load}>
                   重试
-                </Button>
-                <Button variant="ghost" onClick={() => location.assign(legacyUrl("overview"))}>
-                  打开旧版总览
                 </Button>
               </>
             }

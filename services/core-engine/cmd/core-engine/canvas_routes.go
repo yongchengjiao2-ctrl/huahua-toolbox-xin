@@ -211,7 +211,7 @@ func registerHuahuaCanvasRoutes(
 
 	// Dedicated webmaster-only entry point. The shared API key never travels
 	// through the desktop app, model catalog or sidecar configuration.
-	mux.HandleFunc("/api/v1/portal/admin/yingce/channels/a6", func(w http.ResponseWriter, r *http.Request) {
+	handleBinding := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
 			writeErr(w, 405, "POST required")
@@ -223,21 +223,32 @@ func registerHuahuaCanvasRoutes(
 			return
 		}
 		if mode != "server" || !admin || uid == "" || uid == "local-admin" {
-			writeErr(w, 403, "请使用云端站长账号绑定画布渠道")
+			writeErr(w, 403, "请使用云端站长账号管理共享渠道")
 			return
 		}
 		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
 			writeErr(w, 415, "需要 JSON 请求")
 			return
 		}
-		var req yingce.CanvasA6Request
+		var shared yingce.SharedChannelRequest
+		var target any = &shared.CanvasA6Request
+		isShared := r.URL.Path == "/api/v1/portal/admin/yingce/channels/shared"
+		if isShared {
+			target = &shared
+		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-			writeErr(w, 400, "A6 配置格式无效")
+		if decoder.Decode(target) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			writeErr(w, 400, "渠道配置格式无效")
 			return
 		}
-		result, err := yingceChannels.ConfigureCanvasA6(r.Context(), uid, true, req)
+		var result yingce.CanvasA6Result
+		var err error
+		if isShared {
+			result, err = yingceChannels.ConfigureSharedChannel(r.Context(), uid, true, shared)
+		} else {
+			result, err = yingceChannels.ConfigureCanvasA6(r.Context(), uid, true, shared.CanvasA6Request)
+		}
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
@@ -246,7 +257,9 @@ func registerHuahuaCanvasRoutes(
 			autoSyncCanvas(r)
 		}
 		writeJSON(w, 200, result)
-	})
+	}
+	mux.HandleFunc("/api/v1/portal/admin/yingce/channels/a6", handleBinding)
+	mux.HandleFunc("/api/v1/portal/admin/yingce/channels/shared", handleBinding)
 
 	// Deliberately return only fields the canvas engine can display. Channel
 	// records, credential metadata and upstream URLs stay on this server.
@@ -345,9 +358,10 @@ func registerHuahuaCanvasRoutes(
 		}
 		var req struct {
 			ChannelID string `json:"channelId"`
+			Version   int64  `json:"version"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req)
-		if err := yingceChannels.DeleteChannel(userID, true, req.ChannelID); err != nil {
+		if err := yingceChannels.DeleteChannelVersion(userID, true, req.ChannelID, req.Version); err != nil {
 			writeYingceErr(w, err, nil)
 			return
 		}

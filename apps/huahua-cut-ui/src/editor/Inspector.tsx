@@ -1,5 +1,5 @@
-import { ChevronDown, Diamond, FolderOpen, Mic, Pause, RotateCcw, Rewind, Snowflake, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, Diamond, FolderOpen, Mic, Pause, RotateCcw, Rewind, Snowflake, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut, shownProject } from "@/lib/store";
@@ -43,18 +43,46 @@ export function Toggle({ label, on, onChange, hint }: { label: string; on: boole
   );
 }
 
-/** 属性栏的一级分组：点标题折叠，状态按分组记住 */
-function Group({ title, mark, children, open: def = true }: { title: string; mark?: boolean; children: ReactNode; open?: boolean }) {
-  const key = "cut-insp-" + title;
-  const [open, setOpen] = useState(() => (localStorage.getItem(key) ?? (def ? "1" : "")) === "1");
-  return (
-    <section className={open ? "grp is-open" : "grp"} data-group={title}>
-      <button type="button" className="grp__h" aria-expanded={open} onClick={() => { localStorage.setItem(key, open ? "" : "1"); setOpen(!open); }}>
-        <ChevronDown />{title}{mark && <i className="dot" title="改动过" />}
-      </button>
-      {open && <div className="grp__b">{children}</div>}
-    </section>
-  );
+function InspectorTabs({ items, active, mark, change }: {
+  items: string[]; active: string; mark: (name: string) => boolean; change: (name: string) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [bounds,setBounds] = useState({ left:false, right:false });
+  const key = items.join("|");
+  useEffect(() => {
+    const node = list.current!;
+    const update = () => setBounds({ left:node.scrollLeft > 1, right:node.scrollLeft + node.clientWidth < node.scrollWidth - 1 });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    node.addEventListener("scroll", update);
+    const wheel = (ev: WheelEvent) => {
+      if (!ev.deltaY || node.scrollWidth <= node.clientWidth || ev.ctrlKey) return;
+      ev.preventDefault(); node.scrollLeft += ev.deltaY;
+    };
+    node.addEventListener("wheel", wheel, { passive:false });
+    update();
+    return () => { observer.disconnect(); node.removeEventListener("scroll",update); node.removeEventListener("wheel",wheel); };
+  }, [key]);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ inline:"nearest", block:"nearest" });
+  }, [key,active]);
+  function jump(i:number) {
+    change(items[i]);
+    list.current?.querySelectorAll("button")[i]?.focus();
+  }
+  return <div className="ins-categories">
+    {bounds.left && <button type="button" aria-label="显示左侧属性" onClick={()=>{list.current!.scrollLeft-=155}}><ChevronLeft /></button>}
+    <div ref={list} role="tablist" aria-label="片段属性">
+      {items.map((t,i) => <button type="button" key={t} id={`ins-cat-${i}`} role="tab" aria-controls="ins-content"
+        tabIndex={t===active ? 0 : -1} aria-selected={active===t} onClick={()=>change(t)}
+        onKeyDown={e=>{
+          const n = items.length;
+          const index = ({ ArrowLeft:(i+n-1)%n, ArrowRight:(i+1)%n, Home:0, End:n-1 } as Record<string,number>)[e.key];
+          if (index!==undefined) {e.preventDefault();e.stopPropagation();jump(index);}
+        }}>{GROUP_NAMES[t] || t}{mark(t) && <i className="dot" aria-label="改动过"/>}</button>)}
+    </div>
+    {bounds.right && <button type="button" aria-label="显示右侧属性" onClick={()=>{list.current!.scrollLeft+=155}}><ChevronRight /></button>}
+  </div>;
 }
 
 /** 分组里不常用的参数 */
@@ -589,6 +617,8 @@ export function Inspector() {
   const has = !c ? [] : c.kind === "compound" && hit?.track.kind === "audio" ? ["复合片段", "音频", "变速", "关键帧"] : [...(TAB_SETS[c.kind] || ["画面"]), ...(strip === "adjust" ? ["调色"] : []), ...(fx ? ["片段特效"] : [])];
   // 顺序照样板：文字 → 画面 → 声音 → 调色 → 其余。没有声音的视频不显示「声音」
   const groups = ["复合片段", "文字", "转场", "特效", "区域", "画面", "片段特效", "蒙版", "音频", "调色", "变速", "动画", "关键帧", "素材"].filter((t) => has.includes(t) && !(t === "音频" && c?.kind === "video" && media && !media.hasAudio));
+  const [category, setCategory] = useState("");
+  const current = groups.includes(category) ? category : (groups.find(g => OPEN_BY_DEFAULT.includes(g)) || groups[0]);
   const mark = (t: string) =>
     !!c && ((t === "动画" && !!c.anim) || ((t === "蒙版" || t === "区域") && !!c.mask) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
       (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
@@ -596,10 +626,11 @@ export function Inspector() {
     <section className="ins insp" aria-label="属性" style={sample}>
       {c ? (
         <>
+          <InspectorTabs items={groups} active={current} mark={mark} change={setCategory} />
           <ClipHead clip={c} />
-          <div className="panel-body" key={c.id}>
-            {groups.map((t) => (
-              <Group key={t} title={GROUP_NAMES[t] || t} mark={mark(t)} open={OPEN_BY_DEFAULT.includes(t)}>
+          <div className="panel-body" key={c.id + current} role="tabpanel" id="ins-content" aria-labelledby={`ins-cat-${groups.indexOf(current)}`}>
+            {[current].map((t) => (
+              <section className="grp is-open" data-group={GROUP_NAMES[t] || t} key={t}><div className="grp__b">
                 {t === "复合片段" && <CompoundFields clip={c} />}
                 {t === "画面" && <PictureFields clip={c} />}
                 {t === "蒙版" && <MaskFields clip={c} />}
@@ -614,7 +645,7 @@ export function Inspector() {
                 {t === "区域" && <AreaFields clip={c} />}
                 {t === "转场" && <TransitionFields clip={c} />}
                 {t === "片段特效" && <AttachedList clip={c} />}
-              </Group>
+              </div></section>
             ))}
           </div>
         </>

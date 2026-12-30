@@ -16,8 +16,10 @@ import (
 
 	"huahua-toolbox/core-engine/internal/membership"
 	"huahua-toolbox/core-engine/internal/petagent"
+	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/team"
 	"huahua-toolbox/core-engine/internal/timeline"
+	"huahua-toolbox/core-engine/internal/ttsruntime"
 	"huahua-toolbox/core-engine/internal/yingce"
 )
 
@@ -100,8 +102,8 @@ func TestV63_TeamPersonalModeCleanSwitchingAndBillingPref(t *testing.T) {
 
 	// Verify X-Huahua-Workspace-Mode: personal bypasses teamOperatorMiddleware (preserves memberUID instead of ownerUID)
 	code, memPersonalHdr := doJSON(http.MethodGet, "/api/v1/membership/state", memberTok, map[string]string{
-		"X-Huahua-Machine-Id":       "mach-member",
-		team.HeaderWorkspaceMode:    "personal",
+		"X-Huahua-Machine-Id":    "mach-member",
+		team.HeaderWorkspaceMode: "personal",
 	}, nil)
 	if code != http.StatusOK {
 		t.Fatalf("membership state with personal header failed: %d", code)
@@ -527,6 +529,16 @@ func TestV63_ReviewPinsDocFaststartStreamExport_JianyingMigrateDeleteOpen_AndTTS
 	app, err := BuildApp(AppConfig{
 		Mode:    "local",
 		DataDir: filepath.Join(tmp, "data"),
+		// The endpoint must not start installed models or reuse an unrelated
+		// Windows service while its log directory belongs to t.TempDir().
+		runtimeSetup: func(rt *runtimehub.ManagerOptions, tts *ttsruntime.Options) {
+			rt.RuntimeRoot = filepath.Join(tmp, "runtimes")
+			rt.DisableCommonDirs, rt.DisableSystemPathLookup, rt.DisableLocalPortProbe = true, true, true
+			if exe, err := exec.LookPath("ffmpeg"); err == nil {
+				rt.ExtraFFmpegDirs = []string{filepath.Dir(exe)}
+			}
+			tts.PortProbeFn = func(string) bool { return false }
+		},
 	})
 	if err != nil {
 		t.Fatalf("BuildApp failed: %v", err)
@@ -792,5 +804,12 @@ func TestV63_ReviewPinsDocFaststartStreamExport_JianyingMigrateDeleteOpen_AndTTS
 	})
 	if code != http.StatusOK || ttsAutoRes["ok"] != true {
 		t.Fatalf("POST /api/v1/tts/autostart-all failed (%d): %v", code, ttsAutoRes)
+	}
+	results, _ := ttsAutoRes["results"].(map[string]any)
+	for _, engine := range []string{ttsruntime.EngineTTS1, ttsruntime.EngineTTS2} {
+		row, _ := results[engine].(map[string]any)
+		if row["skipped"] != true || row["reason"] != "preflight_incomplete" {
+			t.Fatalf("%s should stay stopped when no model is installed", engine)
+		}
 	}
 }

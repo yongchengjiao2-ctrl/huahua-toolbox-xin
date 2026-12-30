@@ -4,7 +4,7 @@ import { Avatar, Logo, Menu, NavGroup, NavItem, Sidebar, useToast } from "@hh/ui
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
 import { useAdminTheme } from "@/store/theme";
-import { NAV, legacyUrl, pageOf, type PageKey } from "@/nav";
+import { NAV, pageOf, type PageKey } from "@/nav";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Placeholder } from "@/components/Placeholder";
 import { PageHeader } from "@/components/PageHeader";
@@ -98,7 +98,6 @@ export function Shell() {
           <Menu
             placement="top"
             items={[
-              { key: "legacy", icon: <ArrowLeftRight />, label: "返回旧版后台", description: "同一登录状态，不用重新登录", onSelect: () => location.assign(legacyUrl(current.legacy[0]?.hash, true)) },
               { key: "theme", icon: appearance === "dark" ? <Sun /> : <Moon />, label: appearance === "dark" ? "切换到浅色" : "切换到深色", onSelect: toggle },
               { key: "site", icon: <ExternalLink />, label: "打开官网", onSelect: () => window.open("/website/", "_blank", "noopener") },
               { key: "sep", separator: true },

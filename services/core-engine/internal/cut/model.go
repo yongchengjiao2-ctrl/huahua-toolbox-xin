@@ -87,10 +87,12 @@ type Track struct {
 	Name      string    `json:"name"`
 	Main      bool      `json:"main,omitempty"`
 	// Free：主轨关掉磁吸。片段之间可以留空，不再自动首尾相接（只对主轨有意义）
-	Free   bool `json:"free,omitempty"`
-	Muted  bool `json:"muted,omitempty"`
-	Locked bool `json:"locked,omitempty"`
-	Hidden bool `json:"hidden,omitempty"`
+	Free bool `json:"free,omitempty"`
+	// FreeOnly keeps a desktop session fixed even when replaying an old plan.
+	FreeOnly bool `json:"freeOnly,omitempty"`
+	Muted    bool `json:"muted,omitempty"`
+	Locked   bool `json:"locked,omitempty"`
+	Hidden   bool `json:"hidden,omitempty"`
 	// Solo：独奏。有轨道独奏时，其他轨道都不出声
 	Solo bool `json:"solo,omitempty"`
 	// VolumeDB：整轨音量，-60..12，0 = 不变
@@ -315,7 +317,7 @@ func (p *Project) FindMedia(id string) *Media {
 }
 
 // magnetic：主轨且开着磁吸。
-func (t *Track) magnetic() bool { return t.Main && !t.Free }
+func (t *Track) magnetic() bool { return t.Main && !t.Free && !t.FreeOnly }
 
 func (p *Project) MainTrack() *Track {
 	for _, t := range p.Tracks {

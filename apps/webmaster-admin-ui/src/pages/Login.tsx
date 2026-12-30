@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, LogIn, ShieldAlert } from "lucide-react";
+import { LogIn, ShieldAlert } from "lucide-react";
 import { Button, Card, EmptyState, Field, Input, Logo } from "@hh/ui";
 import { session } from "@/api/client";
 import { useAuth } from "@/store/auth";
-import { legacyUrl } from "@/nav";
 
 /** 登录：与旧版 doGateLogin 相同的接口和存储；登录后旧版也直接可用 */
 export function Login() {
@@ -31,7 +30,7 @@ export function Login() {
   return (
     <div className="adm-login">
       <Card className="adm-login__card" padding="md">
-        <Logo size={40} name="花花站长后台" subtitle="新版 · 使用已授权的后台账号登录" />
+        <Logo size={40} name="花花站长后台" subtitle="使用已授权的后台账号登录" />
         {status === "checking" ? (
           <p className="adm-login__hint">正在核对登录状态…</p>
         ) : status === "scoped" ? (
@@ -39,12 +38,9 @@ export function Login() {
             icon={<ShieldAlert />}
             tone="warning"
             title={`${user?.displayName || user?.username || "此账号"} 是后台岗位账号`}
-            reason="新版后台目前只开放给站长（管理员账号）。客服、财务、内容、发布、AI 岗位请继续使用旧版后台，登录状态已共用，不用重新登录。"
+            reason="该账号没有当前页面的权限，请联系站长分配权限或切换账号。"
             actions={
               <>
-                <Button variant="secondary" icon={<ArrowLeft />} onClick={() => location.assign(legacyUrl())}>
-                  打开旧版后台
-                </Button>
                 <Button variant="ghost" onClick={() => logout()}>
                   换个账号
                 </Button>
@@ -61,7 +57,7 @@ export function Login() {
             </Field>
             <details className="adm-login__more">
               <summary>服务器地址（默认当前站点）</summary>
-              <Field label="服务器地址" extra="选填" hint="留空即连接当前站点，与旧版共用此设置">
+              <Field label="服务器地址" extra="选填" hint="留空即连接当前站点">
                 <Input value={apiBase} onChange={(e) => setApiBase(e.target.value)} placeholder="https://…" type="url" />
               </Field>
             </details>
@@ -73,9 +69,6 @@ export function Login() {
             <Button type="submit" variant="primary" size="lg" block loading={busy} icon={<LogIn />}>
               登录
             </Button>
-            <a className="adm-login__legacy" href={legacyUrl()}>
-              <ArrowLeft /> 返回旧版后台
-            </a>
           </form>
         )}
       </Card>

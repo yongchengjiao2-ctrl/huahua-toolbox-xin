@@ -34,6 +34,7 @@ type CanvasA6Model struct {
 }
 
 type CanvasA6Result struct {
+	ID        string          `json:"channelId,omitempty"`
 	Models    []CanvasA6Model `json:"models,omitempty"`
 	LatencyMs int64           `json:"latencyMs"`
 	Bound     bool            `json:"bound,omitempty"`
@@ -64,7 +65,7 @@ func noRedirectClient(client *http.Client) *http.Client {
 	return &copy
 }
 
-func callCanvasA6(ctx context.Context, client *http.Client, key, model string, out any) error {
+func callCanvasA6(ctx context.Context, client *http.Client, base, key, model string, out any) error {
 	path := "/models"
 	method := http.MethodGet
 	var body io.Reader
@@ -75,7 +76,7 @@ func callCanvasA6(ctx context.Context, client *http.Client, key, model string, o
 		})
 		method, path, body = http.MethodPost, "/chat/completions", bytes.NewReader(raw)
 	}
-	return requestCanvasA6(ctx, client, key, method, path, body, out)
+	return requestCanvasA6(ctx, client, base, key, method, path, body, out)
 }
 
 var errA6CheckIn = errors.New("请站长先在 A6 完成今天的打卡，或更换不需要打卡的密钥")
@@ -97,19 +98,19 @@ func a6NeedsCheckIn(status int, raw []byte) bool {
 }
 
 // openCanvasA6 always binds to the configured A6 host and refuses redirects.
-func openCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, accept string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, CanvasA6BaseURL+path, body)
+func openCanvasA6(ctx context.Context, client *http.Client, base, key, method, path string, body io.Reader, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
 	if err != nil {
-		return nil, errors.New("无法创建 A6 请求")
+		return nil, errors.New("无法创建渠道请求")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", accept)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := noRedirectClient(client).Do(req)
+	resp, err := sharedHTTPClient(client, base).Do(req)
 	if err != nil {
-		return nil, errors.New("连接 A6 API 失败，请检查服务器网络后重试")
+		return nil, errors.New("连接模型渠道失败，请检查服务器网络后重试")
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
@@ -121,35 +122,35 @@ func openCanvasA6(ctx context.Context, client *http.Client, key, method, path st
 		if a6NeedsCheckIn(resp.StatusCode, raw) {
 			return nil, errA6CheckIn
 		}
-		return nil, errors.New("A6 拒绝了请求，请核对密钥和模型权限")
+		return nil, errors.New("渠道拒绝了请求，请核对密钥和模型权限")
 	case http.StatusTooManyRequests:
-		return nil, errors.New("A6 请求过于频繁或额度不足，请检查上游配额")
+		return nil, errors.New("渠道请求过于频繁或额度不足，请检查上游配额")
 	default:
-		return nil, fmt.Errorf("A6 API 返回 HTTP %d，请检查渠道状态", resp.StatusCode)
+		return nil, fmt.Errorf("渠道返回 HTTP %d，请检查渠道状态", resp.StatusCode)
 	}
 	return resp, nil
 }
 
-func requestCanvasA6(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, out any) error {
-	resp, err := openCanvasA6(ctx, client, key, method, path, body, "application/json")
+func requestCanvasA6(ctx context.Context, client *http.Client, base, key, method, path string, body io.Reader, out any) error {
+	resp, err := openCanvasA6(ctx, client, base, key, method, path, body, "application/json")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
 	if err != nil || len(data) > 4<<20 || json.Unmarshal(data, out) != nil {
-		return errors.New("A6 返回格式异常，请检查接口状态")
+		return errors.New("渠道返回格式异常，请检查接口状态")
 	}
 	return nil
 }
 
-func canvasA6Models(ctx context.Context, client *http.Client, key string) ([]CanvasA6Model, error) {
+func canvasA6Models(ctx context.Context, client *http.Client, base, key string) ([]CanvasA6Model, error) {
 	var payload struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := callCanvasA6(ctx, client, key, "", &payload); err != nil {
+	if err := callCanvasA6(ctx, client, base, key, "", &payload); err != nil {
 		return nil, err
 	}
 	var models []CanvasA6Model
@@ -171,7 +172,7 @@ func canvasA6Models(ctx context.Context, client *http.Client, key string) ([]Can
 		}
 	}
 	if len(models) == 0 {
-		return nil, errors.New("该密钥没有返回可用于画布的模型")
+		return nil, errors.New("该密钥没有返回可用模型")
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	return models, nil
@@ -180,31 +181,56 @@ func canvasA6Models(ctx context.Context, client *http.Client, key string) ([]Can
 // ConfigureCanvasA6 verifies the current upstream inventory again on save. Only a
 // successful bind updates the encrypted system channel. No response includes a key.
 func (cs *ChannelStore) ConfigureCanvasA6(ctx context.Context, actor string, admin bool, req CanvasA6Request) (CanvasA6Result, error) {
+	return cs.configureShared(ctx, actor, admin, SharedChannelRequest{CanvasA6Request: req, BaseURL: CanvasA6BaseURL}, true)
+}
+
+func (cs *ChannelStore) ConfigureSharedChannel(ctx context.Context, actor string, admin bool, req SharedChannelRequest) (CanvasA6Result, error) {
+	return cs.configureShared(ctx, actor, admin, req, false)
+}
+
+func (cs *ChannelStore) configureShared(ctx context.Context, actor string, admin bool, req SharedChannelRequest, legacy bool) (CanvasA6Result, error) {
 	var result CanvasA6Result
-	if !admin {
+	if !admin || strings.TrimSpace(actor) == "" {
 		return result, ErrChannelForbidden
 	}
-	if req.Action != "check" && req.Action != "bind" && req.Action != "test" {
+	if req.Action != "check" && req.Action != "bind" && req.Action != "test" && req.Action != "stream" {
 		return result, errors.New("请选择校验、试用或绑定")
 	}
-	if req.UseStored && req.APIKey != "" {
+	if req.UseStored && req.APIKey != "" || req.SourceID != "" && (req.ID != "" || !req.UseStored) {
 		return result, errors.New("请选择一种密钥来源")
+	}
+	base, err := sharedChannelBase(req.BaseURL)
+	if err != nil {
+		return result, err
 	}
 	cs.mu.RLock()
 	client := cs.httpClient
-	var prev ChannelRecord
-	for _, record := range cs.channels {
-		if record.CanvasA6 && record.Scope == ScopeSystem && record.BaseURL == CanvasA6BaseURL {
-			prev = *record
-			break
+	var prev, src ChannelRecord
+	if legacy {
+		for _, record := range cs.channels {
+			if record.CanvasA6 && !record.Additional && record.Scope == ScopeSystem && record.BaseURL == CanvasA6BaseURL {
+				prev = *record
+				break
+			}
+		}
+	} else if old := cs.channels[req.ID]; req.ID != "" && old != nil && old.CanvasA6 && old.Scope == ScopeSystem {
+		prev = *old
+	}
+	src = prev
+	if req.SourceID != "" {
+		if old := cs.channels[req.SourceID]; old != nil && old.CanvasA6 && old.Scope == ScopeSystem {
+			src = *old
 		}
 	}
 	cs.mu.RUnlock()
+	if !legacy && (prev.ID != req.ID || req.SourceID != "" && src.ID != req.SourceID || req.Version != src.Version) {
+		return result, errSharedChanged
+	}
 	if req.UseStored {
-		if prev.ID == "" {
-			return result, errors.New("尚未绑定 A6 密钥")
+		if src.ID == "" || src.BaseURL != base {
+			return result, errors.New("仅同一接口地址可复用已存密钥，变更地址请重新填写密钥")
 		}
-		secrets, err := payment.DecryptConfigMap(cs.masterKey, "yingce_ch_"+prev.ID, prev.CipherText)
+		secrets, err := payment.DecryptConfigMap(cs.masterKey, "yingce_ch_"+src.ID, src.CipherText)
 		if err != nil {
 			return result, errors.New("无法读取原有密钥，请重新绑定")
 		}
@@ -212,12 +238,12 @@ func (cs *ChannelStore) ConfigureCanvasA6(ctx context.Context, actor string, adm
 	}
 	key := CleanAPIKey(req.APIKey)
 	if len(key) < 8 || len(key) > 4096 || strings.ContainsAny(key, " \r\n\t") {
-		return result, errors.New("请填写有效的 A6 API 密钥")
+		return result, errors.New("请填写有效的 API 密钥")
 	}
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	models, err := canvasA6Models(ctx, client, key)
+	models, err := canvasA6Models(ctx, client, base, key)
 	if err != nil {
 		return result, err
 	}
@@ -245,9 +271,18 @@ func (cs *ChannelStore) ConfigureCanvasA6(ctx context.Context, actor string, adm
 			seen[cap] = true
 		}
 	}
-	if req.Action == "test" {
+	if req.Action == "test" || req.Action == "stream" {
 		if len(req.Models) != 1 || !seen["text"] {
 			return result, errors.New("请选择一个文本模型试用")
+		}
+		if req.Action == "stream" {
+			_, err := streamSharedModel(ctx, client, base, key, req.Models[0], "Return only OK.", "Check streaming output.", nil)
+			if err != nil {
+				return result, err
+			}
+			result.Tested = true
+			result.LatencyMs = time.Since(started).Milliseconds()
+			return result, nil
 		}
 		var response struct {
 			Choices []struct {
@@ -256,7 +291,7 @@ func (cs *ChannelStore) ConfigureCanvasA6(ctx context.Context, actor string, adm
 				} `json:"message"`
 			} `json:"choices"`
 		}
-		if err := callCanvasA6(ctx, client, key, req.Models[0], &response); err != nil {
+		if err := callCanvasA6(ctx, client, base, key, req.Models[0], &response); err != nil {
 			return result, err
 		}
 		if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
@@ -266,15 +301,29 @@ func (cs *ChannelStore) ConfigureCanvasA6(ctx context.Context, actor string, adm
 		result.LatencyMs = time.Since(started).Milliseconds()
 		return result, nil
 	}
+	name := strings.TrimSpace(req.Name)
+	if legacy {
+		name = prev.Name
+		if name == "" {
+			name = "A6 API · 花花画布"
+		}
+	}
+	if name == "" || len([]rune(name)) > 80 || strings.ContainsAny(name, "\r\n\t") || strings.Contains(name, key) || strings.Contains(base, key) {
+		return result, errors.New("请填写 1 到 80 字的渠道名称，名称和地址不能包含密钥")
+	}
+	enabled := prev.ID == "" || prev.Enabled
+	additional := prev.Additional || !legacy && (prev.ID == "" || base != CanvasA6BaseURL)
 	local := false
-	_, err = cs.SaveChannel(actor, true, SaveChannelInput{
-		ID: prev.ID, Scope: ScopeSystem, Name: "A6 API · 花花画布", ProviderID: "*", BaseURL: CanvasA6BaseURL, ExecutionMode: "upstream",
-		DefaultModel: req.Models[0], Models: req.Models, Capabilities: caps, Enabled: true, AllowLocalEndpoint: &local,
+	view, err := cs.SaveChannel(actor, true, SaveChannelInput{
+		ID: prev.ID, Scope: ScopeSystem, Name: name, ProviderID: "*", BaseURL: base, ExecutionMode: "upstream",
+		DefaultModel: req.Models[0], Models: req.Models, Capabilities: caps, Enabled: enabled, AllowLocalEndpoint: &local,
+		additional: additional, copySourceID: req.SourceID, copyVersion: src.Version,
 		Credentials: map[string]string{"apiKey": key}, modelsSet: true, canvasA6: true, expectedVersion: prev.Version,
 	})
 	if err != nil {
-		return result, errors.New("未能保存 A6 渠道，请刷新后重试")
+		return result, errors.New("未能保存共享渠道，请刷新后重试")
 	}
+	result.ID = view.ID
 	result.Bound = true
 	return result, nil
 }

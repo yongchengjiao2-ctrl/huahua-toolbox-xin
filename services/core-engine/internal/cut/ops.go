@@ -346,6 +346,9 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.Hidden != nil {
 		t.Hidden = *a.Hidden
 	}
+	if a.Free != nil && t.Main && t.FreeOnly && !*a.Free {
+		return nil, errors.New("当前主轨联动已关闭，请直接指定片段位置")
+	}
 	if a.Free != nil && t.Main && t.Free != *a.Free {
 		t.Free = *a.Free
 		if !t.Free {
@@ -495,7 +498,7 @@ func sortClips(t *Track) {
 
 // packMain 让主轨片段首尾相接（磁吸）。moved 片段以它的 StartUs 决定插入顺序。
 func packMain(t *Track, moved string) {
-	if t.Free { // 磁吸关掉时只排序，不合拢
+	if t.Free || t.FreeOnly { // 磁吸关掉时只排序，不合拢
 		sortClips(t)
 		return
 	}
@@ -1099,7 +1102,7 @@ func opDeleteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 		t.Clips = kept
 		if t.magnetic() {
 			packMain(t, "")
-		} else if a.Ripple {
+		} else if a.Ripple && !t.FreeOnly {
 			for _, c := range t.Clips { // 一次删几段时都按原来的位置比较，后面的片段前移总长
 				start := c.StartUs
 				for _, span := range removedSpans {

@@ -303,6 +303,18 @@ func (s *Server) Handler() http.Handler {
 		n, err := s.E.CleanUploads()
 		reply(w, map[string]int64{"freed": n}, err)
 	})
+	api("POST /api/cut/projects/{id}/recover-media", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Rev int64 `json:"rev"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		report, err := s.E.RecoverMedia(ctx, r.PathValue("id"), body.Rev)
+		reply(w, report, err)
+	})
 	api("POST /api/cut/projects/{id}/media", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
 			Paths  []string     `json:"paths"`

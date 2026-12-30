@@ -11,7 +11,7 @@
  */
 import "./canvas.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Cpu, Pencil, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
+import { Activity, Copy, Cpu, Pencil, Plus, PlugZap, RefreshCw, Star, Trash2, Waypoints } from "lucide-react";
 import { Button, Card, Chip, Dialog, EmptyState, Input, Seg, Switch, Table, useToast, type Column } from "@hh/ui";
 import { request, buildUrl } from "@/api/client";
 import { PageHeader } from "@/components/PageHeader";
@@ -67,6 +67,7 @@ interface Catalog {
 }
 interface Channel {
   id: string;
+  version: number;
   canvasA6?: boolean;
   name: string;
   providerId: string;
@@ -92,13 +93,13 @@ export function CanvasPage() {
   const role = useAuth((s) => s.role);
   return (
     <div className="adm-page hc7">
-      <PageHeader title="模型与同步" subtitle="画布能用哪些模型、默认用哪个、多少积分，以及同步给画布引擎的情况" />
-      {role !== "super" ? <NoAccess page="canvas" label="模型与同步" /> : <CanvasAdmin />}
+      <PageHeader title="模型与同步" subtitle="渠道和文本模型与花花剪辑共用，在这里也能查看画布同步状态" />
+      {role !== "super" ? <NoAccess page="canvas" label="模型与同步" /> : <SharedModels showSync />}
     </div>
   );
 }
 
-function CanvasAdmin() {
+export function SharedModels({ showSync = false }: { showSync?: boolean }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [err, setErr] = useState("");
   const load = useCallback(async () => {
@@ -116,7 +117,7 @@ function CanvasAdmin() {
     <>
       <ChannelsSection onChanged={load} />
       <ModelsSection catalog={catalog} err={err} onChange={setCatalog} reload={load} />
-      <SyncSection initial={catalog?.sync} />
+      {showSync && <SyncSection initial={catalog?.sync} />}
     </>
   );
 }
@@ -134,7 +135,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
       setBusy(key);
       try {
         onChange(await request<Catalog>(BASE + path, { json }));
-        toast.show({ tone: "success", title: ok, description: "引擎在运行时已自动同步给画布" });
+        toast.show({ tone: "success", title: ok, description: "配置已更新，剪辑和画布共用文本模型设置" });
         return true;
       } catch (e) {
         toast.show({ tone: "danger", title: "没有保存", description: (e as Error).message });
@@ -269,7 +270,7 @@ function ModelsSection({ catalog, err, onChange, reload }: { catalog: Catalog | 
       padding="md"
       title="模型"
       icon={<Waypoints />}
-      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。只有上架的模型会同步给画布；每种能力一个默认模型。「看图」决定画布 Agent 能否把图片交给这个文本模型。` : "正在读取…"}
+      subtitle={catalog ? `共 ${catalog.models.length} 个，已上架 ${catalog.listedCount} 个。每种能力可指定一个默认模型。对话改片使用已上架的默认文本模型，图片、视频、音频由画布按能力调用。` : "正在读取…"}
       actions={
         <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={reload}>
           刷新
@@ -342,8 +343,8 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
   const [confirmNode, ask] = useConfirm();
   const [list, setList] = useState<Channel[] | null>(null);
   const [canBind, setCanBind] = useState(false);
-  const [editingA6, setEditingA6] = useState(false);
-  const a6 = list?.find((c) => c.canvasA6);
+  const [editing, setEditing] = useState<{ channel?: Channel; copy?: boolean } | null>(null);
+  const [query, setQuery] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [probes, setProbes] = useState<Record<string, ProbeResult | string>>({});
@@ -386,10 +387,10 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
     }
   };
   const remove = async (c: Channel) => {
-    if (!(await ask({ title: `删除渠道「${c.name}」？`, body: "删除后这个渠道的密钥一并删除，画布不再经它调用模型。此操作不能撤销。", confirm: "删除", tone: "danger" }))) return;
+    if (!(await ask({ title: `删除渠道「${c.name}」？`, body: "该渠道及其密钥将永久删除，剪辑和画布会停止使用它。同一地址的其他渠道不受影响。", confirm: "删除", tone: "danger" }))) return;
     setBusy("d:" + c.id);
     try {
-      await request(BASE + "/channels/delete", { json: { channelId: c.id } });
+      await request(BASE + "/channels/delete", { json: { channelId: c.id, version: c.version } });
       toast.show({ tone: "success", title: `已删除 ${c.name}` });
       await load();
       onChanged();
@@ -400,95 +401,64 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
     }
   };
 
-  const columns: Column<Channel>[] = [
-    {
-      key: "name",
-      title: "渠道",
-      render: (c) => (
-        <div className="hc7-model">
-          <span className="hc7-model__name">{c.name}</span>
-          <span className="hc7-model__key">{c.canvasA6 ? "api-a6api.asia" : c.providerId}</span>
-        </div>
-      ),
-    },
-    { key: "mode", title: "调用方式", width: 104, render: (c) => (c.executionMode === "upstream" ? <Chip size="sm" tone="success">真实接口</Chip> : <Chip size="sm">本地预演</Chip>) },
-    { key: "model", title: "默认模型", width: 180, mono: true, render: (c) => c.defaultModel || "—" },
-    { key: "count", title: "模型数", width: 72, align: "right", render: (c) => c.models?.length || 0 },
-    {
-      key: "probe",
-      title: "连通性",
-      width: 200,
-      render: (c) => {
-        const r = probes[c.id];
-        if (busy === "p:" + c.id) return <span className="hh-muted">正在探测…</span>;
-        if (!r) return <span className="hh-muted">未探测</span>;
-        if (typeof r === "string") return <Chip size="sm" tone="danger">{r}</Chip>;
-        return r.connected ? (
-          <Chip size="sm" tone="success" dot>
-            连通 · {r.latencyMs} ms
-          </Chip>
-        ) : (
-          <span className="hc7-probe-bad" title={r.diagnostic?.actionableHint || r.diagnostic?.upstreamMessage}>
-            <Chip size="sm" tone="danger" dot>
-              不通{r.diagnostic?.stage ? ` · ${r.diagnostic.stage}` : ""}
-            </Chip>
-          </span>
-        );
-      },
-    },
-    { key: "enabled", title: "启用", width: 64, render: (c) => <Switch size="sm" checked={c.enabled} disabled={!!busy} aria-label={`${c.enabled ? "停用" : "启用"} ${c.name}`} onChange={(v) => toggle(c, v)} /> },
-    {
-      key: "ops",
-      title: "操作",
-      width: 132,
-      render: (c) => (
-        <span className="hc7-ops">
-          <Button size="sm" variant="ghost" icon={<PlugZap />} disabled={!!busy} onClick={() => probe(c)}>
-            探测
-          </Button>
-          <Button size="sm" variant="ghost" icon={<Trash2 />} disabled={!!busy} aria-label={`删除 ${c.name}`} onClick={() => remove(c)} />
-        </span>
-      ),
-    },
-  ];
-
+  const channels = (list || []).filter(c => c.executionMode === "upstream" && c.id !== "sys-yingce-studio");
+  const matches = channels.filter(c =>
+    [c.name, c.baseUrl, ...(c.models || [])].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const active = channels.filter(c => c.enabled);
+  const unique = new Set(active.flatMap(c => c.models || [])).size;
   return (
-    <Card
-      padding="md"
-      title="渠道"
-      icon={<Cpu />}
-      subtitle={canBind ? "站长统一绑定 API，登录用户可使用已上架的模型。密钥由服务器加密保存。" : "请连接官网服务器并以站长身份登录后绑定 A6 API。"}
-      actions={
-        <div className="hc7-ops">
-          <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={load}>刷新</Button>
-          {canBind && <Button size="sm" variant="primary" icon={<PlugZap />} onClick={() => setEditingA6(true)} disabled={!!busy}>
-            {a6 ? "管理 A6 API" : "绑定 A6 API"}
-          </Button>}
-        </div>
-      }
-    >
+    <Card padding="md" title="共享渠道" icon={<Cpu />}
+      subtitle={canBind ? "同一接口可添加多个渠道。每条渠道可以独立选择模型和启停，密钥由服务器加密保存。" : "请连接官网服务器并使用站长账号管理渠道。"}
+      actions={<div className="hc7-ops">
+        <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => { void load(); onChanged(); }} disabled={!!busy}>刷新</Button>
+        <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setEditing({})} disabled={!canBind || !!busy}>添加渠道</Button>
+      </div>}>
       {confirmNode}
-      {editingA6 && <A6Dialog channel={a6} onClose={() => setEditingA6(false)} onBound={() => {
-        setEditingA6(false);
-        setProbes({});
-        toast.show({ tone: "success", title: "A6 已绑定，已通知画布同步模型" });
-        void load();
-        onChanged();
+      {editing && <ChannelDialog {...editing} onClose={() => setEditing(null)} onBound={() => {
+        setEditing(null); setProbes({}); setQuery("");
+        toast.show({ tone: "success", title: "渠道已保存", description: "剪辑和画布的模型目录已更新" });
+        void load(); onChanged();
       }} />}
-      {err && !list ? (
-        <EmptyState size="sm" icon={<Cpu />} tone="warning" title="渠道没有读到" reason={err} actions={<Button variant="secondary" icon={<RefreshCw />} onClick={load}>重新读取</Button>} />
-      ) : (
-        <Table
-          aria-label="画布渠道"
-          columns={columns}
-          rows={list || []}
-          rowKey={(c) => c.id}
-          loading={!list}
-          minWidth={820}
-          dense
-          empty={<EmptyState size="sm" icon={<Cpu />} title="还没有画布渠道" reason="没有渠道时画布用本地预演出图，不调用真实模型。" actions={null} />}
-        />
-      )}
+      {err && <p className="hc7-sync__err" role="alert">{err}</p>}
+      {list && <div className="hc7-channel-tools">
+        <Input value={query} onChange={e => setQuery(e.target.value)} aria-label="搜索渠道" placeholder="搜索名称、接口或模型" />
+        <span>已启用 {active.length} / {channels.length} 个渠道 · {unique} 个模型</span>
+      </div>}
+      {!list && !err && <p role="status" className="hh-muted">正在读取渠道…</p>}
+      {list && !matches.length && <EmptyState size="sm" icon={<Cpu />} title={query ? "没有匹配的渠道" : "还没有共享渠道"}
+        reason={query ? "换个名称、地址或模型试试。" : "添加一个兼容 OpenAI 的接口，再选择要开放的模型。"} actions={null} />}
+      <div aria-label="共享渠道列表" className="hc7-channels">
+        {matches.map(c => {
+          const status = probes[c.id];
+          const models = c.models?.length ? c.models : c.defaultModel ? [c.defaultModel] : [];
+          return <article key={c.id} aria-label={c.name} className={"hc7-channel" + (c.enabled ? "" : " is-disabled")}>
+            <div className="hc7-channel-info">
+              <div className="hc7-channel-title">
+                <strong>{c.name}</strong>
+                <Chip size="sm" dot tone={c.enabled ? "success" : "neutral"}>{c.enabled ? "已启用" : "已停用"}</Chip>
+                {!c.canvasA6 && <Chip size="sm">画布专用</Chip>}
+                <span>{models.length} 个模型</span>
+              </div>
+              <span className="hc7-model__key">{c.baseUrl || c.providerId}</span>
+              <div className="hc7-channel-models">{models.slice(0,6).map(id => <code key={id}>{id}</code>)}
+                {models.length > 6 && <span title={models.slice(6).join(" · ")}>另有 {models.length - 6} 个</span>}
+              </div>
+              {status && <div className={typeof status !== "string" && status.connected ? "hh-muted" : "hc7-sync__err"} role="status">
+                {typeof status === "string" ? status : status.connected ? `接口已连接 · ${status.latencyMs} ms` : status.diagnostic?.actionableHint || "接口未连接"}
+              </div>}
+            </div>
+            <div className="hc7-channel-actions">
+              <Switch size="sm" checked={c.enabled} disabled={!!busy} aria-label={`${c.enabled ? "停用" : "启用"} ${c.name}`} onChange={v => toggle(c,v)} />
+              <Button size="sm" variant="ghost" icon={<PlugZap />} disabled={!!busy} loading={busy === "p:"+c.id} onClick={() => probe(c)}>检测</Button>
+              {c.canvasA6 && canBind && <>
+                <Button size="sm" variant="secondary" icon={<Pencil />} disabled={!!busy} onClick={() => setEditing({ channel:c })}>管理模型</Button>
+                <Button size="sm" variant="ghost" icon={<Copy />} title="使用同一接口，另选模型" disabled={!!busy} onClick={() => setEditing({channel:c,copy:true})}>复制渠道</Button>
+              </>}
+              <Button size="sm" variant="ghost" className="hc7-delete" icon={<Trash2 />} disabled={!!busy} aria-label={`删除渠道 ${c.name}`} onClick={() => remove(c)}>删除渠道</Button>
+            </div>
+          </article>;
+        })}
+      </div>
     </Card>
   );
 }
@@ -496,24 +466,30 @@ function ChannelsSection({ onChanged }: { onChanged: () => void }) {
 type A6Model = { id: string; capability: Cap };
 type A6Check = { models?: A6Model[]; latencyMs: number; bound?: boolean; tested?: boolean };
 
-function A6Dialog({ channel, onClose, onBound }: {
+function ChannelDialog({ channel, copy = false, onClose, onBound }: {
+  copy?: boolean;
   channel?: Channel;
   onClose: () => void;
   onBound: () => void;
 }) {
   const [key, setKey] = useState("");
+  const [name, setName] = useState(channel ? channel.name + (copy ? " · 副本" : "") : "");
+  const [address, setAddress] = useState(channel?.baseUrl || "");
   const [models, setModels] = useState<A6Model[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const path = BASE + "/channels/a6";
+  const path = BASE + "/channels/shared";
   const target = new URL(buildUrl(path), location.href);
   const secure = target.protocol === "https:" || ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname);
-  const useStored = !!channel && !key.trim();
+  const baseUrl = address.trim().replace(/\/+$/, "");
+  const same = !!channel && baseUrl === channel.baseUrl;
+  const useStored = same && !key.trim();
+  const reset = () => { setModels([]); setSelected([]); setNote(""); setFilter(""); setError(""); };
   const shown = models.filter(m => (m.id + " " + CAP_LABEL[m.capability]).toLowerCase().includes(filter.trim().toLowerCase()));
-  const run = async (action: "check" | "test" | "bind", model?: string) => {
+  const run = async (action: "check" | "stream" | "bind", model?: string) => {
     if (busy || !secure) return;
     setBusy(model || action);
     setNote("");
@@ -521,7 +497,13 @@ function A6Dialog({ channel, onClose, onBound }: {
     try {
       const result = await request<A6Check>(path, {
         redirect: "error",
-        json: { action, useStored, apiKey: useStored ? undefined : key.trim(), models: model ? [model] : selected },
+        json: {
+          action, useStored, name: name.trim(), baseUrl, apiKey: useStored ? undefined : key.trim(),
+          channelId: copy ? undefined : channel?.id,
+          sourceChannelId: copy && useStored ? channel?.id : undefined,
+          version: !copy || useStored ? channel?.version : undefined,
+          models: model ? [model] : selected,
+        },
       });
       if (action === "bind") {
         if (!result.bound) throw new Error("绑定未完成，请重新校验。");
@@ -529,15 +511,15 @@ function A6Dialog({ channel, onClose, onBound }: {
         onBound();
         return;
       }
-      if (action === "test") {
+      if (action === "stream") {
         if (!result.tested) throw new Error("没有收到模型回复。");
-        setNote(model + " 已返回有效文本，耗时 " + result.latencyMs + " 毫秒。");
+        setNote(model + " 流式测试通过，耗时 " + result.latencyMs + " 毫秒。");
         return;
       }
       const next = result.models || [];
       if (!next.length) throw new Error("没有可选模型。");
       setModels(next);
-      setSelected((channel?.models || []).filter(id => next.some(m => m.id === id)));
+      setSelected((copy ? [] : channel?.models || []).filter(id => next.some(m => m.id === id)));
       setNote("密钥校验通过，读取到 " + next.length + " 个候选模型。");
     } catch (e) {
       setError((e as Error).message || "请求失败，请重试。");
@@ -547,26 +529,33 @@ function A6Dialog({ channel, onClose, onBound }: {
   };
 
   return (
-    <Dialog open title={channel ? "管理 A6 API" : "绑定 A6 API"} width={580} onClose={() => !busy && onClose()}
+    <Dialog open title={copy ? "复制渠道" : channel ? "管理渠道与模型" : "添加渠道"} width={650} onClose={() => !busy && onClose()}
       footer={<>
         <Button variant="ghost" disabled={!!busy} onClick={onClose}>取消</Button>
-        <Button variant="primary" disabled={!!busy || !selected.length || selected.length > 128 || !secure} onClick={() => run("bind")}>
-          {busy === "bind" ? "正在绑定…" : "绑定并启用" + (selected.length ? "（" + selected.length + "）" : "")}
+        <Button variant="primary" disabled={!!busy || !name.trim() || !selected.length || selected.length > 128 || !secure} onClick={() => run("bind")}>
+          {busy === "bind" ? "正在保存…" : (channel && !copy ? "保存修改" : "添加并启用") + (selected.length ? "（" + selected.length + "）" : "")}
         </Button>
       </>}>
       <div className="hc7-a6">
-        <div>接口地址 <code>https://api-a6api.asia/v1</code></div>
-        <p className="hh-muted">密钥仅提交到 <strong>{target.host}</strong>。绑定后，全体登录用户共用所选模型的上游额度，已有下架设置继续生效。</p>
+        <label className="hc7-field">渠道名称
+          <Input value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="例如 A6 · 对话" disabled={!!busy} autoFocus />
+        </label>
+        <label className="hc7-field">接口地址
+          <Input value={address} onChange={e => { setAddress(e.target.value); reset(); }} type="url" spellCheck={false}
+            placeholder="https://api-a6api.asia/v1" autoComplete="off" disabled={!!busy} maxLength={512} />
+        </label>
+        <p className="hh-muted">{copy && same ? "将复用同一接口的密钥，请为新渠道选择模型。" :
+          channel && !same ? "接口地址已改变，请重新填写密钥。" : "支持 OpenAI 兼容接口。密钥由 " + target.host + " 加密保存，仅用于填写的接口。"}</p>
         {!secure && <p role="alert" className="hc7-sync__err">请先连接 HTTPS 站长后台。</p>}
-        <label className="u6-field">
+        <label className="hc7-field">
           <span>API 密钥</span>
           <Input type="password" autoComplete="new-password" spellCheck={false} maxLength={4096} value={key}
-            placeholder={channel ? "留空沿用已绑定密钥，输入新密钥可替换" : "输入 A6 API 密钥"}
+            placeholder={same ? "留空复用已绑定密钥，也可以填写新密钥" : "输入 API 密钥"}
             disabled={!!busy || !secure}
-            onChange={e => { setKey(e.target.value); setModels([]); setSelected([]); setNote(""); setFilter(""); setError(""); }} />
+            onChange={e => { setKey(e.target.value); reset(); }} />
         </label>
         <div className="hc7-a6__check">
-          <Button variant="secondary" icon={<PlugZap />} disabled={!!busy || (!useStored && !key.trim()) || !secure} onClick={() => run("check")}>
+          <Button variant="secondary" icon={<PlugZap />} disabled={!!busy || !baseUrl || (!useStored && !key.trim()) || !secure} onClick={() => run("check")}>
             {busy === "check" ? "正在校验…" : "校验并读取模型"}
           </Button>
           {note && <span role="status">{note}</span>}
@@ -583,14 +572,14 @@ function A6Dialog({ channel, onClose, onBound }: {
                   <span>{m.id}</span>
                 </label>
                 <span className="hh-muted">{CAP_LABEL[m.capability]}</span>
-                {m.capability === "text" && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => run("test", m.id)}>
-                  {busy === m.id ? "测试中…" : "测试生成"}
+                {m.capability === "text" && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => run("stream", m.id)}>
+                  {busy === m.id ? "测试中…" : "测试流式"}
                 </Button>}
               </div>
             ))}
             {!shown.length && <div className="hc7-a6__row">没有匹配的模型</div>}
           </div>
-          <p className="hh-muted">最多选 128 个模型。类型按名称识别，请确认上游支持对应接口。每次「测试生成」会发起一次简短的真实文本请求，可能产生费用。</p>
+          <p className="hh-muted">可选 1 至 128 个模型。「测试流式」会消耗上游额度。改片在输出开始前遇到流式故障时，最多再试一个同地址的已上架文本模型。</p>
         </>}
       </div>
     </Dialog>

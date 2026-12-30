@@ -17,7 +17,7 @@ import { skillName, useAgentSkill } from "@/lib/agentSkill";
 import { testPlan } from "./releasePrice";
 import { PublishedAgent } from "./PublishedAgent";
 import { ask } from "@/fx/confirm";
-import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, RefreshCw, Square, Trash2, LoaderCircle, Pause, Play, Clock3 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@hh/ui";
 import { api, planSoundUrl } from "@/lib/api";
@@ -347,7 +347,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
           </div>
         )}
         hint={plan.dialogExport && plan.status === "done" && total > 1 ? "撤销剪辑不会删除已导出的文件" : state === "confirm" ? (audioPreview ? `共 ${audioPreview} 条` : undefined) : state === "running" && plan.status !== "queued" ? "停止后时间线回到执行前" : state === "done" && onTop ? (plan.offerExport ? "播放看看，满意就导出" : "播放看看，不满意可以整组撤销") : undefined}
-        controls={state === "running" && plan.status !== "queued" && <RunControls paused={plan.status === "paused"} pace={plan.pace}
+        controls={state === "running" && plan.status !== "queued" && <RunControls pinned={plan.source === "对话改片"} paused={plan.status === "paused"} pace={plan.pace}
           act={(a, v) => a === "pace" ? void api.planPace(plan.id, v!).catch((e) => useCut.getState().toast(e.message, "info"))
             : a === "finish" ? void api.planFinish(plan.id).catch((e) => useCut.getState().toast(e.message, "info")) : void planAction(plan.id, a)} />}
         actions={
@@ -358,7 +358,7 @@ export function PlanCard({ plan, compact, audioPreview }: { plan: EditPlan; comp
             <button type="button" className="btn go plan-apply" disabled={approving} onClick={() => void approve(!!plan.dialogExport && total === 1)}>
               {plan.dialogExport ? (total === 1 ? "确认导出" : "仅应用") : plan.manual && !plan.taskId ? "应用" : "执行"}
             </button>
-          </> : state === "running" ? plan.status === "queued" && <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>取消排队</button> : <>
+          </> : state === "running" ? plan.source !== "对话改片" && plan.status === "queued" && <button type="button" className="btn" onClick={() => planAction(plan.id, "stop")}>取消排队</button> : <>
             {onTop && !plan.undone && <button type="button" className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}>撤销整组</button>}
             {onTop && state === "done" && !plan.undone && plan.exportLater &&
               <button type="button" className="btn go confirm-later" disabled={approving} onClick={async () => {
@@ -391,7 +391,7 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
   if (m.role === "user") {
     return (
       <div className="cm user">
-        {!!m.selection?.length && <div className="chat-refs">{m.selection.map((id) => <span key={id} className="chat-token">{clipLabel(id)}</span>)}</div>}
+        {!!m.selection?.length && <div className="chat-refs">{m.selection.length > 4 ? <span className="chat-token" title={m.selection.map(id=>clipLabel(id)).join("、")}>已选 {m.selection.length} 个片段</span> : m.selection.map((id) => <span key={id} className="chat-token">{clipLabel(id)}</span>)}</div>}
         <div className="bb">{m.text}</div>
       </div>
     );
@@ -491,6 +491,58 @@ function SpeechInstall({ retry = false }: { retry?: boolean }) {
 }
 const sentFields = "发送改片指令、选区、时间线参数和本草稿最近的对话。提及剧本时会附上已保存的剧本，素材文件留在本机。";
 
+// Keep the controls pinned to the composer edge, even when the plan scrolls out of view.
+// A generation can only be stopped. Only the local plan runner supports pause/resume.
+function DialogActivity({ plan, stage, starting }: { plan?: EditPlan; stage?: string; starting: boolean }) {
+  const [seconds, setSeconds] = useState(0);
+  const [acting, setActing] = useState(false);
+  const paused = plan?.status === "paused";
+  const queued = plan?.status === "queued";
+  useEffect(() => {
+    if (paused) return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const n = Math.floor((performance.now() - last) / 1000);
+      if (n > 0) { last += n * 1000; setSeconds(s => s + n); }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [paused]);
+  const done = plan?.steps.filter(s => s.status === "done" || s.status === "skipped").length ?? 0;
+  const total = plan?.steps.length ?? 0;
+  const label = paused ? "已暂停" : queued ? "等待执行" : plan ? "正在应用" : starting ? "正在发送" : "正在改片";
+  const detail = plan ? (queued ? "等待上一项任务完成" :
+    plan.steps.find(s => s.status === "running")?.label || plan.steps.find(s => s.status === "waiting")?.label || "正在保存时间线")
+    : stage || (starting ? "正在提交改片指令" : "正在准备改片方案");
+  const act = async (action: "pause" | "resume" | "stop") => {
+    if (acting) return;
+    setActing(true);
+    try {
+      if (plan) await useCut.getState().planAction(plan.id, action);
+      else await useCut.getState().stopChat();
+    } finally { setActing(false); }
+  };
+  const Icon = paused ? Pause : queued ? Clock3 : LoaderCircle;
+  return <div className={"dialog-activity" + (paused ? " is-paused" : "")}>
+    <div className="dialog-activity-title">
+      <Icon className={!paused && !queued ? "is-running" : ""} size={16} aria-hidden />
+      <strong role="status">{label}</strong>
+      {total > 0 && <span>已完成 {done}/{total} 步</span>}
+      <time aria-label="本轮用时">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</time>
+    </div>
+    <div className="dialog-activity-detail" title={detail}>{detail}</div>
+    {total > 0 && <progress aria-label="写入时间线进度" value={done} max={total} />}
+    <div className="dialog-activity-controls">
+      {plan && !queued && <button className="btn activity-pause" type="button" disabled={acting}
+        onClick={() => void act(paused ? "resume" : "pause")}>
+        {paused ? <><Play />继续</> : <><Pause />暂停</>}
+      </button>}
+      <button className="btn activity-stop" type="button" disabled={acting || starting}
+        title={plan && !queued ? "停止并撤回本轮未完成的剪辑" : undefined}
+        onClick={() => void act("stop")}><Square fill="currentColor" />{queued ? "取消排队" : plan ? "停止执行" : "停止生成"}</button>
+    </div>
+  </div>;
+}
+
 function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const project = useCut(s => s.project);
   const chat = useCut(s => s.chat?.projectId === pid ? s.chat : undefined);
@@ -502,7 +554,10 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
   const [reload, setReload] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
-  const busy = sending || !!chat?.busy;
+  const chatPlans = plans.filter(p => p.projectId === pid && p.source === "对话改片");
+  const running = chatPlans.find(p => p.status === "running" || p.status === "paused") || chatPlans.find(p => p.status === "queued");
+  const generating = sending || !!chat?.busy;
+  const busy = generating || !!running;
   const entries = chat?.messages || [];
   const hasClip = !!project?.tracks.some(track => track.clips.length > 0);
   const direct = useCut(s => !!s.settings.dialogAutoApply);
@@ -546,7 +601,6 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     if (busy || !(await ask({ title: "清空当前草稿的对话记录？", ok: "清空", danger: true }))) return;
     if (useCut.getState().project?.id === pid) await useCut.getState().resetChat();
   };
-  const chatPlans = plans.filter(p => p.projectId === pid && p.source === "对话改片");
   return <div className="agent cut-dialog" hidden={!visible}>
     <div className="chat-body" ref={scroll} role="log" aria-label="改片对话记录">
       {!entries.length && <div className="chat-hello">
@@ -565,7 +619,7 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
         </Fragment>;
       })}
       {chatPlans.filter(p => !entries.some(m => m.planId === p.id) && p.status !== "discarded").map(p => <PlanCard key={p.id} plan={p} compact />)}
-      {busy && (visible && chat?.busy && chat.live && project ?
+      {generating && !running && (visible && chat?.busy && chat.live && project ?
         <DialogStream project={project} chat={chat} /> :
         <div role="status" className="dialog-hint">{chat?.stage || "正在准备改片方案…"}</div>)}
     </div>
@@ -573,18 +627,20 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
       <span>{status.message}</span>
       <button className="btn ghost" onClick={() => { setStatus(undefined); setReload(n => n + 1); }}><RefreshCw size={13} /> 重试</button>
     </div>}
+    {busy ? <DialogActivity key={running?.id || "generating"} plan={running} stage={chat?.stage}
+      starting={!running && !chat?.busy} /> : <>
     <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
       <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
     </button>
     {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"
       skill={<span className="dialog-model" title={status?.model}>{status?.model || "对话改片"}</span>}
-      send={busy ? <button type="button" className="btn ic" title="停止生成" aria-label="停止生成" onClick={() => void useCut.getState().stopChat()}><Square /></button>
-        : <ChatSend scope={sentFields} reason={reason} price="不扣积分" onSend={() => void send()} />}
+      send={<ChatSend scope={sentFields} reason={reason} price="不扣积分" onSend={() => void send()} />}
       foot={<><span>{canStart ? "Enter 发送，Shift + Enter 换行" : "先导入视频"}</span><i />
         <button className="btn ghost dialog-hear" type="button" aria-expanded={speechOpen} onClick={() => setSpeechOpen(!speechOpen)}>本机听写</button>
         <button className="btn icon" type="button" title="新对话" aria-label="新对话" disabled={busy || !entries.length} onClick={reset}><MessageSquarePlus /></button></>}
     />
+    </>}
   </div>;
 }
 

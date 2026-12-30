@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 type personalBinding struct {
@@ -21,7 +22,9 @@ type personalEntry struct {
 	path, blob string
 }
 type personalLibrary struct {
-	once    sync.Once
+	scan    sync.Mutex
+	loaded  bool
+	retry   time.Time
 	mu      sync.RWMutex
 	binding personalBinding
 	files   []personalEntry
@@ -70,19 +73,31 @@ func (m *MusicLib) personalConfig() string {
 }
 func (m *MusicLib) loadPersonal() {
 	l := &m.personal
-	l.once.Do(func() {
-		b, err := os.ReadFile(m.personalConfig())
-		if os.IsNotExist(err) {
-			return
-		}
-		if err == nil {
-			_, err = m.bindPersonal(string(b), false)
-		}
-		if err != nil {
-			l.binding.Path = string(b)
-			l.err = err
-		}
-	})
+	l.scan.Lock()
+	defer l.scan.Unlock()
+	if l.loaded && (l.retry.IsZero() || time.Now().Before(l.retry)) {
+		return
+	}
+	l.loaded = true
+	b, err := os.ReadFile(m.personalConfig())
+	if os.IsNotExist(err) {
+		return
+	}
+	path := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
+	if err == nil {
+		_, err = m.scanPersonal(path, false)
+	}
+	if err == nil {
+		l.retry = time.Time{}
+		return
+	}
+	// A share may still be reconnecting immediately after login. Keep the
+	// binding and allow the next library request to refresh it.
+	l.retry = time.Now().Add(10 * time.Second)
+	l.mu.Lock()
+	l.binding.Path = path
+	l.err = err
+	l.mu.Unlock()
 }
 
 // Only the folder explicitly picked by the user may be indexed, including
@@ -112,6 +127,17 @@ func personalKind(name string, tags []string, size int64) string {
 }
 
 func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error) {
+	l := &m.personal
+	l.scan.Lock()
+	defer l.scan.Unlock()
+	info, err := m.scanPersonal(path, save)
+	if save && err == nil {
+		l.loaded = true
+		l.retry = time.Time{}
+	}
+	return info, err
+}
+func (m *MusicLib) scanPersonal(path string, save bool) (personalBinding, error) {
 	path = strings.TrimSpace(path)
 	var files []personalEntry
 	ids := map[string]int{}

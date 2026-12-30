@@ -222,13 +222,8 @@ export const NAV: { title: string; pages: NavPage[] }[] = [
 export const PAGES: NavPage[] = NAV.flatMap((g) => g.pages);
 export const pageOf = (k: string) => PAGES.find((p) => p.key === k);
 
-/** 旧版后台地址（同源 /admin/?legacy=1）。新版在 /admin/next/ 下，开发服务器下也指向本机后台。
- * UI-06：旧版 tab 已迁到新版的，默认直接进新版对应页面（通知「去处理」、总览待办等）；force 时一定回旧版 */
-export function legacyUrl(hash = "overview", force = false) {
-  // 「overview」用于登录页、总览出错时的「打开旧版」，一律回旧版
-  if (!force && hash !== "overview") {
-    const r = mapLegacy(hash);
-    if (r && MIGRATED.has(r.page)) return hashOf(r);
-  }
-  return "/admin/?legacy=1#" + hash;
+/** Map retained notification and task identifiers to the current console only. */
+export function legacyUrl(hash = "overview") {
+  const r = mapLegacy(hash);
+  return r && MIGRATED.has(r.page) ? hashOf(r) : hashOf({ page: "overview" });
 }

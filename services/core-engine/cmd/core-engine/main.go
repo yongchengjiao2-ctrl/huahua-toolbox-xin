@@ -57,7 +57,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.32"
+var buildVersion = "6.9.33"
 
 type ctxKey int
 
@@ -76,7 +76,8 @@ type AppConfig struct {
 	YingceOnly             bool
 	FirstMonthFreeNoPoints bool // 后台没有设置过积分收费开关时的默认值（来自环境变量）
 	HTTPClient             *http.Client
-	soundPipeline          func(*soundgw.ServiceOptions) // 只有测试会设置
+	soundPipeline          func(*soundgw.ServiceOptions)                         // 只有测试会设置
+	runtimeSetup           func(*runtimehub.ManagerOptions, *ttsruntime.Options) // 仅用于隔离测试的本机运行环境
 }
 
 type AppComponents struct {
@@ -457,10 +458,18 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		}
 	}
 	// M18: Unified FFmpeg & TTS Runtime Hub (initialized before editing/creation for hot toolchain discovery)
-	rtMgr, err := runtimehub.NewManager(runtimehub.ManagerOptions{
+	runtimeOpts := runtimehub.ManagerOptions{
 		DataDir:    cfg.DataDir,
 		HTTPClient: cfg.HTTPClient,
-	})
+	}
+	ttsOpts := ttsruntime.Options{
+		DataDir: filepath.Join(cfg.DataDir, "ttsruntime"),
+		Mode:    mode,
+	}
+	if cfg.runtimeSetup != nil {
+		cfg.runtimeSetup(&runtimeOpts, &ttsOpts)
+	}
+	rtMgr, err := runtimehub.NewManager(runtimeOpts)
 	if err != nil {
 		return nil, fmt.Errorf("init runtimehub manager: %w", err)
 	}
@@ -471,11 +480,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	}
 
 	// R3: Real Local TTS Runtime Manager (Index-TTS2 7860 + VoxCPM2 8808 + GPU VRAM cooperation + Gradio bridge)
-	ttsMgr := ttsruntime.NewManager(ttsruntime.Options{
-		RuntimeMgr: rtMgr,
-		DataDir:    filepath.Join(cfg.DataDir, "ttsruntime"),
-		Mode:       mode,
-	})
+	ttsOpts.RuntimeMgr = rtMgr
+	ttsMgr := ttsruntime.NewManager(ttsOpts)
 	ttsruntime.SetDefaultManager(ttsMgr)
 	if mode == "local" && !cfg.YingceOnly && flag.Lookup("test.v") == nil && strings.TrimSpace(os.Getenv("HUAHUA_DISABLE_TTS_AUTOSTART")) != "1" {
 		go func() {
@@ -3822,12 +3828,12 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 	registerApplications(mux, apps, memberEngine)
 	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
 	registerOpsBoard(mux, apps, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
- registerResources(mux,apps,portalSvc,cutGateway)
+	registerResources(mux, apps, portalSvc, cutGateway)
 	prices := pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway, SoundFeatures: sound.Features}
- registerPricing(mux, prices)
- if mode=="server" {
-  registerCutDialog(mux, cfg.DataDir, prices, yingceChannels, yingcePricing)
- }
+	registerPricing(mux, prices)
+	if mode == "server" {
+		registerCutDialog(mux, cfg.DataDir, prices, yingceChannels, yingcePricing)
+	}
 	addSoundReceipts(cutGateway, sound)
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {

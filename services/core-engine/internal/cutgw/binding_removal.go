@@ -100,3 +100,15 @@ func (g *Gateway) removeChannel(path string, d channelFile, i int) (int, any) {
 	}
 	return 200, map[string]bool{"ok": true}
 }
+
+// DeleteArchivedChannel is limited to credential cleanup on the retired
+// gateway. It cannot create, reactivate, test, or route a legacy channel.
+func (g *Gateway) DeleteArchivedChannel(id string, rev int64) (int, any) {
+	if !g.MCPOnly() {
+		return 403, "仅支持清理已经停用的剪辑渠道"
+	}
+	if !routeID.MatchString(id) || rev < 1 {
+		return 400, "请选择要删除的渠道并刷新版本"
+	}
+	return g.channelSave("DELETE", Channel{ID: id, Rev: rev}, "", false, "", false)
+}

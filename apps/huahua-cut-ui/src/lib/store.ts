@@ -456,7 +456,7 @@ export const useCut = create<State>((put, get) => {
 
   async stopChat() {
     const p = get().project;
-    if (p) await api.chatStop(p.id).catch(() => undefined);
+    if (p) await api.chatStop(p.id).catch(e => get().toast(e.message || "停止生成失败，请重试", "err"));
   },
 
   async resetChat() {
@@ -621,6 +621,15 @@ export const useCut = create<State>((put, get) => {
     if (get().aiElsewhere?.id === id) set({ aiElsewhere: undefined });
     crewFollow.to = undefined;
     set({ view: "editor", project: r.project, history: r.history, inside: [], selection: [], mediaSel: [], folderSel: [], playheadUs: at?.playheadUs ?? 0, playing: false, plans: plans.plans, tasks: others, agentOpen: get().agentOpen || (!localStorage.getItem(DOCK_COLLAPSED) && innerWidth >= 1200), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, agentRuns: [], hoverPlan: undefined });
+    if (r.project.media.length) {
+      void api.recoverMedia(id, r.project.rev).then(async ({count,missing})=>{
+        if (get().project?.id!==id || seq!==openSeq) return;
+        if (count) {
+          await get().reloadProject(true);
+          if (get().project?.id===id) get().toast(`已重新连接 ${count} 份素材${missing ? `，另有 ${missing} 份仍离线` : ""}`, "info");
+        }
+      }).catch(()=>undefined);
+    }
     void syncAgentRuns();
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))

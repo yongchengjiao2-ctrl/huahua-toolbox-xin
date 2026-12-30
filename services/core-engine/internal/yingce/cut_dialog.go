@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The dialog is bound to an explicitly selected A6 text model. Never reroute
+// The dialog uses the shared, enabled text catalog and its default. Never reroute
 // the site's credential to a legacy editor channel or a client-supplied URL.
 func (cs *ChannelStore) CutDialogModel(ps *PricingStore) string {
 	if cs == nil {
@@ -18,7 +18,7 @@ func (cs *ChannelStore) CutDialogModel(ps *PricingStore) string {
 	var fallback string
 	defaults := CanvasDefaultModelMap(BuildCanvasModelCatalog(ps, cs, cs.registry))
 	for _, rec := range cs.ListActiveUpstreamChannels() {
-		if !rec.CanvasA6 || rec.Scope != ScopeSystem || rec.BaseURL != CanvasA6BaseURL {
+		if !rec.CanvasA6 || rec.Scope != ScopeSystem || rec.ExecutionMode != "upstream" {
 			continue
 		}
 		for _, id := range rec.Models {
@@ -36,41 +36,68 @@ func (cs *ChannelStore) CutDialogModel(ps *PricingStore) string {
 	return fallback
 }
 
-func (cs *ChannelStore) cutDialogClient(ps *PricingStore, model string) (*http.Client, string, error) {
-	unavailable := errors.New("没有可用的对话改片模型")
+type dialogRoute struct {
+	channelID, base, model string
+	version                int64
+}
+
+// Resolve a channel and its credential together. No client-provided host or
+// channel can take part in server-side failover.
+func (cs *ChannelStore) dialogRoutes(ps *PricingStore, model string) []dialogRoute {
 	if model == "" || cs.CutDialogModel(ps) != model {
-		return nil, "", unavailable
+		return nil
 	}
-	var channelID string
+	var primary dialogRoute
+	var others []dialogRoute
 	for _, rec := range cs.ListActiveUpstreamChannels() {
-		if rec.CanvasA6 && rec.Scope == ScopeSystem && rec.BaseURL == CanvasA6BaseURL {
-			for _, id := range rec.Models {
-				if model == id {
-					channelID = rec.ID
-					break
-				}
+		if !rec.CanvasA6 || rec.Scope != ScopeSystem || rec.ExecutionMode != "upstream" {
+			continue
+		}
+		if base, err := sharedChannelBase(rec.BaseURL); err != nil || base != rec.BaseURL {
+			continue
+		}
+		for _, id := range rec.Models {
+			if _, err := canvasA6Provider(id, CapabilityText, ps); err != nil {
+				continue
+			}
+			r := dialogRoute{rec.ID, rec.BaseURL, id, rec.Version}
+			if id == model && primary.model == "" {
+				primary = r
+			} else {
+				others = append(others, r)
 			}
 		}
-		if channelID != "" {
-			break
+	}
+	if primary.model == "" {
+		return nil
+	}
+	out := []dialogRoute{primary}
+	// Prefer other explicitly bound models under the same credential. A
+	// duplicate channel at the identical endpoint may have a different key.
+	for _, same := range []bool{true, false} {
+		for _, r := range others {
+			if r.base == primary.base && (r.channelID == primary.channelID) == same {
+				out = append(out, r)
+			}
 		}
 	}
-	if channelID == "" {
-		return nil, "", unavailable
+	return out
+}
+
+func (cs *ChannelStore) dialogCredentials(route dialogRoute) (*http.Client, string, error) {
+	rec, creds, err := cs.ResolveForTaskWithModel("", route.channelID, "a6api-chat", route.model)
+	if err != nil || rec == nil || !rec.CanvasA6 || !rec.Enabled || rec.Version != route.version || rec.BaseURL != route.base || creds["apiKey"] == "" {
+		return nil, "", errSharedChanged
 	}
-	rec, creds, err := cs.ResolveForTaskWithModel("", channelID, "a6api-chat", model)
-	if err != nil || !rec.CanvasA6 || rec.BaseURL != CanvasA6BaseURL || creds["apiKey"] == "" {
-		return nil, "", unavailable
-	}
-	key := creds["apiKey"]
 	cs.mu.RLock()
 	client := cs.httpClient
 	cs.mu.RUnlock()
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return client, key, nil
+	return client, creds["apiKey"], nil
 }
+
 func cutDialogBody(model, system, input string, stream bool) *bytes.Reader {
 	raw, _ := json.Marshal(map[string]any{"model": model, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": input}}, "stream": stream, "max_tokens": 4096, "response_format": map[string]string{"type": "json_object"}})
 	return bytes.NewReader(raw)
@@ -78,7 +105,11 @@ func cutDialogBody(model, system, input string, stream bool) *bytes.Reader {
 
 // Keep the original single-response contract for installed pre-v2 clients.
 func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore, model, system, input string) (string, error) {
-	client, key, err := cs.cutDialogClient(ps, model)
+	routes := cs.dialogRoutes(ps, model)
+	if len(routes) == 0 {
+		return "", errors.New("没有可用的对话改片模型")
+	}
+	client, key, err := cs.dialogCredentials(routes[0])
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +122,7 @@ func (cs *ChannelStore) CompleteCutDialog(ctx context.Context, ps *PricingStore,
 			FinishReason string `json:"finish_reason"`
 		}
 	}
-	if err := requestCanvasA6(ctx, client, key, http.MethodPost, "/chat/completions", cutDialogBody(model, system, input, false), &result); err != nil {
+	if err := requestCanvasA6(ctx, client, routes[0].base, key, http.MethodPost, "/chat/completions", cutDialogBody(model, system, input, false), &result); err != nil {
 		if errors.Is(err, errA6CheckIn) {
 			return "", errors.New("模型渠道今天还未打卡，请联系站长后再试")
 		}

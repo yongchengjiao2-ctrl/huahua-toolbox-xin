@@ -803,3 +803,28 @@ select.sel, .insp .sel { height: 28px; border: 0; border-radius: 7px; background
 .ps-box label em { margin-left: 8px; font-style: normal; font-size: 11px; color: var(--hh-warning-text); }
 .ps-box label small { display: block; margin-top: 2px; color: var(--hh-text-3); font-size: var(--hh-fs-12); }
 .ps-box .ft { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--hh-border); }
+
+/* 片段属性用单行标签切换，窄面板支持滚轮和键盘。 */
+.ins-categories { display:flex; align-items:stretch; flex:none; min-width:0; height:42px; border-bottom:1px solid var(--hh-border); padding:0 4px 0 17px; }
+.ins-categories [role=tablist] { min-width:0; flex:1; display:flex; overflow-x:auto; scrollbar-width:none; scroll-padding:4px; }
+.ins-categories [role=tablist]::-webkit-scrollbar { display:none; }
+.ins-categories button { position:relative; flex:none; display:inline-flex; align-items:center; justify-content:center; padding:0 3px; font-size:var(--hh-fs-12,12px); line-height:1; white-space:nowrap; color:var(--hh-text-2); background:none; border:0; border-radius:0; }
+.ins-categories [role=tab] { flex-grow:1; }
+.ins-categories button:hover, .ins-categories [aria-selected=true] { color:var(--hh-text); }
+.ins-categories [aria-selected=true] { font-weight:650; }
+.ins-categories [aria-selected=true]::after { content:""; position:absolute; bottom:0; height:2px; background:var(--hh-text); left:3px; right:3px; }
+.ins-categories > button { width:22px; padding:0; }
+.ins-categories svg { width:15px; height:15px; }
+.ins-categories .dot { position:absolute; top:6px; right:1px; background:var(--hh-go-text); height:4px; width:4px; border-radius:50%; }
+.ins-categories + .ins-h { padding:8px 14px 6px; align-items:center; }
+.ins-categories + .ins-h h3 { font-size:var(--hh-fs-12); font-weight:500; color:var(--hh-text-2); }
+.ins-categories ~ .panel-body .grp__b { padding-top:8px; }
+.ag .ag-tabs .hh-tabs__bar { display:flex; min-width:0; gap:8px; padding-inline:29px 9px; }
+.is-floating .ag .ag-tabs .hh-tabs__bar, .is-phone .ag .ag-tabs .hh-tabs__bar { padding-inline-start:12px; }
+.ag-tabs .hh-tabs__list { min-width:0; flex:1 1 auto; overflow-x:auto; scrollbar-width:none; }
+.ag-tabs .hh-tabs__list::-webkit-scrollbar { display:none; }
+.ag-tabs .hh-tabs__list .hh-tabs__tab { flex:0 0 auto; width:max-content; min-width:max-content; white-space:nowrap; overflow:visible; display:inline-flex; align-items:center; gap:5px; }
+.ag-tabs .hh-tabs__tab > span { flex:none; position:static; display:inline-flex; align-items:center; line-height:1.35; }
+.ag-tabs .hh-tabs__extra { flex:none; position:static; }
+.ag-tabs .ag-status i { flex:none; }
+.retry-thumb { color:var(--hh-text-2); font-size:12px; padding:6px; background:var(--hh-field); border-radius:6px; }

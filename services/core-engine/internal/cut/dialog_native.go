@@ -78,6 +78,9 @@ func (d *dialogDraft) precise(a cutjob.Action, c *Clip, t *Track, command string
 	if !t.Main {
 		return nil
 	}
+	if t.FreeOnly {
+		return nil
+	}
 	if t.Free {
 		if a.Kind == "speed" && joinGaps.MatchString(command) {
 			d.notes = append(d.notes, "本次开启主轨联动以合拢空隙，撤销会一起恢复。")
@@ -137,7 +140,7 @@ func (d *dialogDraft) classic(a cutjob.Action, command string) error {
 	}
 	label := dialogStep(p, a)
 	op := ops[0]
-	if a.Kind == "delete" && joinGaps.MatchString(command) {
+	if a.Kind == "delete" && !t.FreeOnly && joinGaps.MatchString(command) {
 		label = "删除 " + secs(c.StartUs) + " 处的片段并合拢"
 		op = mustOp("delete_clips", map[string]any{"clipIds": []string{a.ClipID}, "ripple": true})
 	}
@@ -181,6 +184,8 @@ func (e *Engine) planDialog(ctx context.Context, login soundSession, p *Project,
 		}
 		var err error
 		switch a.Kind {
+		case "tighten":
+			err = e.dialogTighten(ctx, d, t, stage)
 		case "assemble":
 			err = e.dialogAssembly(ctx, d, t, a.Scope == "dedupe", stage)
 		case "export":
@@ -221,6 +226,13 @@ func (e *Engine) planDialog(ctx context.Context, login soundSession, p *Project,
 				if tr == nil || tr.Locked {
 					return nil, "", errors.New("目标片段所在轨道已锁定，请解锁后再处理")
 				}
+			}
+			// Never re-enable magnetic packing. Where the instruction actually
+			// asks to join shots, plan every new position explicitly.
+			if main := d.p.MainTrack(); a.Kind == "speed" && main != nil && main.FreeOnly && len(ids) > 1 &&
+				(joinGaps.MatchString(t.Instruction) || len(t.Bin) > 0 && !keepPositions.MatchString(t.Instruction)) {
+				err = d.joinSpeed(main, ids, *a.Rate)
+				break
 			}
 			switch a.Kind {
 			case "scenes":
@@ -286,7 +298,7 @@ func (e *Engine) planDialog(ctx context.Context, login soundSession, p *Project,
 						break
 					}
 					if a.Kind == "speed" && !tr.magnetic() && overlaps(tr, c.StartUs, c.DurationUs, id) {
-						return nil, "", errors.New("变速后会与其他片段重叠，请先预留时间或开启联动")
+						return nil, "", errors.New("变速后会与其他片段重叠，请先预留时间，或明确指定所选片段首尾相接")
 					}
 				}
 			}

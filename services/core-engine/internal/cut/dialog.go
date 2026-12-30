@@ -182,6 +182,7 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			}
 		}
 	}
+	turn.Tighten = turn.TightenScope() != "" && cutjob.WantsTighten(turn.Instruction)
 	for _, m := range in.Sources {
 		if len(in.Clips) == 0 && m.Kind == "video" && m.Duration > 0 {
 			turn.Bin = append(turn.Bin, m)

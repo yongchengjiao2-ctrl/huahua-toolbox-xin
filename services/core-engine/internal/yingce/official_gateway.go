@@ -379,6 +379,9 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 
 	// Real encrypted official upstream execution
 	upstreamURL := resolveChatCompletionsURL(chRec.BaseURL)
+	if chRec.CanvasA6 {
+		upstreamURL = strings.TrimRight(chRec.BaseURL, "/") + "/chat/completions"
+	}
 	if g.tasks != nil && g.tasks.StrictSSRFGuard && !chRec.AllowLocalEndpoint {
 		if vErr := ValidateEndpointURL(upstreamURL, false); vErr != nil {
 			_, _, _ = g.membership.RefundReservation(res.ID, "官方上游地址安全校验拦截")
@@ -404,7 +407,7 @@ func (g *OfficialGateway) handleChatCompletions(w http.ResponseWriter, r *http.R
 
 	client := g.httpClient
 	if chRec.CanvasA6 {
-		client = noRedirectClient(client)
+		client = sharedHTTPClient(client, chRec.BaseURL)
 	}
 	upResp, err := client.Do(upReq)
 	if err != nil {

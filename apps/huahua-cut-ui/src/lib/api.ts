@@ -165,6 +165,7 @@ export const api = {
   buildStoryboard: (pid: string, o: { script?: string; template?: string; editSkillId?: string; editPrompt?: string; soundMode?: string; useAI: boolean }) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/build`, o),
   rematch: (pid: string, rowIds: string[] | undefined, useAI: boolean) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/match`, { rowIds, useAI }),
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
+  recoverMedia: (id: string, rev: number) => req<{count:number;missing:number}>("POST", `/api/cut/projects/${id}/recover-media`, {rev}),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   /** 人声区间（微秒），压低音乐的预览用 */
   /** 播放器该读原片还是预览文件，见 editor/play/source.ts */

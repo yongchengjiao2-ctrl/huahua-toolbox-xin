@@ -12,15 +12,50 @@ import (
 	"unicode/utf8"
 )
 
-// StreamCutDialog never retries as a non-streaming request. A retry could
-// incur a second upstream charge and would hide a broken streaming channel.
-// The callback only sees model content, never the provider envelope.
+// A streaming failure can use one standby model at the same approved endpoint.
+// A partial response, cancellation or revoked session must never start a retry.
 func (cs *ChannelStore) StreamCutDialog(ctx context.Context, ps *PricingStore, model, system, input string, preview func(string, func(string) bool) error) (string, error) {
-	client, key, err := cs.cutDialogClient(ps, model)
-	if err != nil {
-		return "", err
+	return cs.StreamCutDialogChecked(ctx, ps, model, system, input, preview, nil)
+}
+
+func (cs *ChannelStore) StreamCutDialogChecked(ctx context.Context, ps *PricingStore, model, system, input string, preview func(string, func(string) bool) error, valid func() bool) (string, error) {
+	routes := cs.dialogRoutes(ps, model)
+	if len(routes) == 0 {
+		return "", errors.New("没有可用的对话改片模型")
 	}
-	resp, err := openCanvasA6(ctx, client, key, http.MethodPost, "/chat/completions", cutDialogBody(model, system, input, true), "text/event-stream")
+	var last error
+	for i, r := range routes[:min(2, len(routes))] {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if i > 0 && (valid != nil && !valid() || cs.CutDialogModel(ps) != model) {
+			return "", errSharedChanged
+		}
+		if _, err := canvasA6Provider(r.model, CapabilityText, ps); err != nil {
+			return "", errSharedChanged
+		}
+		client, key, err := cs.dialogCredentials(r)
+		if err != nil {
+			return "", err
+		}
+		began := false
+		out, err := streamSharedModel(ctx, client, r.base, key, r.model, system, input, func(s string, allow func(string) bool) error {
+			began = true
+			if preview != nil {
+				return preview(s, allow)
+			}
+			return nil
+		})
+		if err == nil || began || ctx.Err() != nil {
+			return out, err
+		}
+		last = err
+	}
+	return "", last
+}
+
+func streamSharedModel(ctx context.Context, client *http.Client, base, key, model, system, input string, preview func(string, func(string) bool) error) (string, error) {
+	resp, err := openCanvasA6(ctx, client, base, key, http.MethodPost, "/chat/completions", cutDialogBody(model, system, input, true), "text/event-stream")
 	if err != nil {
 		if errors.Is(err, errA6CheckIn) {
 			return "", errors.New("模型渠道今天还未打卡，请联系站长后再试")
@@ -30,7 +65,7 @@ func (cs *ChannelStore) StreamCutDialog(ctx context.Context, ps *PricingStore, m
 	defer resp.Body.Close()
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if media != "text/event-stream" {
-		return "", errors.New("模型渠道未开启流式输出，请检查 A6 模型的流式支持")
+		return "", errors.New("模型未返回流式内容，请在渠道与模型里测试或更换文本模型")
 	}
 	return readCutDialogSSE(ctx, resp.Body, key, system, preview)
 }

@@ -13,6 +13,7 @@ import (
 type DialogTurn struct {
 	Lines       []string           `json:"lines,omitempty"`
 	EditVersion int                `json:"editVersion,omitempty"`
+	Tighten     bool               `json:"tighten,omitempty"`
 	Main        []string           `json:"main,omitempty"`
 	Rates       map[string]float64 `json:"rates,omitempty"`
 	Bin         []Source           `json:"bin,omitempty"`
@@ -44,7 +45,7 @@ var dialogID = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
 
 func (t DialogTurn) Valid() bool {
 	if t.Lines != nil {
-		if !t.Translate || t.EditVersion != DialogV2 || len(t.Lines) == 0 || len(t.Lines) > 24 || t.Script != "" || t.Instruction != "" || t.PlayheadUs != 0 || len(t.Bin)+len(t.Clips)+len(t.Selected)+len(t.Main)+len(t.Sources)+len(t.Volumes)+len(t.Rates)+len(t.Context) != 0 {
+		if t.Tighten || !t.Translate || t.EditVersion != DialogV2 || len(t.Lines) == 0 || len(t.Lines) > 24 || t.Script != "" || t.Instruction != "" || t.PlayheadUs != 0 || len(t.Bin)+len(t.Clips)+len(t.Selected)+len(t.Main)+len(t.Sources)+len(t.Volumes)+len(t.Rates)+len(t.Context) != 0 {
 			return false
 		}
 		total := 0

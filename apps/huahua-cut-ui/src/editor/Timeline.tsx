@@ -307,7 +307,7 @@ export function Timeline() {
   const batch = useMCPPreview(project);
   const scenesReady = useCut(s=>s.catalog?.capabilities.some(c=>c.services.some(v=>v.id==="scenes.local"&&v.available)));
   const working = plans.find((p) => p.projectId === project.id && (p.status === "running" || p.status === "paused") && p.kind !== "single");
-  const cardShown = useCut((s) => s.agentOpen && s.agentTab !== "rough");
+  const cardShown = useCut((s) => s.agentOpen && (working?.source === "对话改片" ? s.agentTab === "chat" : s.agentTab !== "rough"));
   const displayed = batch?.project ?? project;
   const rows = useMemo(() => layout(displayed), [displayed]);
   useCrewTimeline(scrollRef, canvasRef, rows, PAD, RULER);
@@ -1528,7 +1528,7 @@ export function Timeline() {
         <span className="tl-gap" />
         {working && !cardShown && ( // 计划面板开着时那边有进度和按钮，这里不重复
           <span className="tl-run" role="status">
-            <span className="num">第 {Math.min(working.steps.length, working.steps.filter((s) => s.status === "done").length + 1)} 步，共 {working.steps.length} 步</span>
+            <span className="num">{working.status === "paused" ? "已暂停" : "正在执行"} · 第 {Math.min(working.steps.length, working.steps.filter((s) => s.status === "done").length + 1)} 步，共 {working.steps.length} 步</span>
             <button type="button" className="btn" onClick={() => st().planAction(working.id, working.status === "paused" ? "resume" : "pause")}>{working.status === "paused" ? "继续" : "暂停"}</button>
             <button type="button" className="btn" title="没做完的全部撤回" onClick={() => st().planAction(working.id, "stop")}>停止</button>
           </span>
@@ -1543,8 +1543,7 @@ export function Timeline() {
         {selInfo && <span className="tl-selinfo" role="status">{selInfo}</span>}
         <button type="button" className={magnet ? "tl-t on" : "tl-t"} aria-pressed={magnet} title={`吸附：${magnet ? "开" : "关"}。拖动时对齐片段边缘、镜头切点和播放头`} onClick={() => setMagnet(!magnet)}>吸附</button>
         {mainTrack && (
-          <button type="button" className={mainTrack.free ? "tl-t" : "tl-t on"} aria-pressed={!mainTrack.free} title={mainTrack.free ? "联动：关。主轨片段之间可以留空" : "联动：开。主轨片段首尾自动相接"}
-            onClick={() => st().apply([{ type: "set_track", args: { trackId: mainTrack.id, free: !mainTrack.free } }], mainTrack.free ? "打开主轨联动" : "关闭主轨联动")}>联动</button>
+          <button type="button" disabled className="tl-t" aria-pressed={false} title="主轨联动已关闭，其他片段会保留原有位置">联动已关</button>
         )}
         <button type="button" className={follow ? "tl-t on" : "tl-t"} aria-pressed={follow} title={`跟随执行：${follow ? "开" : "关"}。执行计划时时间线跟着正在改的位置滚动`} onClick={() => void st().saveSettings({ followOff: follow })}>跟随执行</button>
         <ShortcutsButton />

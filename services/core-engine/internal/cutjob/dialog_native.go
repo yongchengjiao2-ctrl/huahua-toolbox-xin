@@ -10,6 +10,9 @@ import (
 const DialogV2 = 2
 
 func (t DialogTurn) validDialogMetadata(clips map[string]bool) bool {
+	if t.Tighten && (t.EditVersion != DialogV2 || t.TightenScope() == "" || !WantsTighten(t.Instruction)) {
+		return false
+	}
 	if t.EditVersion != DialogV2 {
 		return t.EditVersion == 0 && len(t.Main) == 0 && len(t.Rates) == 0 && len(t.Bin) == 0 && !t.Translate
 	}
@@ -48,6 +51,42 @@ func AllowsExport(command string) bool {
 	return explicitExport.MatchString(command) && !noExport.MatchString(command)
 }
 
+// A pacing request is not permission to delete a list of clips guessed by a
+// model. The client explicitly negotiates a single, locally verified edit.
+var redundantShot = regexp.MustCompile(`(?i)无用|没用|无效|多余|冗余|冗长|拖沓|空镜|废镜|停顿|空拍|冷场|静默|静音段|重复(片段|画面|镜头)|空白(片段|画面|镜头)`)
+var shortenShot = regexp.MustCompile(`去掉|去除|删掉|删除|剪掉|剪去|减掉|清理|剔除|裁掉|移除|拿掉|压缩|缩短|精简|砍掉|切掉`)
+var quickPace = regexp.MustCompile(`节奏.{0,8}(快|紧凑|利落|紧密)|(加快|加速|提速|紧凑).{0,6}节奏|紧凑(一)?点|快剪`)
+var avoidShorten = regexp.MustCompile(`[?？]|慢点|慢一|放慢|慢下|减慢|太快|过快|偏快|快了|太紧|太短|保留停顿|宁可|能不能|例如|如何|怎么|是否|能否|吗|解释|示例|只回答|字幕.{0,5}(写|为|显示)|保留(全部|所有|每个|每一|原有)|不[要用准许必可想能需得再动]?|避免|禁止|别|勿|上次|之前|刚才|第[0-9一二三四五六七八九十]+|[0-9]+(秒|帧|倍)|[0-9]{1,2}:`)
+
+func WantsTighten(command string) bool {
+	command = quotedText.ReplaceAllString(command, "")
+	// Negated export is common. It never grants export or changes the edit.
+	command = regexpNoRender.ReplaceAllString(command, "")
+	if avoidShorten.MatchString(command) {
+		return false
+	}
+	return redundantShot.MatchString(command) && (shortenShot.MatchString(command) || quickPace.MatchString(command)) ||
+		quickPace.MatchString(command) && !regexpSpecificEdit.MatchString(command)
+}
+
+var regexpNoRender = regexp.MustCompile(`(先|暂时|暂)?(不需要|不要|不用|不必|无需|不|别|勿)(再|自动|直接)?(导出|输出成片|渲染成片)`)
+var regexpSpecificEdit = regexp.MustCompile(`变速|倍速|加速播放|快放|配乐|音乐|音量|伴奏|鼓点|音效|台词|语速|剪辑方法|转场|片头|片尾|改成|字幕|文案|标题|写上|字体|调色`)
+
+func (t DialogTurn) TightenScope() string {
+	if len(t.Main) == 0 {
+		return ""
+	}
+	if len(t.Selected) == 0 {
+		return "main"
+	}
+	for _, id := range t.Selected {
+		if slices.Contains(t.Main, id) {
+			return "selected"
+		}
+	}
+	return ""
+}
+
 // Validate native directives independently from the frozen legacy schema.
 // A scope can only resolve to IDs the editor supplied, never to file paths.
 func (t DialogTurn) ValidateActions(steps []Action) ActionIssue {
@@ -64,11 +103,22 @@ func (t DialogTurn) ValidateActions(steps []Action) ActionIssue {
 	for _, c := range t.Clips {
 		clips[c.ID] = c
 	}
+	if t.Tighten && steps[0].Kind != "tighten" {
+		return ActionTarget
+	}
 	var classic []Action
 	seen := map[string]bool{}
 	for i, a := range steps {
 		want := Action{Kind: a.Kind}
+		if t.Tighten && i > 0 && a.Kind != "export" {
+			return ActionInvalid
+		}
 		switch a.Kind {
+		case "tighten":
+			if !t.Tighten || i != 0 || a.Scope != t.TightenScope() {
+				return ActionTarget
+			}
+			want.Scope = a.Scope
 		case "assemble":
 			if len(t.Bin) == 0 || i != 0 || (a.Scope != "all" && a.Scope != "dedupe") {
 				return ActionTarget
@@ -183,7 +233,7 @@ func (t DialogTurn) Targets(a Action, main []string, kindOf func(string) string)
 
 func DialogKind(kind string) bool {
 	switch kind {
-	case "assemble", "scenes", "speed", "transcribe", "grade", "beauty", "export":
+	case "tighten", "assemble", "scenes", "speed", "transcribe", "grade", "beauty", "export":
 		return true
 	}
 	return KnownAction(kind)

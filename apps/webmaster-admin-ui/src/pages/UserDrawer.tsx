@@ -278,7 +278,7 @@ export function UserDrawer({
       >
         {confirm?.kind === "grant" ? (
           <>
-            <p className="adm-dialog__text">赠送一个月会员（30 天），与旧版「手动发放 · 赠送一个月会员」相同。积分赠送、调整和退款在「积分账本」里操作。</p>
+            <p className="adm-dialog__text">赠送一个月会员（30 天）。积分赠送、调整和退款在「积分账本」里操作。</p>
             <Field label="备注" extra="选填" hint="会写入审计记录">
               <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} showCount placeholder="例如：客服补偿 · 工单号" />
             </Field>
@@ -418,7 +418,7 @@ function Records({ kind, userId }: { kind: RecordKind; userId: string }) {
             </Button>
           ) : (
             <Button size="sm" variant="ghost" iconRight={<ArrowUpRight />} onClick={() => location.assign(legacyUrl(kind === "orders" ? "plans" : "ledger"))}>
-              旧版 · {kind === "orders" ? "充值管理" : "积分流水"}
+              {kind === "orders" ? "充值管理" : "积分流水"}
             </Button>
           )
         }

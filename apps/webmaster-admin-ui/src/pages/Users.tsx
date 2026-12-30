@@ -221,7 +221,7 @@ export function UsersPage() {
         title="用户与会员"
         subtitle={
           users
-            ? `共 ${all.length} 位 · 其中站长 ${all.filter((u) => u.tier === "admin").length} · 付费会员 ${paid} · 档位卡不含站长（与旧版会员管理一致）`
+            ? `共 ${all.length} 位 · 其中站长 ${all.filter((u) => u.tier === "admin").length} · 付费会员 ${paid} · 档位卡不含站长`
             : "正在读取用户…"
         }
         actions={
