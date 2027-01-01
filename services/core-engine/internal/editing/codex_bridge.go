@@ -3265,7 +3265,7 @@ func (s *Service) StartCodexLiveRun(userID string, req CodexExecuteRequest) (*Co
 			return
 		default:
 		}
-		updatedProj, rec, execErr := s.ExecuteCodexInstruction(userID, req)
+		updatedProj, rec, execErr := s.executeCodex(runCtx, userID, req)
 		if runCtx.Err() != nil {
 			run.emit("cancelled", "任务已由用户中止", nil)
 			return
@@ -3329,6 +3329,10 @@ func (s *Service) ServeCodexSSEStream(w http.ResponseWriter, r *http.Request, us
 		var req CodexExecuteRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeEditingJSON(w, http.StatusBadRequest, map[string]any{"error": "请求参数格式无效"})
+			return
+		}
+		if err := s.CheckCodexRequest(&req); err != nil {
+			writeEditingJSONError(w, err)
 			return
 		}
 		var err error

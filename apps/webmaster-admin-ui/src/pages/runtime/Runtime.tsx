@@ -277,12 +277,12 @@ function Runtime() {
                 </p>
                 {!!members.length && <ul className="u6-selected" aria-label="已选测试会员">
                   {members.map(u => <li key={u.id}>
-                    <span title={memberLabel(u)}>{memberLabel(u)}{u.inactive && "（已停用）"}</span>
+                    <span title={memberLabel(u)}>{memberLabel(u)}{u.inactive && "（已停用或没有剪辑权限）"}</span>
                     <button type="button" aria-label={`移除 ${memberLabel(u)}`} disabled={!editable}
                       onClick={() => setMembers(ms => ms.filter(x => x.id !== u.id))}><X /></button>
                   </li>)}
                 </ul>}
-                {members.some(m => m.inactive) && <p role="alert">请移除已停用的账号，再保存名单。</p>}
+                {members.some(m => m.inactive) && <p role="alert">请移除标出的账号，再保存名单。</p>}
                 {!members.length && <p className="hh-muted">请选择测试会员{active?.dialogOnly ? "，或点击「仅站长」" : ""}。</p>}
                 <SearchInput value={query} onChange={setQuery} placeholder="搜索账号、昵称或会员 ID" disabled={!editable} aria-label="指定测试会员" />
                 <div aria-live="polite" className="u6-picker__list">
@@ -361,7 +361,7 @@ function DialogControl({ refresh }: { refresh: number }) {
     const enabled = !current.enabled;
     if (!(await ask({
       title: enabled ? "开启对话改片？" : "关闭对话改片？",
-      body: enabled ? "开放范围由上方的 AI 运行模式决定。调用消耗 上游渠道额度，不扣用户积分。" : "关闭后停止接受新的改片指令，已保存的草稿不受影响。",
+      body: enabled ? "开放范围由上方的 AI 运行模式决定。调用消耗上游渠道额度，不扣用户积分。" : "关闭后停止接受新的改片指令，已保存的草稿不受影响。",
       confirm: enabled ? "确认开启" : "确认关闭",
       tone: enabled ? "primary" : "danger",
     }))) return;

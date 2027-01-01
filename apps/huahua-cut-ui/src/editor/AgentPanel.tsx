@@ -7,7 +7,7 @@ import { ChatRound,chatReason } from "./ChatRound";
 import { ConfirmedTasks, useAgentSpend } from "./PublishedPlans";
 import { ChatRefs, clipLabel } from "./ChatRefs";
 import { AutoEditDialog, needsAutoEdit, type AutoDraft } from "./AutoEditDialog";
-import type { FilmQuote } from "../../../../packages/dialog-skills";
+import { filmListed, type FilmQuote } from "../../../../packages/dialog-skills";
 import { FilmSkillDialog, filmSkillFor } from "./FilmSkillDialog";
 import { DialogGuide } from "./DialogGuide";
 import { DialogStream } from "./DialogStream";
@@ -639,6 +639,10 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     const request = (override ?? text).trim();
     if (!request || busy || !canStart || !status?.ready || sendingRef.current || !project) return;
     const film = guided?.film ?? filmSkillFor(request);
+    if (film && !filmListed(film, status.film)) {
+      useCut.getState().toast("站长已下架「漫剧一键成片」", "info");
+      return;
+    }
     if (!guided && (film || needsAutoEdit(request))) {
       const refs = useCut.getState().selection;
       if (useCut.getState().inside.length) {
@@ -750,7 +754,7 @@ function DialogPanel({ pid, visible }: { pid: string; visible: boolean }) {
     <button type="button" className="dialog-mode" title="执行设置" aria-label="对话改片执行设置" onClick={() => useCut.getState().openSettings("agent")}>
       <span className="dialog-dot" /> 流式输出 <span>·</span> {direct ? "直接应用" : "预览后应用"} <span>›</span>
     </button>
-    <DialogGuide fees={status?.fees} disabled={!canStart || !status?.ready} run={name => void send(name)} insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
+    <DialogGuide fees={status?.fees} film={status?.film} disabled={!canStart || !status?.ready} run={name => void send(name)} insert={value => setText(prior => prior.trim() ? prior.trim().replace(/[，,。]+$/, "") + "，" + value : value)} />
     </div>
     {speechOpen && <div className="dialog-speech-setup"><SpeechInstall /></div>}
     <Composer text={text} setText={setText} busy={busy} placeholder="输入改片要求，@ 引用片段"

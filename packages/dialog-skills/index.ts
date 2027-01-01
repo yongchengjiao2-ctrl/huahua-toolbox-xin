@@ -21,6 +21,15 @@ export interface FilmFee {
 export type DialogFees = Record<FilmId, FilmFee>;
 export type FilmQuote = { skill: FilmId; durationUs: number; pointsPerMinute: number };
 
+/** 站长给一键成片定的默认开关，随 GET /api/v1/cut/dialog 的 film 下发。缺的字段按开处理。 */
+export const filmSwitches = ["enabled", "dedupe", "bilingual", "music", "sfx", "grade"] as const;
+export type FilmOptions = Record<typeof filmSwitches[number], boolean>;
+export type FilmSettings = { comic?: Partial<FilmOptions> };
+export const filmOptions = (film?: FilmSettings): FilmOptions =>
+  Object.fromEntries(filmSwitches.map(key => [key, film?.comic?.[key] !== false])) as FilmOptions;
+/** 下架后，剪辑端不显示也不执行。目前只有漫剧可以下架。 */
+export const filmListed = (id: FilmId, film?: FilmSettings) => id !== "comic" || filmOptions(film).enabled;
+
 export function estimateFilmFee(fees: DialogFees | null | undefined, id: FilmId, durationUs: number) {
   const rate = fees?.[id]?.pointsPerMinute;
   if (!rate || !Number.isFinite(rate) || rate <= 0 || rate > 100000 ||

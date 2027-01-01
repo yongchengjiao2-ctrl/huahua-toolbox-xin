@@ -244,6 +244,10 @@ func registerEditingRoutes(mux *http.ServeMux, editSvc *editing.Service, licEng 
 		if !ok {
 			return
 		}
+		if err := editSvc.CheckCodexRequest(&req); err != nil {
+			writeEditingErr(w, err)
+			return
+		}
 		licReceipt, okGate := enforceFeatureAccessGate(w, r, licEng, uid, "editing.codex_execute")
 		if !okGate {
 			return
@@ -320,6 +324,7 @@ func registerEditingRoutes(mux *http.ServeMux, editSvc *editing.Service, licEng 
 		if !ok {
 			return
 		}
+		editSvc.CheckRoughCutRequest(&req)
 		licReceipt, okGate := enforceFeatureAccessGate(w, r, licEng, uid, "editing.roughcut_run")
 		if !okGate {
 			return
@@ -349,6 +354,7 @@ func registerEditingRoutes(mux *http.ServeMux, editSvc *editing.Service, licEng 
 		if !ok {
 			return
 		}
+		editSvc.CheckRoughCutRequest(&req)
 		licReceipt, okGate := enforceFeatureAccessGate(w, r, licEng, uid, "editing.roughcut_run")
 		if !okGate {
 			return
@@ -1094,7 +1100,7 @@ func editingErrCode(err error) int {
 		return http.StatusBadRequest
 	case errors.Is(err, editing.ErrProjectNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, timeline.ErrDraftLocked), errors.Is(err, timeline.ErrJianyingProcessBusy), errors.Is(err, timeline.ErrDialogueProtected):
+	case errors.Is(err, timeline.ErrDraftLocked), errors.Is(err, timeline.ErrJianyingProcessBusy), errors.Is(err, timeline.ErrDialogueProtected), errors.Is(err, editing.ErrDuplicateRequest):
 		return http.StatusConflict
 	case strings.Contains(err.Error(), "积分余额不足"):
 		return http.StatusPaymentRequired

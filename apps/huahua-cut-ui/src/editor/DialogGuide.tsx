@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { filmSkills, basicSkills, type DialogFees } from "../../../../packages/dialog-skills";
+import { filmSkills, basicSkills, filmListed, type DialogFees, type FilmSettings } from "../../../../packages/dialog-skills";
 import { ListFilter, ArrowUpLeft, X, Sparkles, ChevronRight } from "lucide-react";
 import { Popover } from "@hh/ui";
 
@@ -15,7 +15,7 @@ const groups = [
   ["画布", "画布比例9:16，帧率30", "画布比例16:9", "画布短边1080", "添加标记", "创建复合片段", "解散复合片段", "导出成片", "硬件加速导出成片"],
 ] as const;
 
-export function DialogGuide({ insert, run, disabled, fees }: { fees?: DialogFees; insert: (value: string) => void; run: (name: string) => void; disabled: boolean }) {
+export function DialogGuide({ insert, run, disabled, fees, film }: { fees?: DialogFees; film?: FilmSettings; insert: (value: string) => void; run: (name: string) => void; disabled: boolean }) {
   const [open, show] = useState(false);
   const [tab, select] = useState(0);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -31,7 +31,7 @@ export function DialogGuide({ insert, run, disabled, fees }: { fees?: DialogFees
           {groups.map(([name], i) =>
           <button type="button" key={name} aria-pressed={i === tab} onClick={() => { select(i); list.current?.scrollTo(0, 0); }}>{name}</button>)}</div>
         {tab === -1 ? <div className="guide-items dialog-skill-list" ref={list}>
-          {[...filmSkills, ...basicSkills].map(skill =>
+          {[...filmSkills.filter(skill => filmListed(skill.id, film)), ...basicSkills].map(skill =>
             <button type="button" key={skill.name} aria-label={skill.name} disabled={disabled}
                 onClick={() => { show(false); run(skill.name); }}>
               <span><strong>{skill.name}</strong>

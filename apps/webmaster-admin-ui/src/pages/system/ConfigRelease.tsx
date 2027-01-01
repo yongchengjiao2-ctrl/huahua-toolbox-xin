@@ -5,6 +5,7 @@ import { History, RefreshCw, Rocket, Undo2 } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Input, Select, Steps, Textarea, useToast } from "@hh/ui";
 import { request } from "@/api/client";
 import { CutLockBanner, useCutLock } from "@/components/CutLock";
+import { LegacySkillNotice } from "@/components/LegacySkillNotice";
 import { useConfirm } from "@/components/kit";
 import { fmtTime } from "@/lib/format";
 import { DeviceSync } from "@/pages/channels/DeviceSync";
@@ -127,6 +128,7 @@ export function ConfigRelease() {
   return (
     <>
       <CutLockBanner />
+      <LegacySkillNotice />
       <Card
         padding="md"
         title={`剪辑配置 · 修订 ${live.Revision}`}

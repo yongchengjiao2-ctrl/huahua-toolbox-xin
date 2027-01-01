@@ -156,6 +156,7 @@ func (s *Service) RegisterWave2EditingRoutes(mux *http.ServeMux, authWrap func(h
 				writeEditingJSON(w, http.StatusBadRequest, map[string]any{"error": "短剧粗剪参数无效"})
 				return
 			}
+			s.CheckRoughCutRequest(&req)
 			job, err := s.StartAsyncJob(uid, kind, "正在启动短剧粗剪引擎…", func(ctx context.Context, update func(int, string, string, int, int, string)) (any, error) {
 				return s.runDramaRoughCutInternal(ctx, uid, req, func(pct int, stage, logLine string) {
 					update(pct, stage, "", -1, 0, logLine)

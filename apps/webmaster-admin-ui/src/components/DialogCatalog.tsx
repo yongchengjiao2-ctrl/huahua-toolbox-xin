@@ -7,10 +7,11 @@ import { canSee } from "@/access";
 import { useAuth } from "@/store/auth";
 import { useApp } from "@/store/app";
 import { SkillPricing } from "./SkillPricing";
-import type { DialogFees } from "../../../../packages/dialog-skills";
+import { FilmSettings } from "./FilmSettings";
+import type { DialogFees, FilmSettings as Film } from "../../../../packages/dialog-skills";
 import "./dialog-catalog.css";
 
-type Config = { rev: number; fees?: DialogFees; ready: boolean; mode: string; model?: string; message?: string };
+type Config = { rev: number; fees?: DialogFees; film?: Film; ready: boolean; mode: string; model?: string; message?: string };
 
 // The historical Agent drafts have no bearing on native dialog commands.
 // Only the site owner is authorized to fetch the live runtime and model.
@@ -63,7 +64,11 @@ export function DialogCatalog({ skills = false }: { skills?: boolean }) {
         </div>}
       </div>
     </Card>
-    {skills && owner && state && <SkillPricing key={state.rev} fees={state.fees} rev={state.rev} reload={() => refresh(n => n + 1)} />}
+    {/* 两张卡各按自己的内容重建：保存其中一张，不清掉另一张没保存的改动 */}
+    {skills && owner && state && <>
+      <FilmSettings<Config> key={"film" + JSON.stringify(state.film)} film={state.film} rev={state.rev} saved={set} reload={() => refresh(n => n + 1)} />
+      <SkillPricing key={"fees" + JSON.stringify(state.fees)} fees={state.fees} rev={state.rev} saved={next => set(next as Config)} />
+    </>}
     <Card padding="md" title={skills ? "内置技能" : "剪辑入口与指令"}
       actions={!skills && canSee(role, "agents") ? <Button variant="secondary" icon={<ArrowRight />} onClick={() => go("agents")}>查看技能</Button> : undefined}>
       <p className="hh-muted">{skills ? "在花花剪辑打开「对话改片 → 指令示例 → Skill」点击调用，也可以直接发送下方名称。技能随客户端更新。" : "请在花花剪辑客户端使用以下操作。自动剪辑和一键成片会先展示预览，导出单独确认。"}</p>
@@ -73,6 +78,7 @@ export function DialogCatalog({ skills = false }: { skills?: boolean }) {
           <span>{row.source}</span>
           {row.name !== "对话改片" && <Button variant="secondary" icon={<Copy />} aria-label={`复制指令 ${row.name}`} onClick={() => void copy(row.name)}>复制指令</Button>}
         </div>)}</div>
+      {skills && <p className="hh-muted dialog-catalog-legacy">以前在「发布更新」和配置发布中心发布的 Skill，当前版本的剪辑端不使用。</p>}
     </Card>
   </>;
 }

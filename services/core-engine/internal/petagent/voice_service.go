@@ -472,7 +472,7 @@ func (s *Service) SynthesizeSpeech(ctx context.Context, actor Actor, in SpeechSy
 				Speed:     speed,
 				Text:      text,
 			}},
-			BYOK: true,
+			Prepaid: true, // 上面已经按「桌宠语音播报」冻结，不再按「云端配音合成」多扣一次
 		})
 		if bErr == nil && batchRes != nil && len(batchRes.Items) > 0 && batchRes.Items[0] != nil {
 			rec := batchRes.Items[0]

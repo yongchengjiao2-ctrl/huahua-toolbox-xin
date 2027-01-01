@@ -174,11 +174,16 @@ func (r *runtimeGate) writeAdmin(w http.ResponseWriter, s runtimeState) {
 		DisplayName string `json:"displayName,omitempty"`
 		Inactive    bool   `json:"inactive,omitempty"`
 	}
+	r.RLock()
+	allowed := r.allowed
+	r.RUnlock()
 	list := make([]member, 0, len(s.TesterIDs))
 	for _, id := range s.TesterIDs {
 		m := member{ID: id, Inactive: true}
 		if u, ok := r.users.FindUser(id); ok && u.ID == id {
 			m.Username, m.DisplayName, m.Inactive = u.Username, u.DisplayName, u.Status != auth.StatusActive
+			// 会员到期没了剪辑权限的也要标出来，否则保存名单时只会笼统报错，找不到是谁。
+			m.Inactive = m.Inactive || allowed != nil && !allowed(id)
 		}
 		list = append(list, m)
 	}
@@ -327,7 +332,7 @@ func (g *Gateway) runtimeAdmin(w http.ResponseWriter, req *http.Request, path, a
 		Rev         *int64   `json:"rev"`
 		ConfirmLive bool     `json:"confirmLive"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096))
+	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Rev == nil || (in.Mode != "off" && in.Mode != "live" && in.Mode != "test") || in.Mode != "test" && (in.TesterID != "" || len(in.TesterIDs) > 0) || in.TesterIDs != nil && in.TesterID != "" || in.Mode == "live" && !in.ConfirmLive {
 		apiError(w, 400, "invalid_mode", "请核对模式、修订号和正式运营确认")

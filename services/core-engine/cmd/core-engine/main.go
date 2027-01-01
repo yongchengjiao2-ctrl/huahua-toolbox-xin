@@ -3566,11 +3566,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 		}
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":      true,
-				"items":   memberEngine.GetScenePricingList(),
-				"pricing": memberEngine.GetScenePricingMap(),
-			})
+			items, prices := scenePricing(memberEngine)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items, "pricing": prices})
 		case http.MethodPut, http.MethodPost:
 			rawBody, err := io.ReadAll(io.LimitReader(r.Body, 512<<10))
 			if err != nil {
@@ -3621,11 +3618,8 @@ func buildAppWithGateway(cfg AppConfig, mount func(*http.ServeMux, string, *auth
 				writeErr(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":      true,
-				"items":   memberEngine.GetScenePricingList(),
-				"pricing": memberEngine.GetScenePricingMap(),
-			})
+			items, prices := scenePricing(memberEngine)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items, "pricing": prices})
 		default:
 			writeErr(w, http.StatusMethodNotAllowed, "GET, PUT or POST required")
 		}

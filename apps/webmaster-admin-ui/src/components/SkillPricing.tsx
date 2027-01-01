@@ -12,7 +12,7 @@ const fromFee = (fee?: FilmFee): Entry => ({
 const toFee = (entry: Entry): FilmFee => ({ pointsPerMinute: Number(entry.rate), description: entry.description });
 const validRate = (value: string) => !value || /^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(value) && Number(value) > 0 && Number(value) <= 100000;
 
-export function SkillPricing({ rev, fees, reload }: { rev: number; fees?: DialogFees; reload: () => void }) {
+export function SkillPricing({ rev, fees, saved }: { rev: number; fees?: DialogFees; saved: (next: unknown) => void }) {
   const initial = { comic: fromFee(fees?.comic), commerce: fromFee(fees?.commerce) };
   const [form, update] = useState(initial);
   const [seconds, setSeconds] = useState("90");
@@ -30,9 +30,9 @@ export function SkillPricing({ rev, fees, reload }: { rev: number; fees?: Dialog
     if (saving || !canSave) return;
     save(true);
     try {
-      await request("/api/v1/cut/admin/dialog", { method: "PUT", json: { rev, fees: draft } });
-      toast.show({ tone: "success", title: "已保存 Skill 价格，测试账号不扣积分" });
-      reload();
+      const next = await request("/api/v1/cut/admin/dialog", { method: "PUT", json: { rev, fees: draft } });
+      toast.show({ tone: "success", title: "已保存 Skill 价格，目前只用于报价，不扣积分" });
+      saved(next);
     } catch (err) { setFailure((err as Error).message); }
     finally { save(false); }
   }
@@ -41,7 +41,7 @@ export function SkillPricing({ rev, fees, reload }: { rev: number; fees?: Dialog
     <div className="dialog-fees">
       <div className="dialog-fee-intro">
         <p className="hh-muted">每个 Skill 单独定价。选中片段时按片段总时长计算，未选时按主轨片段总时长计算。<br />
-          提交前按秒折算，空隙和其他轨道不计入。管理员测试实扣 0 积分，保存价格不会开启扣费。</p>
+          提交前按秒折算，空隙和其他轨道不计入。目前只显示报价，实扣 0 积分，保存价格不会开启扣费。</p>
         <label>试算时长（秒）<Input type="number" min={0} step="any" value={seconds} onChange={e => setSeconds(e.target.value)} /></label>
       </div>
       <div className="dialog-fee-grid">

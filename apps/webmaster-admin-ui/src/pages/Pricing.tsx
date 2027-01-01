@@ -15,6 +15,7 @@ import { PointsBillingCard } from "@/components/PointsBilling";
 import { PageHeader } from "@/components/PageHeader";
 import { parseFen, parseMicros } from "@/lib/billing";
 import { points, yuan } from "@/lib/format";
+import { request } from "@/api/client";
 import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
 
@@ -23,7 +24,7 @@ interface Change {
   before: string;
   after: string;
 }
-type Section = "billing" | "tiers" | "products" | "tools" | "features" | "schemes";
+type Section = "billing" | "tiers" | "products" | "tools" | "scenes" | "features" | "schemes";
 
 export function PricingPage() {
   const role = useAuth((s) => s.role);
@@ -45,6 +46,7 @@ export function PricingPage() {
             { value: "tiers", label: "会员档位" },
             { value: "products", label: "积分套餐" },
             { value: "tools", label: "工具收费" },
+            ...(role === "super" ? [{ value: "scenes" as const, label: "按次价格" }] : []),
             { value: "features", label: "功能单价" },
             { value: "schemes", label: "剪辑方案报价" },
           ]}
@@ -54,6 +56,7 @@ export function PricingPage() {
       <Catalog />
       {/* UI-06 追加 2：工具收费规则（admin/entitlement/rules）只对站长开放，岗位账号显示只读说明、不发请求 */}
       {role === "super" ? <Tools /> : <ToolsLocked />}
+      {role === "super" && <ScenePrices />}
       <FeaturePrices />
     </div>
   );
@@ -434,6 +437,96 @@ function Tools() {
         />
       )}
       <DiffDialog open={confirm} title="确认修改工具收费" changes={changes} note="收费方式变化对用户下次打开工具时生效。" busy={busy} error={saveErr} onClose={() => setConfirm(false)} onConfirm={save} />
+    </Card>
+  );
+}
+
+/* ---------------- 工具箱按次价格 ---------------- */
+interface ScenePrice {
+  scene: string;
+  label: string;
+  category: string;
+  points: number;
+  defaultPoints: number;
+  description?: string;
+}
+const SCENES = "/api/v1/admin/membership/scene-pricing";
+/** 只列真的按这张表扣费的项目。画布生成另有定价，不在这里改 */
+const SCENE_KEYS = ["ai_video_prereview", "ai_roughcut", "codex_mcp_edit", "tts_synth", "pet_llm_chat", "pet_voice_asr", "pet_voice_tts"];
+function ScenePrices() {
+  const toast = useToast();
+  const [items, setItems] = useState<ScenePrice[] | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const show = (list: ScenePrice[]) => setItems(SCENE_KEYS.flatMap((k) => list.find((x) => x.scene === k) ?? []));
+  const load = useCallback(() => {
+    setError("");
+    request<{ items: ScenePrice[] }>(SCENES).then(
+      (r) => (show(r.items), setDraft({})),
+      (e) => setError((e as Error).message),
+    );
+  }, []);
+  useEffect(load, [load]);
+  const bad = (v: string) => !/^\d{1,7}$/.test(v) || Number(v) > 1_000_000;
+  const edited = (items || []).filter((x) => draft[x.scene] !== undefined && draft[x.scene] !== String(x.points));
+  const invalid = edited.some((x) => bad(draft[x.scene]));
+  const text = (n: number) => (n ? `${n} 积分/次` : "免费");
+  const save = async () => {
+    setBusy(true);
+    setSaveErr("");
+    try {
+      const r = await request<{ items: ScenePrice[] }>(SCENES, { method: "PUT", json: { pricing: Object.fromEntries(edited.map((x) => [x.scene, Number(draft[x.scene])])) } });
+      show(r.items);
+      setDraft({});
+      setConfirm(false);
+      toast.show({ tone: "success", title: "已保存，下一次使用就按新价格扣" });
+    } catch (e) {
+      setSaveErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card
+      id="price-scenes"
+      padding="none"
+      icon={<Coins />}
+      title="工具箱按次价格"
+      subtitle="每次使用扣多少积分，会员再按档位打折。填 0 为免费"
+      actions={
+        <Button size="sm" variant="secondary" icon={<Save />} disabled={!edited.length || invalid} onClick={() => (setSaveErr(""), setConfirm(true))}>
+          保存改动{edited.length ? `（${edited.length}）` : ""}
+        </Button>
+      }
+    >
+      {error ? (
+        <EmptyState icon={<AlertTriangle />} tone="danger" title="按次价格读取失败" reason={error} actions={<Button variant="secondary" icon={<RefreshCw />} onClick={load}>重试</Button>} />
+      ) : (
+        <Table<ScenePrice>
+          aria-label="工具箱按次价格"
+          rows={items || []}
+          loading={!items}
+          rowKey={(x) => x.scene}
+          minWidth={560}
+          columns={[
+            { key: "name", title: "项目", render: (x) => <span>{x.label}<small className="adm-cell-sub">{x.description}</small></span> },
+            { key: "def", title: "默认价", muted: true, render: (x) => text(x.defaultPoints) },
+            {
+              key: "price",
+              title: "当前价",
+              render: (x) => {
+                const v = draft[x.scene] ?? String(x.points);
+                return <Input mono inputMode="numeric" size="sm" aria-label={`${x.label} 每次积分`} aria-invalid={bad(v)} value={v} disabled={busy} onChange={(e) => setDraft({ ...draft, [x.scene]: e.target.value.trim() })} suffix="积分/次" />;
+              },
+            },
+          ]}
+        />
+      )}
+      {invalid && <p className="adm-card-foot adm-error" role="alert">请填 0 到 1000000 的整数。</p>}
+      <DiffDialog open={confirm} title="确认修改按次价格" changes={edited.map((x) => ({ label: x.label, before: text(x.points), after: text(Number(draft[x.scene])) }))} note="保存后立即生效。" busy={busy} error={saveErr} onClose={() => setConfirm(false)} onConfirm={save} />
     </Card>
   );
 }

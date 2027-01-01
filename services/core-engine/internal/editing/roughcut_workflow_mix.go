@@ -264,11 +264,12 @@ func (s *Service) runDramaRoughCutInternal(
 	// Finding #5: Reserve M1 Membership Credits ("ai_roughcut") with guaranteed defer rollback on ANY downstream error!
 	var res *membership.BillingReservation
 	if s.membership != nil {
-		idemp := defaultText(req.IdempotencyKey, "rc_"+newHexID(8))
-		res, err = s.membership.ReserveForApp("cut", userID, "", "ai_roughcut", idemp, 0, req.UseBYOK)
+		var done func()
+		res, done, err = s.reserveOnce(userID, "ai_roughcut", req.IdempotencyKey, "rc_", req.UseBYOK)
 		if err != nil {
 			return nil, err
 		}
+		defer done()
 	}
 
 	committed := false

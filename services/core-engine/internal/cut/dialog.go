@@ -37,11 +37,14 @@ func (h *AIHub) currentDialogLogin() (soundSession, error) {
 }
 
 type dialogAvailability struct {
-	Fees    *cutjob.DialogFees `json:"fees,omitempty"`
-	Ready   bool               `json:"ready"`
-	Model   string             `json:"model,omitempty"`
-	Message string             `json:"message,omitempty"`
+	Fees    *cutjob.DialogFees   `json:"fees,omitempty"`
+	Film    *cutjob.FilmSettings `json:"film,omitempty"` // 站长给一键成片定的开关，旧服务器没有这一项
+	Ready   bool                 `json:"ready"`
+	Model   string               `json:"model,omitempty"`
+	Message string               `json:"message,omitempty"`
 }
+
+var errFilmOff = errors.New("站长已下架「漫剧一键成片」，时间线没有改动")
 
 var errDialogQuota = errors.New("模型渠道请求过于频繁或额度不足，请稍后重试或联系站长检查渠道")
 
@@ -241,7 +244,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			var access dialogAvailability
 			if access, err = e.readDialogAccess(ctx, login); err == nil {
 				cmd.fees = access.Fees
-				if err = cmd.checkFilmQuote(cc.FilmQuote, p, turn); err == nil {
+				if cmd.filmKey() == "comic" && !access.Film.OrDefault().Comic.Enabled {
+					err = errFilmOff
+				} else if err = cmd.checkFilmQuote(cc.FilmQuote, p, turn); err == nil {
 					steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
 				}
 			}

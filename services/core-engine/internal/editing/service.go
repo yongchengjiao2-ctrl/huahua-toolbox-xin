@@ -134,6 +134,7 @@ type persistentEditingState struct {
 }
 
 type Service struct {
+	billingBusy            sync.Map // 正在处理的请求编号，见 reserveOnce
 	extractDialogue        func(string, string) []ExtractedDialogueLine
 	decodeScript           func(string, []byte) (string, string, error)
 	mu                     sync.Mutex
@@ -942,6 +943,11 @@ type CodexExecuteRequest struct {
 }
 
 func (s *Service) ExecuteCodexInstruction(userID string, req CodexExecuteRequest) (*EditProject, *CodexRunRecord, error) {
+	return s.executeCodex(context.Background(), userID, req)
+}
+
+// executeCodex 的 ctx 被取消时按失败处理：不改时间线，积分退回。
+func (s *Service) executeCodex(ctx context.Context, userID string, req CodexExecuteRequest) (*EditProject, *CodexRunRecord, error) {
 	if _, err := s.sandbox.UserRoot(userID); err != nil {
 		return nil, nil, err
 	}
@@ -977,19 +983,19 @@ func (s *Service) ExecuteCodexInstruction(userID string, req CodexExecuteRequest
 	// Step 1: Pre-authorize M1 Membership Credits ("codex_mcp_edit")
 	var res *membership.BillingReservation
 	if s.membership != nil {
-		idemp := strings.TrimSpace(req.IdempotencyKey)
-		if idemp == "" {
-			idemp = "codex_" + newHexID(8)
-		}
-		res, err = s.membership.ReserveForApp("cut", userID, "", "codex_mcp_edit", idemp, 0, req.UseBYOK)
+		var done func()
+		res, done, err = s.reserveOnce(userID, "codex_mcp_edit", req.IdempotencyKey, "codex_", req.UseBYOK)
 		if err != nil {
 			return nil, nil, err
 		}
+		defer done()
+		// 兜底：中途崩溃也退回。已经结算或退回过的不受影响。
+		defer func() { _, _, _ = s.membership.RefundReservation(res.ID, "智能剪辑没有完成，原路退回") }()
 	}
 
 	// Step 2: Execute Tri-Mode Codex Engine (cli -> llm_api -> builtin_nle) OUTSIDE the service lock
 	// so network/CLI timeouts never stall concurrent requests!
-	sessionRes, execErr := RunCodexSession(context.Background(), CodexSessionRequest{
+	sessionRes, execErr := RunCodexSession(ctx, CodexSessionRequest{
 		ProjectID:   projID,
 		Timeline:    tlClone,
 		Assets:      assetMap,
@@ -1012,6 +1018,9 @@ func (s *Service) ExecuteCodexInstruction(userID string, req CodexExecuteRequest
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if execErr == nil && ctx.Err() != nil {
+		execErr = errors.New("任务已中止")
+	}
 	proj, err = s.requireOwnedProjectLocked(userID, projID)
 	if err != nil {
 		if res != nil && s.membership != nil {

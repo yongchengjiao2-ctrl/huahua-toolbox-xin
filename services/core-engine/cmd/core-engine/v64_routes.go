@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,6 +44,8 @@ func registerV64Routes(
 	studioSvc *studio.Service,
 	memberEngine *membership.Engine,
 ) {
+	prereviews := &prereviewDesk{members: memberEngine, runs: map[string]*prereviewRun{}}
+
 	// 1. RESTful DELETE /api/v1/studio/dramas/{id}?deleteMetrics=true|false
 	mux.HandleFunc("/api/v1/studio/dramas/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
@@ -98,235 +102,216 @@ func registerV64Routes(
 			return
 		}
 		var req struct {
-			SessionID          string  `json:"sessionId"`
-			DramaTitle         string  `json:"dramaTitle"`
-			EpisodeLabel       string  `json:"episodeLabel"`
-			VideoPath          string  `json:"videoPath"`
-			VideoName          string  `json:"videoName"`
-			IsLocalBlob        bool    `json:"isLocalBlob"`
-			DurationMs         int64   `json:"durationMs"`
-			Width              int     `json:"width"`
-			Height             int     `json:"height"`
-			FPS                float64 `json:"fps"`
-			HasAudio           *bool   `json:"hasAudio"`
-			CostPoints         int64   `json:"costPoints"`
-			RechargePointsOnly bool    `json:"rechargePointsOnly"`
+			SessionID    string  `json:"sessionId"`
+			DramaTitle   string  `json:"dramaTitle"`
+			EpisodeLabel string  `json:"episodeLabel"`
+			VideoPath    string  `json:"videoPath"`
+			VideoName    string  `json:"videoName"`
+			IsLocalBlob  bool    `json:"isLocalBlob"`
+			DurationMs   int64   `json:"durationMs"`
+			Width        int     `json:"width"`
+			Height       int     `json:"height"`
+			FPS          float64 `json:"fps"`
+			HasAudio     *bool   `json:"hasAudio"`
+			RequestID    string  `json:"requestId"` // 同一编号、同一内容只扣一次
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "AI 初审参数格式无效")
 			return
 		}
 
-		costPoints := req.CostPoints
-		if costPoints <= 0 {
-			costPoints = 20
-		}
-		if costPoints > 500 {
-			costPoints = 500
-		}
-
-		var pointsDeducted int64
-		var remainingPoints int64
-		if memberEngine != nil {
-			billUID := strings.TrimSpace(uid)
-			if billUID == "" {
-				billUID = "local-admin"
+		requestID := firstNonEmpty(req.RequestID, r.Header.Get("Idempotency-Key"))
+		req.RequestID = ""
+		billUID := firstNonEmpty(uid, "local-admin")
+		result, err := prereviews.do(r.Context(), billUID, requestID, req, func(ctx context.Context) (map[string]any, error) {
+			// Probe actual disk media via editSvc if VideoPath is provided and not a browser-only blob
+			durMs := req.DurationMs
+			width := req.Width
+			height := req.Height
+			fps := req.FPS
+			hasAudio := true
+			if req.HasAudio != nil {
+				hasAudio = *req.HasAudio
 			}
-			idemKey := fmt.Sprintf("ai_prereview_%s_%d", billUID, time.Now().UnixNano())
-			resv, rErr := memberEngine.ReserveCredits(billUID, "ai_video_prereview", idemKey, costPoints*membership.MicrocreditScale)
-			if rErr != nil {
-				writeErr(w, http.StatusPaymentRequired, "积分余额不足：AI 审片初审为独立充值积分项目（非会员免单，本次需 "+strconv.FormatInt(costPoints, 10)+" 积分），请先充值积分")
-				return
-			}
-			_, settledUser, sErr := memberEngine.SettleReservationWithContext(r.Context(), resv.ID, resv.ReservedMicros)
-			if sErr != nil {
-				_, _, _ = memberEngine.RefundReservation(resv.ID, "AI 初审结算异常自动退回")
-				writeErr(w, http.StatusInternalServerError, "AI 初审积分结算失败: "+sErr.Error())
-				return
-			}
-			pointsDeducted = resv.ReservedMicros / membership.MicrocreditScale // 首月全开放时实扣为 0
-			if settledUser != nil {
-				remainingPoints = settledUser.TotalAvailableMicros() / membership.MicrocreditScale
-			}
-		}
-
-		// Probe actual disk media via editSvc if VideoPath is provided and not a browser-only blob
-		durMs := req.DurationMs
-		width := req.Width
-		height := req.Height
-		fps := req.FPS
-		hasAudio := true
-		if req.HasAudio != nil {
-			hasAudio = *req.HasAudio
-		}
-		if !req.IsLocalBlob && strings.TrimSpace(req.VideoPath) != "" && editSvc != nil {
-			if probe, pErr := editSvc.ProbeUserMedia(r.Context(), uid, req.VideoPath); pErr == nil && probe != nil {
-				if probe.DurationSec > 0 && durMs <= 0 {
-					durMs = int64(probe.DurationSec * 1000)
+			if !req.IsLocalBlob && strings.TrimSpace(req.VideoPath) != "" && editSvc != nil {
+				if probe, pErr := editSvc.ProbeUserMedia(ctx, uid, req.VideoPath); pErr == nil && probe != nil {
+					if probe.DurationSec > 0 && durMs <= 0 {
+						durMs = int64(probe.DurationSec * 1000)
+					}
+					if probe.Width > 0 && width <= 0 {
+						width = probe.Width
+					}
+					if probe.Height > 0 && height <= 0 {
+						height = probe.Height
+					}
+					if probe.FPSNum > 0 && probe.FPSDen > 0 && fps <= 0 {
+						fps = float64(probe.FPSNum) / float64(probe.FPSDen)
+					}
+					hasAudio = probe.HasAudio
 				}
-				if probe.Width > 0 && width <= 0 {
-					width = probe.Width
-				}
-				if probe.Height > 0 && height <= 0 {
-					height = probe.Height
-				}
-				if probe.FPSNum > 0 && probe.FPSDen > 0 && fps <= 0 {
-					fps = float64(probe.FPSNum) / float64(probe.FPSDen)
-				}
-				hasAudio = probe.HasAudio
 			}
-		}
-		if fps <= 0 {
-			fps = 30
-		}
-
-		i64Ptr := func(v int64) *int64 { return &v }
-		checklist := make([]aiPreReviewCheckItem, 0, 5)
-		issueCount := 0
-
-		// Check 1: Resolution & Aspect Ratio Compliance
-		if width > 0 && height > 0 {
-			shortSide := width
-			if height < shortSide {
-				shortSide = height
+			// 什么都没读到就不算做过初审，不能照样报「通过」并收费。
+			if width <= 0 && height <= 0 && durMs <= 0 {
+				return nil, &prereviewError{http.StatusUnprocessableEntity, "没有读到视频信息，积分已退回，请重新选择视频"}
 			}
-			if shortSide < 720 {
-				issueCount++
-				checklist = append(checklist, aiPreReviewCheckItem{
-					ID:          "ai_res",
-					Title:       "清晰度低于 720P 交付标准",
-					Passed:      false,
-					Status:      "warn",
-					Detail:      fmt.Sprintf("当前画面尺寸为 %d×%d，短边低于 720px，建议导出 1080×1920 或 2K 成片以保障投流清晰度", width, height),
-					Category:    "画面细节",
-					TimestampMs: i64Ptr(500),
-					PinX:        50,
-					PinY:        24,
-				})
+			if fps <= 0 {
+				fps = 30
+			}
+
+			i64Ptr := func(v int64) *int64 { return &v }
+			checklist := make([]aiPreReviewCheckItem, 0, 5)
+			issueCount := 0
+
+			// Check 1: Resolution & Aspect Ratio Compliance
+			if width > 0 && height > 0 {
+				shortSide := width
+				if height < shortSide {
+					shortSide = height
+				}
+				if shortSide < 720 {
+					issueCount++
+					checklist = append(checklist, aiPreReviewCheckItem{
+						ID:          "ai_res",
+						Title:       "清晰度低于 720P 交付标准",
+						Passed:      false,
+						Status:      "warn",
+						Detail:      fmt.Sprintf("当前画面尺寸为 %d×%d，短边低于 720px，建议导出 1080×1920 或 2K 成片以保障投流清晰度", width, height),
+						Category:    "画面细节",
+						TimestampMs: i64Ptr(500),
+						PinX:        50,
+						PinY:        24,
+					})
+				} else {
+					orient := "横屏"
+					if height > width {
+						orient = "9:16 竖屏短剧"
+					}
+					checklist = append(checklist, aiPreReviewCheckItem{
+						ID:       "ai_res",
+						Title:    "分辨率与画幅规格核验通过",
+						Passed:   true,
+						Status:   "pass",
+						Detail:   fmt.Sprintf("检出 %d×%d（%s，%.0ffps），符合高清短剧成片交付规格", width, height, orient, fps),
+						Category: "成片规格",
+					})
+				}
 			} else {
-				orient := "横屏"
-				if height > width {
-					orient = "9:16 竖屏短剧"
-				}
 				checklist = append(checklist, aiPreReviewCheckItem{
 					ID:       "ai_res",
-					Title:    "分辨率与画幅规格核验通过",
+					Title:    "视频容器流加载正常",
 					Passed:   true,
 					Status:   "pass",
-					Detail:   fmt.Sprintf("检出 %d×%d（%s，%.0ffps），符合高清短剧成片交付规格", width, height, orient, fps),
+					Detail:   "视频封装头校验正常，可在审片播放器内逐帧复核",
 					Category: "成片规格",
 				})
 			}
-		} else {
-			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:       "ai_res",
-				Title:    "视频容器流加载正常",
-				Passed:   true,
-				Status:   "pass",
-				Detail:   "视频封装头校验正常，可在审片播放器内逐帧复核",
-				Category: "成片规格",
-			})
-		}
 
-		// Check 2: Audio Track Presence & Loudness Continuity
-		if !hasAudio {
-			issueCount++
-			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:          "ai_audio",
-				Title:       "未检测到有效音轨（静音风险）",
-				Passed:      false,
-				Status:      "issue",
-				Detail:      "成片缺少音频流或全片静音，请核查配音轨与 BGM 导出开关是否被静音",
-				Category:    "配音音效",
-				TimestampMs: i64Ptr(0),
-				PinX:        50,
-				PinY:        50,
-			})
-		} else {
-			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:       "ai_audio",
-				Title:    "音轨流与对白通道正常",
-				Passed:   true,
-				Status:   "pass",
-				Detail:   "检测到有效音频流，未发现全轨丢失",
-				Category: "配音音效",
-			})
-		}
+			// Check 2: Audio Track Presence & Loudness Continuity
+			if !hasAudio {
+				issueCount++
+				checklist = append(checklist, aiPreReviewCheckItem{
+					ID:          "ai_audio",
+					Title:       "未检测到有效音轨（静音风险）",
+					Passed:      false,
+					Status:      "issue",
+					Detail:      "成片缺少音频流或全片静音，请核查配音轨与 BGM 导出开关是否被静音",
+					Category:    "配音音效",
+					TimestampMs: i64Ptr(0),
+					PinX:        50,
+					PinY:        50,
+				})
+			} else {
+				checklist = append(checklist, aiPreReviewCheckItem{
+					ID:       "ai_audio",
+					Title:    "音轨流与对白通道正常",
+					Passed:   true,
+					Status:   "pass",
+					Detail:   "检测到有效音频流，未发现全轨丢失",
+					Category: "配音音效",
+				})
+			}
 
-		// Check 3: Golden First 3-Second Hook Pacing
-		hookTs := int64(2200)
-		if durMs > 0 && durMs < 2500 {
-			hookTs = durMs / 2
-		}
-		if durMs > 0 && durMs < 15000 {
-			issueCount++
+			// Check 3: Golden First 3-Second Hook Pacing
+			hookTs := int64(2200)
+			if durMs > 0 && durMs < 2500 {
+				hookTs = durMs / 2
+			}
+			if durMs > 0 && durMs < 15000 {
+				issueCount++
+				checklist = append(checklist, aiPreReviewCheckItem{
+					ID:          "ai_dur_short",
+					Title:       "单集总时长偏短提醒",
+					Passed:      false,
+					Status:      "warn",
+					Detail:      fmt.Sprintf("当前视频仅 %.1f 秒，短于常规单集正片（60~180 秒），请确认是否为切片预告或漏导片段", float64(durMs)/1000.0),
+					Category:    "节奏剪辑",
+					TimestampMs: i64Ptr(hookTs),
+					PinX:        50,
+					PinY:        50,
+				})
+			} else {
+				checklist = append(checklist, aiPreReviewCheckItem{
+					ID:       "ai_hook",
+					Title:    "黄金前 3 秒开场与总时长合规",
+					Passed:   true,
+					Status:   "pass",
+					Detail:   "片头无冗余黑场，单集时长区间符合平台连载推荐范围",
+					Category: "节奏剪辑",
+				})
+			}
+
+			// Check 4: Subtitle Safe-Zone Pre-Check Marker (helpful review checkpoint on lower third)
+			subCheckTs := int64(3000)
+			if durMs > 8000 {
+				subCheckTs = durMs / 3
+			} else if durMs > 0 {
+				subCheckTs = durMs / 2
+			}
 			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:          "ai_dur_short",
-				Title:       "单集总时长偏短提醒",
-				Passed:      false,
+				ID:          "ai_sub_zone",
+				Title:       "底部字幕安全区与平台 UI 防遮挡复核点",
+				Passed:      issueCount > 0, // ensure at least 1 actionable timeline pin when video looks clean so supervisor can verify subtitle baseline!
 				Status:      "warn",
-				Detail:      fmt.Sprintf("当前视频仅 %.1f 秒，短于常规单集正片（60~180 秒），请确认是否为切片预告或漏导片段", float64(durMs)/1000.0),
-				Category:    "节奏剪辑",
-				TimestampMs: i64Ptr(hookTs),
+				Detail:      "请在此时间点确认双语/主字幕底部距画面下沿留足 15% 安全边距，避免被短视频平台剧名与点赞栏遮挡",
+				Category:    "字幕核对",
+				TimestampMs: i64Ptr(subCheckTs),
 				PinX:        50,
-				PinY:        50,
+				PinY:        82,
 			})
-		} else {
-			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:       "ai_hook",
-				Title:    "黄金前 3 秒开场与总时长合规",
-				Passed:   true,
-				Status:   "pass",
-				Detail:   "片头无冗余黑场，单集时长区间符合平台连载推荐范围",
-				Category: "节奏剪辑",
-			})
-		}
 
-		// Check 4: Subtitle Safe-Zone Pre-Check Marker (helpful review checkpoint on lower third)
-		subCheckTs := int64(3000)
-		if durMs > 8000 {
-			subCheckTs = durMs / 3
-		} else if durMs > 0 {
-			subCheckTs = durMs / 2
-		}
-		checklist = append(checklist, aiPreReviewCheckItem{
-			ID:          "ai_sub_zone",
-			Title:       "底部字幕安全区与平台 UI 防遮挡复核点",
-			Passed:      issueCount > 0, // ensure at least 1 actionable timeline pin when video looks clean so supervisor can verify subtitle baseline!
-			Status:      "warn",
-			Detail:      "请在此时间点确认双语/主字幕底部距画面下沿留足 15% 安全边距，避免被短视频平台剧名与点赞栏遮挡",
-			Category:    "字幕核对",
-			TimestampMs: i64Ptr(subCheckTs),
-			PinX:        50,
-			PinY:        82,
+			// Check 5: Ending Cliffhanger Hook Checkpoint
+			if durMs > 12000 {
+				endHookTs := durMs - 2500
+				checklist = append(checklist, aiPreReviewCheckItem{
+					ID:          "ai_end_cliff",
+					Title:       "片尾卡点悬念复核点",
+					Passed:      false,
+					Status:      "warn",
+					Detail:      "建议核对片尾最后 2.5 秒情绪高潮或台词断句卡点是否顺畅，提升下一集完播跳转率",
+					Category:    "节奏剪辑",
+					TimestampMs: i64Ptr(endHookTs),
+					PinX:        50,
+					PinY:        50,
+				})
+			}
+
+			return map[string]any{
+				"ok":                 true,
+				"billingType":        "recharge_points_only",
+				"checklistCount":     len(checklist),
+				"checklist":          checklist,
+				"annotationsPlotted": false,
+			}, nil
 		})
-
-		// Check 5: Ending Cliffhanger Hook Checkpoint
-		if durMs > 12000 {
-			endHookTs := durMs - 2500
-			checklist = append(checklist, aiPreReviewCheckItem{
-				ID:          "ai_end_cliff",
-				Title:       "片尾卡点悬念复核点",
-				Passed:      false,
-				Status:      "warn",
-				Detail:      "建议核对片尾最后 2.5 秒情绪高潮或台词断句卡点是否顺畅，提升下一集完播跳转率",
-				Category:    "节奏剪辑",
-				TimestampMs: i64Ptr(endHookTs),
-				PinX:        50,
-				PinY:        50,
-			})
+		if err != nil {
+			writePrereviewErr(w, err)
+			return
 		}
-
-		summary := fmt.Sprintf("AI 智能初审已完成（本次独立消耗 %d 积分）：共执行 %d 项音画与短剧投流合规检测，关键复核点已自动打入时间轴。", pointsDeducted, len(checklist))
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":                 true,
-			"billingType":        "recharge_points_only",
-			"pointsDeducted":     pointsDeducted,
-			"remainingPoints":    remainingPoints,
-			"summary":            summary,
-			"checklist":          checklist,
-			"annotationsPlotted": false,
-		})
+		out := maps.Clone(result) // 重复提交共用一份结果，不能改原件
+		count := out["checklistCount"]
+		delete(out, "checklistCount")
+		out["summary"] = fmt.Sprintf("AI 智能初审已完成（本次独立消耗 %v 积分）：共执行 %v 项音画与短剧投流合规检测，关键复核点已自动打入时间轴。", out["pointsDeducted"], count)
+		writeJSON(w, http.StatusOK, out)
 	})
 
 	// 3. Team Review Lead <-> Member Workflow Handoff

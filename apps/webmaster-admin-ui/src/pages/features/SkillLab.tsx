@@ -6,6 +6,7 @@ import "@/engines/skill-data.js";
 import "@/pages/agents/agents.css";
 import type { FeatureItem } from "@/engines/host";
 import { request } from "@/api/client";
+import { LegacySkillNotice } from "@/components/LegacySkillNotice";
 import { CheckList } from "@/pages/agents/Checks";
 import { checkSkill, loadCatalog, type Check, type SkillRecord } from "@/pages/agents/data";
 
@@ -18,6 +19,7 @@ const SOUNDS = ["本机音效库", "洛雪音乐", "画面分析"];
 export function SkillLab() {
   return (
     <>
+      <LegacySkillNotice />
       <AnySkill />
       <MangaLab />
     </>

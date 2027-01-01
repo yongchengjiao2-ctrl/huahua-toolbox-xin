@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, Eye, Pencil, Plus, RefreshCw, Rocket, Sparkles, TriangleAlert } from "lucide-react";
 import { Button, Card, Chip, EmptyState, Table, useToast, type Column } from "@hh/ui";
 import { useCutLock } from "@/components/CutLock";
+import { LegacySkillNotice } from "@/components/LegacySkillNotice";
 import { DialogCatalog } from "@/components/DialogCatalog";
 import { PageHeader } from "@/components/PageHeader";
 import { NoAccess, SubTabs, useSubTab } from "@/components/kit";
@@ -69,11 +70,17 @@ export function AgentsPage() {
           )}
         </Card>
       ) : t.current === "publish" ? (
-        <AgentPublish items={data.items} reload={load} edit={(id) => t.set("skills", [id])} />
+        <>
+          <LegacySkillNotice />
+          <AgentPublish items={data.items} reload={load} edit={(id) => t.set("skills", [id])} />
+        </>
       ) : t.current === "tasks" ? (
         <AgentTasks data={data} reload={load} canStop={!dialog && (role === "super" || role === "ai")} />
       ) : (
-        <SkillList data={data} reload={load} openId={t.args[0]} open={(id) => t.replaceArgs(id ? [id] : [])} publish={() => t.set("publish")} />
+        <>
+          <LegacySkillNotice />
+          <SkillList data={data} reload={load} openId={t.args[0]} open={(id) => t.replaceArgs(id ? [id] : [])} publish={() => t.set("publish")} />
+        </>
       )}
     </div>
   );

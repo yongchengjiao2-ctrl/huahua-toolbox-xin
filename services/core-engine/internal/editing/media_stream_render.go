@@ -1634,7 +1634,7 @@ func writeEditingJSONError(w http.ResponseWriter, err error) {
 		code = http.StatusForbidden
 	case errors.Is(err, ErrProjectNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, timeline.ErrDraftLocked), errors.Is(err, timeline.ErrJianyingProcessBusy), errors.Is(err, timeline.ErrDialogueProtected):
+	case errors.Is(err, timeline.ErrDraftLocked), errors.Is(err, timeline.ErrJianyingProcessBusy), errors.Is(err, timeline.ErrDialogueProtected), errors.Is(err, ErrDuplicateRequest):
 		code = http.StatusConflict
 	}
 	writeEditingJSON(w, code, map[string]any{"error": err.Error()})

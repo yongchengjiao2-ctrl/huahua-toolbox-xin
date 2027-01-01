@@ -124,6 +124,10 @@ func TestV64_CleanMetrics_DramaDeleteCascade_CreditsAIPreReview_Workflow_AndJian
 	}
 
 	// Requesting 500 points when local-admin welcome balance (100 - 20 = 80) is insufficient -> MUST return 402 Payment Required!
+	// OC-05: 价格只认后台设置，所以先在后台改成 500；网页传的 costPoints 不起作用。
+	if code, res := doJSON(http.MethodPut, "/api/v1/admin/membership/scene-pricing", map[string]any{"scene": "ai_video_prereview", "points": 500}); code != http.StatusOK {
+		t.Fatalf("PUT scene-pricing status=%d res=%+v", code, res)
+	}
 	code402, _ := doJSON(http.MethodPost, "/api/v1/editing/reviews/ai-prereview", map[string]any{
 		"dramaTitle":   "风雪断魂刀",
 		"episodeLabel": "第13集",

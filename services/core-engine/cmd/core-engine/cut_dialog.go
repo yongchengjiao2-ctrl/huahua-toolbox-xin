@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,9 +25,10 @@ import (
 // Independent of the retired, paid editor gateway. No historical routing
 // configuration, wallet reservation or charge is involved.
 type dialogSwitch struct {
-	Fees    *cutjob.DialogFees `json:"fees,omitempty"`
-	Enabled bool               `json:"enabled"`
-	Rev     int64              `json:"rev"`
+	Fees    *cutjob.DialogFees   `json:"fees,omitempty"`
+	Film    *cutjob.FilmSettings `json:"film,omitempty"`
+	Enabled bool                 `json:"enabled"`
+	Rev     int64                `json:"rev"`
 }
 
 func persistDialogSwitch(path string, state dialogSwitch) error {
@@ -58,6 +60,12 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 	if raw, err := os.ReadFile(path); err == nil {
 		if json.Unmarshal(raw, &state) != nil || state.Rev < 1 {
 			state = dialogSwitch{}
+			// 读不懂的文件留一份，下次保存才不会把站长定过的价格和开关一起盖掉。
+			if err := os.Rename(path, path+".bad"); err != nil {
+				log.Printf("对话改片设置读不出来，备份也没成功: %v", err)
+			} else {
+				log.Printf("对话改片设置读不出来，已按关闭处理，原文件留在 %s.bad", path)
+			}
 		}
 	}
 	busy := make(map[string]bool)
@@ -89,11 +97,16 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 	}
 	status := func(w http.ResponseWriter, s dialogSwitch, uid string, adminView bool) {
 		runtime, model, message := availability(s, uid)
+		film := s.Film.OrDefault()
 		if !adminView && message != "" {
 			// Draft rates and model names are for authorized testers only.
 			model, s.Fees = "", nil
 		}
-		writeJSON(w, 200, map[string]any{"fees": s.Fees, "enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true})
+		out := map[string]any{"fees": s.Fees, "enabled": s.Enabled, "rev": s.Rev, "model": model, "ready": message == "", "mode": runtime.Mode, "message": message, "points": 0, "stream": true}
+		if adminView || message == "" {
+			out["film"] = film
+		}
+		writeJSON(w, 200, out)
 	}
 	mux.HandleFunc(adminaccess.ArchivedChannel, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -143,11 +156,28 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			var req struct {
 				Enabled *bool              `json:"enabled"`
 				Fees    *cutjob.DialogFees `json:"fees"`
+				Film    *cutjob.FilmUpdate `json:"film"`
 				Rev     *int64             `json:"rev"`
 			}
-			if !decode(w, r, 4096, &req) || (req.Enabled == nil) == (req.Fees == nil) || req.Rev == nil {
-				writeErr(w, 400, "请分别保存开关和定价，并确认配置版本")
+			parts := 0
+			if decode(w, r, 4096, &req) {
+				for _, set := range []bool{req.Enabled != nil, req.Fees != nil, req.Film != nil} {
+					if set {
+						parts++
+					}
+				}
+			}
+			if parts != 1 || req.Rev == nil {
+				writeErr(w, 400, "请分别保存开关、定价和一键成片设置，并确认配置版本")
 				return
+			}
+			var film cutjob.FilmSettings
+			if req.Film != nil {
+				var err error
+				if film, err = req.Film.Settings(); err != nil {
+					writeErr(w, 400, err.Error())
+					return
+				}
 			}
 			if req.Fees != nil {
 				if err := req.Fees.Validate(); err != nil {
@@ -167,10 +197,13 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			}
 			next := state
 			next.Rev++
-			if req.Enabled != nil {
+			switch {
+			case req.Enabled != nil:
 				next.Enabled = *req.Enabled
-			} else {
+			case req.Fees != nil:
 				next.Fees = req.Fees
+			default:
+				next.Film = &film
 			}
 			if persistDialogSwitch(path, next) != nil {
 				mu.Unlock()
@@ -226,7 +259,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			return
 		}
 		mu.Lock()
-		if busy[user.ID] || s != state {
+		if busy[user.ID] || !state.Enabled {
 			mu.Unlock()
 			writeErr(w, 409, "上一轮未完成或服务刚刚变更，请稍后再试")
 			return
@@ -244,7 +277,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 		if turn.EditVersion == cutjob.DialogV2 {
 			valid := func() bool {
 				mu.Lock()
-				same := state == s
+				same := state.Enabled
 				mu.Unlock()
 				now, ok := prices.Gateway.DialogRuntime(user.ID)
 				return ok && same && now == stamp
@@ -265,7 +298,7 @@ func registerCutDialog(mux *http.ServeMux, dir string, prices pricing.Service, c
 			return
 		}
 		mu.Lock()
-		same := state == s
+		same := state.Enabled // 只看总开关：改价格和一键成片设置不打断正在进行的改片
 		mu.Unlock()
 		if now, ok := prices.Gateway.DialogRuntime(user.ID); !same || !ok || now != stamp {
 			writeErr(w, 409, "对话改片权限已变更，请刷新")

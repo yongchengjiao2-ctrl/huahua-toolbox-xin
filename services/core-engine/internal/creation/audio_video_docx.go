@@ -55,6 +55,7 @@ type TTSSynthesizeRequest struct {
 	Lines          []TTSLineInput `json:"lines"`
 	BYOK           bool           `json:"byok"`
 	ChannelID      string         `json:"channelId,omitempty"`
+	Prepaid        bool           `json:"-"` // 调用方已经按自己的项目扣过，这里不再扣。只能由服务端代码设置
 }
 
 type TTSSynthesisRecord struct {
@@ -197,7 +198,7 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 	var reservationID string
 	var reservedMicros int64
 	needRefund := false
-	if s.membership != nil {
+	if s.membership != nil && !req.Prepaid {
 		idemKey := fmt.Sprintf("cre_tts_synth_%s_%d", randHex(6), time.Now().UnixNano())
 		res, rErr := s.membership.ReserveForApp("tts-studio", uid, "", "tts_synth", idemKey, 0, verifiedBYOK)
 		if rErr != nil {
@@ -378,13 +379,13 @@ func encodePCM16MonoWAV(pcm []int16, sampleRate int) []byte {
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+dataSize))
 	buf.WriteString("WAVE")
 	buf.WriteString("fmt ")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))               // Subchunk1Size (PCM)
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))                // AudioFormat = 1 (PCM)
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))                // NumChannels = 1 (Mono)
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))       // SampleRate
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*2))     // ByteRate
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))                // BlockAlign
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))               // BitsPerSample
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))           // Subchunk1Size (PCM)
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))            // AudioFormat = 1 (PCM)
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))            // NumChannels = 1 (Mono)
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))   // SampleRate
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*2)) // ByteRate
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))            // BlockAlign
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))           // BitsPerSample
 	buf.WriteString("data")
 	_ = binary.Write(&buf, binary.LittleEndian, dataSize)
 	for _, s := range pcm {
@@ -431,10 +432,10 @@ func computePCM16Peaks(rawPCM []byte, bars int) []float64 {
 // ============================================================================
 
 type CopywritingProcessRequest struct {
-	Mode      string `json:"mode"` // extract_72_dialogue | clean_subtitles | polish_promo
-	Title     string `json:"title"`
-	InputText string `json:"inputText"`
-	MaxLineLen int   `json:"maxLineLen,omitempty"`
+	Mode       string `json:"mode"` // extract_72_dialogue | clean_subtitles | polish_promo
+	Title      string `json:"title"`
+	InputText  string `json:"inputText"`
+	MaxLineLen int    `json:"maxLineLen,omitempty"`
 }
 
 type CopywritingProcessResult struct {
