@@ -247,6 +247,7 @@ type Clip struct {
 	Denoise     bool        `json:"denoise,omitempty"`  // 音频降噪
 	Enhance     bool        `json:"enhance,omitempty"`  // 人声增强
 	Voice       string      `json:"voice,omitempty"`    // 变声：chipmunk | deep | robot | echo
+	Film        string      `json:"film,omitempty"`     // 一键成片放的，见 film_build.go；再做一次时只换这些
 }
 
 func (c *Clip) EndUs() int64 { return c.StartUs + c.DurationUs }

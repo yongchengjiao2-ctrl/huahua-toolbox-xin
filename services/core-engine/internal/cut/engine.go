@@ -65,6 +65,7 @@ func (h *history) pushUndo(before []byte, label, planID string) {
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
 type Engine struct {
 	captionResume    captionResume
+	film             filmCache // 一键成片的素材检查结果，见 film_scan.go
 	cloudFixture     bool       // 见 cloudLocked：正式构建里恒为 false
 	settingsFile     sync.Mutex // 保存 settings.json 时排队
 	DataDir          string

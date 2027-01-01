@@ -19,6 +19,10 @@ type studioCommand struct {
 	fxIDs                    []string
 	allowBorders             bool
 	filmPreset               bool
+	comic                    bool // 漫剧一键成片，走 film_run.go
+	keepMain                 bool // 保留主轨画面，只补后面的步骤
+	film                     *filmAsk
+	report                   *filmReport
 	genre, pacing, sceneMode string
 	dedupe                   bool
 	manualOnly               bool
@@ -429,6 +433,14 @@ func (s *studioCommand) filmKey() string {
 	return "comic"
 }
 
+// filmDuration 报价用的时长：漫剧按要处理的素材，电商按选区或主轨。
+func (s *studioCommand) filmDuration(p *Project, turn cutjob.DialogTurn) int64 {
+	if s.comic {
+		return filmMaterialUs(p, s.keepMain)
+	}
+	return filmInputDuration(p, turn)
+}
+
 func (s *studioCommand) checkFilmQuote(q *filmQuote, p *Project, turn cutjob.DialogTurn) error {
 	key := s.filmKey()
 	if key == "" {
@@ -450,7 +462,7 @@ func (s *studioCommand) checkFilmQuote(q *filmQuote, p *Project, turn cutjob.Dia
 	if q == nil && price == 0 {
 		return nil
 	}
-	if q == nil || q.Skill != key || q.PointsPerMinute != price || q.DurationUs <= 0 || q.DurationUs != filmInputDuration(p, turn) {
+	if q == nil || q.Skill != key || q.PointsPerMinute != price || q.DurationUs <= 0 || q.DurationUs != s.filmDuration(p, turn) {
 		return errors.New("成片价格或处理范围已变，请从「指令示例 → Skill」确认报价后再提交")
 	}
 	return nil
@@ -463,8 +475,14 @@ func (e *Engine) planStudio(ctx context.Context, login soundSession, p *Project,
 	if prompt := s.languageChoice(&turn, history, msg, p.Rev); prompt != "" {
 		return nil, prompt, nil, nil
 	}
-	if s.filmPreset && s.genre == "短剧" && !turn.Translate {
-		return nil, "", nil, errors.New("请先允许本轮翻译对白，媒体文件保留在本机")
+	if s.comic {
+		s.film.translate = turn.Translate
+		if s.fees != nil {
+			_, s.film.hint = s.fees.Estimate("comic", s.filmDuration(p, turn))
+		}
+		steps, notice, report, err := e.planFilm(ctx, login, p, *s.film, stage)
+		s.report = report
+		return steps, notice, nil, err
 	}
 	if s.selected && len(turn.Selected) == 0 {
 		return nil, "", nil, errors.New("请先选中要处理的片段")

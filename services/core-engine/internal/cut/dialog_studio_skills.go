@@ -26,6 +26,14 @@ func parseDialogSkill(text string) *studioCommand {
 			break
 		}
 	}
+	if keep, ok := filmRequest(text); ok {
+		s := parseStudio("自动剪辑视频，片型短剧，识别镜头分镜，节奏紧凑，自动调色，分离原声，生成中英双语字幕，从本地库添加背景音乐和音效")
+		if s == nil || s.problem != "" || len(s.audio) != 2 {
+			return &studioCommand{problem: "无法加载漫剧方案，请更新剪辑客户端"}
+		}
+		s.filmPreset, s.manualOnly, s.comic, s.keepMain = true, true, true, keep
+		return s
+	}
 	if name == "电商一键成片" || name == "电商成片" || name == "商品一键成片" {
 		return commerceSkill(fields)
 	}
@@ -42,12 +50,8 @@ func parseDialogSkill(text string) *studioCommand {
 		s.edit("polish", "", "音频整理", nil)
 	case "成片质检", "检查成片", "质检成片", "成片检查":
 		s.edit("quality", "", "检查当前草稿与最近一次导出", nil)
-	case "漫剧一键成片", "漫剧一键成片·中英双语", "漫剧成片·中英双语", "漫剧成片中英双语", "中英双语漫剧成片", "漫剧成片（中英双语）":
-		s = parseStudio("自动剪辑视频，片型短剧，识别镜头分镜，节奏紧凑，自动调色，分离原声，生成中英双语字幕，从本地库添加背景音乐和音效")
-		if s == nil || s.problem != "" || len(s.audio) != 2 {
-			return &studioCommand{problem: "无法加载漫剧方案，请更新剪辑客户端"}
-		}
-		s.filmPreset, s.manualOnly = true, true
+	case "漫剧成片·中英双语", "漫剧成片中英双语", "中英双语漫剧成片", "漫剧成片（中英双语）":
+		return parseDialogSkill("漫剧一键成片")
 	default:
 		return nil
 	}

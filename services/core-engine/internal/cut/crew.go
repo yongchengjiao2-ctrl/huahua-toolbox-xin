@@ -114,6 +114,8 @@ func crewAction(p *Project, op Op) CrewStep {
 		return out
 	case opAddMedia:
 		return do("sound", "导入声音")
+	case opFilm:
+		return do("media", "按台词排片")
 	case opExport:
 		return do("deliver", "导出成片")
 	case "add_solid":

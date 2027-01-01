@@ -360,6 +360,12 @@ func (e *Engine) measureLoudness(ctx context.Context, pid string, op Op) (Op, er
 	if err != nil {
 		return op, err
 	}
+	return e.measureLoudnessIn(ctx, p, op, a)
+}
+
+// measureLoudnessIn 在给定的工程上测量，可以是还没写入的草案。
+func (e *Engine) measureLoudnessIn(ctx context.Context, p *Project, op Op, a mixArgs) (Op, error) {
+	var err error
 	scope := scopeOf(op.Args)
 	p = p.scoped(op.Args)
 	keep := func(b json.RawMessage) json.RawMessage { return withScope(b, scope) }

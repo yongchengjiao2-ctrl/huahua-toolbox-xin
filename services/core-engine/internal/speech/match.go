@@ -47,29 +47,11 @@ var (
 
 // ParseScript 取出剧本里的台词。有「角色：台词」写法时只认这种行；没有时除场次标题和动作外都算。
 func ParseScript(text string) []ScriptLine {
-	var said, plain []ScriptLine
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(raw), "#*->·•"))
-		line = strings.TrimSpace(strings.ReplaceAll(line, "**", ""))
-		if line == "" || strings.HasPrefix(line, "△") || strings.HasPrefix(line, "▲") || sceneHead.MatchString(line) || metaLine.MatchString(strings.ToLower(line)) {
-			continue
-		}
-		line = strings.TrimSpace(aside.ReplaceAllString(line, ""))
-		if len(tokens(line)) == 0 {
-			continue
-		}
-		if m := speaker.FindStringSubmatch(line); m != nil && !digitsOnly(m[1]) {
-			if t := strings.Trim(strings.TrimSpace(m[2]), "“”\""); len(tokens(t)) > 0 {
-				said = append(said, ScriptLine{strings.TrimSpace(m[1]), t})
-			}
-			continue
-		}
-		plain = append(plain, ScriptLine{"", line})
+	var out []ScriptLine
+	for _, s := range ParseScenes(text) {
+		out = append(out, s.Lines...)
 	}
-	if len(said) > 0 {
-		return said
-	}
-	return plain
+	return out
 }
 
 func digitsOnly(s string) bool {

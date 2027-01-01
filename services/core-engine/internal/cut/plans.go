@@ -30,8 +30,9 @@ type EditPlan struct {
 	// Notes：每场的选条说明、缺的音效等。OfferExport：完成后提示导出成片
 	Notes       []PlanNote  `json:"notes,omitempty"`
 	OfferExport bool        `json:"offerExport,omitempty"`
-	Source      string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
-	Status      string      `json:"status"` // pending | queued | running | paused | done | failed | stopped | discarded
+	Film        *filmReport `json:"film,omitempty"` // 一键成片：每句选了哪条、为什么、备选
+	Source      string      `json:"source"`         // 提交者，如 Claude Code / Codex / 花花 Agent
+	Status      string      `json:"status"`         // pending | queued | running | paused | done | failed | stopped | discarded
 	Steps       []*PlanStep `json:"steps"`
 	// Manual plans never inherit the MCP auto-start setting. A dialog
 	// turn has its own explicit setting. Exports still need confirmation.
@@ -63,6 +64,8 @@ type EditPlan struct {
 
 	digest          string // Agent 计划的指纹，和工程一起落盘，崩溃后据此判断有没有执行完
 	audio           *dialogAudioPlan
+	film            *filmAsk // 一键成片的输入，换备选时再用
+	filmBusy        bool
 	expectedRev     *int64 // Local previews are valid only for this project revision.
 	base            string // 提交时时间线的指纹；执行前对不上就作废。空 = 提交时前面还有计划在执行
 	stream          *editStream
@@ -145,7 +148,7 @@ func (e *Engine) submitPlanAt(projectID, source, title, summary string, steps []
 				known = true
 			}
 		}
-		if !known && !(len(bind) > 0 && (s.Op.Type == opAddMedia || s.Op.Type == opExport)) {
+		if !known && !(len(bind) > 0 && (s.Op.Type == opAddMedia || s.Op.Type == opExport || s.Op.Type == opFilm)) {
 			unlock()
 			return nil, fmt.Errorf("第 %d 步: %v %s", i+1, ErrUnknownOp, s.Op.Type)
 		}

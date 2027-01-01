@@ -17,6 +17,8 @@ import (
 type dialogDraft struct {
 	hardwareExport bool
 	cleanSpeech    bool
+	// 一键成片：站长关掉了音乐或音效，filmSound 不要加
+	skipMusic, skipSFX bool
 	pacing         string
 	p              *Project
 	steps          []*PlanStep
@@ -59,7 +61,7 @@ func (d *dialogDraft) add(op Op, label string) error {
 			st.DependsOn = append(st.DependsOn, i)
 		}
 	}
-	if result != nil && (op.Type == "add_clip" || op.Type == "split_clip") {
+	if result != nil && (op.Type == "add_clip" || op.Type == "split_clip" || op.Type == opFilm && len(result.ClipIDs) > 0 && !bytes.Contains(op.Args, []byte(`"clipIds":`))) {
 		st.Ref = fmt.Sprintf("dlg%d", idx)
 		if op.Type == "split_clip" && len(result.ClipIDs) == 2 {
 			if d.splits == nil {

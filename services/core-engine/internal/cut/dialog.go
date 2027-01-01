@@ -38,6 +38,7 @@ func (h *AIHub) currentDialogLogin() (soundSession, error) {
 
 type dialogAvailability struct {
 	Fees    *cutjob.DialogFees `json:"fees,omitempty"`
+	Film    *filmSettings      `json:"film,omitempty"` // 站长给一键成片开了哪些步骤
 	Ready   bool               `json:"ready"`
 	Model   string             `json:"model,omitempty"`
 	Message string             `json:"message,omitempty"`
@@ -160,8 +161,11 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	if p.Rev != rev {
 		return nil, errors.New("草稿刚刚发生变化，请核对时间线后重新发送")
 	}
+	script := p.Script // 一键成片只在本机用剧本，不受下面的长度限制
 	// p is a detached snapshot. Keep unrelated scripts off the wire.
 	if !strings.Contains(text, "剧本") && !strings.Contains(text, "脚本") {
+		p.Script = ""
+	} else if _, film := filmRequest(text); film {
 		p.Script = ""
 	} else if len(p.Script) > 60000 {
 		return nil, errors.New("本次引用的剧本过长，请分段处理")
@@ -171,10 +175,16 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 		return nil, err
 	}
 	direct := e.GetSettings().DialogAutoApply
+	if _, film := filmRequest(text); film {
+		cc.Selection = nil // 一键成片用全部素材，和时间线上选中了什么无关
+	}
 	turn := cutjob.DialogTurn{EditVersion: cutjob.DialogV2, Rates: map[string]float64{}, Translate: cc.Translate, Instruction: strings.TrimSpace(text), PlayheadUs: cc.PlayheadUs, Selected: cc.Selection, Clips: in.Clips}
 	cmd := p.studioSelection(&turn)
 	if cc.FilmQuote != nil && (cmd == nil || !cmd.filmPreset) {
 		return nil, errors.New("请检查成片信息，从指令示例中重新选择 Skill")
+	}
+	if cmd != nil && cmd.comic {
+		cmd.film = &filmAsk{script: script, keepMain: cmd.keepMain}
 	}
 	turn.Script = in.Script
 	turn.Volumes = make(map[string]float64)
@@ -202,6 +212,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 	}
 	if len(turn.Clips) == 0 && len(turn.Bin) == 0 {
 		return nil, errors.New("请先导入视频或添加时间线片段")
+	}
+	if cmd != nil && cmd.comic {
+		turn.Bin = turn.Bin[:min(len(turn.Bin), 256)] // 一键成片直接读素材库，不受排片条数限制
 	}
 	if len(turn.Bin) > 256 {
 		return nil, errors.New("一次最多排 256 份素材，请分批导入")
@@ -241,6 +254,9 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 			var access dialogAvailability
 			if access, err = e.readDialogAccess(ctx, login); err == nil {
 				cmd.fees = access.Fees
+				if cmd.film != nil && access.Film != nil {
+					cmd.film.set = access.Film.Comic
+				}
 				if err = cmd.checkFilmQuote(cc.FilmQuote, p, turn); err == nil {
 					steps, notice, audio, err = e.planStudio(ctx, login, p, turn, cmd, history, msg, stage)
 				}
@@ -290,6 +306,10 @@ func (e *Engine) SendDialog(pid string, rev int64, text string, cc ChatContext) 
 		plan, err := e.submitPlanAt(p.ID, "对话改片", "改片方案", dialogSummary(steps), steps, true, &rev, func(plan *EditPlan) {
 			plan.Notice = notice
 			plan.audio = audio
+			if cmd != nil && cmd.report != nil {
+				plan.Film, plan.film = cmd.report, cmd.film
+				plan.Title, plan.Summary = "一键成片预览", filmTitle(cmd.report)
+			}
 			plan.dialogOwner = login.owner()
 			plan.DialogExport = steps[len(steps)-1].Op.Type == opExport
 			plan.DialogDirect = direct && (cmd == nil || !cmd.manualOnly) && e.Settings.DialogAutoApply && (!plan.DialogExport || len(steps) > 1) && !wantPreview.MatchString(turn.Instruction)

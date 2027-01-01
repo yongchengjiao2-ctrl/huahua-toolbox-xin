@@ -560,6 +560,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/cut/plans/{id}/dialog-export", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.confirmDialogExport(r.PathValue("id")))
 	})
+	api("POST /api/cut/plans/{id}/film", s.filmSwap)
 	api("POST /api/cut/plans/{id}/discard", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.DiscardPlan(r.PathValue("id")))
 	})

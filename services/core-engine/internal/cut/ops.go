@@ -216,6 +216,8 @@ func apply(p *Project, op Op) (*OpResult, error) {
 		return opPlaceMusic(p, op.Args)
 	case opAddMedia:
 		return applyAddMedia(p, op.Args)
+	case opFilm:
+		return applyFilm(p, op.Args)
 	case opExport:
 		return &OpResult{AtUs: p.DurationUs(), Info: "剪辑执行完后导出"}, nil
 	}
@@ -1178,6 +1180,7 @@ func opDuplicateClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		return nil, errors.New("轨道已锁定")
 	}
 	n := cloneClip(c)
+	n.Film = "" // 复制出来的算用户自己的
 	n.StartUs = c.EndUs()
 	t = placeOnTrack(p, t, n, true)
 	return &OpResult{ClipIDs: []string{n.ID}, TrackID: t.ID, AtUs: n.StartUs}, nil
@@ -1231,6 +1234,7 @@ func opPasteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 			return nil, errors.New("不能跨音频角色粘贴")
 		}
 		n := cloneClip(it.c)
+		n.Film = ""
 		n.StartUs = at + (it.c.StartUs - base)
 		n.LinkedTo = ""
 		t = placeOnTrack(p, t, n, true)
